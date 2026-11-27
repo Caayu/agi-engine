@@ -26,6 +26,9 @@ bool createRenderTargetsAndDepth(GraphicsDevice::Impl& impl, u32 width, u32 heig
 
     const D3D12_CPU_DESCRIPTOR_HANDLE rtvStart = impl.rtvHeap->GetCPUDescriptorHandleForHeapStart();
 
+    const u64 rtLogicalPerBuffer = static_cast<u64>(width) * height * 4u;
+    impl.internalRenderTargetLogicalBytes = rtLogicalPerBuffer * kFrameCount;
+
     if (impl.swapChain) {
         impl.bufferCount = kFrameCount;
         for (u32 i = 0; i < kFrameCount; ++i) {
@@ -42,6 +45,9 @@ bool createRenderTargetsAndDepth(GraphicsDevice::Impl& impl, u32 width, u32 heig
 
             impl.device->CreateRenderTargetView(impl.renderTargets[i].Get(), nullptr, handle);
         }
+        const D3D12_RESOURCE_DESC rtDesc = impl.renderTargets[0]->GetDesc();
+        impl.internalRenderTargetPlacedBytes =
+            impl.device->GetResourceAllocationInfo(0, 1, &rtDesc).SizeInBytes * kFrameCount;
         impl.frameIndex             = impl.swapChain->GetCurrentBackBufferIndex();
         impl.lastRenderedFrameIndex = impl.frameIndex;
     } else {
@@ -59,6 +65,9 @@ bool createRenderTargetsAndDepth(GraphicsDevice::Impl& impl, u32 width, u32 heig
         colorDesc.SampleDesc.Count   = 1;
         colorDesc.Layout             = D3D12_TEXTURE_LAYOUT_UNKNOWN;
         colorDesc.Flags              = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+
+        impl.internalRenderTargetPlacedBytes =
+            impl.device->GetResourceAllocationInfo(0, 1, &colorDesc).SizeInBytes * kFrameCount;
 
         for (u32 i = 0; i < kFrameCount; ++i) {
             const HRESULT hr = impl.device->CreateCommittedResource(
@@ -97,6 +106,9 @@ bool createRenderTargetsAndDepth(GraphicsDevice::Impl& impl, u32 width, u32 heig
     depthDesc.SampleDesc.Count = 1;
     depthDesc.Layout           = D3D12_TEXTURE_LAYOUT_UNKNOWN;
     depthDesc.Flags            = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
+
+    impl.internalDepthLogicalBytes = static_cast<u64>(width) * height * sizeof(f32);
+    impl.internalDepthPlacedBytes  = impl.device->GetResourceAllocationInfo(0, 1, &depthDesc).SizeInBytes;
 
     D3D12_CLEAR_VALUE depthClear{};
     depthClear.Format               = DXGI_FORMAT_D32_FLOAT;
@@ -214,8 +226,10 @@ bool GraphicsDevice::initialize(const GraphicsDeviceDesc& desc) {
                         selectedAdapter.Get(),
                         D3D_FEATURE_LEVEL_11_0,
                         IID_PPV_ARGS(m_impl->device.ReleaseAndGetAddressOf())))) {
-                    m_impl->adapter = selectedAdapter;
-                    m_adapterName   = wideToUtf8(adapterDesc.Description);
+                    m_impl->adapter                   = selectedAdapter;
+                    m_impl->dedicatedVideoMemoryBytes = adapterDesc.DedicatedVideoMemory;
+                    m_impl->sharedSystemMemoryBytes   = adapterDesc.SharedSystemMemory;
+                    m_adapterName                     = wideToUtf8(adapterDesc.Description);
                     break;
                 }
             }
@@ -242,7 +256,9 @@ bool GraphicsDevice::initialize(const GraphicsDeviceDesc& desc) {
         m_isWarp = true;
         DXGI_ADAPTER_DESC warpDesc{};
         if (SUCCEEDED(warpAdapter->GetDesc(&warpDesc))) {
-            m_adapterName = wideToUtf8(warpDesc.Description);
+            m_impl->dedicatedVideoMemoryBytes = warpDesc.DedicatedVideoMemory;
+            m_impl->sharedSystemMemoryBytes   = warpDesc.SharedSystemMemory;
+            m_adapterName                     = wideToUtf8(warpDesc.Description);
         } else {
             m_adapterName = "Microsoft Basic Render Driver (WARP12)";
         }
@@ -296,8 +312,17 @@ bool GraphicsDevice::initialize(const GraphicsDeviceDesc& desc) {
     // 4. Create Descriptor Heaps (RTV, DSV, Shader-Visible CBV_SRV_UAV)
     m_impl->nextSrvSlot = 0;
     m_impl->freeSrvSlots.clear();
+    m_impl->srvPeakUsed = 0;
     m_impl->nextDsvSlot = 1;
     m_impl->freeDsvSlots.clear();
+    m_impl->dsvPeakUsed = 1;
+    m_impl->userBufferCount          = 0;
+    m_impl->userBufferLogicalBytes   = 0;
+    m_impl->userBufferPlacedBytes    = 0;
+    m_impl->userTextureCount         = 0;
+    m_impl->userTextureLogicalBytes  = 0;
+    m_impl->userTexturePlacedBytes   = 0;
+    m_impl->pendingDeferredPlacedBytes = 0;
     {
         D3D12_DESCRIPTOR_HEAP_DESC rtvHeapDesc{};
         rtvHeapDesc.NumDescriptors = kMaxRtvDescriptors;
@@ -556,6 +581,86 @@ UploadArenaStats GraphicsDevice::currentUploadArenaStats() const noexcept {
     }
     const u32 activeIdx = m_impl->isFrameOpen ? m_impl->frameIndex : m_impl->lastRenderedFrameIndex;
     return m_impl->uploadArenas[activeIdx].stats();
+}
+
+GraphicsMemoryStats GraphicsDevice::queryMemoryStats() const noexcept {
+    if (!m_impl || !m_impl->device) {
+        return {};
+    }
+
+    GraphicsMemoryStats out{};
+    const u32 activeIdx   = m_impl->isFrameOpen ? m_impl->frameIndex : m_impl->lastRenderedFrameIndex;
+    out.activeUploadArena = m_impl->uploadArenas[activeIdx].stats();
+
+    u32 uploadBufferPages   = 0;
+    u64 uploadPlacedBytes   = 0;
+    for (const FrameUploadArena& arena : m_impl->uploadArenas) {
+        out.totalUploadCapacityBytes += arena.totalCapacityBytes;
+        out.totalUploadUsedBytes     += arena.frameUsedBytes;
+        out.peakUploadUsedBytes       = std::max(out.peakUploadUsedBytes, arena.peakUsedBytes);
+        uploadBufferPages            += static_cast<u32>(arena.pages.size());
+        for (const auto& page : arena.pages) {
+            uploadPlacedBytes += alignUp(page.capacity, D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT);
+        }
+    }
+
+    out.activeUploadUtilization = (out.activeUploadArena.capacityBytes > 0u)
+        ? (static_cast<f32>(out.activeUploadArena.usedBytes) /
+           static_cast<f32>(out.activeUploadArena.capacityBytes))
+        : 0.0f;
+
+    // Buffers = user meshes + persistent upload arena pages
+    out.liveBufferCount        = m_impl->userBufferCount + uploadBufferPages;
+    out.liveBufferLogicalBytes = m_impl->userBufferLogicalBytes + out.totalUploadCapacityBytes;
+    out.liveBufferPlacedBytes  = m_impl->userBufferPlacedBytes + uploadPlacedBytes;
+
+    // Textures = user textures/shadowmaps + swapchain/offscreen color buffers + main depth buffer
+    out.liveTextureCount        = m_impl->userTextureCount + m_impl->bufferCount + 1u;
+    out.liveTextureLogicalBytes = m_impl->userTextureLogicalBytes +
+                                  m_impl->internalRenderTargetLogicalBytes +
+                                  m_impl->internalDepthLogicalBytes;
+    out.liveTexturePlacedBytes  = m_impl->userTexturePlacedBytes +
+                                  m_impl->internalRenderTargetPlacedBytes +
+                                  m_impl->internalDepthPlacedBytes;
+
+    out.pendingDeferredCount = static_cast<u32>(m_impl->deferredDeletions.size());
+    out.pendingDeferredBytes = m_impl->pendingDeferredPlacedBytes;
+
+    // DXGI 1.4+ Video Memory Budget & Current Usage
+    out.dedicatedVideoMemoryBytes = m_impl->dedicatedVideoMemoryBytes;
+    out.sharedSystemMemoryBytes   = m_impl->sharedSystemMemoryBytes;
+    if (m_impl->adapter) {
+        ComPtr<IDXGIAdapter3> adapter3;
+        if (SUCCEEDED(m_impl->adapter.As(&adapter3))) {
+            DXGI_QUERY_VIDEO_MEMORY_INFO localInfo{};
+            if (SUCCEEDED(adapter3->QueryVideoMemoryInfo(
+                    0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &localInfo))) {
+                out.vramUsageBytes                = localInfo.CurrentUsage;
+                out.vramBudgetBytes               = localInfo.Budget;
+                out.vramAvailableReservationBytes = localInfo.AvailableForReservation;
+            }
+            DXGI_QUERY_VIDEO_MEMORY_INFO nonLocalInfo{};
+            if (SUCCEEDED(adapter3->QueryVideoMemoryInfo(
+                    0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &nonLocalInfo))) {
+                out.sharedMemoryUsageBytes  = nonLocalInfo.CurrentUsage;
+                out.sharedMemoryBudgetBytes = nonLocalInfo.Budget;
+            }
+        }
+    }
+
+    // Descriptor Heaps
+    out.rtvUsed     = m_impl->bufferCount;
+    out.rtvCapacity = kMaxRtvDescriptors;
+    out.dsvUsed     = (m_impl->nextDsvSlot >= m_impl->freeDsvSlots.size())
+        ? (m_impl->nextDsvSlot - static_cast<u32>(m_impl->freeDsvSlots.size())) : 0u;
+    out.dsvCapacity = kMaxDsvDescriptors;
+    out.dsvPeakUsed = m_impl->dsvPeakUsed;
+    out.srvUsed     = (m_impl->nextSrvSlot >= m_impl->freeSrvSlots.size())
+        ? (m_impl->nextSrvSlot - static_cast<u32>(m_impl->freeSrvSlots.size())) : 0u;
+    out.srvCapacity = kMaxSrvDescriptors;
+    out.srvPeakUsed = m_impl->srvPeakUsed;
+
+    return out;
 }
 
 u32 GraphicsDevice::pendingDeferredResourceCount() const noexcept {

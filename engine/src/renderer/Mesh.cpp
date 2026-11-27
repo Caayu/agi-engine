@@ -71,6 +71,8 @@ struct Mesh::Impl {
     std::weak_ptr<GraphicsDevice::Impl> ownerDevice;
     ComPtr<ID3D12Resource>              vertexBuffer;
     ComPtr<ID3D12Resource>              indexBuffer;
+    GpuResourceFootprint                vbFootprint{};
+    GpuResourceFootprint                ibFootprint{};
     D3D12_VERTEX_BUFFER_VIEW            vbView{};
     D3D12_INDEX_BUFFER_VIEW             ibView{};
 
@@ -80,20 +82,22 @@ struct Mesh::Impl {
                 ComPtr<IUnknown> unk;
                 vertexBuffer.As(&unk);
                 vertexBuffer.Reset();
-                dev->deferObject(std::move(unk));
+                dev->deferObject(std::move(unk), vbFootprint);
             }
             if (indexBuffer) {
                 ComPtr<IUnknown> unk;
                 indexBuffer.As(&unk);
                 indexBuffer.Reset();
-                dev->deferObject(std::move(unk));
+                dev->deferObject(std::move(unk), ibFootprint);
             }
         } else {
             vertexBuffer.Reset();
             indexBuffer.Reset();
         }
-        vbView = {};
-        ibView = {};
+        vbFootprint = {};
+        ibFootprint = {};
+        vbView      = {};
+        ibView      = {};
     }
 
     ~Impl() {
@@ -168,6 +172,21 @@ bool Mesh::upload(
 
     m_impl->vertexBuffer = std::move(newVertexBuffer);
     m_impl->indexBuffer  = std::move(newIndexBuffer);
+
+    const D3D12_RESOURCE_DESC vbDesc = makeBufferDesc(vertices.size_bytes());
+    const D3D12_RESOURCE_DESC ibDesc = makeBufferDesc(indices.size_bytes());
+    m_impl->vbFootprint = GpuResourceFootprint{
+        .kind         = GpuResourceKind::Buffer,
+        .logicalBytes = vertices.size_bytes(),
+        .placedBytes  = d3dDevice->GetResourceAllocationInfo(0, 1, &vbDesc).SizeInBytes
+    };
+    m_impl->ibFootprint = GpuResourceFootprint{
+        .kind         = GpuResourceKind::Buffer,
+        .logicalBytes = indices.size_bytes(),
+        .placedBytes  = d3dDevice->GetResourceAllocationInfo(0, 1, &ibDesc).SizeInBytes
+    };
+    device.impl()->registerResource(m_impl->vbFootprint);
+    device.impl()->registerResource(m_impl->ibFootprint);
 
     m_impl->vbView.BufferLocation = m_impl->vertexBuffer->GetGPUVirtualAddress();
     m_impl->vbView.StrideInBytes  = sizeof(Vertex);

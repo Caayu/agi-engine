@@ -221,6 +221,17 @@ bool Texture2D::createRGBA8(GraphicsDevice& device, u32 width, u32 height, const
 
     d3dDevice->CreateShaderResourceView(m_impl->resource.Get(), &srvDesc, m_impl->srvHandle.cpu);
 
+    u64 mipLogicalBytes = 0;
+    for (const MipLevelData& mip : mips) {
+        mipLogicalBytes += static_cast<u64>(mip.pixels.size()) * sizeof(u32);
+    }
+    m_impl->footprint = GpuResourceFootprint{
+        .kind         = GpuResourceKind::Texture,
+        .logicalBytes = mipLogicalBytes,
+        .placedBytes  = d3dDevice->GetResourceAllocationInfo(0, 1, &texDesc).SizeInBytes
+    };
+    devImpl->registerResource(m_impl->footprint);
+
     m_width  = width;
     m_height = height;
     return true;

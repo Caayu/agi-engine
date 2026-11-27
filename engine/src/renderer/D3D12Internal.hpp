@@ -377,11 +377,24 @@ private:
     }
 };
 
+enum class GpuResourceKind : u8 {
+    None    = 0,
+    Buffer  = 1,
+    Texture = 2
+};
+
+struct GpuResourceFootprint {
+    GpuResourceKind kind{GpuResourceKind::None};
+    u64             logicalBytes{0};
+    u64             placedBytes{0};
+};
+
 struct DeferredGpuResource {
-    u64              retireFenceValue{0};
-    ComPtr<IUnknown> gpuObject;
-    DescriptorHandle srvHandle{};
-    DescriptorHandle dsvHandle{};
+    u64                  retireFenceValue{0};
+    ComPtr<IUnknown>     gpuObject;
+    DescriptorHandle     srvHandle{};
+    DescriptorHandle     dsvHandle{};
+    GpuResourceFootprint footprint{};
 };
 
 struct GraphicsDevice::Impl {
@@ -424,8 +437,25 @@ struct GraphicsDevice::Impl {
 
     u32                                       nextSrvSlot{0};
     std::vector<u32>                          freeSrvSlots;
+    u32                                       srvPeakUsed{0};
     u32                                       nextDsvSlot{1}; // Slot 0 reserved for main depth buffer
     std::vector<u32>                          freeDsvSlots;
+    u32                                       dsvPeakUsed{1};
+
+    // Adapter static memory properties & live resource tracking
+    u64                                       dedicatedVideoMemoryBytes{0};
+    u64                                       sharedSystemMemoryBytes{0};
+    u64                                       internalRenderTargetLogicalBytes{0};
+    u64                                       internalRenderTargetPlacedBytes{0};
+    u64                                       internalDepthLogicalBytes{0};
+    u64                                       internalDepthPlacedBytes{0};
+    u32                                       userBufferCount{0};
+    u64                                       userBufferLogicalBytes{0};
+    u64                                       userBufferPlacedBytes{0};
+    u32                                       userTextureCount{0};
+    u64                                       userTextureLogicalBytes{0};
+    u64                                       userTexturePlacedBytes{0};
+    u64                                       pendingDeferredPlacedBytes{0};
 
     // Render targets & depth buffer
     std::array<ComPtr<ID3D12Resource>, kFrameCount>      renderTargets{};
@@ -450,6 +480,9 @@ struct GraphicsDevice::Impl {
             AGI_LOG_ERROR("D3D12 SRV descriptor heap exhausted!");
             return {};
         }
+
+        const u32 currentSrvUsed = nextSrvSlot - static_cast<u32>(freeSrvSlots.size());
+        srvPeakUsed = std::max(srvPeakUsed, currentSrvUsed);
 
         DescriptorHandle handle{};
         handle.index   = slot;
@@ -479,6 +512,9 @@ struct GraphicsDevice::Impl {
             return {};
         }
 
+        const u32 currentDsvUsed = nextDsvSlot - static_cast<u32>(freeDsvSlots.size());
+        dsvPeakUsed = std::max(dsvPeakUsed, currentDsvUsed);
+
         DescriptorHandle handle{};
         handle.index   = slot;
         handle.cpu     = dsvHeap->GetCPUDescriptorHandleForHeapStart();
@@ -493,10 +529,41 @@ struct GraphicsDevice::Impl {
         }
     }
 
+    void registerResource(const GpuResourceFootprint& fp) noexcept {
+        if (fp.kind == GpuResourceKind::Buffer) {
+            ++userBufferCount;
+            userBufferLogicalBytes += fp.logicalBytes;
+            userBufferPlacedBytes  += fp.placedBytes;
+        } else if (fp.kind == GpuResourceKind::Texture) {
+            ++userTextureCount;
+            userTextureLogicalBytes += fp.logicalBytes;
+            userTexturePlacedBytes  += fp.placedBytes;
+        }
+    }
+
+    void unregisterResource(const GpuResourceFootprint& fp) noexcept {
+        if (fp.kind == GpuResourceKind::Buffer) {
+            if (userBufferCount > 0) --userBufferCount;
+            userBufferLogicalBytes = (userBufferLogicalBytes >= fp.logicalBytes)
+                ? (userBufferLogicalBytes - fp.logicalBytes) : 0u;
+            userBufferPlacedBytes = (userBufferPlacedBytes >= fp.placedBytes)
+                ? (userBufferPlacedBytes - fp.placedBytes) : 0u;
+        } else if (fp.kind == GpuResourceKind::Texture) {
+            if (userTextureCount > 0) --userTextureCount;
+            userTextureLogicalBytes = (userTextureLogicalBytes >= fp.logicalBytes)
+                ? (userTextureLogicalBytes - fp.logicalBytes) : 0u;
+            userTexturePlacedBytes = (userTexturePlacedBytes >= fp.placedBytes)
+                ? (userTexturePlacedBytes - fp.placedBytes) : 0u;
+        }
+    }
+
     void deferRelease(
         ComPtr<IUnknown> gpuObject,
         DescriptorHandle& srvHandle,
-        DescriptorHandle& dsvHandle) {
+        DescriptorHandle& dsvHandle,
+        GpuResourceFootprint footprint = {}) {
+
+        unregisterResource(footprint);
 
         if (!gpuObject && !srvHandle.isValid() && !dsvHandle.isValid()) {
             return;
@@ -523,19 +590,22 @@ struct GraphicsDevice::Impl {
         entry.gpuObject        = std::move(gpuObject);
         entry.srvHandle        = srvHandle;
         entry.dsvHandle        = dsvHandle;
+        entry.footprint        = footprint;
 
+        pendingDeferredPlacedBytes += footprint.placedBytes;
         srvHandle = DescriptorHandle{};
         dsvHandle = DescriptorHandle{};
         deferredDeletions.push_back(std::move(entry));
     }
 
-    void deferObject(ComPtr<IUnknown> gpuObject) {
+    void deferObject(ComPtr<IUnknown> gpuObject, GpuResourceFootprint footprint = {}) {
         if (!gpuObject) {
+            unregisterResource(footprint);
             return;
         }
         DescriptorHandle noSrv{};
         DescriptorHandle noDsv{};
-        deferRelease(std::move(gpuObject), noSrv, noDsv);
+        deferRelease(std::move(gpuObject), noSrv, noDsv, footprint);
     }
 
     void finalizeOpenFrameRetirements(u64 submittedFenceValue) noexcept {
@@ -558,6 +628,8 @@ struct GraphicsDevice::Impl {
             const bool ready = forceAll ||
                 (entry.retireFenceValue != kPendingOpenFrameFence && entry.retireFenceValue <= completed);
             if (ready) {
+                pendingDeferredPlacedBytes = (pendingDeferredPlacedBytes >= entry.footprint.placedBytes)
+                    ? (pendingDeferredPlacedBytes - entry.footprint.placedBytes) : 0u;
                 if (device) {
                     freeSrvImmediate(entry.srvHandle);
                     freeDsvImmediate(entry.dsvHandle);
@@ -625,6 +697,7 @@ struct Texture2D::Impl {
     std::weak_ptr<GraphicsDevice::Impl> ownerDevice;
     ComPtr<ID3D12Resource>              resource;
     DescriptorHandle                    srvHandle{};
+    GpuResourceFootprint                footprint{};
 
     void releaseToDevice() {
         if (auto dev = ownerDevice.lock()) {
@@ -634,11 +707,12 @@ struct Texture2D::Impl {
                 resource.As(&unknownRes);
                 resource.Reset();
             }
-            dev->deferRelease(std::move(unknownRes), srvHandle, noDsv);
+            dev->deferRelease(std::move(unknownRes), srvHandle, noDsv, footprint);
         } else {
             srvHandle = DescriptorHandle{};
             resource.Reset();
         }
+        footprint = {};
     }
 
     ~Impl() {
@@ -656,6 +730,7 @@ struct ShadowMap::Impl {
     ComPtr<ID3D12Resource>              depthTex;
     DescriptorHandle                    dsvHandle{};
     DescriptorHandle                    srvHandle{};
+    GpuResourceFootprint                footprint{};
     D3D12_VIEWPORT                      viewport{};
     D3D12_RECT                          scissorRect{};
 
@@ -666,12 +741,13 @@ struct ShadowMap::Impl {
                 depthTex.As(&unknownRes);
                 depthTex.Reset();
             }
-            dev->deferRelease(std::move(unknownRes), srvHandle, dsvHandle);
+            dev->deferRelease(std::move(unknownRes), srvHandle, dsvHandle, footprint);
         } else {
             dsvHandle = DescriptorHandle{};
             srvHandle = DescriptorHandle{};
             depthTex.Reset();
         }
+        footprint = {};
     }
 
     ~Impl() {

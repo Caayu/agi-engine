@@ -1,6 +1,32 @@
+add_library(agi_memory_hooks OBJECT
+    src/core/MemoryHooks.cpp
+)
+
+target_include_directories(agi_memory_hooks
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+
+target_link_libraries(agi_memory_hooks
+    PRIVATE
+        agi_project_warnings
+)
+
+if(AGI_DISTRIBUTION_BUILD OR NOT AGI_ENABLE_PROFILING)
+    target_compile_definitions(agi_memory_hooks PRIVATE AGI_PROFILING_DEFAULT=0)
+else()
+    target_compile_definitions(agi_memory_hooks PRIVATE
+        AGI_PROFILING_DEFAULT=$<IF:$<CONFIG:Distribution>,0,1>
+    )
+endif()
+
+agi_apply_optimization_policy(agi_memory_hooks)
+
 add_library(agi_engine STATIC
     src/core/Application.cpp
     src/core/Log.cpp
+    src/core/MemoryStats.cpp
     src/core/Time.cpp
     src/physics/Narrowphase.cpp
     src/physics/PhysicsMaterial.cpp
@@ -38,6 +64,8 @@ endif()
 target_link_libraries(agi_engine
     PUBLIC
         agi_project_warnings
+    INTERFACE
+        $<TARGET_OBJECTS:agi_memory_hooks>
     PRIVATE
         d3d12
         dxgi

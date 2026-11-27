@@ -1,5 +1,6 @@
 #include "agi/core/Application.hpp"
 #include "agi/core/Log.hpp"
+#include "agi/core/MemoryStats.hpp"
 #include <filesystem>
 
 #ifdef _WIN32
@@ -89,14 +90,18 @@ int Application::run() {
                 m_device.isWarpAdapter() ? " (WARP12 Software)" : "");
 
     while (!m_window.shouldClose()) {
+        MemoryTracker::beginFrame();
+
         m_input.beginFrame();
         if (!m_window.pollEvents()) {
+            MemoryTracker::endFrame();
             break;
         }
 
         m_clock.tick();
 
         if (m_window.isMinimized()) {
+            MemoryTracker::endFrame();
 #ifdef _WIN32
             Sleep(16);
 #endif
@@ -105,6 +110,8 @@ int Application::run() {
 
         onUpdate(m_clock.deltaTime());
         onRender();
+
+        MemoryTracker::endFrame();
     }
 
     AGI_LOG_INFO("Shutting down {}...", m_config.title);

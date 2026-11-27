@@ -901,6 +901,100 @@ void testGpuInFlightResourceLifetimeAndOutliveSafety() {
     }
 }
 
+void testMemoryAndGraphicsResourceMetrics() {
+    using namespace agi;
+
+    // 1. CPU per-frame heap allocation tracking (unaligned & over-aligned allocations)
+    MemoryTracker::beginFrame();
+    {
+        std::vector<u64> dynamicVec;
+        dynamicVec.reserve(256);
+        for (u64 i = 0; i < 256; ++i) {
+            dynamicVec.push_back(i);
+        }
+
+        struct alignas(64) CacheAlignedBlock {
+            u64 payload[8]{};
+        };
+        auto* alignedBlock = new CacheAlignedBlock{};
+        alignedBlock->payload[0] = 42u;
+        AGI_EXPECT(alignedBlock->payload[0] == 42u);
+        delete alignedBlock;
+    }
+    MemoryTracker::endFrame();
+
+    const CpuFrameMemoryStats cpuMem = MemoryTracker::lastFrameStats();
+    if constexpr (MemoryTracker::isEnabled()) {
+        AGI_EXPECT(cpuMem.frameAllocations >= 2u);
+        AGI_EXPECT(cpuMem.frameDeallocations >= 2u);
+        AGI_EXPECT(cpuMem.frameBytesAllocated >= 256u * sizeof(u64) + 64u);
+        AGI_EXPECT(cpuMem.frameBytesFreed == cpuMem.frameBytesAllocated);
+        AGI_EXPECT(cpuMem.peakLiveBytes >= cpuMem.liveBytes);
+    } else {
+        AGI_EXPECT(cpuMem.frameAllocations == 0u);
+        AGI_EXPECT(cpuMem.frameBytesAllocated == 0u);
+    }
+
+    // 2. Graphics memory, upload arena utilization, descriptors, and DXGI VRAM budget
+    GraphicsDevice device{};
+    GraphicsDeviceDesc desc{};
+    desc.nativeWindowHandle    = nullptr;
+    desc.width                 = 320;
+    desc.height                = 180;
+    desc.vsync                 = false;
+    desc.frameUploadArenaBytes = 64u * 1024u;
+    AGI_EXPECT(device.initialize(desc));
+
+    const GraphicsMemoryStats baseGpuMem = device.queryMemoryStats();
+    AGI_EXPECT(baseGpuMem.rtvUsed == 2u && baseGpuMem.rtvCapacity == 8u);
+    AGI_EXPECT(baseGpuMem.dsvUsed == 1u && baseGpuMem.dsvCapacity == 8u);
+    AGI_EXPECT(baseGpuMem.srvUsed == 0u && baseGpuMem.srvCapacity == 256u);
+    AGI_EXPECT(baseGpuMem.liveBufferCount == 2u);  // 2 per-frame upload arenas
+    AGI_EXPECT(baseGpuMem.liveTextureCount == 3u); // 2 offscreen RTs + 1 main depth buffer
+    AGI_EXPECT((baseGpuMem.vramBudgetBytes > 0u) || (baseGpuMem.sharedMemoryBudgetBytes > 0u));
+
+    Renderer renderer{};
+    AGI_EXPECT(renderer.initialize(device));
+
+    auto cubeMesh = Primitives::createCube(device, 1.0f);
+    auto texA     = Texture2D::createCheckerboard(device, 64, 4, {1, 1, 1, 1}, {0, 0, 0, 1});
+    AGI_EXPECT(cubeMesh != nullptr && texA != nullptr);
+
+    const GraphicsMemoryStats loadedGpuMem = device.queryMemoryStats();
+    // Renderer adds 1 shadow map (1 DSV + 1 SRV) + 1 white texture (1 SRV); texA adds 1 SRV; cubeMesh adds VB + IB
+    AGI_EXPECT(loadedGpuMem.dsvUsed == 2u);
+    AGI_EXPECT(loadedGpuMem.srvUsed == 3u);
+    AGI_EXPECT(loadedGpuMem.liveBufferCount == baseGpuMem.liveBufferCount + 2u);
+    AGI_EXPECT(loadedGpuMem.liveTextureCount == baseGpuMem.liveTextureCount + 3u);
+    AGI_EXPECT(loadedGpuMem.liveBufferPlacedBytes >= loadedGpuMem.liveBufferLogicalBytes);
+    AGI_EXPECT(loadedGpuMem.liveTexturePlacedBytes >= loadedGpuMem.liveTextureLogicalBytes);
+
+    Scene scene{};
+    Entity& ent                = scene.createEntity("MemTestCube");
+    ent.mesh                   = cubeMesh;
+    ent.castsShadow            = true;
+    ent.material.albedoTexture = texA;
+
+    device.beginFrame({0.0f, 0.0f, 0.0f, 1.0f});
+    renderer.renderScene(device, scene);
+    const GraphicsMemoryStats midFrameMem = device.queryMemoryStats();
+    device.endFrame();
+
+    // 1 PerFrameCB + 1 Shadow PerObjectCB + 1 Forward PerObjectCB = 3 * 256 = 768 bytes
+    AGI_EXPECT(midFrameMem.activeUploadArena.usedBytes == 3u * 256u);
+    AGI_EXPECT(midFrameMem.activeUploadUtilization > 0.0f && midFrameMem.activeUploadUtilization < 1.0f);
+
+    // Release texA and verify descriptor reclamation once GPU finishes
+    ent.material.albedoTexture.reset();
+    texA.reset();
+    device.waitIdle();
+
+    const GraphicsMemoryStats afterFreeMem = device.queryMemoryStats();
+    AGI_EXPECT(afterFreeMem.srvUsed == 2u);
+    AGI_EXPECT(afterFreeMem.srvPeakUsed >= 3u);
+    AGI_EXPECT(afterFreeMem.liveTextureCount == baseGpuMem.liveTextureCount + 2u);
+}
+
 } // namespace
 
 int main() {
@@ -918,6 +1012,7 @@ int main() {
     testHeadlessRenderCubeMovementAndLighting();
     testUploadArenaCapacityOverflowAndGrowth();
     testGpuInFlightResourceLifetimeAndOutliveSafety();
+    testMemoryAndGraphicsResourceMetrics();
 
     if (g_failures == 0) {
         std::cout << "[PASS] All AGI Engine tests passed successfully!\n";

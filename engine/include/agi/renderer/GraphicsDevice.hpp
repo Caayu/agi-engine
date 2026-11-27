@@ -41,6 +41,44 @@ struct UploadArenaStats {
     u64   totalOverflowCount{0};
 };
 
+struct GraphicsMemoryStats {
+    // Upload arenas (active frame slot + aggregate across all frames-in-flight)
+    UploadArenaStats activeUploadArena{};
+    usize            totalUploadCapacityBytes{0};
+    usize            totalUploadUsedBytes{0};
+    usize            peakUploadUsedBytes{0};
+    f32              activeUploadUtilization{0.0f};
+
+    // Live & deferred D3D12 resource inventory
+    u32              liveBufferCount{0};
+    u64              liveBufferLogicalBytes{0};
+    u64              liveBufferPlacedBytes{0};
+    u32              liveTextureCount{0};
+    u64              liveTextureLogicalBytes{0};
+    u64              liveTexturePlacedBytes{0};
+    u32              pendingDeferredCount{0};
+    u64              pendingDeferredBytes{0};
+
+    // DXGI VRAM & Shared System Memory budget and consumption
+    u64              dedicatedVideoMemoryBytes{0};
+    u64              sharedSystemMemoryBytes{0};
+    u64              vramUsageBytes{0};
+    u64              vramBudgetBytes{0};
+    u64              vramAvailableReservationBytes{0};
+    u64              sharedMemoryUsageBytes{0};
+    u64              sharedMemoryBudgetBytes{0};
+
+    // Descriptor heap utilization
+    u32              rtvUsed{0};
+    u32              rtvCapacity{0};
+    u32              dsvUsed{0};
+    u32              dsvCapacity{0};
+    u32              dsvPeakUsed{0};
+    u32              srvUsed{0};
+    u32              srvCapacity{0};
+    u32              srvPeakUsed{0};
+};
+
 class GraphicsDevice final : public NonCopyable {
 public:
     GraphicsDevice();
@@ -64,6 +102,7 @@ public:
     [[nodiscard]] FrameUploadAllocation allocateFrameUpload(usize sizeBytes, usize alignment = 256);
 
     [[nodiscard]] UploadArenaStats currentUploadArenaStats() const noexcept;
+    [[nodiscard]] GraphicsMemoryStats queryMemoryStats() const noexcept;
     [[nodiscard]] u32 pendingDeferredResourceCount() const noexcept;
 
     // Reads back RGBA8 pixels from the current render target (useful for tests/screenshots)

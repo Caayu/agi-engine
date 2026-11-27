@@ -69,6 +69,13 @@ bool ShadowMap::create(GraphicsDevice& device, u32 resolution) {
     srvDesc.Texture2D.MipLevels     = 1;
     d3dDevice->CreateShaderResourceView(m_impl->depthTex.Get(), &srvDesc, m_impl->srvHandle.cpu);
 
+    m_impl->footprint = GpuResourceFootprint{
+        .kind         = GpuResourceKind::Texture,
+        .logicalBytes = static_cast<u64>(resolution) * resolution * sizeof(f32),
+        .placedBytes  = d3dDevice->GetResourceAllocationInfo(0, 1, &texDesc).SizeInBytes
+    };
+    devImpl->registerResource(m_impl->footprint);
+
     m_impl->viewport.TopLeftX = 0.0f;
     m_impl->viewport.TopLeftY = 0.0f;
     m_impl->viewport.Width    = static_cast<FLOAT>(resolution);
