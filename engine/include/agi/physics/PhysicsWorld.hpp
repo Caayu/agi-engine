@@ -23,6 +23,11 @@ struct PhysicsConfig {
     bool       enableSleeping{true};
 };
 
+struct BroadphasePair {
+    u32 indexA{0};
+    u32 indexB{0};
+};
+
 class PhysicsWorld {
 public:
     explicit PhysicsWorld(PhysicsConfig config = {});
@@ -47,6 +52,9 @@ public:
 
     // Executes a single deterministic fixed step (with automatic CCD substepping for fast bodies)
     void stepFixed(f32 dt);
+
+    // Evaluates AABB broadphase overlap candidate pairs (exposed for deterministic benchmarking)
+    void computeBroadphasePairs(std::vector<BroadphasePair>& outPairs) const;
 
     // Copies simulated RigidBody poses into their linked Scene Entities
     void syncToScene(Scene& scene) const;
@@ -96,8 +104,9 @@ private:
     PhysicsConfig                          m_config{};
     BodyId                                 m_nextBodyId{1};
     f32                                    m_timeAccumulator{0.0f};
-    std::vector<RigidBody>                 m_bodies;
-    std::vector<ContactManifold>           m_manifolds;
+    std::vector<RigidBody>                  m_bodies;
+    std::vector<BroadphasePair>             m_broadphasePairs;
+    std::vector<ContactManifold>            m_manifolds;
     std::unordered_map<u64, CachedManifold> m_manifoldCache;
 };
 

@@ -1,4 +1,5 @@
 #include "agi/physics/PhysicsWorld.hpp"
+#include "agi/core/Profiler.hpp"
 #include "agi/math/Math.hpp"
 #include "agi/physics/Narrowphase.hpp"
 #include <algorithm>
@@ -52,6 +53,7 @@ PhysicsWorld::PhysicsWorld(PhysicsConfig config)
 
 void PhysicsWorld::clear() {
     m_bodies.clear();
+    m_broadphasePairs.clear();
     m_manifolds.clear();
     m_manifoldCache.clear();
     m_nextBodyId      = 1;
@@ -170,26 +172,29 @@ void PhysicsWorld::stepSingleInternal(f32 dt) {
     // 2. Broadphase + Narrowphase collision detection
     detectCollisions();
 
-    // 3. Precompute constraint effective masses, restitution bias & warm-starting
-    preStepConstraints(dt);
+    // 3 & 4. Precompute constraint effective masses, warm-starting & iterative velocity solver
+    {
+        AGI_PROFILE_SCOPE(ProfileZoneId::PhysicsSolver);
 
-    // 4. Sequential Impulse iterative velocity solver
-    for (u32 iter = 0; iter < m_config.velocityIterations; ++iter) {
-        solveVelocityConstraints();
-    }
+        preStepConstraints(dt);
 
-    // Update impulse cache for next frame's warm-starting
-    m_manifoldCache.clear();
-    for (const ContactManifold& m : m_manifolds) {
-        CachedManifold cached{};
-        cached.pointCount = m.pointCount;
-        for (u32 i = 0; i < m.pointCount; ++i) {
-            cached.points[i].position        = m.points[i].position;
-            cached.points[i].normalImpulse   = m.points[i].normalImpulse;
-            cached.points[i].tangentImpulse1 = m.points[i].tangentImpulse1;
-            cached.points[i].tangentImpulse2 = m.points[i].tangentImpulse2;
+        for (u32 iter = 0; iter < m_config.velocityIterations; ++iter) {
+            solveVelocityConstraints();
         }
-        m_manifoldCache[makePairKey(m.bodyA, m.bodyB)] = cached;
+
+        // Update impulse cache for next frame's warm-starting
+        m_manifoldCache.clear();
+        for (const ContactManifold& m : m_manifolds) {
+            CachedManifold cached{};
+            cached.pointCount = m.pointCount;
+            for (u32 i = 0; i < m.pointCount; ++i) {
+                cached.points[i].position        = m.points[i].position;
+                cached.points[i].normalImpulse   = m.points[i].normalImpulse;
+                cached.points[i].tangentImpulse1 = m.points[i].tangentImpulse1;
+                cached.points[i].tangentImpulse2 = m.points[i].tangentImpulse2;
+            }
+            m_manifoldCache[makePairKey(m.bodyA, m.bodyB)] = cached;
+        }
     }
 
     // 5. Integrate velocities into positions & orientations (record local surface anchors first for NGS)
@@ -227,54 +232,58 @@ void PhysicsWorld::stepSingleInternal(f32 dt) {
     }
 
     // 6. Non-Linear Gauss-Seidel (NGS) Split-Impulse Position Correction
-    for (u32 iter = 0; iter < m_config.positionIterations; ++iter) {
-        for (usize mIdx = 0; mIdx < m_manifolds.size(); ++mIdx) {
-            const ContactManifold& m = m_manifolds[mIdx];
-            RigidBody& a             = m_bodies[m.indexA];
-            RigidBody& b             = m_bodies[m.indexB];
-            if (a.isSleeping && b.isSleeping) {
-                continue;
-            }
+    {
+        AGI_PROFILE_SCOPE(ProfileZoneId::PhysicsSolver);
 
-            const math::Mat3 rotA = math::Mat3::fromQuat(a.rotation);
-            const math::Mat3 rotB = math::Mat3::fromQuat(b.rotation);
-
-            for (u32 p = 0; p < m.pointCount; ++p) {
-                const math::Vec3 rA      = rotA * anchors[mIdx].localSurfA[p];
-                const math::Vec3 rB      = rotB * anchors[mIdx].localSurfB[p];
-                const math::Vec3 surfA   = a.position + rA;
-                const math::Vec3 surfB   = b.position + rB;
-                const f32 livePen        = math::Vec3::dot(surfA - surfB, m.normal);
-
-                if (livePen <= m_config.penetrationSlop) {
+        for (u32 iter = 0; iter < m_config.positionIterations; ++iter) {
+            for (usize mIdx = 0; mIdx < m_manifolds.size(); ++mIdx) {
+                const ContactManifold& m = m_manifolds[mIdx];
+                RigidBody& a             = m_bodies[m.indexA];
+                RigidBody& b             = m_bodies[m.indexB];
+                if (a.isSleeping && b.isSleeping) {
                     continue;
                 }
 
-                const f32 invEffMass = computeEffectiveInvMass(a, b, rA, rB, m.normal);
-                if (invEffMass <= 1.0e-8f) {
-                    continue;
-                }
+                const math::Mat3 rotA = math::Mat3::fromQuat(a.rotation);
+                const math::Mat3 rotB = math::Mat3::fromQuat(b.rotation);
 
-                const f32 correction = std::min(
-                    m_config.positionCorrectionBeta * (livePen - m_config.penetrationSlop),
-                    0.20f
-                );
-                const math::Vec3 pseudoImpulse = m.normal * (correction / invEffMass);
+                for (u32 p = 0; p < m.pointCount; ++p) {
+                    const math::Vec3 rA      = rotA * anchors[mIdx].localSurfA[p];
+                    const math::Vec3 rB      = rotB * anchors[mIdx].localSurfB[p];
+                    const math::Vec3 surfA   = a.position + rA;
+                    const math::Vec3 surfB   = b.position + rB;
+                    const f32 livePen        = math::Vec3::dot(surfA - surfB, m.normal);
 
-                if (a.hasFiniteMass() && !a.isSleeping) {
-                    a.position -= pseudoImpulse * a.invMass;
-                    if (!a.lockRotation) {
-                        const math::Vec3 dThetaA = -(a.worldInvInertia * math::Vec3::cross(rA, pseudoImpulse));
-                        integrateRotation(a.rotation, dThetaA, 1.0f);
-                        a.updateWorldInertia();
+                    if (livePen <= m_config.penetrationSlop) {
+                        continue;
                     }
-                }
-                if (b.hasFiniteMass() && !b.isSleeping) {
-                    b.position += pseudoImpulse * b.invMass;
-                    if (!b.lockRotation) {
-                        const math::Vec3 dThetaB = b.worldInvInertia * math::Vec3::cross(rB, pseudoImpulse);
-                        integrateRotation(b.rotation, dThetaB, 1.0f);
-                        b.updateWorldInertia();
+
+                    const f32 invEffMass = computeEffectiveInvMass(a, b, rA, rB, m.normal);
+                    if (invEffMass <= 1.0e-8f) {
+                        continue;
+                    }
+
+                    const f32 correction = std::min(
+                        m_config.positionCorrectionBeta * (livePen - m_config.penetrationSlop),
+                        0.20f
+                    );
+                    const math::Vec3 pseudoImpulse = m.normal * (correction / invEffMass);
+
+                    if (a.hasFiniteMass() && !a.isSleeping) {
+                        a.position -= pseudoImpulse * a.invMass;
+                        if (!a.lockRotation) {
+                            const math::Vec3 dThetaA = -(a.worldInvInertia * math::Vec3::cross(rA, pseudoImpulse));
+                            integrateRotation(a.rotation, dThetaA, 1.0f);
+                            a.updateWorldInertia();
+                        }
+                    }
+                    if (b.hasFiniteMass() && !b.isSleeping) {
+                        b.position += pseudoImpulse * b.invMass;
+                        if (!b.lockRotation) {
+                            const math::Vec3 dThetaB = b.worldInvInertia * math::Vec3::cross(rB, pseudoImpulse);
+                            integrateRotation(b.rotation, dThetaB, 1.0f);
+                            b.updateWorldInertia();
+                        }
                     }
                 }
             }
@@ -303,8 +312,10 @@ void PhysicsWorld::stepSingleInternal(f32 dt) {
     }
 }
 
-void PhysicsWorld::detectCollisions() {
-    m_manifolds.clear();
+void PhysicsWorld::computeBroadphasePairs(std::vector<BroadphasePair>& outPairs) const {
+    AGI_PROFILE_SCOPE(ProfileZoneId::PhysicsBroadphase);
+
+    outPairs.clear();
     const usize count = m_bodies.size();
     if (count < 2) {
         return;
@@ -318,59 +329,76 @@ void PhysicsWorld::detectCollisions() {
 
     for (usize i = 0; i < count; ++i) {
         for (usize j = i + 1; j < count; ++j) {
-            RigidBody& a = m_bodies[i];
-            RigidBody& b = m_bodies[j];
+            const RigidBody& a = m_bodies[i];
+            const RigidBody& b = m_bodies[j];
 
             if (!a.hasFiniteMass() && !b.hasFiniteMass()) {
-                continue;
-            }
-            if (a.isSleeping && b.isSleeping) {
                 continue;
             }
             if (!worldBounds[i].overlaps(worldBounds[j])) {
                 continue;
             }
+            outPairs.push_back(BroadphasePair{static_cast<u32>(i), static_cast<u32>(j)});
+        }
+    }
+}
 
-            ContactManifold manifold{};
-            if (!Narrowphase::collide(a, b, manifold)) {
-                continue;
+void PhysicsWorld::detectCollisions() {
+    m_manifolds.clear();
+    computeBroadphasePairs(m_broadphasePairs);
+    if (m_broadphasePairs.empty()) {
+        return;
+    }
+
+    AGI_PROFILE_SCOPE(ProfileZoneId::PhysicsNarrowphase);
+
+    for (const BroadphasePair& pair : m_broadphasePairs) {
+        RigidBody& a = m_bodies[pair.indexA];
+        RigidBody& b = m_bodies[pair.indexB];
+
+        if (a.isSleeping && b.isSleeping) {
+            continue;
+        }
+
+        ContactManifold manifold{};
+        if (!Narrowphase::collide(a, b, manifold)) {
+            continue;
+        }
+
+        manifold.indexA = pair.indexA;
+        manifold.indexB = pair.indexB;
+
+        // Wake sleeping body when struck by a moving body
+        if (a.isSleeping && !b.isSleeping) {
+            if (b.linearVelocity.lengthSquared() > 0.02f || b.angularVelocity.lengthSquared() > 0.02f) {
+                a.wakeUp();
             }
-
-            manifold.indexA = static_cast<u32>(i);
-            manifold.indexB = static_cast<u32>(j);
-
-            // Wake sleeping body when struck by a moving body
-            if (a.isSleeping && !b.isSleeping) {
-                if (b.linearVelocity.lengthSquared() > 0.02f || b.angularVelocity.lengthSquared() > 0.02f) {
-                    a.wakeUp();
-                }
-            } else if (b.isSleeping && !a.isSleeping) {
-                if (a.linearVelocity.lengthSquared() > 0.02f || a.angularVelocity.lengthSquared() > 0.02f) {
-                    b.wakeUp();
-                }
+        } else if (b.isSleeping && !a.isSleeping) {
+            if (a.linearVelocity.lengthSquared() > 0.02f || a.angularVelocity.lengthSquared() > 0.02f) {
+                b.wakeUp();
             }
+        }
 
-            // Match cached impulses for Warm-Starting
-            if (m_config.enableWarmStarting) {
-                const auto cacheIt = m_manifoldCache.find(makePairKey(a.id, b.id));
-                if (cacheIt != m_manifoldCache.end()) {
-                    const CachedManifold& cached = cacheIt->second;
-                    for (u32 p = 0; p < manifold.pointCount; ++p) {
-                        ContactPoint& cp = manifold.points[p];
-                        for (u32 c = 0; c < cached.pointCount; ++c) {
-                            if ((cp.position - cached.points[c].position).lengthSquared() < kCacheMatchDistSq) {
-                                cp.normalImpulse   = cached.points[c].normalImpulse * kWarmStartFactor;
-                                cp.tangentImpulse1 = cached.points[c].tangentImpulse1 * kWarmStartFactor;
-                                cp.tangentImpulse2 = cached.points[c].tangentImpulse2 * kWarmStartFactor;
-                                break;
-                            }
+        // Match cached impulses for Warm-Starting
+        if (m_config.enableWarmStarting) {
+            const auto cacheIt = m_manifoldCache.find(makePairKey(a.id, b.id));
+            if (cacheIt != m_manifoldCache.end()) {
+                const CachedManifold& cached = cacheIt->second;
+                for (u32 p = 0; p < manifold.pointCount; ++p) {
+                    ContactPoint& cp = manifold.points[p];
+                    for (u32 c = 0; c < cached.pointCount; ++c) {
+                        if ((cp.position - cached.points[c].position).lengthSquared() < kCacheMatchDistSq) {
+                            cp.normalImpulse   = cached.points[c].normalImpulse * kWarmStartFactor;
+                            cp.tangentImpulse1 = cached.points[c].tangentImpulse1 * kWarmStartFactor;
+                            cp.tangentImpulse2 = cached.points[c].tangentImpulse2 * kWarmStartFactor;
+                            break;
                         }
                     }
                 }
             }
-
-            m_manifolds.push_back(manifold);
         }
+
+        m_manifolds.push_back(manifold);
     }
 }
 
@@ -555,6 +583,8 @@ void PhysicsWorld::solveVelocityConstraints() {
 }
 
 void PhysicsWorld::syncToScene(Scene& scene) const {
+    AGI_PROFILE_SCOPE(ProfileZoneId::PhysicsSync);
+
     for (const RigidBody& body : m_bodies) {
         if (body.linkedEntityId == 0) {
             continue;

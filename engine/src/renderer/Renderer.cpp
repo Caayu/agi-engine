@@ -347,51 +347,57 @@ void Renderer::renderScene(GraphicsDevice& device, const Scene& scene, const mat
     const EnvironmentSettings& env   = scene.environment();
     const Camera& camera             = scene.camera();
 
-    const math::Mat4 lightViewProj = computeLightViewProj(dirLight, shadowFocusPoint);
+    {
+        AGI_PROFILE_SCOPE(ProfileZoneId::RenderPrep);
 
-    PerFrameCBData frameData{};
-    frameData.viewProj            = camera.viewProjectionMatrix();
-    frameData.lightViewProj       = lightViewProj;
-    frameData.cameraPos           = camera.position();
-    frameData.ambientIntensity    = env.ambientIntensity;
-    frameData.dirLightDir         = dirLight.direction.normalized();
-    frameData.dirLightIntensity   = dirLight.intensity;
-    frameData.dirLightColor       = dirLight.color;
-    frameData.shadowsEnabled      = dirLight.castsShadows ? 1.0f : 0.0f;
-    frameData.pointLightPos       = ptLight.position;
-    frameData.pointLightRange     = ptLight.range;
-    frameData.pointLightColor     = ptLight.color;
-    frameData.pointLightIntensity = ptLight.enabled ? ptLight.intensity : 0.0f;
-    frameData.skyColor            = env.skyColor;
-    frameData.fogStart            = env.fogStart;
-    frameData.groundColor         = env.groundColor;
-    frameData.fogEnd              = env.fogEnd;
-    frameData.fogColor            = env.fogColor;
-    frameData.shadowTexelSize     = 1.0f / static_cast<f32>(m_impl->shadowMap.resolution());
+        const math::Mat4 lightViewProj = computeLightViewProj(dirLight, shadowFocusPoint);
 
-    const FrameUploadAllocation frameCbAlloc = arena.allocateConstant(frameData);
-    if (!frameCbAlloc.isValid()) {
-        for (const Entity& entity : scene.entities()) {
-            if (!entity.visible || !entity.mesh) {
-                continue;
-            }
-            ++m_stats.droppedDraws;
-            if (dirLight.castsShadows && entity.castsShadow) {
+        PerFrameCBData frameData{};
+        frameData.viewProj            = camera.viewProjectionMatrix();
+        frameData.lightViewProj       = lightViewProj;
+        frameData.cameraPos           = camera.position();
+        frameData.ambientIntensity    = env.ambientIntensity;
+        frameData.dirLightDir         = dirLight.direction.normalized();
+        frameData.dirLightIntensity   = dirLight.intensity;
+        frameData.dirLightColor       = dirLight.color;
+        frameData.shadowsEnabled      = dirLight.castsShadows ? 1.0f : 0.0f;
+        frameData.pointLightPos       = ptLight.position;
+        frameData.pointLightRange     = ptLight.range;
+        frameData.pointLightColor     = ptLight.color;
+        frameData.pointLightIntensity = ptLight.enabled ? ptLight.intensity : 0.0f;
+        frameData.skyColor            = env.skyColor;
+        frameData.fogStart            = env.fogStart;
+        frameData.groundColor         = env.groundColor;
+        frameData.fogEnd              = env.fogEnd;
+        frameData.fogColor            = env.fogColor;
+        frameData.shadowTexelSize     = 1.0f / static_cast<f32>(m_impl->shadowMap.resolution());
+
+        const FrameUploadAllocation frameCbAlloc = arena.allocateConstant(frameData);
+        if (!frameCbAlloc.isValid()) {
+            for (const Entity& entity : scene.entities()) {
+                if (!entity.visible || !entity.mesh) {
+                    continue;
+                }
                 ++m_stats.droppedDraws;
+                if (dirLight.castsShadows && entity.castsShadow) {
+                    ++m_stats.droppedDraws;
+                }
             }
+            return;
         }
-        return;
-    }
 
-    ID3D12DescriptorHeap* heaps[] = {devImpl->srvHeap.Get()};
-    cmdList->SetDescriptorHeaps(1, heaps);
-    cmdList->SetGraphicsRootSignature(m_impl->rootSignature.Get());
-    cmdList->SetGraphicsRootConstantBufferView(0, frameCbAlloc.gpuAddress);
+        ID3D12DescriptorHeap* heaps[] = {devImpl->srvHeap.Get()};
+        cmdList->SetDescriptorHeaps(1, heaps);
+        cmdList->SetGraphicsRootSignature(m_impl->rootSignature.Get());
+        cmdList->SetGraphicsRootConstantBufferView(0, frameCbAlloc.gpuAddress);
+    }
 
     // -------------------------------------------------------------------------
     // Pass 1: Directional Shadow Map Pass (Depth-Only PSO)
     // -------------------------------------------------------------------------
     if (dirLight.castsShadows) {
+        AGI_PROFILE_SCOPE(ProfileZoneId::ShadowPass);
+
         m_impl->shadowMap.beginPass(device);
         cmdList->SetPipelineState(m_impl->shadowPso.Get());
 
@@ -425,38 +431,42 @@ void Renderer::renderScene(GraphicsDevice& device, const Scene& scene, const mat
     // -------------------------------------------------------------------------
     // Pass 2: Main Forward Lighting Pass (LitForward PSO)
     // -------------------------------------------------------------------------
-    cmdList->SetPipelineState(m_impl->litPso.Get());
-    cmdList->SetGraphicsRootDescriptorTable(3, m_impl->shadowMap.impl()->srvHandle.gpu);
+    {
+        AGI_PROFILE_SCOPE(ProfileZoneId::ForwardPass);
 
-    for (const Entity& entity : scene.entities()) {
-        if (!entity.visible || !entity.mesh) {
-            continue;
+        cmdList->SetPipelineState(m_impl->litPso.Get());
+        cmdList->SetGraphicsRootDescriptorTable(3, m_impl->shadowMap.impl()->srvHandle.gpu);
+
+        for (const Entity& entity : scene.entities()) {
+            if (!entity.visible || !entity.mesh) {
+                continue;
+            }
+
+            PerObjectCBData objData{};
+            objData.world            = entity.transform.worldMatrix();
+            objData.normalMatrix     = entity.transform.normalMatrix();
+            objData.baseColor        = entity.material.baseColor;
+            objData.uvScale          = entity.material.uvScale;
+            objData.specularStrength = entity.material.specularStrength;
+            objData.shininess        = entity.material.shininess;
+
+            const FrameUploadAllocation objCbAlloc = arena.allocateConstant(objData);
+            if (!objCbAlloc.isValid()) {
+                ++m_stats.droppedDraws;
+                continue;
+            }
+            cmdList->SetGraphicsRootConstantBufferView(1, objCbAlloc.gpuAddress);
+
+            const Texture2D* tex = (entity.material.albedoTexture &&
+                                    entity.material.albedoTexture->impl()->srvHandle.isValid())
+                ? entity.material.albedoTexture.get()
+                : m_impl->whiteTexture.get();
+            cmdList->SetGraphicsRootDescriptorTable(2, tex->impl()->srvHandle.gpu);
+
+            entity.mesh->draw(device);
+            ++m_stats.drawCalls;
+            m_stats.trianglesSubmitted += entity.mesh->indexCount() / 3u;
         }
-
-        PerObjectCBData objData{};
-        objData.world            = entity.transform.worldMatrix();
-        objData.normalMatrix     = entity.transform.normalMatrix();
-        objData.baseColor        = entity.material.baseColor;
-        objData.uvScale          = entity.material.uvScale;
-        objData.specularStrength = entity.material.specularStrength;
-        objData.shininess        = entity.material.shininess;
-
-        const FrameUploadAllocation objCbAlloc = arena.allocateConstant(objData);
-        if (!objCbAlloc.isValid()) {
-            ++m_stats.droppedDraws;
-            continue;
-        }
-        cmdList->SetGraphicsRootConstantBufferView(1, objCbAlloc.gpuAddress);
-
-        const Texture2D* tex = (entity.material.albedoTexture &&
-                                entity.material.albedoTexture->impl()->srvHandle.isValid())
-            ? entity.material.albedoTexture.get()
-            : m_impl->whiteTexture.get();
-        cmdList->SetGraphicsRootDescriptorTable(2, tex->impl()->srvHandle.gpu);
-
-        entity.mesh->draw(device);
-        ++m_stats.drawCalls;
-        m_stats.trianglesSubmitted += entity.mesh->indexCount() / 3u;
     }
 }
 

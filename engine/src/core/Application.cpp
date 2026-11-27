@@ -1,6 +1,7 @@
 #include "agi/core/Application.hpp"
 #include "agi/core/Log.hpp"
 #include "agi/core/MemoryStats.hpp"
+#include "agi/core/Profiler.hpp"
 #include <filesystem>
 
 #ifdef _WIN32
@@ -91,27 +92,39 @@ int Application::run() {
 
     while (!m_window.shouldClose()) {
         MemoryTracker::beginFrame();
+        CpuProfiler::beginFrame();
 
-        m_input.beginFrame();
-        if (!m_window.pollEvents()) {
-            MemoryTracker::endFrame();
-            break;
+        bool exitLoop = false;
+        {
+            AGI_PROFILE_SCOPE(ProfileZoneId::Frame);
+
+            m_input.beginFrame();
+            if (!m_window.pollEvents()) {
+                exitLoop = true;
+            } else {
+                m_clock.tick();
+
+                if (!m_window.isMinimized()) {
+                    {
+                        AGI_PROFILE_SCOPE(ProfileZoneId::SceneUpdate);
+                        onUpdate(m_clock.deltaTime());
+                    }
+                    onRender();
+                }
+            }
         }
 
-        m_clock.tick();
+        CpuProfiler::endFrame();
+        MemoryTracker::endFrame();
 
+        if (exitLoop) {
+            break;
+        }
         if (m_window.isMinimized()) {
-            MemoryTracker::endFrame();
 #ifdef _WIN32
             Sleep(16);
 #endif
-            continue;
         }
-
-        onUpdate(m_clock.deltaTime());
-        onRender();
-
-        MemoryTracker::endFrame();
     }
 
     AGI_LOG_INFO("Shutting down {}...", m_config.title);

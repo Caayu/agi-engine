@@ -5,6 +5,7 @@
 #include <iostream>
 #include <limits>
 #include <string_view>
+#include <thread>
 
 namespace {
 
@@ -995,6 +996,101 @@ void testMemoryAndGraphicsResourceMetrics() {
     AGI_EXPECT(afterFreeMem.liveTextureCount == baseGpuMem.liveTextureCount + 2u);
 }
 
+void testCpuProfilerZonesHierarchyAndThreads() {
+    using namespace agi;
+
+    CpuProfiler::resetHistory();
+
+    // Execute a full simulated + headless rendered frame exercising all 11 required CPU zones
+    GraphicsDevice device{};
+    GraphicsDeviceDesc desc{};
+    desc.nativeWindowHandle = nullptr;
+    desc.width              = 160;
+    desc.height             = 120;
+    desc.vsync              = false;
+    AGI_EXPECT(device.initialize(desc));
+
+    Renderer renderer{};
+    AGI_EXPECT(renderer.initialize(device));
+
+    Scene scene{};
+    PhysicsWorld physics{};
+    auto cubeMesh = Primitives::createCube(device, 1.0f);
+    AGI_EXPECT(cubeMesh != nullptr);
+
+    physics.createBody(BodyType::Static, Collider::makeBox({10.0f, 0.5f, 10.0f}), PhysicsMaterial::stone(), {0.0f, -0.5f, 0.0f});
+    Entity& dynEnt = scene.createEntity("ProfCube");
+    dynEnt.mesh    = cubeMesh;
+    physics.createBody(BodyType::Dynamic, Collider::makeBox({0.5f, 0.5f, 0.5f}), PhysicsMaterial::wood(), {0.0f, 0.5f, 0.0f}, math::Quat::identity(), dynEnt.id);
+
+    // Warm up thread-local profiler state before measuring hot-path zero-allocation invariant
+    CpuProfiler::beginFrame();
+    {
+        AGI_PROFILE_SCOPE(ProfileZoneId::Frame);
+    }
+    CpuProfiler::endFrame();
+
+    const CpuMemorySnapshot memBeforeScope = MemoryTracker::captureSnapshot();
+    {
+        AGI_PROFILE_SCOPE(ProfileZoneId::Frame);
+        AGI_PROFILE_SCOPE(ProfileZoneId::SceneUpdate);
+    }
+    const CpuMemoryDelta scopeMemDelta = MemoryTracker::diff(memBeforeScope, MemoryTracker::captureSnapshot());
+    AGI_EXPECT(scopeMemDelta.allocations == 0u);
+
+    CpuProfiler::beginFrame();
+    {
+        AGI_PROFILE_SCOPE(ProfileZoneId::Frame);
+        {
+            AGI_PROFILE_SCOPE(ProfileZoneId::SceneUpdate);
+            physics.stepFixed(1.0f / 120.0f);
+            physics.syncToScene(scene);
+        }
+        device.beginFrame({0.1f, 0.1f, 0.15f, 1.0f});
+        renderer.renderScene(device, scene);
+        device.endFrame();
+
+        // Also exercise concurrent worker thread scope aggregation (including thread exit carryover)
+        std::thread worker([] {
+            AGI_PROFILE_SCOPE(ProfileZoneId::PhysicsNarrowphase);
+            volatile f32 acc = 0.0f;
+            for (int i = 0; i < 2000; ++i) {
+                acc += static_cast<f32>(i) * 0.001f;
+            }
+            (void)acc;
+        });
+        worker.join();
+    }
+    CpuProfiler::endFrame();
+
+    const CpuFrameProfile profile = CpuProfiler::lastFrameProfile();
+    if constexpr (CpuProfiler::isEnabled()) {
+        AGI_EXPECT(profile.frameNumber == 2u);
+        AGI_EXPECT(profile.zone(ProfileZoneId::Frame).callCount == 1u);
+        AGI_EXPECT(profile.zone(ProfileZoneId::SceneUpdate).callCount == 1u);
+        AGI_EXPECT(profile.zone(ProfileZoneId::PhysicsBroadphase).callCount >= 1u);
+        AGI_EXPECT(profile.zone(ProfileZoneId::PhysicsNarrowphase).callCount >= 2u);
+        AGI_EXPECT(profile.zone(ProfileZoneId::PhysicsNarrowphase).contributingThreads >= 2u);
+        AGI_EXPECT(profile.zone(ProfileZoneId::PhysicsSolver).callCount >= 2u);
+        AGI_EXPECT(profile.zone(ProfileZoneId::PhysicsSync).callCount == 1u);
+        AGI_EXPECT(profile.zone(ProfileZoneId::FenceWait).callCount >= 1u);
+        AGI_EXPECT(profile.zone(ProfileZoneId::RenderPrep).callCount >= 2u);
+        AGI_EXPECT(profile.zone(ProfileZoneId::ShadowPass).callCount == 1u);
+        AGI_EXPECT(profile.zone(ProfileZoneId::ForwardPass).callCount == 1u);
+        AGI_EXPECT(profile.zone(ProfileZoneId::CommandSubmission).callCount == 1u);
+
+        // Inclusive Frame time must exceed or equal self time
+        AGI_EXPECT(profile.zone(ProfileZoneId::Frame).totalUs >= profile.zone(ProfileZoneId::Frame).selfUs);
+        AGI_EXPECT(profile.zone(ProfileZoneId::Frame).totalUs > 0.0);
+        AGI_EXPECT(!CpuProfiler::recentHistory().empty());
+    } else {
+        AGI_EXPECT(profile.frameNumber == 0u);
+        AGI_EXPECT(profile.zone(ProfileZoneId::Frame).callCount == 0u);
+    }
+
+    device.waitIdle();
+}
+
 } // namespace
 
 int main() {
@@ -1013,6 +1109,7 @@ int main() {
     testUploadArenaCapacityOverflowAndGrowth();
     testGpuInFlightResourceLifetimeAndOutliveSafety();
     testMemoryAndGraphicsResourceMetrics();
+    testCpuProfilerZonesHierarchyAndThreads();
 
     if (g_failures == 0) {
         std::cout << "[PASS] All AGI Engine tests passed successfully!\n";

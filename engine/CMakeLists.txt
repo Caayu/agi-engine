@@ -27,6 +27,7 @@ add_library(agi_engine STATIC
     src/core/Application.cpp
     src/core/Log.cpp
     src/core/MemoryStats.cpp
+    src/core/Profiler.cpp
     src/core/Time.cpp
     src/physics/Narrowphase.cpp
     src/physics/PhysicsMaterial.cpp

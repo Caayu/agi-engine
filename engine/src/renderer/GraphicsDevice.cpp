@@ -494,12 +494,16 @@ void GraphicsDevice::beginFrame(const math::Vec4& clearColor) {
     const u32 idx           = m_impl->frameIndex;
     const u64 requiredFence = m_impl->frameFenceValues[idx];
 
-    if (m_impl->fence->GetCompletedValue() < requiredFence) {
-        m_impl->fence->SetEventOnCompletion(requiredFence, m_impl->fenceEvent);
-        WaitForSingleObject(m_impl->fenceEvent, INFINITE);
+    {
+        AGI_PROFILE_SCOPE(ProfileZoneId::FenceWait);
+        if (m_impl->fence->GetCompletedValue() < requiredFence) {
+            m_impl->fence->SetEventOnCompletion(requiredFence, m_impl->fenceEvent);
+            WaitForSingleObject(m_impl->fenceEvent, INFINITE);
+        }
+        m_impl->reclaimCompletedResources(false);
     }
 
-    m_impl->reclaimCompletedResources(false);
+    AGI_PROFILE_SCOPE(ProfileZoneId::RenderPrep);
 
     m_impl->uploadArenas[idx].reset();
     m_impl->commandAllocators[idx]->Reset();
@@ -523,6 +527,8 @@ void GraphicsDevice::beginFrame(const math::Vec4& clearColor) {
 }
 
 void GraphicsDevice::endFrame() {
+    AGI_PROFILE_SCOPE(ProfileZoneId::CommandSubmission);
+
     const u32 idx = m_impl->frameIndex;
     m_impl->lastRenderedFrameIndex = idx;
 

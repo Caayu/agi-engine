@@ -1,6 +1,7 @@
 #pragma once
 
 #include "agi/core/Log.hpp"
+#include "agi/core/Profiler.hpp"
 #include "agi/core/Types.hpp"
 #include "agi/renderer/GraphicsDevice.hpp"
 #include "agi/renderer/Shader.hpp"
@@ -656,6 +657,7 @@ struct GraphicsDevice::Impl {
     }
 
     void waitForGpuIdle() {
+        AGI_PROFILE_SCOPE(ProfileZoneId::FenceWait);
         if (!commandQueue || !fence || fenceEvent == nullptr) {
             return;
         }
