@@ -1,64 +1,75 @@
-# AGI Engine — Advanced Graphics & Interaction
+# AGI Engine — Advanced Graphics & Interaction (`v0.2.0`)
 
 **AGI** (**Advanced Graphics & Interaction**) é uma engine 3D modular escrita em **C++20 moderno** para Windows (**Win32 + Direct3D 12 + Motor de Física de Corpos Rígidos 3D**), sem dependências externas obrigatórias (compila diretamente com CMake + MSVC + Windows SDK).
 
+A versão **`0.2.0 — Performance Foundation`** estabelece a infraestrutura de medição, segurança de recursos gráficos em voo, telemetria de memória e suíte reproduzível de benchmarks para evolução orientada por dados.
+
+---
+
 ## Arquitetura & Sistemas Principais
 
+- **Fundação de Performance & Observabilidade (`v0.2.0`)**:
+  - **Profiler de CPU (`agi::CpuProfiler`)**: Escopos RAII de baixo overhead com identificadores estáveis para 11 zonas do motor (`Frame`, `SceneUpdate`, `PhysicsBroadphase`, `PhysicsNarrowphase`, `PhysicsSolver`, `PhysicsSync`, `RenderPrep`, `ShadowPass`, `ForwardPass`, `CommandSubmission`, `FenceWait`), armazenamento `thread_local` sem locks/alocações no hot path e remoção total em tempo de compilação (`AGI_ENABLE_PROFILING=0`) em builds `Distribution`.
+  - **Profiler Assíncrono de GPU (`D3D12_QUERY_HEAP_TYPE_TIMESTAMP`)**: Coleta assíncrona em anel `READBACK` por frame em voo (zero waits globais), confrontando lado a lado o tempo de gravação na CPU com o tempo real de execução das passagens gráficas na GPU.
+  - **Telemetria de Memória (`agi::MemoryTracker` & `GraphicsMemoryStats`)**: Rastreamento de alocações e bytes no heap por frame, utilização e crescimento das upload arenas, inventário lógico vs físico (`GetResourceAllocationInfo`) de buffers/texturas, orçamento/consumo de VRAM via DXGI 1.4 (`IDXGIAdapter3`) e ocupação de descriptor heaps (`RTV`, `DSV`, `SRV`).
+  - **Suíte Dedicada de Benchmarks (`agi_benchmarks`)**: 21 workloads determinísticos cobrindo matemática, lookup/sync de cena, broadphase, narrowphase, física completa, submissão de render e renderização *offscreen* D3D12 (`VSync=OFF`), reportando média, mediana, P95, P99, IQR, CV%, throughput, hardware e exportação **JSON/CSV**.
 - **Backend Explícito Direct3D 12 (`agi::renderer`)**:
-  - `IDXGISwapChain3` Flip-Model (`DXGI_SWAP_EFFECT_FLIP_DISCARD`), múltiplos `ID3D12CommandAllocator` *per-frame-in-flight* e sincronização CPU-GPU via `ID3D12Fence`.
-  - `ID3D12RootSignature` unificada com **Root CBVs**, Descriptor Tables `SHADER_VISIBLE` e *Static Samplers* (Anisotrópico 8x + Comparison PCF).
-  - *Persistently Mapped Upload Arenas* alinhadas em `256` bytes e recursos de malha/textura/sombras em VRAM (`D3D12_HEAP_TYPE_DEFAULT`) com transições explícitas via `D3D12_RESOURCE_BARRIER`.
-  - **2-Pass Forward Lighting**: Shadow Mapping `2048x2048` (`D32_FLOAT`) com filtro PCF 3x3 + Iluminação Linear (Ambiente Hemisférico + Sol Direcional + Luz Pontual Orbital) + Neblina + **ACES Filmic Tone Mapping**.
+  - `IDXGISwapChain3` Flip-Model (`DXGI_SWAP_EFFECT_FLIP_DISCARD` + suporte a `DXGI_PRESENT_ALLOW_TEARING` para VSync desligado real) e modo *headless/offscreen* determinístico.
+  - `FrameUploadArena` multi-página alinhada em `256 B` com crescimento seguro em páginas encadeadas e proteção explícita contra overflow, além de fila de descarte diferido governada por `ID3D12Fence` preservando recursos e descriptors referenciados por frames em voo.
+  - **2-Pass Forward Lighting**: Shadow Mapping `2048x2048` (`D32_FLOAT`) com filtro PCF 3x3 + Iluminação Linear + Neblina + **ACES Filmic Tone Mapping**.
 - **Motor de Física 3D, Colisões Exatas & Materiais Físicos (`agi::physics`)**:
-  - **Detecção Narrowphase 3D Completa**:
-    - **OBB vs OBB**: *Separating Axis Theorem* (15 eixos) + recorte poligonal **Sutherland-Hodgman** gerando *manifolds* de até **4 pontos de contato** para empilhamento estável + contatos exatos *Edge-Edge* em 3D.
-    - **Esfera vs OBB** (incluindo tratamento analítico de penetração profunda), **Esfera vs Esfera** e **Raycasting 3D** analítico (Kay-Kajiya OBB & Esfera).
-  - **Solver Sequential Impulse (6-DOF Linear + Angular)**:
-    - Tensores de inércia 3x3 em espaço de mundo ($\mathbf{I}_{\text{world}}^{-1} = \mathbf{R}\mathbf{I}_{\text{local}}^{-1}\mathbf{R}^T$) e integração por Quaternions.
-    - **Warm-Starting** com cache persistente de impulsos, **Cone de Atrito de Coulomb Estático e Dinâmico** em base tangente 2D, correção posicional **Split-Impulse NGS** (zero injeção de energia fantasma), **Sleeping** automático de pilhas em repouso e **CCD adaptativo** (*Continuous Collision Detection* por sub-passos para evitar *tunneling* em altas velocidades).
+  - **Narrowphase 3D**: OBB vs OBB (SAT de 15 eixos + recorte Sutherland-Hodgman com redução para 4 contatos + *Edge-Edge* 3D), Esfera vs OBB, Esfera vs Esfera e Raycasting analítico.
+  - **Solver Sequential Impulse (6-DOF)**: Tensores de inércia 3x3, *Warm-Starting*, Cone de Atrito Estático/Dinâmico de Coulomb, Split-Impulse NGS, *Sleeping* e CCD adaptativo.
 
-## Sistema de Materiais Físicos (`PhysicsMaterial`)
+---
 
-Cada corpo possui propriedades físicas reais e regras de combinação inspiradas no NVIDIA PhysX (`CombineMode`: `Average < Minimum < Multiply < Maximum`):
+## Documentação de Engenharia (`docs/`)
 
-| Tecla | Material | Densidade ($\text{kg/m}^3$) | Restituição ($e$) | Atrito Estático ($\mu_s$) | Atrito Dinâmico ($\mu_d$) | Comportamento |
-| :---: | :--- | :---: | :---: | :---: | :---: | :--- |
-| **`1`** | **Borracha** | `1100` | `0.85` (`Max`) | `1.05` | `0.85` | Quica alto diversas vezes e trava firme em rampas inclinadas |
-| **`2`** | **Metal** | `7850` | `0.24` (`Avg`) | `0.26` | `0.18` | Muito pesado (~8x madeira), impacto seco, atropela pilhas leves |
-| **`3`** | **Madeira** | `650` | `0.52` (`Avg`) | `0.52` | `0.38` | Leve, ótimo para caixas empilhadas e arremessos |
-| **`4`** | **Gelo** | `917` | `0.08` (`Min`) | `0.03` (`Min`) | `0.015` | Ultra-escorregadio; desliza em rampas e faz outros materiais derraparem |
-| **`5`** | **Concreto** | `2400` | `0.20` (`Avg`) | `0.68` | `0.52` | Pesado, aderência rugosa e baixa elasticidade |
+- [docs/ENGINE_PRINCIPLES.md](file:///C:/Users/kaio-/workspace/ag-engine/docs/ENGINE_PRINCIPLES.md) — Princípios de engenharia, simpatia mecânica, disciplina de memória e critérios de decisão.
+- [docs/ARCHITECTURE.md](file:///C:/Users/kaio-/workspace/ag-engine/docs/ARCHITECTURE.md) — Auditoria completa de complexidade algorítmica, alocações, localidade de cache, sincronização D3D12 e lifetime.
+- [docs/BENCHMARK_METHODOLOGY.md](file:///C:/Users/kaio-/workspace/ag-engine/docs/BENCHMARK_METHODOLOGY.md) — Metodologia estatística, controle de variáveis, perfis de compilação (`Debug`, `Release`, `Profiling`, `Distribution`), LTO e PGO.
+- [docs/PERFORMANCE_BASELINE.md](file:///C:/Users/kaio-/workspace/ag-engine/docs/PERFORMANCE_BASELINE.md) — Baseline empírica medida em hardware real (`Ryzen 7 5800X` + `Radeon RX 7700 XT`).
+- [docs/PERFORMANCE_ROADMAP.md](file:///C:/Users/kaio-/workspace/ag-engine/docs/PERFORMANCE_ROADMAP.md) — Roadmap priorizado pelos gargalos comprovados para `v0.3.0+`.
 
-## Como Compilar e Executar
+---
+
+## Como Compilar, Testar e Executar Benchmarks
 
 ```powershell
-# 1. Configurar o projeto
-cmake -B build -G "Visual Studio 17 2022" -A x64
+# 1. Configurar o projeto (gera Debug, Release, Profiling e Distribution)
+cmake --preset msvc-x64
 
-# 2. Compilar em modo Release
-cmake --build build --config Release
+# 2. Compilar em modo Profiling (O2 + PDB + instrumentação completa) ou Distribution (zero overhead)
+cmake --build build --config Profiling
+cmake --build build --config Distribution
 
-# 3. Rodar a suíte de testes (Matemática, Física de Materiais, Pilhas, CCD e Render D3D12)
-ctest --test-dir build -C Release --output-on-failure
+# 3. Executar a suíte de testes automatizados (unidade, física, D3D12, arenas, lifetimes e strip de distribuição)
+ctest --test-dir build -C Profiling --output-on-failure
 
-# 4. Executar o laboratório 3D interativo
-.\build\sandbox\Release\agi_sandbox.exe
+# 4. Executar a suíte dedicada de benchmarks com exportação JSON e CSV
+.\build\benchmarks\Profiling\agi_benchmarks.exe `
+    --json build/benchmark_results/profiling_v0_2_0.json `
+    --csv  build/benchmark_results/profiling_v0_2_0.csv
+
+# 5. Executar o laboratório 3D interativo
+.\build\sandbox\Profiling\agi_sandbox.exe
 ```
+
+---
 
 ## Controles no Sandbox (`agi_sandbox`)
 
 | Entrada | Ação |
 | :--- | :--- |
 | **`1` / `2` / `3` / `4` / `5`** | Troca em tempo real o **Material** do cubo do jogador e dos disparos (**Borracha, Metal, Madeira, Gelo, Concreto**) |
-| **`W` / `A` / `S` / `D`** | Move o cubo aplicando forças físicas reais (tração varia conforme o material e o piso!) |
-| **`Left Shift`** | Corre / aumenta a velocidade de disparo (ativa substeps CCD) |
-| **`Espaço`** | Aplica impulso vertical de pulo (funciona no chão, na rampa de 20° e sobre caixas) |
+| **`W` / `A` / `S` / `D`** | Move o cubo aplicando forças físicas reais (`Left Shift` para correr) |
+| **`Espaço`** | Aplica impulso vertical de pulo |
 | **`Q` / `E`** | Aplica torque de rotação no cubo |
-| **`Clique Esquerdo`** ou **`V`** | Dispara uma **Esfera** física do material selecionado na direção da câmera |
-| **`C`** | Dispara um **Cubo (OBB)** físico do material selecionado na direção da câmera |
-| **`T`** | Solta uma fileira comparativa (**Borracha, Madeira, Metal, Gelo**) sobre a rampa inclinada |
-| **`Botão Direito + Mouse`** (ou **`I/J/K/L`**) | Orbita a câmera ao redor do cubo (`Scroll` para Zoom) |
-| **`Setas`** | Gira o Sol em tempo real |
-| **`F` / `G`** | Pausa luz pontual (`F`) / Alterna sombras PCF (`G`) |
+| **`Clique Esquerdo`** / **`V`** / **`C`** | Dispara uma **Esfera** (`Clique`/`V`) ou **Cubo OBB** (`C`) na direção da câmera |
+| **`T`** | Solta fileira comparativa (**Borracha, Madeira, Metal, Gelo**) sobre a rampa inclinada |
+| **`Botão Direito + Mouse`** (`I/J/K/L`) | Orbita a câmera ao redor do cubo (`Scroll` para Zoom) |
+| **`Setas`** / **`F`** / **`G`** | Gira o Sol / Pausa luz pontual (`F`) / Alterna sombras PCF (`G`) |
+| **`F2`** | Registra no console snapshot instantâneo dos profilers de CPU, GPU e Memória |
+| **`F3`** | Alterna **VSync** em tempo real (`ON` / `OFF` com suporte a tearing DXGI 1.5) |
 | **`Home` / `Backspace`** | Reconstrói toda a arena e a pirâmide de caixas |
 | **`Esc`** | Fecha a aplicação |
