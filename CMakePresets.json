@@ -1,0 +1,103 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 20,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "msvc-x64",
+      "displayName": "Visual Studio 2022 x64 (Multi-Config: Debug / Release / Profiling / Distribution)",
+      "generator": "Visual Studio 17 2022",
+      "architecture": {
+        "value": "x64",
+        "strategy": "set"
+      },
+      "binaryDir": "${sourceDir}/build",
+      "cacheVariables": {
+        "AGI_ENABLE_PROFILING": "ON",
+        "AGI_DISTRIBUTION_BUILD": "OFF",
+        "AGI_ENABLE_LTO": "OFF",
+        "AGI_PGO_MODE": "OFF"
+      }
+    },
+    {
+      "name": "msvc-x64-lto",
+      "displayName": "Visual Studio 2022 x64 with LTO (LTCG)",
+      "inherits": "msvc-x64",
+      "binaryDir": "${sourceDir}/build-lto",
+      "cacheVariables": {
+        "AGI_ENABLE_LTO": "ON"
+      }
+    },
+    {
+      "name": "msvc-x64-pgo-instrument",
+      "displayName": "Visual Studio 2022 x64 PGO Instrumentation",
+      "inherits": "msvc-x64",
+      "binaryDir": "${sourceDir}/build-pgo",
+      "cacheVariables": {
+        "AGI_PGO_MODE": "INSTRUMENT",
+        "AGI_PGO_DIR": "${sourceDir}/build-pgo/pgo"
+      }
+    },
+    {
+      "name": "msvc-x64-pgo-optimize",
+      "displayName": "Visual Studio 2022 x64 PGO Optimized",
+      "inherits": "msvc-x64",
+      "binaryDir": "${sourceDir}/build-pgo",
+      "cacheVariables": {
+        "AGI_PGO_MODE": "OPTIMIZE",
+        "AGI_PGO_DIR": "${sourceDir}/build-pgo/pgo"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "debug",
+      "configurePreset": "msvc-x64",
+      "configuration": "Debug"
+    },
+    {
+      "name": "release",
+      "configurePreset": "msvc-x64",
+      "configuration": "Release"
+    },
+    {
+      "name": "profiling",
+      "configurePreset": "msvc-x64",
+      "configuration": "Profiling"
+    },
+    {
+      "name": "distribution",
+      "configurePreset": "msvc-x64",
+      "configuration": "Distribution"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "debug",
+      "configurePreset": "msvc-x64",
+      "configuration": "Debug",
+      "output": { "outputOnFailure": true }
+    },
+    {
+      "name": "release",
+      "configurePreset": "msvc-x64",
+      "configuration": "Release",
+      "output": { "outputOnFailure": true }
+    },
+    {
+      "name": "profiling",
+      "configurePreset": "msvc-x64",
+      "configuration": "Profiling",
+      "output": { "outputOnFailure": true }
+    },
+    {
+      "name": "distribution",
+      "configurePreset": "msvc-x64",
+      "configuration": "Distribution",
+      "output": { "outputOnFailure": true }
+    }
+  ]
+}

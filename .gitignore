@@ -23,7 +23,11 @@ compile_commands.json
 *.o
 *.exp
 
-# Test artifacts
+# Test & PGO artifacts
 Testing/
 *.bmp
 *.ppm
+*.pgd
+*.pgc
+*.profraw
+*.profdata

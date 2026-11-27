@@ -27,6 +27,14 @@ target_include_directories(agi_engine
         ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 
+if(AGI_DISTRIBUTION_BUILD OR NOT AGI_ENABLE_PROFILING)
+    target_compile_definitions(agi_engine PUBLIC AGI_PROFILING_DEFAULT=0)
+else()
+    target_compile_definitions(agi_engine PUBLIC
+        AGI_PROFILING_DEFAULT=$<IF:$<CONFIG:Distribution>,0,1>
+    )
+endif()
+
 target_link_libraries(agi_engine
     PUBLIC
         agi_project_warnings
@@ -37,3 +45,5 @@ target_link_libraries(agi_engine
         user32
         gdi32
 )
+
+agi_apply_optimization_policy(agi_engine)

@@ -10,6 +10,8 @@ target_link_libraries(agi_sandbox
         agi_project_warnings
 )
 
+agi_apply_optimization_policy(agi_sandbox)
+
 # Copy external HLSL shaders next to the executable after build
 add_custom_command(TARGET agi_sandbox POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
