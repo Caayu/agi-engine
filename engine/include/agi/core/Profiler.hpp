@@ -64,6 +64,34 @@ struct CpuFrameProfile {
     }
 };
 
+// ============================================================================
+// CpuProfiler — Synchronization & Metric Publication Contract
+// ============================================================================
+// 1. Lock-Free Scope Path (enterZone / exitZone / AGI_PROFILE_SCOPE):
+//    - Zero locks and zero heap allocations per scope after one-time thread_local
+//      registration on a thread's first profiled scope.
+//    - Scope nesting state (active zone stack index & per-zone recursion depth) is
+//      strictly private to the owning thread and never accessed cross-thread.
+//    - Completed scope metrics (totalTicks, childTicks, minTicks, maxTicks, callCount)
+//      are published into cache-line-aligned lock-free std::atomic accumulators.
+//
+// 2. Frame Lifecycle & Readers (beginFrame / endFrame / lastFrameProfile / recentHistory):
+//    - Registry mutations, thread registration/exit carryover, and history reads are
+//      serialized by an internal mutex; they are memory-safe (data-race-free) even when
+//      background threads execute AGI_PROFILE_SCOPE concurrently with beginFrame/endFrame.
+//    - A single coordinator thread (main loop) should sequence beginFrame() -> endFrame().
+//
+// 3. Attribution Semantics & Known Boundary Limitations:
+//    - Frame-synchronized workers (tasks started after beginFrame() and joined before
+//      endFrame()) yield exact, deterministic per-frame zone counts and timings.
+//    - Free-running background threads crossing frame boundaries remain race-free, with:
+//      (a) beginFrame() resetting unharvested inter-frame accumulators;
+//      (b) scopes spanning endFrame() attributing elapsed time to the frame where
+//          exitZone() completes (clamping selfUs >= 0 if child scopes exited earlier);
+//      (c) an exitZone() racing at the exact instant of endFrame() potentially splitting
+//          individual atomic counter updates across frame N and frame N+1 without losing
+//          cumulative calls or ticks across consecutive endFrame() harvests;
+//      (d) totalUs/selfUs representing aggregate CPU work summed across threads.
 class CpuProfiler {
 public:
     static constexpr usize kMaxHistoryFrames = 128;

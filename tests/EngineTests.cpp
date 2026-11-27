@@ -1,4 +1,6 @@
 #include "agi/Engine.hpp"
+#include <atomic>
+#include <barrier>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -1092,6 +1094,228 @@ void testCpuProfilerZonesHierarchyAndThreads() {
     device.waitIdle();
 }
 
+void runRecursiveSolverScope(int remainingDepth) noexcept {
+    if (remainingDepth <= 0) {
+        return;
+    }
+    AGI_PROFILE_SCOPE(agi::ProfileZoneId::PhysicsSolver);
+    volatile agi::u32 spin = static_cast<agi::u32>(remainingDepth);
+    spin = spin * 1664525u + 1013904223u;
+    (void)spin;
+    runRecursiveSolverScope(remainingDepth - 1);
+}
+
+void testCpuProfilerConcurrentPublicationAndBoundaries() {
+    using namespace agi;
+
+    CpuProfiler::resetHistory();
+
+    // 1. Frame-Synchronized Multi-Thread Contract:
+    //    Workers start after beginFrame() and quiesce before endFrame() via barrier -> 100% exact per-frame counts.
+    {
+        constexpr usize kWorkerCount   = 4;
+        constexpr u32   kFrames        = 16;
+        constexpr u32   kOuterPerFrame = 40;
+
+        std::barrier syncPoint(static_cast<std::ptrdiff_t>(kWorkerCount + 1));
+        std::vector<std::thread> workers;
+        workers.reserve(kWorkerCount);
+
+        for (usize w = 0; w < kWorkerCount; ++w) {
+            workers.emplace_back([&] {
+                for (u32 f = 0; f < kFrames; ++f) {
+                    syncPoint.arrive_and_wait(); // Wait for beginFrame()
+                    for (u32 i = 0; i < kOuterPerFrame; ++i) {
+                        AGI_PROFILE_SCOPE(ProfileZoneId::PhysicsBroadphase);
+                        {
+                            AGI_PROFILE_SCOPE(ProfileZoneId::PhysicsNarrowphase);
+                        }
+                        {
+                            AGI_PROFILE_SCOPE(ProfileZoneId::PhysicsNarrowphase);
+                        }
+                    }
+                    for (u32 r = 0; r < 10u; ++r) {
+                        runRecursiveSolverScope(2); // 2 nested exits per call -> 20 calls/thread
+                    }
+                    syncPoint.arrive_and_wait(); // Signal completion before endFrame()
+                }
+            });
+        }
+
+        for (u32 f = 0; f < kFrames; ++f) {
+            CpuProfiler::beginFrame();
+            syncPoint.arrive_and_wait(); // Release workers into frame window
+            syncPoint.arrive_and_wait(); // Wait for workers to finish before harvesting
+            CpuProfiler::endFrame();
+
+            const CpuFrameProfile prof = CpuProfiler::lastFrameProfile();
+            if constexpr (CpuProfiler::isEnabled()) {
+                const CpuZoneStats& broad  = prof.zone(ProfileZoneId::PhysicsBroadphase);
+                const CpuZoneStats& narrow = prof.zone(ProfileZoneId::PhysicsNarrowphase);
+                const CpuZoneStats& solver = prof.zone(ProfileZoneId::PhysicsSolver);
+
+                AGI_EXPECT(broad.callCount == kWorkerCount * kOuterPerFrame);
+                AGI_EXPECT(broad.contributingThreads == kWorkerCount);
+                AGI_EXPECT(broad.totalUs >= broad.selfUs);
+                AGI_EXPECT(broad.minUs <= broad.maxUs);
+
+                AGI_EXPECT(narrow.callCount == kWorkerCount * kOuterPerFrame * 2u);
+                AGI_EXPECT(narrow.contributingThreads == kWorkerCount);
+
+                AGI_EXPECT(solver.callCount == kWorkerCount * 20u);
+                AGI_EXPECT(solver.contributingThreads == kWorkerCount);
+                AGI_EXPECT(solver.minUs <= solver.maxUs);
+            } else {
+                AGI_EXPECT(prof.zone(ProfileZoneId::PhysicsBroadphase).callCount == 0u);
+            }
+        }
+
+        for (std::thread& t : workers) {
+            t.join();
+        }
+    }
+
+    // 2. Lock-Free Continuous endFrame() Harvest Conservation:
+    //    Workers hammer scopes across concurrent endFrame() calls with NO barriers;
+    //    zero calls may be lost or double-counted, and sentinel minTicks must never leak.
+    {
+        constexpr usize kWorkers         = 6;
+        constexpr u32   kItersPerWorker  = 3000;
+        constexpr u64   kExpectedOuter   = kWorkers * kItersPerWorker;
+        constexpr u64   kExpectedChild   = kWorkers * kItersPerWorker;
+        constexpr u64   kExpectedRecurse = kWorkers * kItersPerWorker * 3ULL;
+
+        CpuProfiler::resetHistory();
+        CpuProfiler::beginFrame();
+
+        std::atomic<u32> finishedWorkers{0};
+        u64 harvestedOuter   = 0;
+        u64 harvestedChild   = 0;
+        u64 harvestedRecurse = 0;
+
+        auto accumulateHarvest = [&](const CpuFrameProfile& prof) {
+            const CpuZoneStats& outer = prof.zone(ProfileZoneId::SceneUpdate);
+            const CpuZoneStats& child = prof.zone(ProfileZoneId::RenderPrep);
+            const CpuZoneStats& rec   = prof.zone(ProfileZoneId::PhysicsSolver);
+
+            harvestedOuter   += outer.callCount;
+            harvestedChild   += child.callCount;
+            harvestedRecurse += rec.callCount;
+
+            for (usize z = 0; z < kProfileZoneCount; ++z) {
+                const CpuZoneStats& st = prof.zones[z];
+                AGI_EXPECT(!std::isnan(st.totalUs) && !std::isnan(st.selfUs));
+                AGI_EXPECT(st.selfUs >= 0.0);
+                AGI_EXPECT(st.totalUs >= st.selfUs);
+                AGI_EXPECT(st.minUs < 1.0e12); // Guards against kUnsetMinTicks sentinel leak
+            }
+        };
+
+        std::vector<std::thread> workers;
+        workers.reserve(kWorkers);
+        for (usize w = 0; w < kWorkers; ++w) {
+            workers.emplace_back([&] {
+                for (u32 i = 0; i < kItersPerWorker; ++i) {
+                    {
+                        AGI_PROFILE_SCOPE(ProfileZoneId::SceneUpdate);
+                        AGI_PROFILE_SCOPE(ProfileZoneId::RenderPrep);
+                    }
+                    runRecursiveSolverScope(3);
+                }
+                finishedWorkers.fetch_add(1u, std::memory_order_release);
+            });
+        }
+
+        while (finishedWorkers.load(std::memory_order_acquire) < kWorkers) {
+            CpuProfiler::endFrame();
+            accumulateHarvest(CpuProfiler::lastFrameProfile());
+            std::this_thread::yield();
+        }
+
+        for (std::thread& t : workers) {
+            t.join();
+        }
+
+        // Final harvest after all workers have joined
+        CpuProfiler::endFrame();
+        accumulateHarvest(CpuProfiler::lastFrameProfile());
+
+        if constexpr (CpuProfiler::isEnabled()) {
+            AGI_EXPECT(harvestedOuter == kExpectedOuter);
+            AGI_EXPECT(harvestedChild == kExpectedChild);
+            AGI_EXPECT(harvestedRecurse == kExpectedRecurse);
+        } else {
+            AGI_EXPECT(harvestedOuter == 0u);
+        }
+    }
+
+    // 3. Adversarial beginFrame() + endFrame() + Ephemeral Thread Churn + Concurrent Readers:
+    //    Verifies race-free operation and uncorrupted thread-private recursion state afterwards.
+    {
+        std::atomic<bool> keepRunning{true};
+
+        std::vector<std::thread> bgWorkers;
+        for (int w = 0; w < 4; ++w) {
+            bgWorkers.emplace_back([&] {
+                while (keepRunning.load(std::memory_order_relaxed)) {
+                    AGI_PROFILE_SCOPE(ProfileZoneId::Frame);
+                    {
+                        AGI_PROFILE_SCOPE(ProfileZoneId::ShadowPass);
+                        runRecursiveSolverScope(2);
+                    }
+                }
+            });
+        }
+
+        std::thread reader([&] {
+            while (keepRunning.load(std::memory_order_relaxed)) {
+                const CpuFrameProfile last = CpuProfiler::lastFrameProfile();
+                AGI_EXPECT(last.zone(ProfileZoneId::Frame).selfUs >= 0.0);
+                const auto hist = CpuProfiler::recentHistory();
+                AGI_EXPECT(hist.size() <= CpuProfiler::kMaxHistoryFrames);
+                std::this_thread::yield();
+            }
+        });
+
+        std::thread churner([&] {
+            for (int c = 0; c < 32 && keepRunning.load(std::memory_order_relaxed); ++c) {
+                std::thread ephemeral([] {
+                    AGI_PROFILE_SCOPE(ProfileZoneId::ForwardPass);
+                    runRecursiveSolverScope(2);
+                });
+                ephemeral.join();
+            }
+        });
+
+        for (int f = 0; f < 64; ++f) {
+            CpuProfiler::beginFrame();
+            {
+                AGI_PROFILE_SCOPE(ProfileZoneId::CommandSubmission);
+            }
+            std::this_thread::yield();
+            CpuProfiler::endFrame();
+        }
+
+        keepRunning.store(false, std::memory_order_relaxed);
+        churner.join();
+        reader.join();
+        for (std::thread& t : bgWorkers) {
+            t.join();
+        }
+
+        // Verify main thread's private recursion depth & active zone were never corrupted
+        CpuProfiler::beginFrame();
+        runRecursiveSolverScope(3);
+        CpuProfiler::endFrame();
+
+        if constexpr (CpuProfiler::isEnabled()) {
+            const CpuFrameProfile cleanProf = CpuProfiler::lastFrameProfile();
+            AGI_EXPECT(cleanProf.zone(ProfileZoneId::PhysicsSolver).callCount == 3u);
+            AGI_EXPECT(cleanProf.zone(ProfileZoneId::PhysicsSolver).contributingThreads == 1u);
+        }
+    }
+}
+
 void testGpuTimestampProfilerAsyncReadback() {
     using namespace agi;
 
@@ -1190,6 +1414,7 @@ int main() {
     testGpuInFlightResourceLifetimeAndOutliveSafety();
     testMemoryAndGraphicsResourceMetrics();
     testCpuProfilerZonesHierarchyAndThreads();
+    testCpuProfilerConcurrentPublicationAndBoundaries();
     testGpuTimestampProfilerAsyncReadback();
 
     if (g_failures == 0) {
