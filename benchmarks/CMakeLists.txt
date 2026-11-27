@@ -1,0 +1,23 @@
+add_executable(agi_benchmarks
+    src/main.cpp
+)
+
+target_link_libraries(agi_benchmarks
+    PRIVATE
+        agi_engine
+        agi_project_warnings
+)
+
+agi_apply_optimization_policy(agi_benchmarks)
+
+add_custom_command(TARGET agi_benchmarks POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_SOURCE_DIR}/shaders"
+        "$<TARGET_FILE_DIR:agi_benchmarks>/shaders"
+    COMMENT "Copying HLSL shaders to agi_benchmarks output directory"
+)
+
+add_test(
+    NAME agi_benchmarks_smoke
+    COMMAND agi_benchmarks --warmup 2 --samples 5 --filter math.mat4_multiply_1k
+)

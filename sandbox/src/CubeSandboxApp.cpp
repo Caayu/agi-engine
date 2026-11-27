@@ -483,6 +483,36 @@ void CubeSandboxApp::onUpdate(f32 dt) {
         auto& sun = m_scene.directionalLight();
         sun.castsShadows = !sun.castsShadows;
     }
+    if (input().wasKeyPressed(Key::F3)) {
+        device().setVSync(!device().isVSyncEnabled());
+        AGI_LOG_INFO("VSync {}", device().isVSyncEnabled() ? "ATIVADO" : "DESATIVADO");
+    }
+    if (input().wasKeyPressed(Key::F2)) {
+        const CpuFrameProfile cpuProf   = CpuProfiler::lastFrameProfile();
+        const GpuFrameProfile gpuProf   = device().lastCompletedGpuProfile();
+        const CpuFrameMemoryStats cMem  = MemoryTracker::lastFrameStats();
+        const GraphicsMemoryStats gMem  = device().queryMemoryStats();
+        AGI_LOG_INFO(
+            "[Perf] CPU Frame={:.2f} us (PhysBroad={:.2f}, PhysNarrow={:.2f}, Solver={:.2f}, Sync={:.2f}, Shadow={:.2f}, Fwd={:.2f}) | "
+            "GPU Frame={:.2f} us (Shadow={:.2f}, Fwd={:.2f}) | Allocs/f={} ({} B) | Upload={}/{} B | SRV={}/{}",
+            cpuProf.zone(ProfileZoneId::Frame).totalUs,
+            cpuProf.zone(ProfileZoneId::PhysicsBroadphase).totalUs,
+            cpuProf.zone(ProfileZoneId::PhysicsNarrowphase).totalUs,
+            cpuProf.zone(ProfileZoneId::PhysicsSolver).totalUs,
+            cpuProf.zone(ProfileZoneId::PhysicsSync).totalUs,
+            cpuProf.zone(ProfileZoneId::ShadowPass).totalUs,
+            cpuProf.zone(ProfileZoneId::ForwardPass).totalUs,
+            gpuProf.valid ? gpuProf.pass(GpuPassId::TotalFrame).gpuDurationUs : 0.0,
+            gpuProf.valid ? gpuProf.pass(GpuPassId::ShadowPass).gpuDurationUs : 0.0,
+            gpuProf.valid ? gpuProf.pass(GpuPassId::ForwardPass).gpuDurationUs : 0.0,
+            cMem.frameAllocations,
+            cMem.frameBytesAllocated,
+            gMem.activeUploadArena.usedBytes,
+            gMem.activeUploadArena.capacityBytes,
+            gMem.srvUsed,
+            gMem.srvCapacity
+        );
+    }
 
     updatePlayerControls(dt);
 
