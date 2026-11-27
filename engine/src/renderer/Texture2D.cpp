@@ -87,12 +87,15 @@ bool Texture2D::createRGBA8(GraphicsDevice& device, u32 width, u32 height, const
     }
 
     GraphicsDevice::Impl* devImpl = device.impl();
-    ID3D12Device* d3dDevice       = devImpl->device.Get();
-
-    if (m_impl->ownerDevice != nullptr && m_impl->srvHandle.isValid()) {
-        m_impl->ownerDevice->freeSrv(m_impl->srvHandle);
+    if (devImpl == nullptr || !devImpl->device) {
+        return false;
     }
-    m_impl->ownerDevice = devImpl;
+    ID3D12Device* d3dDevice = devImpl->device.Get();
+
+    m_impl->releaseToDevice();
+    m_impl->ownerDevice = device.sharedImpl();
+    m_width             = 0;
+    m_height            = 0;
 
     const std::vector<MipLevelData> mips = buildMipChainRGBA8(width, height, rgbaPixels);
     const auto mipCount                  = static_cast<UINT16>(mips.size());

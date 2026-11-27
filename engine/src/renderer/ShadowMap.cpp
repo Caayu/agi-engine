@@ -9,15 +9,15 @@ ShadowMap::ShadowMap()
 ShadowMap::~ShadowMap() = default;
 
 bool ShadowMap::create(GraphicsDevice& device, u32 resolution) {
-    m_resolution                  = resolution;
     GraphicsDevice::Impl* devImpl = device.impl();
-    ID3D12Device* d3dDevice       = devImpl->device.Get();
-
-    if (m_impl->ownerDevice != nullptr) {
-        m_impl->ownerDevice->freeDsv(m_impl->dsvHandle);
-        m_impl->ownerDevice->freeSrv(m_impl->srvHandle);
+    if (resolution == 0 || devImpl == nullptr || !devImpl->device) {
+        return false;
     }
-    m_impl->ownerDevice = devImpl;
+    ID3D12Device* d3dDevice = devImpl->device.Get();
+
+    m_impl->releaseToDevice();
+    m_impl->ownerDevice = device.sharedImpl();
+    m_resolution        = resolution;
 
     D3D12_RESOURCE_DESC texDesc{};
     texDesc.Dimension        = D3D12_RESOURCE_DIMENSION_TEXTURE2D;

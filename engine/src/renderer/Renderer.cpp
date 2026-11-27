@@ -194,13 +194,30 @@ D3D12_GRAPHICS_PIPELINE_STATE_DESC makeBasePsoDesc(
 } // namespace
 
 struct Renderer::Impl {
-    Shader                        litShader;
-    Shader                        shadowShader;
-    ShadowMap                     shadowMap;
-    std::shared_ptr<Texture2D>    whiteTexture;
-    ComPtr<ID3D12RootSignature>   rootSignature;
-    ComPtr<ID3D12PipelineState>   shadowPso;
-    ComPtr<ID3D12PipelineState>   litPso;
+    std::weak_ptr<GraphicsDevice::Impl> ownerDevice;
+    Shader                              litShader;
+    Shader                              shadowShader;
+    ShadowMap                           shadowMap;
+    std::shared_ptr<Texture2D>          whiteTexture;
+    ComPtr<ID3D12RootSignature>         rootSignature;
+    ComPtr<ID3D12PipelineState>         shadowPso;
+    ComPtr<ID3D12PipelineState>         litPso;
+
+    ~Impl() {
+        if (auto dev = ownerDevice.lock()) {
+            auto retireCom = [&](auto& comPtr) {
+                if (comPtr) {
+                    ComPtr<IUnknown> unk;
+                    comPtr.As(&unk);
+                    comPtr.Reset();
+                    dev->deferObject(std::move(unk));
+                }
+            };
+            retireCom(shadowPso);
+            retireCom(litPso);
+            retireCom(rootSignature);
+        }
+    }
 };
 
 Renderer::Renderer()
@@ -211,6 +228,11 @@ Renderer::~Renderer() {
 }
 
 bool Renderer::initialize(GraphicsDevice& device, const std::filesystem::path& shaderDirectory) {
+    if (!device.impl() || !device.impl()->device) {
+        return false;
+    }
+    m_impl = std::make_unique<Impl>();
+    m_impl->ownerDevice     = device.sharedImpl();
     ID3D12Device* d3dDevice = device.impl()->device.Get();
 
     // 1. Compile ShadowDepth & LitForward HLSL shaders (SM 5.1)
@@ -347,12 +369,24 @@ void Renderer::renderScene(GraphicsDevice& device, const Scene& scene, const mat
     frameData.fogColor            = env.fogColor;
     frameData.shadowTexelSize     = 1.0f / static_cast<f32>(m_impl->shadowMap.resolution());
 
-    const D3D12_GPU_VIRTUAL_ADDRESS frameCbGpuAddr = arena.allocateConstant(frameData);
+    const FrameUploadAllocation frameCbAlloc = arena.allocateConstant(frameData);
+    if (!frameCbAlloc.isValid()) {
+        for (const Entity& entity : scene.entities()) {
+            if (!entity.visible || !entity.mesh) {
+                continue;
+            }
+            ++m_stats.droppedDraws;
+            if (dirLight.castsShadows && entity.castsShadow) {
+                ++m_stats.droppedDraws;
+            }
+        }
+        return;
+    }
 
     ID3D12DescriptorHeap* heaps[] = {devImpl->srvHeap.Get()};
     cmdList->SetDescriptorHeaps(1, heaps);
     cmdList->SetGraphicsRootSignature(m_impl->rootSignature.Get());
-    cmdList->SetGraphicsRootConstantBufferView(0, frameCbGpuAddr);
+    cmdList->SetGraphicsRootConstantBufferView(0, frameCbAlloc.gpuAddress);
 
     // -------------------------------------------------------------------------
     // Pass 1: Directional Shadow Map Pass (Depth-Only PSO)
@@ -374,8 +408,12 @@ void Renderer::renderScene(GraphicsDevice& device, const Scene& scene, const mat
             objData.specularStrength = entity.material.specularStrength;
             objData.shininess        = entity.material.shininess;
 
-            const D3D12_GPU_VIRTUAL_ADDRESS objCbGpuAddr = arena.allocateConstant(objData);
-            cmdList->SetGraphicsRootConstantBufferView(1, objCbGpuAddr);
+            const FrameUploadAllocation objCbAlloc = arena.allocateConstant(objData);
+            if (!objCbAlloc.isValid()) {
+                ++m_stats.droppedDraws;
+                continue;
+            }
+            cmdList->SetGraphicsRootConstantBufferView(1, objCbAlloc.gpuAddress);
 
             entity.mesh->draw(device);
             ++m_stats.shadowDrawCalls;
@@ -403,10 +441,15 @@ void Renderer::renderScene(GraphicsDevice& device, const Scene& scene, const mat
         objData.specularStrength = entity.material.specularStrength;
         objData.shininess        = entity.material.shininess;
 
-        const D3D12_GPU_VIRTUAL_ADDRESS objCbGpuAddr = arena.allocateConstant(objData);
-        cmdList->SetGraphicsRootConstantBufferView(1, objCbGpuAddr);
+        const FrameUploadAllocation objCbAlloc = arena.allocateConstant(objData);
+        if (!objCbAlloc.isValid()) {
+            ++m_stats.droppedDraws;
+            continue;
+        }
+        cmdList->SetGraphicsRootConstantBufferView(1, objCbAlloc.gpuAddress);
 
-        const Texture2D* tex = entity.material.albedoTexture
+        const Texture2D* tex = (entity.material.albedoTexture &&
+                                entity.material.albedoTexture->impl()->srvHandle.isValid())
             ? entity.material.albedoTexture.get()
             : m_impl->whiteTexture.get();
         cmdList->SetGraphicsRootDescriptorTable(2, tex->impl()->srvHandle.gpu);

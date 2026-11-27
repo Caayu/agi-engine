@@ -15,6 +15,30 @@ struct GraphicsDeviceDesc {
     u32   height{720};
     bool  vsync{true};
     bool  preferWarp{false};
+    usize frameUploadArenaBytes{512u * 1024u};          // Initial upload page capacity per frame-in-flight
+    usize maxFrameUploadArenaBytes{64u * 1024u * 1024u}; // Maximum upload arena capacity per frame-in-flight
+    bool  allowUploadArenaGrowth{true};                  // Allocate chained upload pages when initial page fills
+};
+
+struct FrameUploadAllocation {
+    void* cpuPtr{nullptr};
+    u64   gpuAddress{0};
+    usize sizeBytes{0};
+    usize alignedBytes{0};
+
+    [[nodiscard]] constexpr bool isValid() const noexcept {
+        return cpuPtr != nullptr && gpuAddress != 0;
+    }
+};
+
+struct UploadArenaStats {
+    usize capacityBytes{0};
+    usize usedBytes{0};
+    usize peakUsedBytes{0};
+    u32   pageCount{0};
+    u32   allocationCount{0};
+    u32   overflowCount{0};
+    u64   totalOverflowCount{0};
 };
 
 class GraphicsDevice final : public NonCopyable {
@@ -31,6 +55,17 @@ public:
     void endFrame();
     void waitIdle();
 
+    void setVSync(bool enabled) noexcept { m_vsync = enabled; }
+    [[nodiscard]] bool isVSyncEnabled() const noexcept { return m_vsync; }
+    [[nodiscard]] bool isTearingSupported() const noexcept;
+
+    // Allocates aligned upload memory valid for the current frame-in-flight.
+    // Returns an invalid allocation (gpuAddress == 0) on overflow or invalid arguments.
+    [[nodiscard]] FrameUploadAllocation allocateFrameUpload(usize sizeBytes, usize alignment = 256);
+
+    [[nodiscard]] UploadArenaStats currentUploadArenaStats() const noexcept;
+    [[nodiscard]] u32 pendingDeferredResourceCount() const noexcept;
+
     // Reads back RGBA8 pixels from the current render target (useful for tests/screenshots)
     [[nodiscard]] bool readBackbufferRGBA8(std::vector<u32>& outPixels, u32& outWidth, u32& outHeight);
 
@@ -42,6 +77,7 @@ public:
     struct Impl;
     [[nodiscard]] Impl* impl() noexcept { return m_impl.get(); }
     [[nodiscard]] const Impl* impl() const noexcept { return m_impl.get(); }
+    [[nodiscard]] const std::shared_ptr<Impl>& sharedImpl() const noexcept { return m_impl; }
 
 private:
     u32                   m_width{0};
@@ -49,7 +85,7 @@ private:
     bool                  m_vsync{true};
     bool                  m_isWarp{false};
     std::string           m_adapterName;
-    std::unique_ptr<Impl> m_impl;
+    std::shared_ptr<Impl> m_impl;
 };
 
 } // namespace agi

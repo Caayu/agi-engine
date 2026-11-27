@@ -13,23 +13,47 @@
 #include <dxgi1_6.h>
 #include <wrl/client.h>
 
+#include <algorithm>
 #include <array>
 #include <cstring>
 #include <functional>
+#include <limits>
+#include <memory>
 #include <vector>
 
 namespace agi {
 
 using Microsoft::WRL::ComPtr;
 
-inline constexpr u32   kFrameCount        = 2;
-inline constexpr u32   kMaxRtvDescriptors = 8;
-inline constexpr u32   kMaxDsvDescriptors = 8;
-inline constexpr u32   kMaxSrvDescriptors = 256;
-inline constexpr usize kFrameArenaBytes   = 512u * 1024u; // 512 KB per frame-in-flight
+inline constexpr u32   kFrameCount             = 2;
+inline constexpr u32   kMaxRtvDescriptors      = 8;
+inline constexpr u32   kMaxDsvDescriptors      = 8;
+inline constexpr u32   kMaxSrvDescriptors      = 256;
+inline constexpr usize kDefaultFrameArenaBytes = 512u * 1024u; // 512 KB initial page per frame-in-flight
+inline constexpr u64   kPendingOpenFrameFence  = std::numeric_limits<u64>::max();
+
+[[nodiscard]] constexpr bool isPowerOfTwo(usize value) noexcept {
+    return value != 0 && (value & (value - 1u)) == 0;
+}
 
 [[nodiscard]] constexpr usize alignUp(usize value, usize alignment) noexcept {
     return (value + alignment - 1u) & ~(alignment - 1u);
+}
+
+[[nodiscard]] constexpr usize alignDown(usize value, usize alignment) noexcept {
+    return value & ~(alignment - 1u);
+}
+
+[[nodiscard]] constexpr bool alignUpChecked(usize value, usize alignment, usize& outAligned) noexcept {
+    if (!isPowerOfTwo(alignment)) {
+        return false;
+    }
+    const usize mask = alignment - 1u;
+    if (value > std::numeric_limits<usize>::max() - mask) {
+        return false;
+    }
+    outAligned = (value + mask) & ~mask;
+    return true;
 }
 
 [[nodiscard]] inline D3D12_HEAP_PROPERTIES makeHeapProps(D3D12_HEAP_TYPE type) noexcept {
@@ -78,30 +102,55 @@ struct DescriptorHandle {
     D3D12_GPU_DESCRIPTOR_HANDLE gpu{};
     u32                         index{UINT32_MAX};
 
-    [[nodiscard]] bool isValid() const noexcept { return index != UINT32_MAX; }
+    [[nodiscard]] constexpr bool isValid() const noexcept { return index != UINT32_MAX; }
 };
 
 struct FrameUploadArena {
-    ComPtr<ID3D12Resource>    buffer;
-    u8*                       mappedPtr{nullptr};
-    D3D12_GPU_VIRTUAL_ADDRESS gpuBase{0};
-    usize                     capacity{kFrameArenaBytes};
-    usize                     offset{0};
+    struct Page {
+        ComPtr<ID3D12Resource>    buffer;
+        u8*                       mappedPtr{nullptr};
+        D3D12_GPU_VIRTUAL_ADDRESS gpuBase{0};
+        usize                     capacity{0};
+        usize                     offset{0};
+    };
 
-    [[nodiscard]] bool create(ID3D12Device* device, usize sizeBytes = kFrameArenaBytes) {
-        capacity = alignUp(sizeBytes, D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT);
-        offset   = 0;
+    ID3D12Device*     ownerDevice{nullptr};
+    std::vector<Page> pages;
+    usize             activePageIndex{0};
+    usize             basePageCapacity{kDefaultFrameArenaBytes};
+    usize             maxTotalCapacity{64u * 1024u * 1024u};
+    usize             totalCapacityBytes{0};
+    usize             frameUsedBytes{0};
+    usize             peakUsedBytes{0};
+    u32               frameAllocationCount{0};
+    u32               frameOverflowCount{0};
+    u64               totalOverflowCount{0};
+    bool              allowGrowth{true};
+    bool              loggedOverflowThisFrame{false};
+
+    [[nodiscard]] bool appendPage(usize requestedBytes) {
+        if (ownerDevice == nullptr || requestedBytes == 0) {
+            return false;
+        }
+        usize pageCap = 0;
+        if (!alignUpChecked(requestedBytes, D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT, pageCap)) {
+            return false;
+        }
+
+        Page page{};
+        page.capacity = pageCap;
+        page.offset   = 0;
 
         const D3D12_HEAP_PROPERTIES heapProps = makeHeapProps(D3D12_HEAP_TYPE_UPLOAD);
-        const D3D12_RESOURCE_DESC bufDesc     = makeBufferDesc(capacity);
+        const D3D12_RESOURCE_DESC bufDesc     = makeBufferDesc(page.capacity);
 
-        HRESULT hr = device->CreateCommittedResource(
+        HRESULT hr = ownerDevice->CreateCommittedResource(
             &heapProps,
             D3D12_HEAP_FLAG_NONE,
             &bufDesc,
             D3D12_RESOURCE_STATE_GENERIC_READ,
             nullptr,
-            IID_PPV_ARGS(buffer.ReleaseAndGetAddressOf())
+            IID_PPV_ARGS(page.buffer.ReleaseAndGetAddressOf())
         );
         if (FAILED(hr)) {
             return false;
@@ -109,45 +158,235 @@ struct FrameUploadArena {
 
         const D3D12_RANGE readRange{0, 0}; // CPU never reads from upload buffer
         void* rawPtr = nullptr;
-        hr = buffer->Map(0, &readRange, &rawPtr);
-        if (FAILED(hr)) {
+        hr = page.buffer->Map(0, &readRange, &rawPtr);
+        if (FAILED(hr) || rawPtr == nullptr) {
             return false;
         }
 
-        mappedPtr = static_cast<u8*>(rawPtr);
-        gpuBase   = buffer->GetGPUVirtualAddress();
+        page.mappedPtr = static_cast<u8*>(rawPtr);
+        page.gpuBase   = page.buffer->GetGPUVirtualAddress();
+
+        totalCapacityBytes += page.capacity;
+        pages.push_back(std::move(page));
         return true;
     }
 
-    void destroy() {
-        if (buffer && mappedPtr != nullptr) {
-            buffer->Unmap(0, nullptr);
-            mappedPtr = nullptr;
+    [[nodiscard]] bool create(
+        ID3D12Device* device,
+        usize initialSizeBytes = kDefaultFrameArenaBytes,
+        usize maxSizeBytes = 64u * 1024u * 1024u,
+        bool canGrow = true) {
+
+        destroy();
+        if (device == nullptr) {
+            return false;
         }
-        buffer.Reset();
-        gpuBase = 0;
-        offset  = 0;
+
+        ownerDevice = device;
+        allowGrowth = canGrow;
+
+        const usize clampedInitial = std::max<usize>(
+            initialSizeBytes, D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT);
+        if (!alignUpChecked(clampedInitial, D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT, basePageCapacity)) {
+            return false;
+        }
+
+        if (canGrow) {
+            usize alignedMax = basePageCapacity;
+            if (!alignUpChecked(std::max(maxSizeBytes, basePageCapacity),
+                                D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT,
+                                alignedMax)) {
+                alignedMax = basePageCapacity;
+            }
+            maxTotalCapacity = std::max(alignedMax, basePageCapacity);
+        } else {
+            maxTotalCapacity = basePageCapacity;
+        }
+
+        return appendPage(basePageCapacity);
     }
 
-    void reset() noexcept { offset = 0; }
+    void destroy() {
+        for (Page& page : pages) {
+            if (page.buffer && page.mappedPtr != nullptr) {
+                page.buffer->Unmap(0, nullptr);
+                page.mappedPtr = nullptr;
+            }
+            page.buffer.Reset();
+            page.gpuBase  = 0;
+            page.capacity = 0;
+            page.offset   = 0;
+        }
+        pages.clear();
+        ownerDevice             = nullptr;
+        activePageIndex         = 0;
+        totalCapacityBytes      = 0;
+        frameUsedBytes          = 0;
+        peakUsedBytes           = 0;
+        frameAllocationCount    = 0;
+        frameOverflowCount      = 0;
+        totalOverflowCount      = 0;
+        loggedOverflowThisFrame = false;
+    }
+
+    void reset() noexcept {
+        for (Page& page : pages) {
+            page.offset = 0;
+        }
+        activePageIndex         = 0;
+        frameUsedBytes          = 0;
+        frameAllocationCount    = 0;
+        frameOverflowCount      = 0;
+        loggedOverflowThisFrame = false;
+    }
+
+    [[nodiscard]] FrameUploadAllocation allocate(
+        usize sizeBytes,
+        usize alignment = D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT) noexcept {
+
+        if (sizeBytes == 0 || pages.empty() || !isPowerOfTwo(alignment)) {
+            return {};
+        }
+
+        usize paddedSize = 0;
+        if (!alignUpChecked(sizeBytes, alignment, paddedSize)) {
+            return recordOverflow(sizeBytes);
+        }
+
+        // 1. Fast path: suballocate from active page
+        {
+            Page& current = pages[activePageIndex];
+            usize alignedOffset = 0;
+            if (alignUpChecked(current.offset, alignment, alignedOffset) &&
+                alignedOffset <= current.capacity &&
+                paddedSize <= (current.capacity - alignedOffset)) {
+                const usize newOffset = alignedOffset + paddedSize;
+                frameUsedBytes += (newOffset - current.offset);
+                current.offset  = newOffset;
+                peakUsedBytes   = std::max(peakUsedBytes, frameUsedBytes);
+                ++frameAllocationCount;
+                return FrameUploadAllocation{
+                    .cpuPtr       = current.mappedPtr + alignedOffset,
+                    .gpuAddress   = current.gpuBase + static_cast<u64>(alignedOffset),
+                    .sizeBytes    = sizeBytes,
+                    .alignedBytes = paddedSize
+                };
+            }
+        }
+
+        // 2. Reuse any subsequent pre-existing page allocated in an earlier heavy frame
+        for (usize nextIdx = activePageIndex + 1u; nextIdx < pages.size(); ++nextIdx) {
+            Page& candidate = pages[nextIdx];
+            usize alignedOffset = 0;
+            if (alignUpChecked(candidate.offset, alignment, alignedOffset) &&
+                alignedOffset <= candidate.capacity &&
+                paddedSize <= (candidate.capacity - alignedOffset)) {
+                activePageIndex = nextIdx;
+                const usize newOffset = alignedOffset + paddedSize;
+                frameUsedBytes  += (newOffset - candidate.offset);
+                candidate.offset = newOffset;
+                peakUsedBytes    = std::max(peakUsedBytes, frameUsedBytes);
+                ++frameAllocationCount;
+                return FrameUploadAllocation{
+                    .cpuPtr       = candidate.mappedPtr + alignedOffset,
+                    .gpuAddress   = candidate.gpuBase + static_cast<u64>(alignedOffset),
+                    .sizeBytes    = sizeBytes,
+                    .alignedBytes = paddedSize
+                };
+            }
+        }
+
+        // 3. Grow by chaining a new upload page if permitted and within budget.
+        // Existing pages stay untouched and mapped so all GPU virtual addresses already
+        // bound in the open command list remain 100% valid until fence completion.
+        if (allowGrowth && ownerDevice != nullptr && totalCapacityBytes < maxTotalCapacity) {
+            const usize remainingBudget = alignDown(
+                maxTotalCapacity - totalCapacityBytes,
+                D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT
+            );
+            usize minPageBytes = 0;
+            if (alignUpChecked(paddedSize, D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT, minPageBytes) &&
+                minPageBytes <= remainingBudget) {
+                usize growthTarget = std::max({basePageCapacity, minPageBytes, totalCapacityBytes});
+                usize alignedGrowth = minPageBytes;
+                if (alignUpChecked(growthTarget, D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT, alignedGrowth)) {
+                    growthTarget = std::min(alignedGrowth, remainingBudget);
+                } else {
+                    growthTarget = remainingBudget;
+                }
+                growthTarget = std::max(growthTarget, minPageBytes);
+
+                if (appendPage(growthTarget)) {
+                    activePageIndex = pages.size() - 1u;
+                    Page& fresh     = pages[activePageIndex];
+                    fresh.offset    = paddedSize;
+                    frameUsedBytes += paddedSize;
+                    peakUsedBytes   = std::max(peakUsedBytes, frameUsedBytes);
+                    ++frameAllocationCount;
+                    return FrameUploadAllocation{
+                        .cpuPtr       = fresh.mappedPtr,
+                        .gpuAddress   = fresh.gpuBase,
+                        .sizeBytes    = sizeBytes,
+                        .alignedBytes = paddedSize
+                    };
+                }
+            }
+        }
+
+        return recordOverflow(paddedSize);
+    }
 
     template <typename T>
-    [[nodiscard]] D3D12_GPU_VIRTUAL_ADDRESS allocateConstant(const T& data) noexcept {
+    [[nodiscard]] FrameUploadAllocation allocateConstant(const T& data) noexcept {
         static_assert(sizeof(T) % 16 == 0, "HLSL cbuffer struct must be 16-byte aligned.");
-        const usize alignedOffset = alignUp(offset, D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT);
-        const usize paddedSize    = alignUp(sizeof(T), D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT);
-        if (alignedOffset + paddedSize > capacity) {
-            AGI_LOG_ERROR("FrameUploadArena overflow ({} / {} bytes)!", alignedOffset + paddedSize, capacity);
-            return gpuBase;
+        FrameUploadAllocation alloc = allocate(
+            sizeof(T), D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT);
+        if (alloc.isValid()) {
+            std::memcpy(alloc.cpuPtr, &data, sizeof(T));
         }
-        std::memcpy(mappedPtr + alignedOffset, &data, sizeof(T));
-        offset = alignedOffset + paddedSize;
-        return gpuBase + static_cast<D3D12_GPU_VIRTUAL_ADDRESS>(alignedOffset);
+        return alloc;
     }
+
+    [[nodiscard]] UploadArenaStats stats() const noexcept {
+        return UploadArenaStats{
+            .capacityBytes      = totalCapacityBytes,
+            .usedBytes          = frameUsedBytes,
+            .peakUsedBytes      = peakUsedBytes,
+            .pageCount          = static_cast<u32>(pages.size()),
+            .allocationCount    = frameAllocationCount,
+            .overflowCount      = frameOverflowCount,
+            .totalOverflowCount = totalOverflowCount
+        };
+    }
+
+private:
+    [[nodiscard]] FrameUploadAllocation recordOverflow(usize attemptedBytes) noexcept {
+        ++frameOverflowCount;
+        ++totalOverflowCount;
+        if (!loggedOverflowThisFrame) {
+            loggedOverflowThisFrame = true;
+            AGI_LOG_ERROR(
+                "FrameUploadArena overflow: failed to allocate {} bytes (used {} / {} bytes, max {} bytes).",
+                attemptedBytes,
+                frameUsedBytes,
+                totalCapacityBytes,
+                maxTotalCapacity
+            );
+        }
+        return {};
+    }
+};
+
+struct DeferredGpuResource {
+    u64              retireFenceValue{0};
+    ComPtr<IUnknown> gpuObject;
+    DescriptorHandle srvHandle{};
+    DescriptorHandle dsvHandle{};
 };
 
 struct GraphicsDevice::Impl {
     ComPtr<IDXGIFactory4>                     dxgiFactory;
+    ComPtr<IDXGIAdapter1>                     adapter;
     ComPtr<ID3D12Device>                      device;
     ComPtr<ID3D12CommandQueue>                commandQueue;
     ComPtr<IDXGISwapChain3>                   swapChain;
@@ -165,8 +404,15 @@ struct GraphicsDevice::Impl {
     ComPtr<ID3D12Fence>                       fence;
     HANDLE                                    fenceEvent{nullptr};
     u64                                       nextFenceValue{1};
+    u64                                       lastSignaledFenceValue{0};
     u32                                       frameIndex{0};
     u32                                       lastRenderedFrameIndex{0};
+    bool                                      isFrameOpen{false};
+    bool                                      allowTearing{false};
+    UINT                                      swapChainFlags{0};
+
+    // Fence-guarded deferred retirement queue (prevents freeing GPU resources/descriptors in flight)
+    std::vector<DeferredGpuResource>          deferredDeletions;
 
     // Descriptor heaps
     ComPtr<ID3D12DescriptorHeap>              rtvHeap;
@@ -182,9 +428,9 @@ struct GraphicsDevice::Impl {
     std::vector<u32>                          freeDsvSlots;
 
     // Render targets & depth buffer
-    std::array<ComPtr<ID3D12Resource>, kFrameCount> renderTargets{};
+    std::array<ComPtr<ID3D12Resource>, kFrameCount>      renderTargets{};
     std::array<D3D12_CPU_DESCRIPTOR_HANDLE, kFrameCount> rtvHandles{};
-    u32                                       bufferCount{kFrameCount};
+    u32                                                  bufferCount{kFrameCount};
 
     ComPtr<ID3D12Resource>                    depthStencilBuffer;
     D3D12_CPU_DESCRIPTOR_HANDLE               mainDsvHandle{};
@@ -214,7 +460,7 @@ struct GraphicsDevice::Impl {
         return handle;
     }
 
-    void freeSrv(DescriptorHandle& handle) noexcept {
+    void freeSrvImmediate(DescriptorHandle& handle) noexcept {
         if (handle.isValid()) {
             freeSrvSlots.push_back(handle.index);
             handle = DescriptorHandle{};
@@ -240,11 +486,94 @@ struct GraphicsDevice::Impl {
         return handle;
     }
 
-    void freeDsv(DescriptorHandle& handle) noexcept {
+    void freeDsvImmediate(DescriptorHandle& handle) noexcept {
         if (handle.isValid()) {
             freeDsvSlots.push_back(handle.index);
             handle = DescriptorHandle{};
         }
+    }
+
+    void deferRelease(
+        ComPtr<IUnknown> gpuObject,
+        DescriptorHandle& srvHandle,
+        DescriptorHandle& dsvHandle) {
+
+        if (!gpuObject && !srvHandle.isValid() && !dsvHandle.isValid()) {
+            return;
+        }
+
+        // If device has already shut down (after waiting GPU idle), drop immediately
+        if (!device) {
+            srvHandle = DescriptorHandle{};
+            dsvHandle = DescriptorHandle{};
+            gpuObject.Reset();
+            return;
+        }
+
+        const u64 completed = fence ? fence->GetCompletedValue() : UINT64_MAX;
+        if (!isFrameOpen && lastSignaledFenceValue <= completed) {
+            freeSrvImmediate(srvHandle);
+            freeDsvImmediate(dsvHandle);
+            gpuObject.Reset();
+            return;
+        }
+
+        DeferredGpuResource entry{};
+        entry.retireFenceValue = isFrameOpen ? kPendingOpenFrameFence : lastSignaledFenceValue;
+        entry.gpuObject        = std::move(gpuObject);
+        entry.srvHandle        = srvHandle;
+        entry.dsvHandle        = dsvHandle;
+
+        srvHandle = DescriptorHandle{};
+        dsvHandle = DescriptorHandle{};
+        deferredDeletions.push_back(std::move(entry));
+    }
+
+    void deferObject(ComPtr<IUnknown> gpuObject) {
+        if (!gpuObject) {
+            return;
+        }
+        DescriptorHandle noSrv{};
+        DescriptorHandle noDsv{};
+        deferRelease(std::move(gpuObject), noSrv, noDsv);
+    }
+
+    void finalizeOpenFrameRetirements(u64 submittedFenceValue) noexcept {
+        for (DeferredGpuResource& entry : deferredDeletions) {
+            if (entry.retireFenceValue == kPendingOpenFrameFence) {
+                entry.retireFenceValue = submittedFenceValue;
+            }
+        }
+    }
+
+    void reclaimCompletedResources(bool forceAll = false) {
+        if (deferredDeletions.empty()) {
+            return;
+        }
+
+        const u64 completed = (forceAll || !fence) ? UINT64_MAX : fence->GetCompletedValue();
+        usize writeIdx = 0;
+        for (usize readIdx = 0; readIdx < deferredDeletions.size(); ++readIdx) {
+            DeferredGpuResource& entry = deferredDeletions[readIdx];
+            const bool ready = forceAll ||
+                (entry.retireFenceValue != kPendingOpenFrameFence && entry.retireFenceValue <= completed);
+            if (ready) {
+                if (device) {
+                    freeSrvImmediate(entry.srvHandle);
+                    freeDsvImmediate(entry.dsvHandle);
+                } else {
+                    entry.srvHandle = DescriptorHandle{};
+                    entry.dsvHandle = DescriptorHandle{};
+                }
+                entry.gpuObject.Reset();
+            } else {
+                if (writeIdx != readIdx) {
+                    deferredDeletions[writeIdx] = std::move(entry);
+                }
+                ++writeIdx;
+            }
+        }
+        deferredDeletions.resize(writeIdx);
     }
 
     void bindMainRenderTargets() const {
@@ -260,10 +589,14 @@ struct GraphicsDevice::Impl {
         }
         const u64 fenceToWait = nextFenceValue++;
         if (SUCCEEDED(commandQueue->Signal(fence.Get(), fenceToWait))) {
+            lastSignaledFenceValue = fenceToWait;
             if (fence->GetCompletedValue() < fenceToWait) {
                 fence->SetEventOnCompletion(fenceToWait, fenceEvent);
                 WaitForSingleObject(fenceEvent, INFINITE);
             }
+        }
+        if (!isFrameOpen) {
+            reclaimCompletedResources(false);
         }
     }
 
@@ -289,14 +622,27 @@ struct GraphicsDevice::Impl {
 };
 
 struct Texture2D::Impl {
-    GraphicsDevice::Impl*  ownerDevice{nullptr};
-    ComPtr<ID3D12Resource> resource;
-    DescriptorHandle       srvHandle{};
+    std::weak_ptr<GraphicsDevice::Impl> ownerDevice;
+    ComPtr<ID3D12Resource>              resource;
+    DescriptorHandle                    srvHandle{};
+
+    void releaseToDevice() {
+        if (auto dev = ownerDevice.lock()) {
+            DescriptorHandle noDsv{};
+            ComPtr<IUnknown> unknownRes;
+            if (resource) {
+                resource.As(&unknownRes);
+                resource.Reset();
+            }
+            dev->deferRelease(std::move(unknownRes), srvHandle, noDsv);
+        } else {
+            srvHandle = DescriptorHandle{};
+            resource.Reset();
+        }
+    }
 
     ~Impl() {
-        if (ownerDevice != nullptr && srvHandle.isValid()) {
-            ownerDevice->freeSrv(srvHandle);
-        }
+        releaseToDevice();
     }
 };
 
@@ -306,18 +652,30 @@ struct Shader::Impl {
 };
 
 struct ShadowMap::Impl {
-    GraphicsDevice::Impl*  ownerDevice{nullptr};
-    ComPtr<ID3D12Resource> depthTex;
-    DescriptorHandle       dsvHandle{};
-    DescriptorHandle       srvHandle{};
-    D3D12_VIEWPORT         viewport{};
-    D3D12_RECT             scissorRect{};
+    std::weak_ptr<GraphicsDevice::Impl> ownerDevice;
+    ComPtr<ID3D12Resource>              depthTex;
+    DescriptorHandle                    dsvHandle{};
+    DescriptorHandle                    srvHandle{};
+    D3D12_VIEWPORT                      viewport{};
+    D3D12_RECT                          scissorRect{};
+
+    void releaseToDevice() {
+        if (auto dev = ownerDevice.lock()) {
+            ComPtr<IUnknown> unknownRes;
+            if (depthTex) {
+                depthTex.As(&unknownRes);
+                depthTex.Reset();
+            }
+            dev->deferRelease(std::move(unknownRes), srvHandle, dsvHandle);
+        } else {
+            dsvHandle = DescriptorHandle{};
+            srvHandle = DescriptorHandle{};
+            depthTex.Reset();
+        }
+    }
 
     ~Impl() {
-        if (ownerDevice != nullptr) {
-            ownerDevice->freeDsv(dsvHandle);
-            ownerDevice->freeSrv(srvHandle);
-        }
+        releaseToDevice();
     }
 };
 

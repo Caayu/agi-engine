@@ -142,13 +142,17 @@ bool createRenderTargetsAndDepth(GraphicsDevice::Impl& impl, u32 width, u32 heig
 } // namespace
 
 GraphicsDevice::GraphicsDevice()
-    : m_impl(std::make_unique<Impl>()) {}
+    : m_impl(std::make_shared<Impl>()) {}
 
 GraphicsDevice::~GraphicsDevice() {
     shutdown();
 }
 
 bool GraphicsDevice::initialize(const GraphicsDeviceDesc& desc) {
+    if (m_impl && m_impl->device) {
+        shutdown();
+    }
+
     m_width      = (desc.width > 0) ? desc.width : 1280;
     m_height     = (desc.height > 0) ? desc.height : 720;
     m_vsync      = desc.vsync;
@@ -168,6 +172,24 @@ bool GraphicsDevice::initialize(const GraphicsDeviceDesc& desc) {
     if (FAILED(hr)) {
         AGI_LOG_ERROR("CreateDXGIFactory2 failed (0x{:08X}).", static_cast<u32>(hr));
         return false;
+    }
+
+    // Query DXGI 1.5 variable refresh / uncapped tearing support
+    m_impl->allowTearing   = false;
+    m_impl->swapChainFlags = 0;
+    {
+        ComPtr<IDXGIFactory5> factory5;
+        if (SUCCEEDED(m_impl->dxgiFactory.As(&factory5))) {
+            BOOL tearingSupported = FALSE;
+            if (SUCCEEDED(factory5->CheckFeatureSupport(
+                    DXGI_FEATURE_PRESENT_ALLOW_TEARING,
+                    &tearingSupported,
+                    sizeof(tearingSupported))) &&
+                tearingSupported == TRUE) {
+                m_impl->allowTearing   = true;
+                m_impl->swapChainFlags = DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING;
+            }
+        }
     }
 
     // 1. Select High-Performance Hardware Adapter (with automatic WARP12 fallback)
@@ -192,7 +214,8 @@ bool GraphicsDevice::initialize(const GraphicsDeviceDesc& desc) {
                         selectedAdapter.Get(),
                         D3D_FEATURE_LEVEL_11_0,
                         IID_PPV_ARGS(m_impl->device.ReleaseAndGetAddressOf())))) {
-                    m_adapterName = wideToUtf8(adapterDesc.Description);
+                    m_impl->adapter = selectedAdapter;
+                    m_adapterName   = wideToUtf8(adapterDesc.Description);
                     break;
                 }
             }
@@ -215,6 +238,7 @@ bool GraphicsDevice::initialize(const GraphicsDeviceDesc& desc) {
             AGI_LOG_ERROR("D3D12CreateDevice (WARP) failed (0x{:08X}).", static_cast<u32>(hr));
             return false;
         }
+        warpAdapter.As(&m_impl->adapter);
         m_isWarp = true;
         DXGI_ADAPTER_DESC warpDesc{};
         if (SUCCEEDED(warpAdapter->GetDesc(&warpDesc))) {
@@ -247,6 +271,7 @@ bool GraphicsDevice::initialize(const GraphicsDeviceDesc& desc) {
         scDesc.BufferUsage      = DXGI_USAGE_RENDER_TARGET_OUTPUT;
         scDesc.SwapEffect       = DXGI_SWAP_EFFECT_FLIP_DISCARD;
         scDesc.SampleDesc.Count = 1;
+        scDesc.Flags            = m_impl->swapChainFlags;
 
         ComPtr<IDXGISwapChain1> swapChain1;
         hr = m_impl->dxgiFactory->CreateSwapChainForHwnd(
@@ -269,6 +294,10 @@ bool GraphicsDevice::initialize(const GraphicsDeviceDesc& desc) {
     }
 
     // 4. Create Descriptor Heaps (RTV, DSV, Shader-Visible CBV_SRV_UAV)
+    m_impl->nextSrvSlot = 0;
+    m_impl->freeSrvSlots.clear();
+    m_impl->nextDsvSlot = 1;
+    m_impl->freeDsvSlots.clear();
     {
         D3D12_DESCRIPTOR_HEAP_DESC rtvHeapDesc{};
         rtvHeapDesc.NumDescriptors = kMaxRtvDescriptors;
@@ -308,7 +337,11 @@ bool GraphicsDevice::initialize(const GraphicsDeviceDesc& desc) {
                 IID_PPV_ARGS(m_impl->commandAllocators[i].ReleaseAndGetAddressOf())))) {
             return false;
         }
-        if (!m_impl->uploadArenas[i].create(m_impl->device.Get())) {
+        if (!m_impl->uploadArenas[i].create(
+                m_impl->device.Get(),
+                desc.frameUploadArenaBytes,
+                desc.maxFrameUploadArenaBytes,
+                desc.allowUploadArenaGrowth)) {
             return false;
         }
         m_impl->frameFenceValues[i] = 0;
@@ -323,6 +356,9 @@ bool GraphicsDevice::initialize(const GraphicsDeviceDesc& desc) {
         return false;
     }
     m_impl->commandList->Close();
+    m_impl->isFrameOpen            = false;
+    m_impl->nextFenceValue         = 1;
+    m_impl->lastSignaledFenceValue = 0;
 
     if (FAILED(m_impl->device->CreateCommandAllocator(
             D3D12_COMMAND_LIST_TYPE_DIRECT,
@@ -357,7 +393,15 @@ void GraphicsDevice::shutdown() {
         return;
     }
 
+    if (m_impl->isFrameOpen) {
+        if (m_impl->commandList) {
+            m_impl->commandList->Close();
+        }
+        m_impl->isFrameOpen = false;
+    }
+
     m_impl->waitForGpuIdle();
+    m_impl->reclaimCompletedResources(true);
 
     for (auto& arena : m_impl->uploadArenas) {
         arena.destroy();
@@ -385,6 +429,7 @@ void GraphicsDevice::shutdown() {
     }
 
     m_impl->device.Reset();
+    m_impl->adapter.Reset();
     m_impl->dxgiFactory.Reset();
 }
 
@@ -394,6 +439,7 @@ bool GraphicsDevice::resize(u32 width, u32 height) {
     }
 
     m_impl->waitForGpuIdle();
+    m_impl->reclaimCompletedResources(true);
 
     for (auto& rt : m_impl->renderTargets) {
         rt.Reset();
@@ -405,7 +451,7 @@ bool GraphicsDevice::resize(u32 width, u32 height) {
 
     if (m_impl->swapChain) {
         const HRESULT hr = m_impl->swapChain->ResizeBuffers(
-            kFrameCount, width, height, DXGI_FORMAT_R8G8B8A8_UNORM, 0);
+            kFrameCount, width, height, DXGI_FORMAT_R8G8B8A8_UNORM, m_impl->swapChainFlags);
         if (FAILED(hr)) {
             AGI_LOG_ERROR("IDXGISwapChain3::ResizeBuffers failed (0x{:08X}).", static_cast<u32>(hr));
             return false;
@@ -420,7 +466,7 @@ bool GraphicsDevice::resize(u32 width, u32 height) {
 }
 
 void GraphicsDevice::beginFrame(const math::Vec4& clearColor) {
-    const u32 idx          = m_impl->frameIndex;
+    const u32 idx           = m_impl->frameIndex;
     const u64 requiredFence = m_impl->frameFenceValues[idx];
 
     if (m_impl->fence->GetCompletedValue() < requiredFence) {
@@ -428,9 +474,12 @@ void GraphicsDevice::beginFrame(const math::Vec4& clearColor) {
         WaitForSingleObject(m_impl->fenceEvent, INFINITE);
     }
 
+    m_impl->reclaimCompletedResources(false);
+
     m_impl->uploadArenas[idx].reset();
     m_impl->commandAllocators[idx]->Reset();
     m_impl->commandList->Reset(m_impl->commandAllocators[idx].Get(), nullptr);
+    m_impl->isFrameOpen = true;
 
     // Transition current backbuffer: PRESENT -> RENDER_TARGET
     const D3D12_RESOURCE_BARRIER toRenderTarget = makeTransitionBarrier(
@@ -460,17 +509,22 @@ void GraphicsDevice::endFrame() {
     );
     m_impl->commandList->ResourceBarrier(1, &toPresent);
     m_impl->commandList->Close();
+    m_impl->isFrameOpen = false;
 
     ID3D12CommandList* cmdLists[] = {m_impl->commandList.Get()};
     m_impl->commandQueue->ExecuteCommandLists(1, cmdLists);
 
     if (m_impl->swapChain) {
-        m_impl->swapChain->Present(m_vsync ? 1 : 0, 0);
+        const UINT syncInterval = m_vsync ? 1u : 0u;
+        const UINT presentFlags = (!m_vsync && m_impl->allowTearing) ? DXGI_PRESENT_ALLOW_TEARING : 0u;
+        m_impl->swapChain->Present(syncInterval, presentFlags);
     }
 
     const u64 fenceValue = m_impl->nextFenceValue++;
     m_impl->commandQueue->Signal(m_impl->fence.Get(), fenceValue);
-    m_impl->frameFenceValues[idx] = fenceValue;
+    m_impl->lastSignaledFenceValue = fenceValue;
+    m_impl->frameFenceValues[idx]  = fenceValue;
+    m_impl->finalizeOpenFrameRetirements(fenceValue);
 
     if (m_impl->swapChain) {
         m_impl->frameIndex = m_impl->swapChain->GetCurrentBackBufferIndex();
@@ -483,6 +537,32 @@ void GraphicsDevice::waitIdle() {
     if (m_impl) {
         m_impl->waitForGpuIdle();
     }
+}
+
+bool GraphicsDevice::isTearingSupported() const noexcept {
+    return m_impl && m_impl->allowTearing;
+}
+
+FrameUploadAllocation GraphicsDevice::allocateFrameUpload(usize sizeBytes, usize alignment) {
+    if (!m_impl || !m_impl->device) {
+        return {};
+    }
+    return m_impl->uploadArenas[m_impl->frameIndex].allocate(sizeBytes, alignment);
+}
+
+UploadArenaStats GraphicsDevice::currentUploadArenaStats() const noexcept {
+    if (!m_impl || !m_impl->device) {
+        return {};
+    }
+    const u32 activeIdx = m_impl->isFrameOpen ? m_impl->frameIndex : m_impl->lastRenderedFrameIndex;
+    return m_impl->uploadArenas[activeIdx].stats();
+}
+
+u32 GraphicsDevice::pendingDeferredResourceCount() const noexcept {
+    if (!m_impl) {
+        return 0;
+    }
+    return static_cast<u32>(m_impl->deferredDeletions.size());
 }
 
 bool GraphicsDevice::readBackbufferRGBA8(std::vector<u32>& outPixels, u32& outWidth, u32& outHeight) {

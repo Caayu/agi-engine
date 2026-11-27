@@ -14,6 +14,7 @@ struct RenderStats {
     u32 drawCalls{0};
     u32 shadowDrawCalls{0};
     u32 trianglesSubmitted{0};
+    u32 droppedDraws{0};
 };
 
 class Renderer final : public NonCopyable {

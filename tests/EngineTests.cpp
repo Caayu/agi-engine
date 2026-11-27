@@ -1,7 +1,9 @@
 #include "agi/Engine.hpp"
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <iostream>
+#include <limits>
 #include <string_view>
 
 namespace {
@@ -643,6 +645,262 @@ void testHeadlessRenderCubeMovementAndLighting() {
     device.waitIdle();
 }
 
+void testUploadArenaCapacityOverflowAndGrowth() {
+    using namespace agi;
+
+    // 1. Hard-capped 1024-byte upload arena: exact boundary fit, invalid argument handling,
+    //    and non-corrupting overflow (never returning gpuBase on failure).
+    {
+        GraphicsDevice device{};
+        GraphicsDeviceDesc desc{};
+        desc.nativeWindowHandle       = nullptr;
+        desc.width                    = 160;
+        desc.height                   = 120;
+        desc.vsync                    = false;
+        desc.frameUploadArenaBytes    = 1024;
+        desc.maxFrameUploadArenaBytes = 1024;
+        desc.allowUploadArenaGrowth   = false;
+
+        AGI_EXPECT(device.initialize(desc));
+
+        device.beginFrame({0.0f, 0.0f, 0.0f, 1.0f});
+
+        // Invalid requests must fail cleanly without advancing offset or returning gpuBase
+        AGI_EXPECT(!device.allocateFrameUpload(0, 256).isValid());
+        AGI_EXPECT(!device.allocateFrameUpload(64, 0).isValid());
+        AGI_EXPECT(!device.allocateFrameUpload(64, 3).isValid());
+        AGI_EXPECT(!device.allocateFrameUpload(std::numeric_limits<usize>::max(), 256).isValid());
+
+        const FrameUploadAllocation a1 = device.allocateFrameUpload(160, 256);
+        const FrameUploadAllocation a2 = device.allocateFrameUpload(160, 256);
+        const FrameUploadAllocation a3 = device.allocateFrameUpload(160, 256);
+        const FrameUploadAllocation a4 = device.allocateFrameUpload(160, 256);
+
+        AGI_EXPECT(a1.isValid() && a2.isValid() && a3.isValid() && a4.isValid());
+        AGI_EXPECT((a1.gpuAddress % 256u) == 0u);
+        AGI_EXPECT(a2.gpuAddress == a1.gpuAddress + 256u);
+        AGI_EXPECT(a3.gpuAddress == a2.gpuAddress + 256u);
+        AGI_EXPECT(a4.gpuAddress == a3.gpuAddress + 256u);
+
+        const u32 sentinel = 0xDEADBEEFu;
+        std::memcpy(a1.cpuPtr, &sentinel, sizeof(sentinel));
+
+        // Arena is now 100% full (1024 / 1024 bytes): 5th allocation must fail cleanly
+        const FrameUploadAllocation overflowAlloc = device.allocateFrameUpload(16, 256);
+        AGI_EXPECT(!overflowAlloc.isValid());
+        AGI_EXPECT(overflowAlloc.gpuAddress == 0u);
+        AGI_EXPECT(overflowAlloc.gpuAddress != a1.gpuAddress);
+        AGI_EXPECT(overflowAlloc.cpuPtr == nullptr);
+
+        // Verify sentinel at gpuBase (a1) was NOT overwritten or corrupted
+        u32 readBackSentinel = 0;
+        std::memcpy(&readBackSentinel, a1.cpuPtr, sizeof(readBackSentinel));
+        AGI_EXPECT(readBackSentinel == sentinel);
+
+        const UploadArenaStats cappedStats = device.currentUploadArenaStats();
+        AGI_EXPECT(cappedStats.capacityBytes == 1024u);
+        AGI_EXPECT(cappedStats.usedBytes == 1024u);
+        AGI_EXPECT(cappedStats.allocationCount == 4u);
+        AGI_EXPECT(cappedStats.overflowCount >= 1u);
+
+        device.endFrame();
+
+        // Renderer graceful degradation on capped arena (1 PerFrameCB + 3 PerObjectCBs = 4 slots max)
+        Renderer renderer{};
+        AGI_EXPECT(renderer.initialize(device));
+
+        Scene scene{};
+        scene.directionalLight().castsShadows = false;
+        auto cubeMesh = Primitives::createCube(device, 0.5f);
+        AGI_EXPECT(cubeMesh != nullptr);
+
+        for (int i = 0; i < 6; ++i) {
+            Entity& e            = scene.createEntity("CappedCube");
+            e.mesh               = cubeMesh;
+            e.castsShadow        = false;
+            e.transform.position = {static_cast<f32>(i) * 0.8f - 2.0f, 0.0f, 4.0f};
+        }
+
+        device.beginFrame({0.05f, 0.05f, 0.1f, 1.0f});
+        renderer.renderScene(device, scene);
+        device.endFrame();
+
+        AGI_EXPECT(renderer.lastFrameStats().drawCalls == 3u);
+        AGI_EXPECT(renderer.lastFrameStats().droppedDraws == 3u);
+
+        std::vector<u32> pixels{};
+        u32 outW = 0, outH = 0;
+        AGI_EXPECT(device.readBackbufferRGBA8(pixels, outW, outH));
+        AGI_EXPECT(outW == 160u && outH == 120u);
+        device.waitIdle();
+    }
+
+    // 2. Growable multi-page upload arena: initial 2048-byte page grows seamlessly to handle 121 CBs
+    {
+        GraphicsDevice device{};
+        GraphicsDeviceDesc desc{};
+        desc.nativeWindowHandle       = nullptr;
+        desc.width                    = 160;
+        desc.height                   = 120;
+        desc.vsync                    = false;
+        desc.frameUploadArenaBytes    = 2048;
+        desc.maxFrameUploadArenaBytes = 4u * 1024u * 1024u;
+        desc.allowUploadArenaGrowth   = true;
+
+        AGI_EXPECT(device.initialize(desc));
+        Renderer renderer{};
+        AGI_EXPECT(renderer.initialize(device));
+
+        Scene scene{};
+        auto cubeMesh = Primitives::createCube(device, 0.35f);
+        AGI_EXPECT(cubeMesh != nullptr);
+
+        for (int i = 0; i < 60; ++i) {
+            Entity& e            = scene.createEntity("GrowCube");
+            e.mesh               = cubeMesh;
+            e.castsShadow        = true;
+            e.transform.position = {
+                static_cast<f32>(i % 10) * 0.6f - 2.7f,
+                static_cast<f32>(i / 10) * 0.6f - 1.2f,
+                5.0f
+            };
+        }
+
+        device.beginFrame({0.1f, 0.1f, 0.15f, 1.0f});
+        renderer.renderScene(device, scene);
+        const UploadArenaStats statsAfterGrow = device.currentUploadArenaStats();
+        device.endFrame();
+
+        AGI_EXPECT(renderer.lastFrameStats().shadowDrawCalls == 60u);
+        AGI_EXPECT(renderer.lastFrameStats().drawCalls == 60u);
+        AGI_EXPECT(renderer.lastFrameStats().droppedDraws == 0u);
+        AGI_EXPECT(statsAfterGrow.pageCount >= 2u);
+        AGI_EXPECT(statsAfterGrow.overflowCount == 0u);
+        AGI_EXPECT(statsAfterGrow.usedBytes == 121u * 256u);
+
+        const u32 pagesSlot0 = statsAfterGrow.pageCount;
+
+        // Render two more frames so slot 0 resets and reuses its already-grown pages without reallocating
+        for (int f = 0; f < 2; ++f) {
+            device.beginFrame({0.1f, 0.1f, 0.15f, 1.0f});
+            renderer.renderScene(device, scene);
+            device.endFrame();
+        }
+        AGI_EXPECT(device.currentUploadArenaStats().pageCount == pagesSlot0);
+        AGI_EXPECT(device.currentUploadArenaStats().overflowCount == 0u);
+        device.waitIdle();
+    }
+}
+
+void testGpuInFlightResourceLifetimeAndOutliveSafety() {
+    using namespace agi;
+
+    // 1. Mid-frame destruction of Mesh & Texture2D while GPU command list is still open:
+    //    neither the GPU resource nor its shader-visible SRV slot may be freed or overwritten
+    //    before the GPU finishes executing the frame.
+    {
+        GraphicsDevice device{};
+        GraphicsDeviceDesc desc{};
+        desc.nativeWindowHandle = nullptr;
+        desc.width              = 160;
+        desc.height             = 120;
+        desc.vsync              = false;
+
+        AGI_EXPECT(device.initialize(desc));
+        Renderer renderer{};
+        AGI_EXPECT(renderer.initialize(device));
+
+        Scene scene{};
+        scene.directionalLight().castsShadows = false;
+        scene.directionalLight().intensity    = 2.2f;
+        scene.directionalLight().direction    = {0.0f, 0.0f, 1.0f};
+        scene.pointLight().enabled            = false;
+        scene.environment().ambientIntensity  = 1.0f;
+        scene.environment().skyColor          = {1.0f, 1.0f, 1.0f};
+        scene.environment().groundColor       = {1.0f, 1.0f, 1.0f};
+        scene.environment().fogStart          = 100.0f;
+        scene.environment().fogEnd            = 200.0f;
+        scene.camera().setPerspective(math::radians(60.0f), 160.0f / 120.0f, 0.1f, 100.0f);
+        scene.camera().setPosition({0.0f, 0.0f, -2.2f});
+        scene.camera().lookAt({0.0f, 0.0f, 0.0f});
+
+        // Solid bright-red texture (RGBA8 little-endian: R=255, G=0, B=0, A=255 -> 0xFF0000FF)
+        const u32 redPixel = 0xFF0000FFu;
+        auto transientTex  = std::make_shared<Texture2D>();
+        AGI_EXPECT(transientTex->createRGBA8(device, 1, 1, &redPixel));
+
+        auto transientMesh = Primitives::createCube(device, 1.6f);
+        AGI_EXPECT(transientMesh != nullptr);
+
+        Entity& quad                = scene.createEntity("TransientRedCube");
+        quad.mesh                   = transientMesh;
+        quad.castsShadow            = false;
+        quad.material.albedoTexture = transientTex;
+        quad.material.baseColor     = {1.0f, 1.0f, 1.0f, 1.0f};
+        quad.material.specularStrength = 0.0f;
+
+        device.beginFrame({0.0f, 0.0f, 0.0f, 1.0f});
+        renderer.renderScene(device, scene);
+
+        // Drop all CPU references BEFORE endFrame() while command list hasn't even executed yet!
+        scene.entities().clear();
+        transientMesh.reset();
+        transientTex.reset();
+
+        AGI_EXPECT(device.pendingDeferredResourceCount() >= 3u);
+
+        // Immediately allocate a bright-green texture in the SAME open frame:
+        // If SRV slot had been prematurely freed, this green texture would overwrite the red SRV!
+        const u32 greenPixel = 0xFF00FF00u;
+        auto greenTex = std::make_shared<Texture2D>();
+        AGI_EXPECT(greenTex->createRGBA8(device, 1, 1, &greenPixel));
+
+        device.endFrame();
+
+        std::vector<u32> pixels{};
+        u32 outW = 0, outH = 0;
+        AGI_EXPECT(device.readBackbufferRGBA8(pixels, outW, outH));
+        AGI_EXPECT(outW == 160u && outH == 120u);
+
+        // Center pixel must be dominantly RED, proving neither the mesh VB/IB nor the red SRV was corrupted
+        const u32 centerPx = pixels[(outH / 2u) * outW + (outW / 2u)];
+        const u32 r        = (centerPx >> 0u) & 0xFFu;
+        const u32 g        = (centerPx >> 8u) & 0xFFu;
+        const u32 b        = (centerPx >> 16u) & 0xFFu;
+        AGI_EXPECT(r > 120u);
+        AGI_EXPECT(r > g * 3u + 30u);
+        AGI_EXPECT(r > b * 3u + 30u);
+
+        // readBackbufferRGBA8 synchronized GPU idle, so deferred resources must now be reclaimed
+        AGI_EXPECT(device.pendingDeferredResourceCount() == 0u);
+    }
+
+    // 2. Resource outliving GraphicsDevice shutdown & destruction must never dereference dangling pointers
+    {
+        std::shared_ptr<Mesh> outlivingMesh;
+        std::shared_ptr<Texture2D> outlivingTex;
+        {
+            GraphicsDevice shortLivedDevice{};
+            GraphicsDeviceDesc desc{};
+            desc.nativeWindowHandle = nullptr;
+            desc.width              = 64;
+            desc.height             = 64;
+            desc.vsync              = false;
+            AGI_EXPECT(shortLivedDevice.initialize(desc));
+
+            outlivingMesh = Primitives::createCube(shortLivedDevice, 1.0f);
+            outlivingTex  = Texture2D::createWhite(shortLivedDevice);
+            AGI_EXPECT(outlivingMesh != nullptr && outlivingTex != nullptr);
+
+            shortLivedDevice.shutdown();
+        }
+        // Destructors of outlivingMesh and outlivingTex run here after GraphicsDevice is gone
+        outlivingMesh.reset();
+        outlivingTex.reset();
+        AGI_EXPECT(outlivingMesh == nullptr && outlivingTex == nullptr);
+    }
+}
+
 } // namespace
 
 int main() {
@@ -658,6 +916,8 @@ int main() {
     testRotatedCubeTumbleAndSphereRolling();
     testInputSceneAndRaycast();
     testHeadlessRenderCubeMovementAndLighting();
+    testUploadArenaCapacityOverflowAndGrowth();
+    testGpuInFlightResourceLifetimeAndOutliveSafety();
 
     if (g_failures == 0) {
         std::cout << "[PASS] All AGI Engine tests passed successfully!\n";

@@ -68,10 +68,37 @@ bool createDefaultBufferWithUpload(
 } // namespace
 
 struct Mesh::Impl {
-    ComPtr<ID3D12Resource>   vertexBuffer;
-    ComPtr<ID3D12Resource>   indexBuffer;
-    D3D12_VERTEX_BUFFER_VIEW vbView{};
-    D3D12_INDEX_BUFFER_VIEW  ibView{};
+    std::weak_ptr<GraphicsDevice::Impl> ownerDevice;
+    ComPtr<ID3D12Resource>              vertexBuffer;
+    ComPtr<ID3D12Resource>              indexBuffer;
+    D3D12_VERTEX_BUFFER_VIEW            vbView{};
+    D3D12_INDEX_BUFFER_VIEW             ibView{};
+
+    void releaseBuffers() {
+        if (auto dev = ownerDevice.lock()) {
+            if (vertexBuffer) {
+                ComPtr<IUnknown> unk;
+                vertexBuffer.As(&unk);
+                vertexBuffer.Reset();
+                dev->deferObject(std::move(unk));
+            }
+            if (indexBuffer) {
+                ComPtr<IUnknown> unk;
+                indexBuffer.As(&unk);
+                indexBuffer.Reset();
+                dev->deferObject(std::move(unk));
+            }
+        } else {
+            vertexBuffer.Reset();
+            indexBuffer.Reset();
+        }
+        vbView = {};
+        ibView = {};
+    }
+
+    ~Impl() {
+        releaseBuffers();
+    }
 };
 
 Mesh::Mesh()
@@ -91,7 +118,19 @@ bool Mesh::upload(
         return false;
     }
 
+    if (!device.impl() || !device.impl()->device) {
+        AGI_LOG_ERROR("Mesh::upload called with uninitialized GraphicsDevice.");
+        return false;
+    }
+
+    m_impl->releaseBuffers();
+    m_impl->ownerDevice = device.sharedImpl();
+    m_vertexCount       = 0;
+    m_indexCount        = 0;
+
     ID3D12Device* d3dDevice = device.impl()->device.Get();
+    ComPtr<ID3D12Resource> newVertexBuffer;
+    ComPtr<ID3D12Resource> newIndexBuffer;
     ComPtr<ID3D12Resource> vbUpload;
     ComPtr<ID3D12Resource> ibUpload;
     bool ok = true;
@@ -103,7 +142,7 @@ bool Mesh::upload(
                 vertices.data(),
                 vertices.size_bytes(),
                 D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER,
-                m_impl->vertexBuffer,
+                newVertexBuffer,
                 vbUpload)) {
             ok = false;
             return;
@@ -115,7 +154,7 @@ bool Mesh::upload(
                 indices.data(),
                 indices.size_bytes(),
                 D3D12_RESOURCE_STATE_INDEX_BUFFER,
-                m_impl->indexBuffer,
+                newIndexBuffer,
                 ibUpload)) {
             ok = false;
             return;
@@ -126,6 +165,9 @@ bool Mesh::upload(
         AGI_LOG_ERROR("D3D12 Mesh::upload failed.");
         return false;
     }
+
+    m_impl->vertexBuffer = std::move(newVertexBuffer);
+    m_impl->indexBuffer  = std::move(newIndexBuffer);
 
     m_impl->vbView.BufferLocation = m_impl->vertexBuffer->GetGPUVirtualAddress();
     m_impl->vbView.StrideInBytes  = sizeof(Vertex);
