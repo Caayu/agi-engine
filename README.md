@@ -1,35 +1,47 @@
-# AGI Engine — Advanced Graphics & Interaction (`v0.2.0`)
+# AGI Engine — Advanced Graphics & Interaction (`v0.2.1`)
 
-**AGI** (**Advanced Graphics & Interaction**) é uma engine 3D modular escrita em **C++20 moderno** para Windows (**Win32 + Direct3D 12 + Motor de Física de Corpos Rígidos 3D**), sem dependências externas obrigatórias (compila diretamente com CMake + MSVC + Windows SDK).
+**AGI** (**Advanced Graphics & Interaction**) é uma engine 3D modular em **C++20 moderno** para Windows (**Win32 + Direct3D 12 + Motor de Física de Corpos Rígidos 3D**), sem dependências externas obrigatórias, projetada no longo prazo para **RPGs sistêmicos de mundo aberto** com simulação persistente, máxima eficiência computacional e operação 100% *offline* (título demonstrador provisório: ***The Northern Valley***).
 
-A versão **`0.2.0 — Performance Foundation`** estabelece a infraestrutura de medição, segurança de recursos gráficos em voo, telemetria de memória e suíte reproduzível de benchmarks para evolução orientada por dados.
+A entrega **`0.2.1 — Foundation Validation & Project Vision`** consolida a fundação de performance da `v0.2.0` após revisão arquitetural independente (contrato de sincronização lock-free no `CpuProfiler`, rigor científico na baseline, preservação imutável de benchmarks históricos) e estabelece a visão integrada de 16 fases e a trilha educacional de engenharia.
 
 ---
 
-## Arquitetura & Sistemas Principais
+## Arquitetura Implementada (`v0.2.1`)
 
-- **Fundação de Performance & Observabilidade (`v0.2.0`)**:
-  - **Profiler de CPU (`agi::CpuProfiler`)**: Escopos RAII de baixo overhead com identificadores estáveis para 11 zonas do motor (`Frame`, `SceneUpdate`, `PhysicsBroadphase`, `PhysicsNarrowphase`, `PhysicsSolver`, `PhysicsSync`, `RenderPrep`, `ShadowPass`, `ForwardPass`, `CommandSubmission`, `FenceWait`), armazenamento `thread_local` sem locks/alocações no hot path e remoção total em tempo de compilação (`AGI_ENABLE_PROFILING=0`) em builds `Distribution`.
-  - **Profiler Assíncrono de GPU (`D3D12_QUERY_HEAP_TYPE_TIMESTAMP`)**: Coleta assíncrona em anel `READBACK` por frame em voo (zero waits globais), confrontando lado a lado o tempo de gravação na CPU com o tempo real de execução das passagens gráficas na GPU.
-  - **Telemetria de Memória (`agi::MemoryTracker` & `GraphicsMemoryStats`)**: Rastreamento de alocações e bytes no heap por frame, utilização e crescimento das upload arenas, inventário lógico vs físico (`GetResourceAllocationInfo`) de buffers/texturas, orçamento/consumo de VRAM via DXGI 1.4 (`IDXGIAdapter3`) e ocupação de descriptor heaps (`RTV`, `DSV`, `SRV`).
-  - **Suíte Dedicada de Benchmarks (`agi_benchmarks`)**: 21 workloads determinísticos cobrindo matemática, lookup/sync de cena, broadphase, narrowphase, física completa, submissão de render e renderização *offscreen* D3D12 (`VSync=OFF`), reportando média, mediana, P95, P99, IQR, CV%, throughput, hardware e exportação **JSON/CSV**.
+- **Fundação de Performance & Observabilidade (`v0.2.0` / `v0.2.1`)**:
+  - **Profiler de CPU (`agi::CpuProfiler`)**: Escopos RAII de baixo overhead para 11 zonas do motor (`Frame`, `SceneUpdate`, `PhysicsBroadphase`, `PhysicsNarrowphase`, `PhysicsSolver`, `PhysicsSync`, `RenderPrep`, `ShadowPass`, `ForwardPass`, `CommandSubmission`, `FenceWait`), estado hierárquico privado `thread_local`, publicação atômica lock-free alinhada em linha de cache (`64 B`) sem locks no hot path e remoção total em compilação (`AGI_ENABLE_PROFILING=0`) em builds `Distribution`.
+  - **Profiler Assíncrono de GPU (`D3D12_QUERY_HEAP_TYPE_TIMESTAMP`)**: Coleta assíncrona em anel `READBACK` por frame em voo (zero waits globais), pareando tempo de gravação na CPU e tempo intra-command-list de execução na GPU.
+  - **Telemetria de Memória (`agi::MemoryTracker` & `GraphicsMemoryStats`)**: Rastreamento de alocações `operator new`/`delete`, utilização e crescimento das upload arenas, inventário lógico vs físico (`GetResourceAllocationInfo`), orçamento/consumo de VRAM via DXGI 1.4 (`IDXGIAdapter3`) e ocupação de descriptor heaps (`RTV`, `DSV`, `SRV`).
+  - **Suíte Dedicada de Benchmarks (`agi_benchmarks`)**: 21 workloads determinísticos com exportação **JSON/CSV** e baselines arquivadas por versão e hardware em `benchmarks/baselines/`.
 - **Backend Explícito Direct3D 12 (`agi::renderer`)**:
-  - `IDXGISwapChain3` Flip-Model (`DXGI_SWAP_EFFECT_FLIP_DISCARD` + suporte a `DXGI_PRESENT_ALLOW_TEARING` para VSync desligado real) e modo *headless/offscreen* determinístico.
-  - `FrameUploadArena` multi-página alinhada em `256 B` com crescimento seguro em páginas encadeadas e proteção explícita contra overflow, além de fila de descarte diferido governada por `ID3D12Fence` preservando recursos e descriptors referenciados por frames em voo.
-  - **2-Pass Forward Lighting**: Shadow Mapping `2048x2048` (`D32_FLOAT`) com filtro PCF 3x3 + Iluminação Linear + Neblina + **ACES Filmic Tone Mapping**.
+  - `IDXGISwapChain3` Flip-Model (`DXGI_SWAP_EFFECT_FLIP_DISCARD` + `DXGI_PRESENT_ALLOW_TEARING`) e modo *headless/offscreen* determinístico.
+  - `FrameUploadArena` multi-página alinhada em `256 B` segura contra overflow e fila de descarte diferido governada por `ID3D12Fence`.
+  - **2-Pass Forward Lighting**: Shadow Mapping `2048x2048` (`D32_FLOAT`) PCF 3x3 + Iluminação Linear + Neblina + **ACES Filmic Tone Mapping**.
 - **Motor de Física 3D, Colisões Exatas & Materiais Físicos (`agi::physics`)**:
-  - **Narrowphase 3D**: OBB vs OBB (SAT de 15 eixos + recorte Sutherland-Hodgman com redução para 4 contatos + *Edge-Edge* 3D), Esfera vs OBB, Esfera vs Esfera e Raycasting analítico.
-  - **Solver Sequential Impulse (6-DOF)**: Tensores de inércia 3x3, *Warm-Starting*, Cone de Atrito Estático/Dinâmico de Coulomb, Split-Impulse NGS, *Sleeping* e CCD adaptativo.
+  - **Narrowphase 3D**: OBB vs OBB (SAT de 15 eixos + recorte Sutherland-Hodgman + *Edge-Edge* 3D), Esfera vs OBB, Esfera vs Esfera e Raycasting analítico.
+  - **Solver Sequential Impulse (6-DOF)**: Tensores de inércia 3x3, *Warm-Starting*, Cone de Atrito de Coulomb, Split-Impulse NGS, *Sleeping* e CCD adaptativo.
 
 ---
 
-## Documentação de Engenharia (`docs/`)
+## Documentação de Engenharia, Visão e Formação (`docs/`)
 
-- [docs/ENGINE_PRINCIPLES.md](file:///C:/Users/kaio-/workspace/ag-engine/docs/ENGINE_PRINCIPLES.md) — Princípios de engenharia, simpatia mecânica, disciplina de memória e critérios de decisão.
-- [docs/ARCHITECTURE.md](file:///C:/Users/kaio-/workspace/ag-engine/docs/ARCHITECTURE.md) — Auditoria completa de complexidade algorítmica, alocações, localidade de cache, sincronização D3D12 e lifetime.
-- [docs/BENCHMARK_METHODOLOGY.md](file:///C:/Users/kaio-/workspace/ag-engine/docs/BENCHMARK_METHODOLOGY.md) — Metodologia estatística, controle de variáveis, perfis de compilação (`Debug`, `Release`, `Profiling`, `Distribution`), LTO e PGO.
-- [docs/PERFORMANCE_BASELINE.md](file:///C:/Users/kaio-/workspace/ag-engine/docs/PERFORMANCE_BASELINE.md) — Baseline empírica medida em hardware real (`Ryzen 7 5800X` + `Radeon RX 7700 XT`).
-- [docs/PERFORMANCE_ROADMAP.md](file:///C:/Users/kaio-/workspace/ag-engine/docs/PERFORMANCE_ROADMAP.md) — Roadmap priorizado pelos gargalos comprovados para `v0.3.0+`.
+### Fundação & Performance
+- [docs/ENGINE_PRINCIPLES.md](docs/ENGINE_PRINCIPLES.md) — Princípios de engenharia, simpatia mecânica, disciplina de memória e rigor científico.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Auditoria de complexidade algorítmica, alocações, cache locality, concorrência e lifetimes D3D12.
+- [docs/BENCHMARK_METHODOLOGY.md](docs/BENCHMARK_METHODOLOGY.md) — Metodologia estatística, fontes de tempo, perfis de compilação (`Debug`, `Release`, `Profiling`, `Distribution`), LTO e PGO.
+- [docs/PERFORMANCE_BASELINE.md](docs/PERFORMANCE_BASELINE.md) — Medições diretas, extrapolações, hipóteses e limitações em hardware real (`Ryzen 7 5800X` + `Radeon RX 7700 XT`).
+- [docs/PERFORMANCE_ROADMAP.md](docs/PERFORMANCE_ROADMAP.md) — Roadmap tático orientado por dados para `v0.3.0`–`v0.5.0+`.
+
+### Visão de Longo Prazo & Pesquisa
+- [docs/vision/GAME_DESIGN.md](docs/vision/GAME_DESIGN.md) — Visão criativa e pilares sistêmicos de *The Northern Valley* e da demo *Living Village*.
+- [docs/vision/TECHNICAL_VISION.md](docs/vision/TECHNICAL_VISION.md) — Princípios arquiteturais sistêmicos e catálogo das 21 responsabilidades conceituais planejadas.
+- [docs/MASTER_ROADMAP.md](docs/MASTER_ROADMAP.md) — Plano diretor integrado de 16 fases (`Performance Foundation` $\rightarrow$ `Living Village` $\rightarrow$ `The Northern Valley` $\rightarrow$ `Advanced Research`).
+- [docs/RESEARCH_BACKLOG.md](docs/RESEARCH_BACKLOG.md) — Backlog estruturado de P&D, riscos técnicos e critérios quantitativos de aceitação/descarte.
+
+### Trilha Educacional & Entregas
+- [docs/learning/README.md](docs/learning/README.md) — Currículo técnico de engenharia de engines alinhado às implementações.
+- [docs/learning/01_cpu_gpu_profilers.md](docs/learning/01_cpu_gpu_profilers.md) — Módulo 01: Matemática, silício, concorrência lock-free e código real dos profilers CPU/GPU.
+- [docs/releases/v0.2.1_CLOSURE_REPORT.md](docs/releases/v0.2.1_CLOSURE_REPORT.md) — Relatório de encerramento e auditoria da `v0.2.1`.
 
 ---
 
@@ -43,13 +55,13 @@ cmake --preset msvc-x64
 cmake --build build --config Profiling
 cmake --build build --config Distribution
 
-# 3. Executar a suíte de testes automatizados (unidade, física, D3D12, arenas, lifetimes e strip de distribuição)
+# 3. Executar a suíte de testes automatizados (unidade, física, D3D12, concorrência do profiler e strip)
 ctest --test-dir build -C Profiling --output-on-failure
 
-# 4. Executar a suíte dedicada de benchmarks com exportação JSON e CSV
+# 4. Executar a suíte de benchmarks em caminho separado (sem sobrescrever baselines históricas)
 .\build\benchmarks\Profiling\agi_benchmarks.exe `
-    --json build/benchmark_results/profiling_v0_2_0.json `
-    --csv  build/benchmark_results/profiling_v0_2_0.csv
+    --json build/benchmark_results/local_run.json `
+    --csv  build/benchmark_results/local_run.csv
 
 # 5. Executar o laboratório 3D interativo
 .\build\sandbox\Profiling\agi_sandbox.exe
