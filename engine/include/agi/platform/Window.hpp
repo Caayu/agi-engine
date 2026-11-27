@@ -1,0 +1,50 @@
+#pragma once
+
+#include "agi/core/NonCopyable.hpp"
+#include "agi/core/Types.hpp"
+#include "agi/platform/Input.hpp"
+#include <functional>
+#include <memory>
+#include <string>
+#include <string_view>
+
+namespace agi {
+
+struct WindowDesc {
+    std::string title{"AGI Engine"};
+    u32         width{1280};
+    u32         height{720};
+    bool        resizable{true};
+};
+
+class Window final : public NonCopyable {
+public:
+    using ResizeCallback = std::function<void(u32 width, u32 height)>;
+
+    Window();
+    ~Window();
+
+    [[nodiscard]] bool create(const WindowDesc& desc, InputSystem& input);
+    void destroy();
+
+    // Pumps OS messages; returns false when WM_QUIT / close requested
+    [[nodiscard]] bool pollEvents();
+    void requestClose();
+
+    void setTitle(std::string_view title);
+    void setResizeCallback(ResizeCallback callback);
+
+    [[nodiscard]] u32 width() const noexcept;
+    [[nodiscard]] u32 height() const noexcept;
+    [[nodiscard]] f32 aspectRatio() const noexcept;
+    [[nodiscard]] bool isMinimized() const noexcept;
+    [[nodiscard]] bool shouldClose() const noexcept;
+
+    [[nodiscard]] void* nativeHandle() const noexcept;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> m_impl;
+};
+
+} // namespace agi

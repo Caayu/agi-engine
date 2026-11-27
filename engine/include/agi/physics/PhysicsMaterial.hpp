@@ -1,0 +1,55 @@
+#pragma once
+
+#include "agi/core/Types.hpp"
+#include <string>
+
+namespace agi {
+
+// Priority order matches NVIDIA PhysX / Unity:
+// Average (0) < Minimum (1) < Multiply (2) < Maximum (3)
+enum class CombineMode : u8 {
+    Average  = 0,
+    Minimum  = 1,
+    Multiply = 2,
+    Maximum  = 3
+};
+
+enum class PhysicsMaterialPreset : u8 {
+    Rubber = 0,
+    Metal  = 1,
+    Wood   = 2,
+    Ice    = 3,
+    Stone  = 4
+};
+
+struct PhysicsMaterial {
+    std::string name{"Default"};
+    f32         density{1000.0f};        // kg / m^3
+    f32         staticFriction{0.60f};   // [0, +inf)
+    f32         dynamicFriction{0.45f};  // [0, staticFriction]
+    f32         restitution{0.25f};      // [0, 1] elasticity / bounciness
+    f32         linearDamping{0.04f};    // Air/rolling drag
+    f32         angularDamping{0.08f};   // Rotational drag
+    CombineMode frictionCombine{CombineMode::Average};
+    CombineMode restitutionCombine{CombineMode::Average};
+
+    // Physically calibrated material presets
+    [[nodiscard]] static PhysicsMaterial rubber();
+    [[nodiscard]] static PhysicsMaterial metal();
+    [[nodiscard]] static PhysicsMaterial wood();
+    [[nodiscard]] static PhysicsMaterial ice();
+    [[nodiscard]] static PhysicsMaterial stone();
+    [[nodiscard]] static PhysicsMaterial fromPreset(PhysicsMaterialPreset preset);
+};
+
+struct CombinedMaterialProps {
+    f32 staticFriction{0.5f};
+    f32 dynamicFriction{0.4f};
+    f32 restitution{0.2f};
+};
+
+[[nodiscard]] CombinedMaterialProps combineMaterials(
+    const PhysicsMaterial& a,
+    const PhysicsMaterial& b) noexcept;
+
+} // namespace agi

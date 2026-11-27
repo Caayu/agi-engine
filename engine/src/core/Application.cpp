@@ -1,0 +1,121 @@
+#include "agi/core/Application.hpp"
+#include "agi/core/Log.hpp"
+#include <filesystem>
+
+#ifdef _WIN32
+#include <Windows.h>
+#endif
+
+namespace agi {
+
+namespace {
+
+std::filesystem::path locateShaderDirectory() {
+#ifdef _WIN32
+    wchar_t exePathBuf[MAX_PATH]{};
+    const DWORD len = GetModuleFileNameW(nullptr, exePathBuf, MAX_PATH);
+    if (len > 0 && len < MAX_PATH) {
+        const std::filesystem::path exeDir = std::filesystem::path(exePathBuf).parent_path();
+        const std::filesystem::path adjacent = exeDir / "shaders";
+        if (std::filesystem::exists(adjacent)) {
+            return adjacent;
+        }
+    }
+#endif
+    const std::filesystem::path cwdShaders = std::filesystem::current_path() / "shaders";
+    if (std::filesystem::exists(cwdShaders)) {
+        return cwdShaders;
+    }
+    return {};
+}
+
+} // namespace
+
+Application::Application(ApplicationConfig config)
+    : m_config(std::move(config)) {}
+
+Application::~Application() = default;
+
+int Application::run() {
+    AGI_LOG_INFO("Starting {} ({}x{})...", m_config.title, m_config.width, m_config.height);
+
+    WindowDesc winDesc{};
+    winDesc.title     = m_config.title;
+    winDesc.width     = m_config.width;
+    winDesc.height    = m_config.height;
+    winDesc.resizable = m_config.resizable;
+
+    if (!m_window.create(winDesc, m_input)) {
+        AGI_LOG_ERROR("Failed to create Win32 application window.");
+        return 1;
+    }
+
+    GraphicsDeviceDesc devDesc{};
+    devDesc.nativeWindowHandle = m_window.nativeHandle();
+    devDesc.width              = m_window.width();
+    devDesc.height             = m_window.height();
+    devDesc.vsync              = m_config.vsync;
+
+    if (!m_device.initialize(devDesc)) {
+        AGI_LOG_ERROR("Failed to initialize Direct3D 12 graphics device.");
+        return 1;
+    }
+
+    if (!m_renderer.initialize(m_device, locateShaderDirectory())) {
+        AGI_LOG_ERROR("Failed to initialize 3D renderer.");
+        return 1;
+    }
+
+    m_window.setResizeCallback([this](u32 width, u32 height) {
+        if (width > 0 && height > 0) {
+            if (m_device.resize(width, height)) {
+                onResize(width, height);
+            }
+        }
+    });
+
+    if (!onInit()) {
+        AGI_LOG_ERROR("Application onInit() returned false.");
+        onShutdown();
+        m_renderer.shutdown();
+        m_device.shutdown();
+        m_window.destroy();
+        return 1;
+    }
+
+    m_clock.reset();
+    AGI_LOG_INFO("Direct3D 12 initialized on adapter: {}{}",
+                m_device.adapterName(),
+                m_device.isWarpAdapter() ? " (WARP12 Software)" : "");
+
+    while (!m_window.shouldClose()) {
+        m_input.beginFrame();
+        if (!m_window.pollEvents()) {
+            break;
+        }
+
+        m_clock.tick();
+
+        if (m_window.isMinimized()) {
+#ifdef _WIN32
+            Sleep(16);
+#endif
+            continue;
+        }
+
+        onUpdate(m_clock.deltaTime());
+        onRender();
+    }
+
+    AGI_LOG_INFO("Shutting down {}...", m_config.title);
+    m_device.waitIdle();
+    onShutdown();
+    m_renderer.shutdown();
+    m_device.shutdown();
+    m_window.destroy();
+    return 0;
+}
+
+void Application::onResize(u32 /*width*/, u32 /*height*/) {}
+
+} // namespace agi

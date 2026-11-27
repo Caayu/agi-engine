@@ -1,0 +1,652 @@
+#include "agi/physics/Narrowphase.hpp"
+#include "agi/math/Math.hpp"
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <vector>
+
+namespace agi::Narrowphase {
+
+namespace {
+
+void buildTangentBasis(const math::Vec3& normal, math::Vec3& outT1, math::Vec3& outT2) noexcept {
+    if (std::fabs(normal.x) >= 0.57735f) {
+        outT1 = math::Vec3{normal.y, -normal.x, 0.0f}.normalized();
+    } else {
+        outT1 = math::Vec3{0.0f, normal.z, -normal.y}.normalized();
+    }
+    outT2 = math::Vec3::cross(normal, outT1).normalized();
+}
+
+[[nodiscard]] f32 getAxisComponent(const math::Vec3& v, usize idx) noexcept {
+    if (idx == 0) return v.x;
+    if (idx == 1) return v.y;
+    return v.z;
+}
+
+void setAxisComponent(math::Vec3& v, usize idx, f32 val) noexcept {
+    if (idx == 0) v.x = val;
+    else if (idx == 1) v.y = val;
+    else v.z = val;
+}
+
+[[nodiscard]] f32 projectObbRadius(
+    const std::array<math::Vec3, 3>& axes,
+    const math::Vec3& halfExtents,
+    const math::Vec3& axis) noexcept {
+
+    return halfExtents.x * std::fabs(math::Vec3::dot(axes[0], axis)) +
+           halfExtents.y * std::fabs(math::Vec3::dot(axes[1], axis)) +
+           halfExtents.z * std::fabs(math::Vec3::dot(axes[2], axis));
+}
+
+// Clips a convex 3D polygon against half-space: dot(p - planeOrigin, planeNormal) <= maxExtent
+std::vector<math::Vec3> clipPolygonAgainstPlane(
+    const std::vector<math::Vec3>& poly,
+    const math::Vec3& planeOrigin,
+    const math::Vec3& planeNormal,
+    f32 maxExtent) {
+
+    std::vector<math::Vec3> out;
+    if (poly.empty()) {
+        return out;
+    }
+    out.reserve(poly.size() + 2);
+
+    const usize count = poly.size();
+    for (usize i = 0; i < count; ++i) {
+        const math::Vec3& a = poly[i];
+        const math::Vec3& b = poly[(i + 1) % count];
+
+        const f32 dA = math::Vec3::dot(a - planeOrigin, planeNormal) - maxExtent;
+        const f32 dB = math::Vec3::dot(b - planeOrigin, planeNormal) - maxExtent;
+
+        const bool aInside = (dA <= 0.0f);
+        const bool bInside = (dB <= 0.0f);
+
+        if (aInside && bInside) {
+            out.push_back(b);
+        } else if (aInside && !bInside) {
+            const f32 denom = dA - dB;
+            const f32 t     = (std::fabs(denom) > 1.0e-7f) ? (dA / denom) : 0.0f;
+            out.push_back(math::lerp(a, b, t));
+        } else if (!aInside && bInside) {
+            const f32 denom = dA - dB;
+            const f32 t     = (std::fabs(denom) > 1.0e-7f) ? (dA / denom) : 0.0f;
+            out.push_back(math::lerp(a, b, t));
+            out.push_back(b);
+        }
+    }
+
+    return out;
+}
+
+struct CandidateContact {
+    math::Vec3 pos{};
+    f32        penetration{0.0f};
+};
+
+// Reduces >4 manifold points down to 4 maximally spread support points (PhysX/Bullet style)
+void reduceContactsToFour(const std::vector<CandidateContact>& candidates, ContactManifold& manifold) noexcept {
+    if (candidates.size() <= ContactManifold::kMaxPoints) {
+        for (const auto& c : candidates) {
+            manifold.addPoint(c.pos, c.penetration);
+        }
+        return;
+    }
+
+    // 1. Deepest penetration point
+    usize idx0 = 0;
+    for (usize i = 1; i < candidates.size(); ++i) {
+        if (candidates[i].penetration > candidates[idx0].penetration) {
+            idx0 = i;
+        }
+    }
+
+    // 2. Point furthest from idx0
+    usize idx1   = idx0;
+    f32 maxDistSq = -1.0f;
+    for (usize i = 0; i < candidates.size(); ++i) {
+        const f32 dSq = (candidates[i].pos - candidates[idx0].pos).lengthSquared();
+        if (dSq > maxDistSq) {
+            maxDistSq = dSq;
+            idx1      = i;
+        }
+    }
+
+    // 3. Point maximizing triangle area with (idx0, idx1)
+    usize idx2  = idx0;
+    f32 maxArea = -1.0f;
+    const math::Vec3 edge01 = candidates[idx1].pos - candidates[idx0].pos;
+    for (usize i = 0; i < candidates.size(); ++i) {
+        if (i == idx0 || i == idx1) continue;
+        const f32 areaSq = math::Vec3::cross(edge01, candidates[i].pos - candidates[idx0].pos).lengthSquared();
+        if (areaSq > maxArea) {
+            maxArea = areaSq;
+            idx2    = i;
+        }
+    }
+
+    // 4. Point maximizing distance from centroid/triangle vertices
+    usize idx3    = idx0;
+    f32 maxSpread = -1.0f;
+    for (usize i = 0; i < candidates.size(); ++i) {
+        if (i == idx0 || i == idx1 || i == idx2) continue;
+        const f32 d0 = (candidates[i].pos - candidates[idx0].pos).lengthSquared();
+        const f32 d1 = (candidates[i].pos - candidates[idx1].pos).lengthSquared();
+        const f32 d2 = (candidates[i].pos - candidates[idx2].pos).lengthSquared();
+        const f32 minVertexDist = std::min({d0, d1, d2});
+        if (minVertexDist > maxSpread) {
+            maxSpread = minVertexDist;
+            idx3      = i;
+        }
+    }
+
+    manifold.addPoint(candidates[idx0].pos, candidates[idx0].penetration);
+    if (idx1 != idx0) manifold.addPoint(candidates[idx1].pos, candidates[idx1].penetration);
+    if (idx2 != idx0 && idx2 != idx1) manifold.addPoint(candidates[idx2].pos, candidates[idx2].penetration);
+    if (idx3 != idx0 && idx3 != idx1 && idx3 != idx2) manifold.addPoint(candidates[idx3].pos, candidates[idx3].penetration);
+}
+
+void closestPointsSegmentSegment(
+    const math::Vec3& p1,
+    const math::Vec3& q1,
+    const math::Vec3& p2,
+    const math::Vec3& q2,
+    math::Vec3& outC1,
+    math::Vec3& outC2) noexcept {
+
+    const math::Vec3 d1 = q1 - p1;
+    const math::Vec3 d2 = q2 - p2;
+    const math::Vec3 r  = p1 - p2;
+    const f32 a         = math::Vec3::dot(d1, d1);
+    const f32 e         = math::Vec3::dot(d2, d2);
+    const f32 f         = math::Vec3::dot(d2, r);
+
+    f32 s = 0.0f;
+    f32 t = 0.0f;
+
+    if (a <= 1.0e-6f && e <= 1.0e-6f) {
+        outC1 = p1;
+        outC2 = p2;
+        return;
+    }
+    if (a <= 1.0e-6f) {
+        s = 0.0f;
+        t = math::clamp(f / e, 0.0f, 1.0f);
+    } else {
+        const f32 c = math::Vec3::dot(d1, r);
+        if (e <= 1.0e-6f) {
+            t = 0.0f;
+            s = math::clamp(-c / a, 0.0f, 1.0f);
+        } else {
+            const f32 b     = math::Vec3::dot(d1, d2);
+            const f32 denom = a * e - b * b;
+            if (denom != 0.0f) {
+                s = math::clamp((b * f - c * e) / denom, 0.0f, 1.0f);
+            } else {
+                s = 0.0f;
+            }
+            t = (b * s + f) / e;
+            if (t < 0.0f) {
+                t = 0.0f;
+                s = math::clamp(-c / a, 0.0f, 1.0f);
+            } else if (t > 1.0f) {
+                t = 1.0f;
+                s = math::clamp((b - c) / a, 0.0f, 1.0f);
+            }
+        }
+    }
+
+    outC1 = p1 + d1 * s;
+    outC2 = p2 + d2 * t;
+}
+
+bool collideSphereSphere(
+    const RigidBody& a,
+    const RigidBody& b,
+    ContactManifold& outManifold) noexcept {
+
+    const f32 rA        = a.collider.radius;
+    const f32 rB        = b.collider.radius;
+    const f32 radiusSum = rA + rB;
+    const math::Vec3 d  = b.position - a.position;
+    const f32 distSq    = d.lengthSquared();
+
+    if (distSq >= radiusSum * radiusSum) {
+        return false;
+    }
+
+    const f32 dist              = std::sqrt(distSq);
+    const math::Vec3 normal     = (dist > 1.0e-6f) ? (d / dist) : math::Vec3::up();
+    const f32 penetration       = radiusSum - dist;
+    const math::Vec3 contactPos = a.position + normal * (rA - 0.5f * penetration);
+
+    outManifold.normal = normal;
+    outManifold.addPoint(contactPos, penetration);
+    return true;
+}
+
+// Sphere (A) vs OBB (B), normal points A -> B
+bool collideSphereBox(
+    const RigidBody& sphereBody,
+    const RigidBody& boxBody,
+    ContactManifold& outManifold) noexcept {
+
+    const f32 radius         = sphereBody.collider.radius;
+    const math::Vec3 halfExt = boxBody.collider.halfExtents;
+    const math::Mat3 rotB    = math::Mat3::fromQuat(boxBody.rotation);
+    const math::Mat3 invRotB = rotB.transpose();
+
+    const math::Vec3 localCenter = invRotB * (sphereBody.position - boxBody.position);
+    math::Vec3 closestLocal{
+        math::clamp(localCenter.x, -halfExt.x, halfExt.x),
+        math::clamp(localCenter.y, -halfExt.y, halfExt.y),
+        math::clamp(localCenter.z, -halfExt.z, halfExt.z)
+    };
+
+    const math::Vec3 diffLocal = localCenter - closestLocal; // Points B -> A in local space
+    const f32 distSq           = diffLocal.lengthSquared();
+
+    if (distSq > 1.0e-8f) {
+        if (distSq >= radius * radius) {
+            return false;
+        }
+        const f32 dist               = std::sqrt(distSq);
+        const math::Vec3 localNormal = -(diffLocal / dist); // Points A -> B
+        const math::Vec3 worldNormal = (rotB * localNormal).normalized();
+        const math::Vec3 closestWorld = boxBody.position + rotB * closestLocal;
+
+        outManifold.normal = worldNormal;
+        outManifold.addPoint(closestWorld, radius - dist);
+        return true;
+    }
+
+    // Sphere center is inside the OBB: find shallowest exit face
+    const f32 dx = halfExt.x - std::fabs(localCenter.x);
+    const f32 dy = halfExt.y - std::fabs(localCenter.y);
+    const f32 dz = halfExt.z - std::fabs(localCenter.z);
+
+    math::Vec3 localNormalBtoA{0.0f, 1.0f, 0.0f};
+    f32 faceDist = dy;
+
+    if (dx <= dy && dx <= dz) {
+        faceDist        = dx;
+        const f32 signX = (localCenter.x >= 0.0f) ? 1.0f : -1.0f;
+        localNormalBtoA = {signX, 0.0f, 0.0f};
+        closestLocal.x  = signX * halfExt.x;
+    } else if (dy <= dx && dy <= dz) {
+        faceDist        = dy;
+        const f32 signY = (localCenter.y >= 0.0f) ? 1.0f : -1.0f;
+        localNormalBtoA = {0.0f, signY, 0.0f};
+        closestLocal.y  = signY * halfExt.y;
+    } else {
+        faceDist        = dz;
+        const f32 signZ = (localCenter.z >= 0.0f) ? 1.0f : -1.0f;
+        localNormalBtoA = {0.0f, 0.0f, signZ};
+        closestLocal.z  = signZ * halfExt.z;
+    }
+
+    const math::Vec3 worldNormal  = (rotB * (-localNormalBtoA)).normalized(); // A -> B
+    const math::Vec3 closestWorld = boxBody.position + rotB * closestLocal;
+
+    outManifold.normal = worldNormal;
+    outManifold.addPoint(closestWorld, radius + faceDist);
+    return true;
+}
+
+bool collideBoxBox(
+    const RigidBody& a,
+    const RigidBody& b,
+    ContactManifold& outManifold) noexcept {
+
+    const math::Mat3 rotA = math::Mat3::fromQuat(a.rotation);
+    const math::Mat3 rotB = math::Mat3::fromQuat(b.rotation);
+
+    const std::array<math::Vec3, 3> uA = {rotA.column(0), rotA.column(1), rotA.column(2)};
+    const std::array<math::Vec3, 3> uB = {rotB.column(0), rotB.column(1), rotB.column(2)};
+    const math::Vec3 eA                = a.collider.halfExtents;
+    const math::Vec3 eB                = b.collider.halfExtents;
+    const math::Vec3 d                 = b.position - a.position;
+
+    enum class AxisCategory { FaceA, FaceB, EdgeEdge };
+
+    AxisCategory bestCategory = AxisCategory::FaceA;
+    usize        bestIndexA   = 0;
+    usize        bestIndexB   = 0;
+    f32          bestPen      = std::numeric_limits<f32>::max();
+    math::Vec3   bestAxis     = math::Vec3::up();
+
+    auto testFaceAxis = [&](const math::Vec3& candidate, AxisCategory cat, usize idx) -> bool {
+        math::Vec3 axis = candidate;
+        if (math::Vec3::dot(d, axis) < 0.0f) {
+            axis = -axis;
+        }
+        const f32 rA   = projectObbRadius(uA, eA, axis);
+        const f32 rB   = projectObbRadius(uB, eB, axis);
+        const f32 dist = std::fabs(math::Vec3::dot(d, axis));
+        const f32 pen  = (rA + rB) - dist;
+        if (pen <= 0.0f) {
+            return false;
+        }
+        if (pen < bestPen) {
+            bestPen      = pen;
+            bestAxis     = axis;
+            bestCategory = cat;
+            bestIndexA   = idx;
+            bestIndexB   = idx;
+        }
+        return true;
+    };
+
+    for (usize i = 0; i < 3; ++i) {
+        if (!testFaceAxis(uA[i], AxisCategory::FaceA, i)) return false;
+    }
+    for (usize i = 0; i < 3; ++i) {
+        if (!testFaceAxis(uB[i], AxisCategory::FaceB, i)) return false;
+    }
+
+    // Internal-edge / coplanar-seam guard:
+    // When a dynamic box slides onto a flush static tile seam, both horizontal and upward
+    // overlaps are tiny (< 1.5 cm). Prefer the upward support normal so sliding never snags on seams.
+    if ((a.type == BodyType::Static) != (b.type == BodyType::Static) && bestPen < 0.015f) {
+        const bool aIsStatic  = (a.type == BodyType::Static);
+        const f32 supportUpY  = aIsStatic ? bestAxis.y : (-bestAxis.y);
+        if (supportUpY < 0.5f) {
+            const auto& uStatic = aIsStatic ? uA : uB;
+            for (usize i = 0; i < 3; ++i) {
+                math::Vec3 axis = uStatic[i];
+                if (math::Vec3::dot(d, axis) < 0.0f) {
+                    axis = -axis;
+                }
+                const f32 candidateSupportY = aIsStatic ? axis.y : (-axis.y);
+                if (candidateSupportY > 0.85f) {
+                    const f32 rA   = projectObbRadius(uA, eA, axis);
+                    const f32 rB   = projectObbRadius(uB, eB, axis);
+                    const f32 dist = std::fabs(math::Vec3::dot(d, axis));
+                    const f32 pen  = (rA + rB) - dist;
+                    if (pen > 0.0f && pen < 0.015f) {
+                        bestPen      = pen;
+                        bestAxis     = axis;
+                        bestCategory = aIsStatic ? AxisCategory::FaceA : AxisCategory::FaceB;
+                        bestIndexA   = i;
+                        bestIndexB   = i;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    const f32 bestFacePen = bestPen;
+
+    // 9 Edge-Edge cross axes
+    for (usize i = 0; i < 3; ++i) {
+        for (usize j = 0; j < 3; ++j) {
+            const math::Vec3 raw = math::Vec3::cross(uA[i], uB[j]);
+            if (raw.lengthSquared() < 1.0e-5f) {
+                continue; // Parallel edges already handled by face axes
+            }
+            math::Vec3 axis = raw.normalized();
+            if (math::Vec3::dot(d, axis) < 0.0f) {
+                axis = -axis;
+            }
+            const f32 rA   = projectObbRadius(uA, eA, axis);
+            const f32 rB   = projectObbRadius(uB, eB, axis);
+            const f32 dist = std::fabs(math::Vec3::dot(d, axis));
+            const f32 pen  = (rA + rB) - dist;
+            if (pen <= 0.0f) {
+                return false;
+            }
+            // Slight bias favoring face manifolds to prevent edge-face oscillation on resting boxes
+            if (pen * 1.03f + 0.002f < bestFacePen && pen < bestPen) {
+                bestPen      = pen;
+                bestAxis     = axis;
+                bestCategory = AxisCategory::EdgeEdge;
+                bestIndexA   = i;
+                bestIndexB   = j;
+            }
+        }
+    }
+
+    outManifold.normal = bestAxis;
+
+    if (bestCategory == AxisCategory::EdgeEdge) {
+        // Compute support edges on A (+bestAxis) and B (-bestAxis)
+        math::Vec3 midA = a.position;
+        for (usize k = 0; k < 3; ++k) {
+            if (k == bestIndexA) continue;
+            const f32 sign = (math::Vec3::dot(uA[k], bestAxis) >= 0.0f) ? 1.0f : -1.0f;
+            midA += uA[k] * (sign * getAxisComponent(eA, k));
+        }
+        const math::Vec3 halfEdgeA = uA[bestIndexA] * getAxisComponent(eA, bestIndexA);
+
+        math::Vec3 midB = b.position;
+        for (usize k = 0; k < 3; ++k) {
+            if (k == bestIndexB) continue;
+            const f32 sign = (math::Vec3::dot(uB[k], -bestAxis) >= 0.0f) ? 1.0f : -1.0f;
+            midB += uB[k] * (sign * getAxisComponent(eB, k));
+        }
+        const math::Vec3 halfEdgeB = uB[bestIndexB] * getAxisComponent(eB, bestIndexB);
+
+        math::Vec3 cA{}, cB{};
+        closestPointsSegmentSegment(
+            midA - halfEdgeA, midA + halfEdgeA,
+            midB - halfEdgeB, midB + halfEdgeB,
+            cA, cB
+        );
+
+        outManifold.addPoint((cA + cB) * 0.5f, bestPen);
+        return true;
+    }
+
+    // Face-Face Clipping (Sutherland-Hodgman)
+    const bool refIsA            = (bestCategory == AxisCategory::FaceA);
+    const math::Vec3& posRef     = refIsA ? a.position : b.position;
+    const math::Vec3& posInc     = refIsA ? b.position : a.position;
+    const auto& uRef             = refIsA ? uA : uB;
+    const auto& uInc             = refIsA ? uB : uA;
+    const math::Vec3& eRef       = refIsA ? eA : eB;
+    const math::Vec3& eInc       = refIsA ? eB : eA;
+    const usize refAxisIdx       = refIsA ? bestIndexA : bestIndexB;
+    const math::Vec3 refOutward  = refIsA ? bestAxis : (-bestAxis);
+
+    const f32 refSign            = (math::Vec3::dot(uRef[refAxisIdx], refOutward) >= 0.0f) ? 1.0f : -1.0f;
+    const math::Vec3 refNormal   = uRef[refAxisIdx] * refSign;
+    const math::Vec3 refCenter   = posRef + refNormal * getAxisComponent(eRef, refAxisIdx);
+
+    const usize side1            = (refAxisIdx + 1u) % 3u;
+    const usize side2            = (refAxisIdx + 2u) % 3u;
+    const f32 extSide1           = getAxisComponent(eRef, side1);
+    const f32 extSide2           = getAxisComponent(eRef, side2);
+
+    // Find incident face most anti-parallel to refNormal
+    usize incAxisIdx = 0;
+    f32 minDot       = std::numeric_limits<f32>::max();
+    f32 incSign      = 1.0f;
+    for (usize i = 0; i < 3; ++i) {
+        const f32 dPos = math::Vec3::dot(uInc[i], refNormal);
+        if (dPos < minDot) {
+            minDot     = dPos;
+            incAxisIdx = i;
+            incSign    = 1.0f;
+        }
+        if (-dPos < minDot) {
+            minDot     = -dPos;
+            incAxisIdx = i;
+            incSign    = -1.0f;
+        }
+    }
+
+    const usize incS1            = (incAxisIdx + 1u) % 3u;
+    const usize incS2            = (incAxisIdx + 2u) % 3u;
+    const math::Vec3 incCenter   = posInc + uInc[incAxisIdx] * (incSign * getAxisComponent(eInc, incAxisIdx));
+    const math::Vec3 span1       = uInc[incS1] * getAxisComponent(eInc, incS1);
+    const math::Vec3 span2       = uInc[incS2] * getAxisComponent(eInc, incS2);
+
+    std::vector<math::Vec3> poly = {
+        incCenter - span1 - span2,
+        incCenter + span1 - span2,
+        incCenter + span1 + span2,
+        incCenter - span1 + span2
+    };
+
+    poly = clipPolygonAgainstPlane(poly, refCenter,  uRef[side1], extSide1);
+    poly = clipPolygonAgainstPlane(poly, refCenter, -uRef[side1], extSide1);
+    poly = clipPolygonAgainstPlane(poly, refCenter,  uRef[side2], extSide2);
+    poly = clipPolygonAgainstPlane(poly, refCenter, -uRef[side2], extSide2);
+
+    std::vector<CandidateContact> surviving;
+    surviving.reserve(poly.size());
+
+    for (const math::Vec3& v : poly) {
+        const f32 depth = math::Vec3::dot(refCenter - v, refNormal);
+        if (depth >= -0.005f) {
+            const f32 clampedPen = std::max(depth, 0.0f);
+            // Deduplicate nearly identical vertices
+            bool duplicate = false;
+            for (const auto& existing : surviving) {
+                if ((existing.pos - v).lengthSquared() < 1.0e-5f) {
+                    duplicate = true;
+                    break;
+                }
+            }
+            if (!duplicate) {
+                surviving.push_back(CandidateContact{
+                    v + refNormal * (0.5f * clampedPen),
+                    clampedPen
+                });
+            }
+        }
+    }
+
+    if (surviving.empty()) {
+        // Fallback single midpoint if numerical grazing clipped all vertices
+        outManifold.addPoint(refCenter, bestPen);
+    } else {
+        reduceContactsToFour(surviving, outManifold);
+    }
+
+    return outManifold.pointCount > 0;
+}
+
+} // namespace
+
+bool collide(
+    const RigidBody& bodyA,
+    const RigidBody& bodyB,
+    ContactManifold& outManifold) noexcept {
+
+    outManifold             = ContactManifold{};
+    outManifold.bodyA       = bodyA.id;
+    outManifold.bodyB       = bodyB.id;
+    outManifold.materialProps = combineMaterials(bodyA.material, bodyB.material);
+
+    bool hit = false;
+    if (bodyA.collider.type == ColliderType::Sphere && bodyB.collider.type == ColliderType::Sphere) {
+        hit = collideSphereSphere(bodyA, bodyB, outManifold);
+    } else if (bodyA.collider.type == ColliderType::Sphere && bodyB.collider.type == ColliderType::Box) {
+        hit = collideSphereBox(bodyA, bodyB, outManifold);
+    } else if (bodyA.collider.type == ColliderType::Box && bodyB.collider.type == ColliderType::Sphere) {
+        ContactManifold reversed{};
+        hit = collideSphereBox(bodyB, bodyA, reversed);
+        if (hit) {
+            outManifold.normal     = -reversed.normal; // Flip B->A into A->B!
+            outManifold.points     = reversed.points;
+            outManifold.pointCount = reversed.pointCount;
+        }
+    } else {
+        hit = collideBoxBox(bodyA, bodyB, outManifold);
+    }
+
+    if (hit) {
+        buildTangentBasis(outManifold.normal, outManifold.tangent1, outManifold.tangent2);
+    }
+    return hit;
+}
+
+bool raycastBody(
+    const RigidBody& body,
+    const math::Vec3& rayOrigin,
+    const math::Vec3& rayDirNormalized,
+    f32 maxDistance,
+    RaycastHit& outHit) noexcept {
+
+    outHit = RaycastHit{};
+
+    if (body.collider.type == ColliderType::Sphere) {
+        const math::Vec3 m = rayOrigin - body.position;
+        const f32 b        = math::Vec3::dot(m, rayDirNormalized);
+        const f32 c        = math::Vec3::dot(m, m) - body.collider.radius * body.collider.radius;
+        if (c > 0.0f && b > 0.0f) {
+            return false;
+        }
+        const f32 discr = b * b - c;
+        if (discr < 0.0f) {
+            return false;
+        }
+        f32 t = -b - std::sqrt(discr);
+        if (t < 0.0f) {
+            t = 0.0f;
+        }
+        if (t > maxDistance) {
+            return false;
+        }
+        outHit.hit      = true;
+        outHit.bodyId   = body.id;
+        outHit.distance = t;
+        outHit.point    = rayOrigin + rayDirNormalized * t;
+        outHit.normal   = (outHit.point - body.position).normalized();
+        return true;
+    }
+
+    // Ray vs OBB (Kay-Kajiya slab intersection in local OBB space)
+    const math::Mat3 rot    = math::Mat3::fromQuat(body.rotation);
+    const math::Mat3 invRot = rot.transpose();
+    const math::Vec3 localO = invRot * (rayOrigin - body.position);
+    const math::Vec3 localD = invRot * rayDirNormalized;
+    const math::Vec3 ext    = body.collider.halfExtents;
+
+    f32 tMin            = 0.0f;
+    f32 tMax            = maxDistance;
+    math::Vec3 localN{0.0f, 1.0f, 0.0f};
+
+    for (usize i = 0; i < 3; ++i) {
+        const f32 o = getAxisComponent(localO, i);
+        const f32 d = getAxisComponent(localD, i);
+        const f32 e = getAxisComponent(ext, i);
+
+        if (std::fabs(d) < 1.0e-7f) {
+            if (std::fabs(o) > e) {
+                return false;
+            }
+        } else {
+            const f32 invD = 1.0f / d;
+            f32 t1         = (-e - o) * invD;
+            f32 t2         = ( e - o) * invD;
+            f32 nSign      = -1.0f;
+            if (t1 > t2) {
+                std::swap(t1, t2);
+                nSign = 1.0f;
+            }
+            if (t1 > tMin) {
+                tMin   = t1;
+                localN = math::Vec3::zero();
+                setAxisComponent(localN, i, nSign);
+            }
+            tMax = std::min(tMax, t2);
+            if (tMin > tMax) {
+                return false;
+            }
+        }
+    }
+
+    outHit.hit      = true;
+    outHit.bodyId   = body.id;
+    outHit.distance = tMin;
+    outHit.point    = rayOrigin + rayDirNormalized * tMin;
+    outHit.normal   = (rot * localN).normalized();
+    return true;
+}
+
+} // namespace agi::Narrowphase

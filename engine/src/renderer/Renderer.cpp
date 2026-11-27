@@ -1,0 +1,420 @@
+#include "agi/renderer/Renderer.hpp"
+#include "BuiltinShaders.hpp"
+#include "D3D12Internal.hpp"
+#include <cmath>
+
+namespace agi {
+
+namespace {
+
+struct alignas(16) PerFrameCBData {
+    math::Mat4 viewProj;
+    math::Mat4 lightViewProj;
+    math::Vec3 cameraPos;          f32 ambientIntensity;
+    math::Vec3 dirLightDir;        f32 dirLightIntensity;
+    math::Vec3 dirLightColor;      f32 shadowsEnabled;
+    math::Vec3 pointLightPos;      f32 pointLightRange;
+    math::Vec3 pointLightColor;    f32 pointLightIntensity;
+    math::Vec3 skyColor;           f32 fogStart;
+    math::Vec3 groundColor;        f32 fogEnd;
+    math::Vec3 fogColor;           f32 shadowTexelSize;
+};
+
+struct alignas(16) PerObjectCBData {
+    math::Mat4 world;
+    math::Mat4 normalMatrix;
+    math::Vec4 baseColor;
+    math::Vec2 uvScale;
+    f32        specularStrength;
+    f32        shininess;
+};
+
+math::Mat4 computeLightViewProj(const DirectionalLight& light, const math::Vec3& focusPoint) {
+    const math::Vec3 lightDir = light.direction.normalized();
+    const math::Vec3 lightPos = focusPoint - lightDir * light.shadowDistance;
+    const math::Vec3 upRef    = (std::fabs(lightDir.y) > 0.98f) ? math::Vec3::unitZ() : math::Vec3::up();
+
+    const math::Mat4 lightView = math::Mat4::lookAtLH(lightPos, focusPoint, upRef);
+    const math::Mat4 lightProj = math::Mat4::orthographicLH(
+        light.shadowOrthoSize,
+        light.shadowOrthoSize,
+        1.0f,
+        light.shadowDistance * 2.2f
+    );
+    return lightProj * lightView;
+}
+
+bool createRootSignature(ID3D12Device* device, ComPtr<ID3D12RootSignature>& outRootSig) {
+    // Descriptor ranges for Albedo (t0) and ShadowMap (t1)
+    D3D12_DESCRIPTOR_RANGE srvRangeAlbedo{};
+    srvRangeAlbedo.RangeType                         = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+    srvRangeAlbedo.NumDescriptors                    = 1;
+    srvRangeAlbedo.BaseShaderRegister                = 0; // t0
+    srvRangeAlbedo.RegisterSpace                     = 0;
+    srvRangeAlbedo.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+
+    D3D12_DESCRIPTOR_RANGE srvRangeShadow{};
+    srvRangeShadow.RangeType                         = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+    srvRangeShadow.NumDescriptors                    = 1;
+    srvRangeShadow.BaseShaderRegister                = 1; // t1
+    srvRangeShadow.RegisterSpace                     = 0;
+    srvRangeShadow.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+
+    D3D12_ROOT_PARAMETER rootParams[4]{};
+
+    // Slot 0: Root CBV -> PerFrameCB (b0)
+    rootParams[0].ParameterType             = D3D12_ROOT_PARAMETER_TYPE_CBV;
+    rootParams[0].Descriptor.ShaderRegister = 0;
+    rootParams[0].Descriptor.RegisterSpace  = 0;
+    rootParams[0].ShaderVisibility          = D3D12_SHADER_VISIBILITY_ALL;
+
+    // Slot 1: Root CBV -> PerObjectCB (b1)
+    rootParams[1].ParameterType             = D3D12_ROOT_PARAMETER_TYPE_CBV;
+    rootParams[1].Descriptor.ShaderRegister = 1;
+    rootParams[1].Descriptor.RegisterSpace  = 0;
+    rootParams[1].ShaderVisibility          = D3D12_SHADER_VISIBILITY_ALL;
+
+    // Slot 2: Descriptor Table -> Albedo SRV (t0)
+    rootParams[2].ParameterType                       = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    rootParams[2].DescriptorTable.NumDescriptorRanges = 1;
+    rootParams[2].DescriptorTable.pDescriptorRanges   = &srvRangeAlbedo;
+    rootParams[2].ShaderVisibility                    = D3D12_SHADER_VISIBILITY_PIXEL;
+
+    // Slot 3: Descriptor Table -> ShadowMap SRV (t1)
+    rootParams[3].ParameterType                       = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    rootParams[3].DescriptorTable.NumDescriptorRanges = 1;
+    rootParams[3].DescriptorTable.pDescriptorRanges   = &srvRangeShadow;
+    rootParams[3].ShaderVisibility                    = D3D12_SHADER_VISIBILITY_PIXEL;
+
+    // Static Samplers (s0: 8x Anisotropic Wrap, s1: PCF Comparison Border White)
+    D3D12_STATIC_SAMPLER_DESC staticSamplers[2]{};
+
+    staticSamplers[0].Filter           = D3D12_FILTER_ANISOTROPIC;
+    staticSamplers[0].AddressU         = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+    staticSamplers[0].AddressV         = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+    staticSamplers[0].AddressW         = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+    staticSamplers[0].MipLODBias       = 0.0f;
+    staticSamplers[0].MaxAnisotropy    = 8;
+    staticSamplers[0].ComparisonFunc   = D3D12_COMPARISON_FUNC_NEVER;
+    staticSamplers[0].BorderColor      = D3D12_STATIC_BORDER_COLOR_OPAQUE_WHITE;
+    staticSamplers[0].MinLOD           = 0.0f;
+    staticSamplers[0].MaxLOD           = D3D12_FLOAT32_MAX;
+    staticSamplers[0].ShaderRegister   = 0; // s0
+    staticSamplers[0].RegisterSpace    = 0;
+    staticSamplers[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+
+    staticSamplers[1].Filter           = D3D12_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT;
+    staticSamplers[1].AddressU         = D3D12_TEXTURE_ADDRESS_MODE_BORDER;
+    staticSamplers[1].AddressV         = D3D12_TEXTURE_ADDRESS_MODE_BORDER;
+    staticSamplers[1].AddressW         = D3D12_TEXTURE_ADDRESS_MODE_BORDER;
+    staticSamplers[1].MipLODBias       = 0.0f;
+    staticSamplers[1].MaxAnisotropy    = 1;
+    staticSamplers[1].ComparisonFunc   = D3D12_COMPARISON_FUNC_LESS_EQUAL;
+    staticSamplers[1].BorderColor      = D3D12_STATIC_BORDER_COLOR_OPAQUE_WHITE;
+    staticSamplers[1].MinLOD           = 0.0f;
+    staticSamplers[1].MaxLOD           = D3D12_FLOAT32_MAX;
+    staticSamplers[1].ShaderRegister   = 1; // s1
+    staticSamplers[1].RegisterSpace    = 0;
+    staticSamplers[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+
+    D3D12_ROOT_SIGNATURE_DESC rootSigDesc{};
+    rootSigDesc.NumParameters     = static_cast<UINT>(std::size(rootParams));
+    rootSigDesc.pParameters       = rootParams;
+    rootSigDesc.NumStaticSamplers = static_cast<UINT>(std::size(staticSamplers));
+    rootSigDesc.pStaticSamplers   = staticSamplers;
+    rootSigDesc.Flags             = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
+
+    ComPtr<ID3DBlob> serializedBlob;
+    ComPtr<ID3DBlob> errorBlob;
+    HRESULT hr = D3D12SerializeRootSignature(
+        &rootSigDesc,
+        D3D_ROOT_SIGNATURE_VERSION_1,
+        serializedBlob.GetAddressOf(),
+        errorBlob.GetAddressOf()
+    );
+    if (FAILED(hr)) {
+        const char* err = errorBlob
+            ? static_cast<const char*>(errorBlob->GetBufferPointer())
+            : "Unknown RootSignature error";
+        AGI_LOG_ERROR("D3D12SerializeRootSignature failed: {}", err);
+        return false;
+    }
+
+    hr = device->CreateRootSignature(
+        0,
+        serializedBlob->GetBufferPointer(),
+        serializedBlob->GetBufferSize(),
+        IID_PPV_ARGS(outRootSig.ReleaseAndGetAddressOf())
+    );
+    if (FAILED(hr)) {
+        AGI_LOG_ERROR("CreateRootSignature failed (0x{:08X}).", static_cast<u32>(hr));
+        return false;
+    }
+
+    return true;
+}
+
+D3D12_GRAPHICS_PIPELINE_STATE_DESC makeBasePsoDesc(
+    ID3D12RootSignature* rootSig,
+    const D3D12_INPUT_ELEMENT_DESC* inputElements,
+    UINT inputElementCount) {
+
+    D3D12_GRAPHICS_PIPELINE_STATE_DESC pso{};
+    pso.pRootSignature        = rootSig;
+    pso.InputLayout           = {inputElements, inputElementCount};
+    pso.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+    pso.SampleMask            = UINT_MAX;
+    pso.SampleDesc.Count      = 1;
+
+    // Default Opaque Blend State
+    pso.BlendState.AlphaToCoverageEnable  = FALSE;
+    pso.BlendState.IndependentBlendEnable = FALSE;
+    pso.BlendState.RenderTarget[0].BlendEnable           = FALSE;
+    pso.BlendState.RenderTarget[0].LogicOpEnable         = FALSE;
+    pso.BlendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+
+    // Default Solid Clockwise Back-Face Culling Rasterizer State
+    pso.RasterizerState.FillMode              = D3D12_FILL_MODE_SOLID;
+    pso.RasterizerState.CullMode              = D3D12_CULL_MODE_BACK;
+    pso.RasterizerState.FrontCounterClockwise = FALSE;
+    pso.RasterizerState.DepthBias             = D3D12_DEFAULT_DEPTH_BIAS;
+    pso.RasterizerState.DepthBiasClamp        = D3D12_DEFAULT_DEPTH_BIAS_CLAMP;
+    pso.RasterizerState.SlopeScaledDepthBias  = D3D12_DEFAULT_SLOPE_SCALED_DEPTH_BIAS;
+    pso.RasterizerState.DepthClipEnable       = TRUE;
+
+    // Default Depth Test State
+    pso.DepthStencilState.DepthEnable    = TRUE;
+    pso.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ALL;
+    pso.DepthStencilState.DepthFunc      = D3D12_COMPARISON_FUNC_LESS_EQUAL;
+    pso.DepthStencilState.StencilEnable  = FALSE;
+
+    return pso;
+}
+
+} // namespace
+
+struct Renderer::Impl {
+    Shader                        litShader;
+    Shader                        shadowShader;
+    ShadowMap                     shadowMap;
+    std::shared_ptr<Texture2D>    whiteTexture;
+    ComPtr<ID3D12RootSignature>   rootSignature;
+    ComPtr<ID3D12PipelineState>   shadowPso;
+    ComPtr<ID3D12PipelineState>   litPso;
+};
+
+Renderer::Renderer()
+    : m_impl(std::make_unique<Impl>()) {}
+
+Renderer::~Renderer() {
+    shutdown();
+}
+
+bool Renderer::initialize(GraphicsDevice& device, const std::filesystem::path& shaderDirectory) {
+    ID3D12Device* d3dDevice = device.impl()->device.Get();
+
+    // 1. Compile ShadowDepth & LitForward HLSL shaders (SM 5.1)
+    bool shadowOk = false;
+    if (!shaderDirectory.empty()) {
+        shadowOk = m_impl->shadowShader.compileFromFile(
+            device, shaderDirectory / "ShadowDepth.hlsl", "VSMain", "", false);
+    }
+    if (!shadowOk) {
+        shadowOk = m_impl->shadowShader.compileFromSource(
+            device, shaders::kShadowDepthHlsl, "ShadowDepth.hlsl (embedded)", "VSMain", "", false);
+    }
+    if (!shadowOk) {
+        return false;
+    }
+
+    bool litOk = false;
+    if (!shaderDirectory.empty()) {
+        litOk = m_impl->litShader.compileFromFile(
+            device, shaderDirectory / "LitForward.hlsl", "VSMain", "PSMain", true);
+    }
+    if (!litOk) {
+        litOk = m_impl->litShader.compileFromSource(
+            device, shaders::kLitForwardHlsl, "LitForward.hlsl (embedded)", "VSMain", "PSMain", true);
+    }
+    if (!litOk) {
+        return false;
+    }
+
+    // 2. Build Unified D3D12 Root Signature
+    if (!createRootSignature(d3dDevice, m_impl->rootSignature)) {
+        return false;
+    }
+
+    // 3. Build Immutable Pipeline State Objects (PSOs)
+    constexpr D3D12_INPUT_ELEMENT_DESC inputLayoutDesc[] = {
+        {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT,    0,  0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+        {"NORMAL",   0, DXGI_FORMAT_R32G32B32_FLOAT,    0, 12, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+        {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT,       0, 24, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+        {"COLOR",    0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 32, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+    };
+
+    // Shadow Depth-Only PSO
+    {
+        D3D12_GRAPHICS_PIPELINE_STATE_DESC shadowPsoDesc = makeBasePsoDesc(
+            m_impl->rootSignature.Get(),
+            inputLayoutDesc,
+            static_cast<UINT>(std::size(inputLayoutDesc))
+        );
+        ID3DBlob* shadowVs = m_impl->shadowShader.impl()->vsBlob.Get();
+        shadowPsoDesc.VS   = {shadowVs->GetBufferPointer(), shadowVs->GetBufferSize()};
+        shadowPsoDesc.PS   = {nullptr, 0};
+        shadowPsoDesc.NumRenderTargets = 0;
+        shadowPsoDesc.DSVFormat        = DXGI_FORMAT_D32_FLOAT;
+
+        shadowPsoDesc.RasterizerState.DepthBias            = 1200;
+        shadowPsoDesc.RasterizerState.SlopeScaledDepthBias = 1.5f;
+        shadowPsoDesc.RasterizerState.DepthBiasClamp       = 0.01f;
+
+        const HRESULT hr = d3dDevice->CreateGraphicsPipelineState(
+            &shadowPsoDesc, IID_PPV_ARGS(m_impl->shadowPso.ReleaseAndGetAddressOf()));
+        if (FAILED(hr)) {
+            AGI_LOG_ERROR("Failed to create D3D12 Shadow PSO (0x{:08X}).", static_cast<u32>(hr));
+            return false;
+        }
+    }
+
+    // Main Forward Lit PSO
+    {
+        D3D12_GRAPHICS_PIPELINE_STATE_DESC litPsoDesc = makeBasePsoDesc(
+            m_impl->rootSignature.Get(),
+            inputLayoutDesc,
+            static_cast<UINT>(std::size(inputLayoutDesc))
+        );
+        ID3DBlob* litVs = m_impl->litShader.impl()->vsBlob.Get();
+        ID3DBlob* litPs = m_impl->litShader.impl()->psBlob.Get();
+        litPsoDesc.VS   = {litVs->GetBufferPointer(), litVs->GetBufferSize()};
+        litPsoDesc.PS   = {litPs->GetBufferPointer(), litPs->GetBufferSize()};
+        litPsoDesc.NumRenderTargets = 1;
+        litPsoDesc.RTVFormats[0]    = DXGI_FORMAT_R8G8B8A8_UNORM;
+        litPsoDesc.DSVFormat        = DXGI_FORMAT_D32_FLOAT;
+
+        const HRESULT hr = d3dDevice->CreateGraphicsPipelineState(
+            &litPsoDesc, IID_PPV_ARGS(m_impl->litPso.ReleaseAndGetAddressOf()));
+        if (FAILED(hr)) {
+            AGI_LOG_ERROR("Failed to create D3D12 LitForward PSO (0x{:08X}).", static_cast<u32>(hr));
+            return false;
+        }
+    }
+
+    // 4. Create 2048x2048 Shadow Map & Fallback White Texture
+    if (!m_impl->shadowMap.create(device, 2048)) {
+        return false;
+    }
+
+    m_impl->whiteTexture = Texture2D::createWhite(device);
+    return (m_impl->whiteTexture != nullptr);
+}
+
+void Renderer::shutdown() {
+    m_impl = std::make_unique<Impl>();
+}
+
+void Renderer::renderScene(GraphicsDevice& device, const Scene& scene, const math::Vec3& shadowFocusPoint) {
+    m_stats = RenderStats{};
+    GraphicsDevice::Impl* devImpl      = device.impl();
+    ID3D12GraphicsCommandList* cmdList = devImpl->commandList.Get();
+    FrameUploadArena& arena            = devImpl->uploadArenas[devImpl->frameIndex];
+
+    const DirectionalLight& dirLight = scene.directionalLight();
+    const PointLight& ptLight        = scene.pointLight();
+    const EnvironmentSettings& env   = scene.environment();
+    const Camera& camera             = scene.camera();
+
+    const math::Mat4 lightViewProj = computeLightViewProj(dirLight, shadowFocusPoint);
+
+    PerFrameCBData frameData{};
+    frameData.viewProj            = camera.viewProjectionMatrix();
+    frameData.lightViewProj       = lightViewProj;
+    frameData.cameraPos           = camera.position();
+    frameData.ambientIntensity    = env.ambientIntensity;
+    frameData.dirLightDir         = dirLight.direction.normalized();
+    frameData.dirLightIntensity   = dirLight.intensity;
+    frameData.dirLightColor       = dirLight.color;
+    frameData.shadowsEnabled      = dirLight.castsShadows ? 1.0f : 0.0f;
+    frameData.pointLightPos       = ptLight.position;
+    frameData.pointLightRange     = ptLight.range;
+    frameData.pointLightColor     = ptLight.color;
+    frameData.pointLightIntensity = ptLight.enabled ? ptLight.intensity : 0.0f;
+    frameData.skyColor            = env.skyColor;
+    frameData.fogStart            = env.fogStart;
+    frameData.groundColor         = env.groundColor;
+    frameData.fogEnd              = env.fogEnd;
+    frameData.fogColor            = env.fogColor;
+    frameData.shadowTexelSize     = 1.0f / static_cast<f32>(m_impl->shadowMap.resolution());
+
+    const D3D12_GPU_VIRTUAL_ADDRESS frameCbGpuAddr = arena.allocateConstant(frameData);
+
+    ID3D12DescriptorHeap* heaps[] = {devImpl->srvHeap.Get()};
+    cmdList->SetDescriptorHeaps(1, heaps);
+    cmdList->SetGraphicsRootSignature(m_impl->rootSignature.Get());
+    cmdList->SetGraphicsRootConstantBufferView(0, frameCbGpuAddr);
+
+    // -------------------------------------------------------------------------
+    // Pass 1: Directional Shadow Map Pass (Depth-Only PSO)
+    // -------------------------------------------------------------------------
+    if (dirLight.castsShadows) {
+        m_impl->shadowMap.beginPass(device);
+        cmdList->SetPipelineState(m_impl->shadowPso.Get());
+
+        for (const Entity& entity : scene.entities()) {
+            if (!entity.visible || !entity.castsShadow || !entity.mesh) {
+                continue;
+            }
+
+            PerObjectCBData objData{};
+            objData.world            = entity.transform.worldMatrix();
+            objData.normalMatrix     = entity.transform.normalMatrix();
+            objData.baseColor        = entity.material.baseColor;
+            objData.uvScale          = entity.material.uvScale;
+            objData.specularStrength = entity.material.specularStrength;
+            objData.shininess        = entity.material.shininess;
+
+            const D3D12_GPU_VIRTUAL_ADDRESS objCbGpuAddr = arena.allocateConstant(objData);
+            cmdList->SetGraphicsRootConstantBufferView(1, objCbGpuAddr);
+
+            entity.mesh->draw(device);
+            ++m_stats.shadowDrawCalls;
+        }
+
+        m_impl->shadowMap.endPass(device);
+    }
+
+    // -------------------------------------------------------------------------
+    // Pass 2: Main Forward Lighting Pass (LitForward PSO)
+    // -------------------------------------------------------------------------
+    cmdList->SetPipelineState(m_impl->litPso.Get());
+    cmdList->SetGraphicsRootDescriptorTable(3, m_impl->shadowMap.impl()->srvHandle.gpu);
+
+    for (const Entity& entity : scene.entities()) {
+        if (!entity.visible || !entity.mesh) {
+            continue;
+        }
+
+        PerObjectCBData objData{};
+        objData.world            = entity.transform.worldMatrix();
+        objData.normalMatrix     = entity.transform.normalMatrix();
+        objData.baseColor        = entity.material.baseColor;
+        objData.uvScale          = entity.material.uvScale;
+        objData.specularStrength = entity.material.specularStrength;
+        objData.shininess        = entity.material.shininess;
+
+        const D3D12_GPU_VIRTUAL_ADDRESS objCbGpuAddr = arena.allocateConstant(objData);
+        cmdList->SetGraphicsRootConstantBufferView(1, objCbGpuAddr);
+
+        const Texture2D* tex = entity.material.albedoTexture
+            ? entity.material.albedoTexture.get()
+            : m_impl->whiteTexture.get();
+        cmdList->SetGraphicsRootDescriptorTable(2, tex->impl()->srvHandle.gpu);
+
+        entity.mesh->draw(device);
+        ++m_stats.drawCalls;
+        m_stats.trianglesSubmitted += entity.mesh->indexCount() / 3u;
+    }
+}
+
+} // namespace agi

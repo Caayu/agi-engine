@@ -1,0 +1,63 @@
+#pragma once
+
+// ============================================================================
+// AGI Engine — Advanced Graphics & Interaction
+// Modern C++20 3D Rendering (Direct3D 12) & Rigid-Body Physics Engine
+// ============================================================================
+
+#include <string_view>
+
+namespace agi {
+
+inline constexpr std::string_view kEngineAcronym  = "AGI";
+inline constexpr std::string_view kEngineFullName = "Advanced Graphics & Interaction";
+inline constexpr std::string_view kEngineVersion  = "0.2.0";
+
+} // namespace agi
+
+// Core
+#include "agi/core/Application.hpp"
+#include "agi/core/Log.hpp"
+#include "agi/core/NonCopyable.hpp"
+#include "agi/core/Time.hpp"
+#include "agi/core/Types.hpp"
+
+// Math
+#include "agi/math/Mat3.hpp"
+#include "agi/math/Mat4.hpp"
+#include "agi/math/Math.hpp"
+#include "agi/math/Quat.hpp"
+#include "agi/math/Vec2.hpp"
+#include "agi/math/Vec3.hpp"
+#include "agi/math/Vec4.hpp"
+
+// Platform
+#include "agi/platform/Input.hpp"
+#include "agi/platform/KeyCodes.hpp"
+#include "agi/platform/Window.hpp"
+
+// Physics
+#include "agi/physics/Collider.hpp"
+#include "agi/physics/Contact.hpp"
+#include "agi/physics/Narrowphase.hpp"
+#include "agi/physics/PhysicsMaterial.hpp"
+#include "agi/physics/PhysicsWorld.hpp"
+#include "agi/physics/RigidBody.hpp"
+
+// Renderer
+#include "agi/renderer/GraphicsDevice.hpp"
+#include "agi/renderer/Material.hpp"
+#include "agi/renderer/Mesh.hpp"
+#include "agi/renderer/Primitives.hpp"
+#include "agi/renderer/Renderer.hpp"
+#include "agi/renderer/Shader.hpp"
+#include "agi/renderer/ShadowMap.hpp"
+#include "agi/renderer/Texture2D.hpp"
+#include "agi/renderer/Vertex.hpp"
+
+// Scene
+#include "agi/scene/Camera.hpp"
+#include "agi/scene/Entity.hpp"
+#include "agi/scene/Light.hpp"
+#include "agi/scene/Scene.hpp"
+#include "agi/scene/Transform.hpp"

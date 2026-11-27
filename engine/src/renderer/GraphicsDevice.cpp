@@ -1,0 +1,573 @@
+#include "agi/renderer/GraphicsDevice.hpp"
+#include "D3D12Internal.hpp"
+
+namespace agi {
+
+namespace {
+
+std::string wideToUtf8(const wchar_t* wideStr) {
+    if (wideStr == nullptr || wideStr[0] == L'\0') {
+        return {};
+    }
+    const int needed = WideCharToMultiByte(CP_UTF8, 0, wideStr, -1, nullptr, 0, nullptr, nullptr);
+    if (needed <= 1) {
+        return {};
+    }
+    std::string utf8(static_cast<usize>(needed - 1), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, wideStr, -1, utf8.data(), needed - 1, nullptr, nullptr);
+    return utf8;
+}
+
+bool createRenderTargetsAndDepth(GraphicsDevice::Impl& impl, u32 width, u32 height) {
+    for (auto& rt : impl.renderTargets) {
+        rt.Reset();
+    }
+    impl.depthStencilBuffer.Reset();
+
+    const D3D12_CPU_DESCRIPTOR_HANDLE rtvStart = impl.rtvHeap->GetCPUDescriptorHandleForHeapStart();
+
+    if (impl.swapChain) {
+        impl.bufferCount = kFrameCount;
+        for (u32 i = 0; i < kFrameCount; ++i) {
+            const HRESULT hr = impl.swapChain->GetBuffer(
+                i, IID_PPV_ARGS(impl.renderTargets[i].ReleaseAndGetAddressOf()));
+            if (FAILED(hr)) {
+                AGI_LOG_ERROR("IDXGISwapChain3::GetBuffer({}) failed (0x{:08X}).", i, static_cast<u32>(hr));
+                return false;
+            }
+
+            D3D12_CPU_DESCRIPTOR_HANDLE handle = rtvStart;
+            handle.ptr += static_cast<SIZE_T>(i) * impl.rtvDescriptorSize;
+            impl.rtvHandles[i] = handle;
+
+            impl.device->CreateRenderTargetView(impl.renderTargets[i].Get(), nullptr, handle);
+        }
+        impl.frameIndex             = impl.swapChain->GetCurrentBackBufferIndex();
+        impl.lastRenderedFrameIndex = impl.frameIndex;
+    } else {
+        // Headless/offscreen double-buffered render targets (created in PRESENT/COMMON state)
+        impl.bufferCount = kFrameCount;
+        const D3D12_HEAP_PROPERTIES heapProps = makeHeapProps(D3D12_HEAP_TYPE_DEFAULT);
+
+        D3D12_RESOURCE_DESC colorDesc{};
+        colorDesc.Dimension          = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+        colorDesc.Width              = width;
+        colorDesc.Height             = height;
+        colorDesc.DepthOrArraySize   = 1;
+        colorDesc.MipLevels          = 1;
+        colorDesc.Format             = DXGI_FORMAT_R8G8B8A8_UNORM;
+        colorDesc.SampleDesc.Count   = 1;
+        colorDesc.Layout             = D3D12_TEXTURE_LAYOUT_UNKNOWN;
+        colorDesc.Flags              = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+
+        for (u32 i = 0; i < kFrameCount; ++i) {
+            const HRESULT hr = impl.device->CreateCommittedResource(
+                &heapProps,
+                D3D12_HEAP_FLAG_NONE,
+                &colorDesc,
+                D3D12_RESOURCE_STATE_PRESENT,
+                nullptr,
+                IID_PPV_ARGS(impl.renderTargets[i].ReleaseAndGetAddressOf())
+            );
+            if (FAILED(hr)) {
+                AGI_LOG_ERROR("Failed to create D3D12 offscreen render target (0x{:08X}).", static_cast<u32>(hr));
+                return false;
+            }
+
+            D3D12_CPU_DESCRIPTOR_HANDLE handle = rtvStart;
+            handle.ptr += static_cast<SIZE_T>(i) * impl.rtvDescriptorSize;
+            impl.rtvHandles[i] = handle;
+
+            impl.device->CreateRenderTargetView(impl.renderTargets[i].Get(), nullptr, handle);
+        }
+        impl.frameIndex             = 0;
+        impl.lastRenderedFrameIndex = 0;
+    }
+
+    // Create 32-bit float Depth Buffer
+    const D3D12_HEAP_PROPERTIES depthHeap = makeHeapProps(D3D12_HEAP_TYPE_DEFAULT);
+
+    D3D12_RESOURCE_DESC depthDesc{};
+    depthDesc.Dimension        = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    depthDesc.Width            = width;
+    depthDesc.Height           = height;
+    depthDesc.DepthOrArraySize = 1;
+    depthDesc.MipLevels        = 1;
+    depthDesc.Format           = DXGI_FORMAT_D32_FLOAT;
+    depthDesc.SampleDesc.Count = 1;
+    depthDesc.Layout           = D3D12_TEXTURE_LAYOUT_UNKNOWN;
+    depthDesc.Flags            = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
+
+    D3D12_CLEAR_VALUE depthClear{};
+    depthClear.Format               = DXGI_FORMAT_D32_FLOAT;
+    depthClear.DepthStencil.Depth   = 1.0f;
+    depthClear.DepthStencil.Stencil = 0;
+
+    const HRESULT hr = impl.device->CreateCommittedResource(
+        &depthHeap,
+        D3D12_HEAP_FLAG_NONE,
+        &depthDesc,
+        D3D12_RESOURCE_STATE_DEPTH_WRITE,
+        &depthClear,
+        IID_PPV_ARGS(impl.depthStencilBuffer.ReleaseAndGetAddressOf())
+    );
+    if (FAILED(hr)) {
+        AGI_LOG_ERROR("Failed to create D3D12 main depth buffer (0x{:08X}).", static_cast<u32>(hr));
+        return false;
+    }
+
+    impl.mainDsvHandle = impl.dsvHeap->GetCPUDescriptorHandleForHeapStart();
+
+    D3D12_DEPTH_STENCIL_VIEW_DESC dsvDesc{};
+    dsvDesc.Format        = DXGI_FORMAT_D32_FLOAT;
+    dsvDesc.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
+    dsvDesc.Flags         = D3D12_DSV_FLAG_NONE;
+    impl.device->CreateDepthStencilView(impl.depthStencilBuffer.Get(), &dsvDesc, impl.mainDsvHandle);
+
+    impl.mainViewport.TopLeftX = 0.0f;
+    impl.mainViewport.TopLeftY = 0.0f;
+    impl.mainViewport.Width    = static_cast<FLOAT>(width);
+    impl.mainViewport.Height   = static_cast<FLOAT>(height);
+    impl.mainViewport.MinDepth = 0.0f;
+    impl.mainViewport.MaxDepth = 1.0f;
+
+    impl.mainScissorRect.left   = 0;
+    impl.mainScissorRect.top    = 0;
+    impl.mainScissorRect.right  = static_cast<LONG>(width);
+    impl.mainScissorRect.bottom = static_cast<LONG>(height);
+
+    return true;
+}
+
+} // namespace
+
+GraphicsDevice::GraphicsDevice()
+    : m_impl(std::make_unique<Impl>()) {}
+
+GraphicsDevice::~GraphicsDevice() {
+    shutdown();
+}
+
+bool GraphicsDevice::initialize(const GraphicsDeviceDesc& desc) {
+    m_width      = (desc.width > 0) ? desc.width : 1280;
+    m_height     = (desc.height > 0) ? desc.height : 720;
+    m_vsync      = desc.vsync;
+    m_impl->hwnd = static_cast<HWND>(desc.nativeWindowHandle);
+
+    UINT dxgiFactoryFlags = 0;
+#ifdef _DEBUG
+    ComPtr<ID3D12Debug> debugController;
+    if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(debugController.GetAddressOf())))) {
+        debugController->EnableDebugLayer();
+        dxgiFactoryFlags |= DXGI_CREATE_FACTORY_DEBUG;
+    }
+#endif
+
+    HRESULT hr = CreateDXGIFactory2(
+        dxgiFactoryFlags, IID_PPV_ARGS(m_impl->dxgiFactory.ReleaseAndGetAddressOf()));
+    if (FAILED(hr)) {
+        AGI_LOG_ERROR("CreateDXGIFactory2 failed (0x{:08X}).", static_cast<u32>(hr));
+        return false;
+    }
+
+    // 1. Select High-Performance Hardware Adapter (with automatic WARP12 fallback)
+    ComPtr<IDXGIAdapter1> selectedAdapter;
+    m_isWarp = false;
+
+    if (!desc.preferWarp) {
+        ComPtr<IDXGIFactory6> factory6;
+        if (SUCCEEDED(m_impl->dxgiFactory.As(&factory6))) {
+            for (UINT idx = 0;
+                 SUCCEEDED(factory6->EnumAdapterByGpuPreference(
+                     idx,
+                     DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,
+                     IID_PPV_ARGS(selectedAdapter.ReleaseAndGetAddressOf())));
+                 ++idx) {
+                DXGI_ADAPTER_DESC1 adapterDesc{};
+                selectedAdapter->GetDesc1(&adapterDesc);
+                if ((adapterDesc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0) {
+                    continue;
+                }
+                if (SUCCEEDED(D3D12CreateDevice(
+                        selectedAdapter.Get(),
+                        D3D_FEATURE_LEVEL_11_0,
+                        IID_PPV_ARGS(m_impl->device.ReleaseAndGetAddressOf())))) {
+                    m_adapterName = wideToUtf8(adapterDesc.Description);
+                    break;
+                }
+            }
+        }
+    }
+
+    if (!m_impl->device) {
+        ComPtr<IDXGIAdapter> warpAdapter;
+        hr = m_impl->dxgiFactory->EnumWarpAdapter(IID_PPV_ARGS(warpAdapter.GetAddressOf()));
+        if (FAILED(hr)) {
+            AGI_LOG_ERROR("EnumWarpAdapter failed (0x{:08X}).", static_cast<u32>(hr));
+            return false;
+        }
+        hr = D3D12CreateDevice(
+            warpAdapter.Get(),
+            D3D_FEATURE_LEVEL_11_0,
+            IID_PPV_ARGS(m_impl->device.ReleaseAndGetAddressOf())
+        );
+        if (FAILED(hr)) {
+            AGI_LOG_ERROR("D3D12CreateDevice (WARP) failed (0x{:08X}).", static_cast<u32>(hr));
+            return false;
+        }
+        m_isWarp = true;
+        DXGI_ADAPTER_DESC warpDesc{};
+        if (SUCCEEDED(warpAdapter->GetDesc(&warpDesc))) {
+            m_adapterName = wideToUtf8(warpDesc.Description);
+        } else {
+            m_adapterName = "Microsoft Basic Render Driver (WARP12)";
+        }
+    }
+
+    // 2. Create Direct Command Queue
+    D3D12_COMMAND_QUEUE_DESC queueDesc{};
+    queueDesc.Type     = D3D12_COMMAND_LIST_TYPE_DIRECT;
+    queueDesc.Priority = D3D12_COMMAND_QUEUE_PRIORITY_NORMAL;
+    queueDesc.Flags    = D3D12_COMMAND_QUEUE_FLAG_NONE;
+
+    hr = m_impl->device->CreateCommandQueue(
+        &queueDesc, IID_PPV_ARGS(m_impl->commandQueue.ReleaseAndGetAddressOf()));
+    if (FAILED(hr)) {
+        AGI_LOG_ERROR("CreateCommandQueue failed (0x{:08X}).", static_cast<u32>(hr));
+        return false;
+    }
+
+    // 3. Create Flip-Model SwapChain (if windowed)
+    if (m_impl->hwnd != nullptr) {
+        DXGI_SWAP_CHAIN_DESC1 scDesc{};
+        scDesc.BufferCount      = kFrameCount;
+        scDesc.Width            = m_width;
+        scDesc.Height           = m_height;
+        scDesc.Format           = DXGI_FORMAT_R8G8B8A8_UNORM;
+        scDesc.BufferUsage      = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+        scDesc.SwapEffect       = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+        scDesc.SampleDesc.Count = 1;
+
+        ComPtr<IDXGISwapChain1> swapChain1;
+        hr = m_impl->dxgiFactory->CreateSwapChainForHwnd(
+            m_impl->commandQueue.Get(),
+            m_impl->hwnd,
+            &scDesc,
+            nullptr,
+            nullptr,
+            swapChain1.GetAddressOf()
+        );
+        if (FAILED(hr)) {
+            AGI_LOG_ERROR("CreateSwapChainForHwnd failed (0x{:08X}).", static_cast<u32>(hr));
+            return false;
+        }
+
+        m_impl->dxgiFactory->MakeWindowAssociation(m_impl->hwnd, DXGI_MWA_NO_ALT_ENTER);
+        if (FAILED(swapChain1.As(&m_impl->swapChain))) {
+            return false;
+        }
+    }
+
+    // 4. Create Descriptor Heaps (RTV, DSV, Shader-Visible CBV_SRV_UAV)
+    {
+        D3D12_DESCRIPTOR_HEAP_DESC rtvHeapDesc{};
+        rtvHeapDesc.NumDescriptors = kMaxRtvDescriptors;
+        rtvHeapDesc.Type           = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
+        rtvHeapDesc.Flags          = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
+        if (FAILED(m_impl->device->CreateDescriptorHeap(
+                &rtvHeapDesc, IID_PPV_ARGS(m_impl->rtvHeap.ReleaseAndGetAddressOf())))) {
+            return false;
+        }
+        m_impl->rtvDescriptorSize = m_impl->device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
+
+        D3D12_DESCRIPTOR_HEAP_DESC dsvHeapDesc{};
+        dsvHeapDesc.NumDescriptors = kMaxDsvDescriptors;
+        dsvHeapDesc.Type           = D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
+        dsvHeapDesc.Flags          = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
+        if (FAILED(m_impl->device->CreateDescriptorHeap(
+                &dsvHeapDesc, IID_PPV_ARGS(m_impl->dsvHeap.ReleaseAndGetAddressOf())))) {
+            return false;
+        }
+        m_impl->dsvDescriptorSize = m_impl->device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
+
+        D3D12_DESCRIPTOR_HEAP_DESC srvHeapDesc{};
+        srvHeapDesc.NumDescriptors = kMaxSrvDescriptors;
+        srvHeapDesc.Type           = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+        srvHeapDesc.Flags          = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+        if (FAILED(m_impl->device->CreateDescriptorHeap(
+                &srvHeapDesc, IID_PPV_ARGS(m_impl->srvHeap.ReleaseAndGetAddressOf())))) {
+            return false;
+        }
+        m_impl->srvDescriptorSize = m_impl->device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    }
+
+    // 5. Create Per-Frame Command Allocators, Persistently Mapped Upload Arenas & Command Lists
+    for (u32 i = 0; i < kFrameCount; ++i) {
+        if (FAILED(m_impl->device->CreateCommandAllocator(
+                D3D12_COMMAND_LIST_TYPE_DIRECT,
+                IID_PPV_ARGS(m_impl->commandAllocators[i].ReleaseAndGetAddressOf())))) {
+            return false;
+        }
+        if (!m_impl->uploadArenas[i].create(m_impl->device.Get())) {
+            return false;
+        }
+        m_impl->frameFenceValues[i] = 0;
+    }
+
+    if (FAILED(m_impl->device->CreateCommandList(
+            0,
+            D3D12_COMMAND_LIST_TYPE_DIRECT,
+            m_impl->commandAllocators[0].Get(),
+            nullptr,
+            IID_PPV_ARGS(m_impl->commandList.ReleaseAndGetAddressOf())))) {
+        return false;
+    }
+    m_impl->commandList->Close();
+
+    if (FAILED(m_impl->device->CreateCommandAllocator(
+            D3D12_COMMAND_LIST_TYPE_DIRECT,
+            IID_PPV_ARGS(m_impl->uploadAllocator.ReleaseAndGetAddressOf())))) {
+        return false;
+    }
+    if (FAILED(m_impl->device->CreateCommandList(
+            0,
+            D3D12_COMMAND_LIST_TYPE_DIRECT,
+            m_impl->uploadAllocator.Get(),
+            nullptr,
+            IID_PPV_ARGS(m_impl->uploadCommandList.ReleaseAndGetAddressOf())))) {
+        return false;
+    }
+    m_impl->uploadCommandList->Close();
+
+    // 6. Create Fence & OS Synchronization Event
+    if (FAILED(m_impl->device->CreateFence(
+            0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(m_impl->fence.ReleaseAndGetAddressOf())))) {
+        return false;
+    }
+    m_impl->fenceEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    if (m_impl->fenceEvent == nullptr) {
+        return false;
+    }
+
+    return createRenderTargetsAndDepth(*m_impl, m_width, m_height);
+}
+
+void GraphicsDevice::shutdown() {
+    if (!m_impl) {
+        return;
+    }
+
+    m_impl->waitForGpuIdle();
+
+    for (auto& arena : m_impl->uploadArenas) {
+        arena.destroy();
+    }
+    for (auto& rt : m_impl->renderTargets) {
+        rt.Reset();
+    }
+    m_impl->depthStencilBuffer.Reset();
+    m_impl->uploadCommandList.Reset();
+    m_impl->uploadAllocator.Reset();
+    m_impl->commandList.Reset();
+    for (auto& alloc : m_impl->commandAllocators) {
+        alloc.Reset();
+    }
+    m_impl->srvHeap.Reset();
+    m_impl->dsvHeap.Reset();
+    m_impl->rtvHeap.Reset();
+    m_impl->swapChain.Reset();
+    m_impl->commandQueue.Reset();
+    m_impl->fence.Reset();
+
+    if (m_impl->fenceEvent != nullptr) {
+        CloseHandle(m_impl->fenceEvent);
+        m_impl->fenceEvent = nullptr;
+    }
+
+    m_impl->device.Reset();
+    m_impl->dxgiFactory.Reset();
+}
+
+bool GraphicsDevice::resize(u32 width, u32 height) {
+    if (width == 0 || height == 0 || !m_impl->device) {
+        return false;
+    }
+
+    m_impl->waitForGpuIdle();
+
+    for (auto& rt : m_impl->renderTargets) {
+        rt.Reset();
+    }
+    m_impl->depthStencilBuffer.Reset();
+
+    m_width  = width;
+    m_height = height;
+
+    if (m_impl->swapChain) {
+        const HRESULT hr = m_impl->swapChain->ResizeBuffers(
+            kFrameCount, width, height, DXGI_FORMAT_R8G8B8A8_UNORM, 0);
+        if (FAILED(hr)) {
+            AGI_LOG_ERROR("IDXGISwapChain3::ResizeBuffers failed (0x{:08X}).", static_cast<u32>(hr));
+            return false;
+        }
+    }
+
+    for (u64& fv : m_impl->frameFenceValues) {
+        fv = m_impl->fence->GetCompletedValue();
+    }
+
+    return createRenderTargetsAndDepth(*m_impl, width, height);
+}
+
+void GraphicsDevice::beginFrame(const math::Vec4& clearColor) {
+    const u32 idx          = m_impl->frameIndex;
+    const u64 requiredFence = m_impl->frameFenceValues[idx];
+
+    if (m_impl->fence->GetCompletedValue() < requiredFence) {
+        m_impl->fence->SetEventOnCompletion(requiredFence, m_impl->fenceEvent);
+        WaitForSingleObject(m_impl->fenceEvent, INFINITE);
+    }
+
+    m_impl->uploadArenas[idx].reset();
+    m_impl->commandAllocators[idx]->Reset();
+    m_impl->commandList->Reset(m_impl->commandAllocators[idx].Get(), nullptr);
+
+    // Transition current backbuffer: PRESENT -> RENDER_TARGET
+    const D3D12_RESOURCE_BARRIER toRenderTarget = makeTransitionBarrier(
+        m_impl->renderTargets[idx].Get(),
+        D3D12_RESOURCE_STATE_PRESENT,
+        D3D12_RESOURCE_STATE_RENDER_TARGET
+    );
+    m_impl->commandList->ResourceBarrier(1, &toRenderTarget);
+
+    m_impl->bindMainRenderTargets();
+
+    const FLOAT rgba[4] = {clearColor.x, clearColor.y, clearColor.z, clearColor.w};
+    m_impl->commandList->ClearRenderTargetView(m_impl->rtvHandles[idx], rgba, 0, nullptr);
+    m_impl->commandList->ClearDepthStencilView(
+        m_impl->mainDsvHandle, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
+}
+
+void GraphicsDevice::endFrame() {
+    const u32 idx = m_impl->frameIndex;
+    m_impl->lastRenderedFrameIndex = idx;
+
+    // Transition current backbuffer: RENDER_TARGET -> PRESENT
+    const D3D12_RESOURCE_BARRIER toPresent = makeTransitionBarrier(
+        m_impl->renderTargets[idx].Get(),
+        D3D12_RESOURCE_STATE_RENDER_TARGET,
+        D3D12_RESOURCE_STATE_PRESENT
+    );
+    m_impl->commandList->ResourceBarrier(1, &toPresent);
+    m_impl->commandList->Close();
+
+    ID3D12CommandList* cmdLists[] = {m_impl->commandList.Get()};
+    m_impl->commandQueue->ExecuteCommandLists(1, cmdLists);
+
+    if (m_impl->swapChain) {
+        m_impl->swapChain->Present(m_vsync ? 1 : 0, 0);
+    }
+
+    const u64 fenceValue = m_impl->nextFenceValue++;
+    m_impl->commandQueue->Signal(m_impl->fence.Get(), fenceValue);
+    m_impl->frameFenceValues[idx] = fenceValue;
+
+    if (m_impl->swapChain) {
+        m_impl->frameIndex = m_impl->swapChain->GetCurrentBackBufferIndex();
+    } else {
+        m_impl->frameIndex = (idx + 1u) % m_impl->bufferCount;
+    }
+}
+
+void GraphicsDevice::waitIdle() {
+    if (m_impl) {
+        m_impl->waitForGpuIdle();
+    }
+}
+
+bool GraphicsDevice::readBackbufferRGBA8(std::vector<u32>& outPixels, u32& outWidth, u32& outHeight) {
+    if (!m_impl->device) {
+        return false;
+    }
+
+    m_impl->waitForGpuIdle();
+
+    ID3D12Resource* srcTex = m_impl->renderTargets[m_impl->lastRenderedFrameIndex].Get();
+    if (srcTex == nullptr) {
+        return false;
+    }
+
+    const D3D12_RESOURCE_DESC srcDesc = srcTex->GetDesc();
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
+    UINT numRows     = 0;
+    UINT64 rowBytes  = 0;
+    UINT64 totalSize = 0;
+
+    m_impl->device->GetCopyableFootprints(
+        &srcDesc, 0, 1, 0, &footprint, &numRows, &rowBytes, &totalSize);
+
+    const D3D12_HEAP_PROPERTIES readbackHeap = makeHeapProps(D3D12_HEAP_TYPE_READBACK);
+    const D3D12_RESOURCE_DESC readbackDesc   = makeBufferDesc(totalSize);
+
+    ComPtr<ID3D12Resource> readbackBuffer;
+    if (FAILED(m_impl->device->CreateCommittedResource(
+            &readbackHeap,
+            D3D12_HEAP_FLAG_NONE,
+            &readbackDesc,
+            D3D12_RESOURCE_STATE_COPY_DEST,
+            nullptr,
+            IID_PPV_ARGS(readbackBuffer.GetAddressOf())))) {
+        return false;
+    }
+
+    const bool copyOk = m_impl->executeUpload([&](ID3D12GraphicsCommandList* cmd) {
+        const D3D12_RESOURCE_BARRIER toCopySrc = makeTransitionBarrier(
+            srcTex, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_SOURCE);
+        cmd->ResourceBarrier(1, &toCopySrc);
+
+        D3D12_TEXTURE_COPY_LOCATION dstLoc{};
+        dstLoc.pResource       = readbackBuffer.Get();
+        dstLoc.Type            = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+        dstLoc.PlacedFootprint = footprint;
+
+        D3D12_TEXTURE_COPY_LOCATION srcLoc{};
+        srcLoc.pResource        = srcTex;
+        srcLoc.Type             = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+        srcLoc.SubresourceIndex = 0;
+
+        cmd->CopyTextureRegion(&dstLoc, 0, 0, 0, &srcLoc, nullptr);
+
+        const D3D12_RESOURCE_BARRIER backToPresent = makeTransitionBarrier(
+            srcTex, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_PRESENT);
+        cmd->ResourceBarrier(1, &backToPresent);
+    });
+
+    if (!copyOk) {
+        return false;
+    }
+
+    outWidth  = static_cast<u32>(srcDesc.Width);
+    outHeight = srcDesc.Height;
+    outPixels.resize(static_cast<usize>(outWidth) * outHeight);
+
+    const D3D12_RANGE readRange{0, static_cast<SIZE_T>(totalSize)};
+    void* mappedData = nullptr;
+    if (FAILED(readbackBuffer->Map(0, &readRange, &mappedData))) {
+        return false;
+    }
+
+    const auto* srcBytes = static_cast<const u8*>(mappedData) + footprint.Offset;
+    for (u32 y = 0; y < outHeight; ++y) {
+        std::memcpy(
+            &outPixels[static_cast<usize>(y) * outWidth],
+            srcBytes + static_cast<usize>(y) * footprint.Footprint.RowPitch,
+            static_cast<usize>(outWidth) * sizeof(u32)
+        );
+    }
+
+    const D3D12_RANGE emptyWriteRange{0, 0};
+    readbackBuffer->Unmap(0, &emptyWriteRange);
+    return true;
+}
+
+} // namespace agi

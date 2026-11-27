@@ -1,0 +1,64 @@
+#pragma once
+
+#include "agi/core/Types.hpp"
+#include "agi/math/Vec3.hpp"
+#include "agi/physics/PhysicsMaterial.hpp"
+#include "agi/physics/RigidBody.hpp"
+#include <array>
+
+namespace agi {
+
+struct ContactPoint {
+    math::Vec3 position{0.0f, 0.0f, 0.0f};
+    math::Vec3 rA{0.0f, 0.0f, 0.0f};
+    math::Vec3 rB{0.0f, 0.0f, 0.0f};
+    f32        penetration{0.0f};
+
+    // Solver precomputed effective masses & bias
+    f32        normalMass{0.0f};
+    f32        tangentMass1{0.0f};
+    f32        tangentMass2{0.0f};
+    f32        velocityBias{0.0f};
+
+    // Cached accumulated impulses (for Sequential Impulse clamping & Warm-Starting)
+    f32        normalImpulse{0.0f};
+    f32        tangentImpulse1{0.0f};
+    f32        tangentImpulse2{0.0f};
+};
+
+struct ContactManifold {
+    static constexpr u32 kMaxPoints = 4;
+
+    BodyId     bodyA{0};
+    BodyId     bodyB{0};
+    u32        indexA{0};
+    u32        indexB{0};
+
+    // Unit normal ALWAYS pointing FROM bodyA TOWARD bodyB
+    math::Vec3 normal{0.0f, 1.0f, 0.0f};
+    math::Vec3 tangent1{1.0f, 0.0f, 0.0f};
+    math::Vec3 tangent2{0.0f, 0.0f, 1.0f};
+
+    std::array<ContactPoint, kMaxPoints> points{};
+    u32                                  pointCount{0};
+    CombinedMaterialProps                materialProps{};
+
+    void addPoint(const math::Vec3& worldPos, f32 penetrationDepth) noexcept {
+        if (pointCount < kMaxPoints) {
+            ContactPoint cp{};
+            cp.position    = worldPos;
+            cp.penetration = penetrationDepth;
+            points[pointCount++] = cp;
+        }
+    }
+};
+
+struct RaycastHit {
+    bool       hit{false};
+    BodyId     bodyId{0};
+    math::Vec3 point{0.0f, 0.0f, 0.0f};
+    math::Vec3 normal{0.0f, 1.0f, 0.0f};
+    f32        distance{0.0f};
+};
+
+} // namespace agi

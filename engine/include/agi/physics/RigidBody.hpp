@@ -1,0 +1,99 @@
+#pragma once
+
+#include "agi/core/Types.hpp"
+#include "agi/math/Mat3.hpp"
+#include "agi/math/Quat.hpp"
+#include "agi/math/Vec3.hpp"
+#include "agi/physics/Collider.hpp"
+#include "agi/physics/PhysicsMaterial.hpp"
+#include "agi/scene/Entity.hpp"
+
+namespace agi {
+
+using BodyId = u32;
+
+enum class BodyType : u8 {
+    Static    = 0,
+    Kinematic = 1,
+    Dynamic   = 2
+};
+
+struct RigidBody {
+    BodyId          id{0};
+    EntityId        linkedEntityId{0}; // 0 if not linked to a Scene Entity
+    BodyType        type{BodyType::Dynamic};
+    Collider        collider{};
+    PhysicsMaterial material{};
+
+    // Pose
+    math::Vec3 position{0.0f, 0.0f, 0.0f};
+    math::Quat rotation{math::Quat::identity()};
+
+    // 6-DOF velocities & force accumulators
+    math::Vec3 linearVelocity{0.0f, 0.0f, 0.0f};
+    math::Vec3 angularVelocity{0.0f, 0.0f, 0.0f};
+    math::Vec3 forceAccumulator{0.0f, 0.0f, 0.0f};
+    math::Vec3 torqueAccumulator{0.0f, 0.0f, 0.0f};
+
+    // Mass & 3D Inertia Tensor
+    f32        mass{1.0f};
+    f32        invMass{1.0f};
+    math::Vec3 localInvInertia{1.0f, 1.0f, 1.0f};
+    math::Mat3 worldInvInertia{math::Mat3::zero()};
+
+    // Simulation flags
+    f32  gravityScale{1.0f};
+    bool lockRotation{false};
+    bool enableCcd{true};
+    bool canSleep{true};
+    bool isSleeping{false};
+    f32  sleepTimer{0.0f};
+
+    void recalculateMassProperties() noexcept;
+    void updateWorldInertia() noexcept;
+
+    void wakeUp() noexcept {
+        if (type == BodyType::Dynamic) {
+            isSleeping = false;
+            sleepTimer = 0.0f;
+        }
+    }
+
+    void applyForce(const math::Vec3& force) noexcept {
+        if (type != BodyType::Dynamic) return;
+        wakeUp();
+        forceAccumulator += force;
+    }
+
+    void applyForceAtPoint(const math::Vec3& force, const math::Vec3& worldPoint) noexcept {
+        if (type != BodyType::Dynamic) return;
+        wakeUp();
+        forceAccumulator  += force;
+        torqueAccumulator += math::Vec3::cross(worldPoint - position, force);
+    }
+
+    void applyImpulse(const math::Vec3& impulse) noexcept {
+        if (type != BodyType::Dynamic || invMass <= 0.0f) return;
+        wakeUp();
+        linearVelocity += impulse * invMass;
+    }
+
+    void applyImpulseAtPoint(const math::Vec3& impulse, const math::Vec3& worldPoint) noexcept {
+        if (type != BodyType::Dynamic || invMass <= 0.0f) return;
+        wakeUp();
+        linearVelocity += impulse * invMass;
+        if (!lockRotation) {
+            angularVelocity += worldInvInertia * math::Vec3::cross(worldPoint - position, impulse);
+        }
+    }
+
+    [[nodiscard]] math::Vec3 velocityAtPoint(const math::Vec3& worldPoint) const noexcept {
+        return linearVelocity + math::Vec3::cross(angularVelocity, worldPoint - position);
+    }
+
+    [[nodiscard]] bool hasFiniteMass() const noexcept {
+        return (type == BodyType::Dynamic) && (invMass > 0.0f);
+    }
+};
+
+} // namespace agi
