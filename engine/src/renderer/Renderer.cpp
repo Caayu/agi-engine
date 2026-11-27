@@ -397,6 +397,7 @@ void Renderer::renderScene(GraphicsDevice& device, const Scene& scene, const mat
     // -------------------------------------------------------------------------
     if (dirLight.castsShadows) {
         AGI_PROFILE_SCOPE(ProfileZoneId::ShadowPass);
+        devImpl->beginGpuPass(GpuPassId::ShadowPass);
 
         m_impl->shadowMap.beginPass(device);
         cmdList->SetPipelineState(m_impl->shadowPso.Get());
@@ -426,6 +427,7 @@ void Renderer::renderScene(GraphicsDevice& device, const Scene& scene, const mat
         }
 
         m_impl->shadowMap.endPass(device);
+        devImpl->endGpuPass(GpuPassId::ShadowPass);
     }
 
     // -------------------------------------------------------------------------
@@ -433,6 +435,7 @@ void Renderer::renderScene(GraphicsDevice& device, const Scene& scene, const mat
     // -------------------------------------------------------------------------
     {
         AGI_PROFILE_SCOPE(ProfileZoneId::ForwardPass);
+        devImpl->beginGpuPass(GpuPassId::ForwardPass);
 
         cmdList->SetPipelineState(m_impl->litPso.Get());
         cmdList->SetGraphicsRootDescriptorTable(3, m_impl->shadowMap.impl()->srvHandle.gpu);
@@ -467,6 +470,8 @@ void Renderer::renderScene(GraphicsDevice& device, const Scene& scene, const mat
             ++m_stats.drawCalls;
             m_stats.trianglesSubmitted += entity.mesh->indexCount() / 3u;
         }
+
+        devImpl->endGpuPass(GpuPassId::ForwardPass);
     }
 }
 

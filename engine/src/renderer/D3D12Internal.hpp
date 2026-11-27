@@ -32,6 +32,9 @@ inline constexpr u32   kMaxDsvDescriptors      = 8;
 inline constexpr u32   kMaxSrvDescriptors      = 256;
 inline constexpr usize kDefaultFrameArenaBytes = 512u * 1024u; // 512 KB initial page per frame-in-flight
 inline constexpr u64   kPendingOpenFrameFence  = std::numeric_limits<u64>::max();
+inline constexpr u32   kQueriesPerGpuPass      = 2u;
+inline constexpr u32   kQueriesPerFrameSlot    = static_cast<u32>(kGpuPassCount) * kQueriesPerGpuPass;
+inline constexpr u32   kTotalTimestampQueries  = kFrameCount * kQueriesPerFrameSlot;
 
 [[nodiscard]] constexpr bool isPowerOfTwo(usize value) noexcept {
     return value != 0 && (value & (value - 1u)) == 0;
@@ -398,6 +401,24 @@ struct DeferredGpuResource {
     GpuResourceFootprint footprint{};
 };
 
+struct GpuQuerySlotState {
+    bool                             submitted{false};
+    u64                              frameNumber{0};
+    u32                              allocatedQueries{0};
+    std::array<u32, kGpuPassCount>   passQueryOffsets{};
+    std::array<u64, kGpuPassCount>   cpuStartTicks{};
+    std::array<u64, kGpuPassCount>   cpuElapsedTicks{};
+
+    void resetForRecording(u64 newFrameNumber) noexcept {
+        submitted        = false;
+        frameNumber      = newFrameNumber;
+        allocatedQueries = 0;
+        passQueryOffsets.fill(UINT32_MAX);
+        cpuStartTicks.fill(0);
+        cpuElapsedTicks.fill(0);
+    }
+};
+
 struct GraphicsDevice::Impl {
     ComPtr<IDXGIFactory4>                     dxgiFactory;
     ComPtr<IDXGIAdapter1>                     adapter;
@@ -410,6 +431,16 @@ struct GraphicsDevice::Impl {
     std::array<FrameUploadArena, kFrameCount>               uploadArenas{};
     std::array<u64, kFrameCount>                            frameFenceValues{};
     ComPtr<ID3D12GraphicsCommandList>                       commandList;
+
+    // Asynchronous D3D12 GPU timestamp query ring (zero global waits)
+    ComPtr<ID3D12QueryHeap>                    timestampQueryHeap;
+    ComPtr<ID3D12Resource>                     timestampReadbackBuffer;
+    u64                                        gpuTimestampFrequencyHz{0};
+    u64                                        timestampReadbackPlacedBytes{0};
+    bool                                       gpuProfilingActive{false};
+    u64                                        submittedFrameCounter{0};
+    mutable std::array<GpuQuerySlotState, kFrameCount> gpuQuerySlots{};
+    mutable GpuFrameProfile                    lastCompletedGpuProfile{};
 
     // Dedicated synchronous upload command list for asset initialization/readback
     ComPtr<ID3D12CommandAllocator>            uploadAllocator;
@@ -654,6 +685,170 @@ struct GraphicsDevice::Impl {
         commandList->OMSetRenderTargets(1, &rtv, FALSE, &mainDsvHandle);
         commandList->RSSetViewports(1, &mainViewport);
         commandList->RSSetScissorRects(1, &mainScissorRect);
+    }
+
+    void beginGpuPass(GpuPassId pass) noexcept {
+#if AGI_ENABLE_PROFILING
+        if (!gpuProfilingActive || !isFrameOpen || !timestampQueryHeap) {
+            return;
+        }
+        const auto pIdx = static_cast<usize>(pass);
+        if (pIdx >= kGpuPassCount) {
+            return;
+        }
+        GpuQuerySlotState& slot = gpuQuerySlots[frameIndex];
+        if (slot.passQueryOffsets[pIdx] != UINT32_MAX ||
+            slot.allocatedQueries + 2u > kQueriesPerFrameSlot) {
+            return;
+        }
+
+        const u32 localOffset       = slot.allocatedQueries;
+        slot.allocatedQueries      += 2u;
+        slot.passQueryOffsets[pIdx] = localOffset;
+        slot.cpuStartTicks[pIdx]    = CpuProfiler::readTicks();
+
+        const UINT heapQueryIdx = frameIndex * kQueriesPerFrameSlot + localOffset;
+        commandList->EndQuery(timestampQueryHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, heapQueryIdx);
+#else
+        (void)pass;
+#endif
+    }
+
+    void endGpuPass(GpuPassId pass) noexcept {
+#if AGI_ENABLE_PROFILING
+        if (!gpuProfilingActive || !isFrameOpen || !timestampQueryHeap) {
+            return;
+        }
+        const auto pIdx = static_cast<usize>(pass);
+        if (pIdx >= kGpuPassCount) {
+            return;
+        }
+        GpuQuerySlotState& slot = gpuQuerySlots[frameIndex];
+        const u32 localOffset   = slot.passQueryOffsets[pIdx];
+        if (localOffset == UINT32_MAX) {
+            return;
+        }
+
+        const u64 nowTicks          = CpuProfiler::readTicks();
+        slot.cpuElapsedTicks[pIdx]  = (nowTicks >= slot.cpuStartTicks[pIdx])
+            ? (nowTicks - slot.cpuStartTicks[pIdx]) : 0u;
+
+        const UINT heapQueryIdx = frameIndex * kQueriesPerFrameSlot + localOffset + 1u;
+        commandList->EndQuery(timestampQueryHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, heapQueryIdx);
+#else
+        (void)pass;
+#endif
+    }
+
+    void resolveActiveFrameGpuQueries() noexcept {
+#if AGI_ENABLE_PROFILING
+        if (!gpuProfilingActive || !isFrameOpen || !timestampQueryHeap || !timestampReadbackBuffer) {
+            return;
+        }
+        const GpuQuerySlotState& slot = gpuQuerySlots[frameIndex];
+        if (slot.allocatedQueries == 0u) {
+            return;
+        }
+        const UINT slotBaseQuery    = frameIndex * kQueriesPerFrameSlot;
+        const UINT64 dstByteOffset  = static_cast<UINT64>(slotBaseQuery) * sizeof(u64);
+        commandList->ResolveQueryData(
+            timestampQueryHeap.Get(),
+            D3D12_QUERY_TYPE_TIMESTAMP,
+            slotBaseQuery,
+            slot.allocatedQueries,
+            timestampReadbackBuffer.Get(),
+            dstByteOffset
+        );
+#endif
+    }
+
+    void harvestCompletedGpuSlot(u32 slotIdx) const noexcept {
+#if AGI_ENABLE_PROFILING
+        if (!gpuProfilingActive || !timestampReadbackBuffer || gpuTimestampFrequencyHz == 0u) {
+            return;
+        }
+        GpuQuerySlotState& slot = gpuQuerySlots[slotIdx];
+        if (!slot.submitted || slot.allocatedQueries == 0u) {
+            slot.submitted = false;
+            return;
+        }
+
+        const usize slotBaseQuery = static_cast<usize>(slotIdx) * kQueriesPerFrameSlot;
+        const SIZE_T byteOffset   = slotBaseQuery * sizeof(u64);
+        const SIZE_T byteLength   = static_cast<SIZE_T>(slot.allocatedQueries) * sizeof(u64);
+        const D3D12_RANGE readRange{byteOffset, byteOffset + byteLength};
+
+        void* mappedPtr = nullptr;
+        if (FAILED(timestampReadbackBuffer->Map(0, &readRange, &mappedPtr)) || mappedPtr == nullptr) {
+            slot.submitted = false;
+            return;
+        }
+
+        const auto* slotTimestamps = reinterpret_cast<const u64*>(
+            static_cast<const u8*>(mappedPtr) + byteOffset);
+
+        GpuFrameProfile profile{};
+        profile.valid                 = true;
+        profile.completedFrameNumber  = slot.frameNumber;
+        profile.timestampFrequencyHz  = gpuTimestampFrequencyHz;
+        profile.readbackLatencyFrames = (submittedFrameCounter >= slot.frameNumber)
+            ? static_cast<u32>(submittedFrameCounter - slot.frameNumber)
+            : 0u;
+
+        const f64 invFreqToUs = 1000000.0 / static_cast<f64>(gpuTimestampFrequencyHz);
+        for (usize p = 0; p < kGpuPassCount; ++p) {
+            GpuPassTiming& dst = profile.passes[p];
+            dst.pass           = static_cast<GpuPassId>(p);
+
+            const u32 localOffset = slot.passQueryOffsets[p];
+            if (localOffset != UINT32_MAX && (localOffset + 1u) < slot.allocatedQueries) {
+                const u64 t0 = slotTimestamps[localOffset];
+                const u64 t1 = slotTimestamps[localOffset + 1u];
+                dst.active        = true;
+                dst.gpuDurationUs = (t1 >= t0) ? (static_cast<f64>(t1 - t0) * invFreqToUs) : 0.0;
+                dst.cpuRecordUs   = CpuProfiler::ticksToMicroseconds(slot.cpuElapsedTicks[p]);
+            }
+        }
+
+        const D3D12_RANGE emptyWriteRange{0, 0};
+        timestampReadbackBuffer->Unmap(0, &emptyWriteRange);
+
+        slot.submitted = false;
+        if (!lastCompletedGpuProfile.valid ||
+            profile.completedFrameNumber >= lastCompletedGpuProfile.completedFrameNumber) {
+            lastCompletedGpuProfile = profile;
+        }
+#else
+        (void)slotIdx;
+#endif
+    }
+
+    // Non-blocking harvest of any frame slot whose fence has ALREADY completed on the GPU.
+    // Never calls SetEventOnCompletion or WaitForSingleObject.
+    void pollReadyGpuQueriesNonBlocking() const noexcept {
+#if AGI_ENABLE_PROFILING
+        if (!gpuProfilingActive || !fence) {
+            return;
+        }
+        const u64 completedFence = fence->GetCompletedValue();
+
+        // Harvest older frame numbers first so lastCompletedGpuProfile ends at the newest completed frame
+        std::array<u32, kFrameCount> order{};
+        for (u32 i = 0; i < kFrameCount; ++i) {
+            order[i] = i;
+        }
+        std::sort(order.begin(), order.end(), [&](u32 a, u32 b) {
+            return gpuQuerySlots[a].frameNumber < gpuQuerySlots[b].frameNumber;
+        });
+
+        for (u32 s : order) {
+            if (gpuQuerySlots[s].submitted &&
+                frameFenceValues[s] > 0u &&
+                frameFenceValues[s] <= completedFence) {
+                harvestCompletedGpuSlot(s);
+            }
+        }
+#endif
     }
 
     void waitForGpuIdle() {

@@ -3,8 +3,10 @@
 #include "agi/core/NonCopyable.hpp"
 #include "agi/core/Types.hpp"
 #include "agi/math/Vec4.hpp"
+#include <array>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace agi {
@@ -15,9 +17,51 @@ struct GraphicsDeviceDesc {
     u32   height{720};
     bool  vsync{true};
     bool  preferWarp{false};
-    usize frameUploadArenaBytes{512u * 1024u};          // Initial upload page capacity per frame-in-flight
+    bool  enableGpuProfiling{true};                      // Non-blocking D3D12 GPU timestamp queries
+    usize frameUploadArenaBytes{512u * 1024u};           // Initial upload page capacity per frame-in-flight
     usize maxFrameUploadArenaBytes{64u * 1024u * 1024u}; // Maximum upload arena capacity per frame-in-flight
     bool  allowUploadArenaGrowth{true};                  // Allocate chained upload pages when initial page fills
+};
+
+enum class GpuPassId : u8 {
+    TotalFrame = 0,
+    ClearAndSetup,
+    ShadowPass,
+    ForwardPass,
+    Count
+};
+
+inline constexpr usize kGpuPassCount = static_cast<usize>(GpuPassId::Count);
+
+[[nodiscard]] constexpr std::string_view gpuPassName(GpuPassId pass) noexcept {
+    switch (pass) {
+        case GpuPassId::TotalFrame:    return "GpuFrame";
+        case GpuPassId::ClearAndSetup: return "ClearAndSetup";
+        case GpuPassId::ShadowPass:    return "ShadowPass";
+        case GpuPassId::ForwardPass:   return "ForwardPass";
+        case GpuPassId::Count:         break;
+    }
+    return "Unknown";
+}
+
+struct GpuPassTiming {
+    GpuPassId pass{GpuPassId::TotalFrame};
+    bool      active{false};
+    f64       gpuDurationUs{0.0}; // Real GPU execution time from asynchronous D3D12 timestamp queries
+    f64       cpuRecordUs{0.0};   // CPU command recording time for the exact same pass & frame
+};
+
+struct GpuFrameProfile {
+    bool                                     valid{false};
+    u64                                      completedFrameNumber{0};
+    u64                                      timestampFrequencyHz{0};
+    u32                                      readbackLatencyFrames{0};
+    std::array<GpuPassTiming, kGpuPassCount> passes{};
+
+    [[nodiscard]] const GpuPassTiming& pass(GpuPassId id) const noexcept {
+        const auto idx = static_cast<usize>(id);
+        return passes[(idx < kGpuPassCount) ? idx : 0u];
+    }
 };
 
 struct FrameUploadAllocation {
@@ -103,6 +147,9 @@ public:
 
     [[nodiscard]] UploadArenaStats currentUploadArenaStats() const noexcept;
     [[nodiscard]] GraphicsMemoryStats queryMemoryStats() const noexcept;
+    [[nodiscard]] GpuFrameProfile lastCompletedGpuProfile() const noexcept;
+    [[nodiscard]] bool isGpuProfilingActive() const noexcept;
+    [[nodiscard]] u64 gpuTimestampFrequencyHz() const noexcept;
     [[nodiscard]] u32 pendingDeferredResourceCount() const noexcept;
 
     // Reads back RGBA8 pixels from the current render target (useful for tests/screenshots)

@@ -947,10 +947,11 @@ void testMemoryAndGraphicsResourceMetrics() {
     AGI_EXPECT(device.initialize(desc));
 
     const GraphicsMemoryStats baseGpuMem = device.queryMemoryStats();
+    const u32 expectedBaseBuffers = 2u + (device.isGpuProfilingActive() ? 1u : 0u);
     AGI_EXPECT(baseGpuMem.rtvUsed == 2u && baseGpuMem.rtvCapacity == 8u);
     AGI_EXPECT(baseGpuMem.dsvUsed == 1u && baseGpuMem.dsvCapacity == 8u);
     AGI_EXPECT(baseGpuMem.srvUsed == 0u && baseGpuMem.srvCapacity == 256u);
-    AGI_EXPECT(baseGpuMem.liveBufferCount == 2u);  // 2 per-frame upload arenas
+    AGI_EXPECT(baseGpuMem.liveBufferCount == expectedBaseBuffers);
     AGI_EXPECT(baseGpuMem.liveTextureCount == 3u); // 2 offscreen RTs + 1 main depth buffer
     AGI_EXPECT((baseGpuMem.vramBudgetBytes > 0u) || (baseGpuMem.sharedMemoryBudgetBytes > 0u));
 
@@ -1091,6 +1092,85 @@ void testCpuProfilerZonesHierarchyAndThreads() {
     device.waitIdle();
 }
 
+void testGpuTimestampProfilerAsyncReadback() {
+    using namespace agi;
+
+    GraphicsDevice device{};
+    GraphicsDeviceDesc desc{};
+    desc.nativeWindowHandle = nullptr;
+    desc.width              = 320;
+    desc.height             = 180;
+    desc.vsync              = false;
+    desc.enableGpuProfiling = true;
+    AGI_EXPECT(device.initialize(desc));
+
+    Renderer renderer{};
+    AGI_EXPECT(renderer.initialize(device));
+
+    Scene scene{};
+    scene.camera().setPerspective(math::radians(60.0f), 320.0f / 180.0f, 0.1f, 100.0f);
+    scene.camera().setPosition({0.0f, 3.0f, -8.0f});
+    scene.camera().lookAt({0.0f, 0.0f, 0.0f});
+
+    auto cubeMesh = Primitives::createCube(device, 0.6f);
+    AGI_EXPECT(cubeMesh != nullptr);
+
+    for (int i = 0; i < 32; ++i) {
+        Entity& e            = scene.createEntity("GpuProfCube");
+        e.mesh               = cubeMesh;
+        e.castsShadow        = true;
+        e.transform.position = {
+            static_cast<f32>(i % 8) * 1.1f - 3.85f,
+            static_cast<f32>(i / 8) * 1.1f - 1.5f,
+            2.0f
+        };
+    }
+
+    // Submit 4 frames WITHOUT calling waitIdle(): slot 0 naturally resolves & harvests on frame 3+
+    for (int f = 0; f < 4; ++f) {
+        device.beginFrame({0.08f, 0.12f, 0.20f, 1.0f});
+        renderer.renderScene(device, scene);
+        device.endFrame();
+    }
+
+    if constexpr (kProfilingEnabled) {
+        if (device.isGpuProfilingActive()) {
+            const GpuFrameProfile gpuProf = device.lastCompletedGpuProfile();
+            AGI_EXPECT(gpuProf.valid);
+            AGI_EXPECT(gpuProf.completedFrameNumber >= 2u);
+            AGI_EXPECT(gpuProf.timestampFrequencyHz > 0u);
+            AGI_EXPECT(gpuProf.pass(GpuPassId::TotalFrame).active);
+            AGI_EXPECT(gpuProf.pass(GpuPassId::ClearAndSetup).active);
+            AGI_EXPECT(gpuProf.pass(GpuPassId::ShadowPass).active);
+            AGI_EXPECT(gpuProf.pass(GpuPassId::ForwardPass).active);
+            AGI_EXPECT(gpuProf.pass(GpuPassId::TotalFrame).gpuDurationUs > 0.0);
+            AGI_EXPECT(gpuProf.pass(GpuPassId::ShadowPass).cpuRecordUs > 0.0);
+            AGI_EXPECT(gpuProf.pass(GpuPassId::ForwardPass).cpuRecordUs > 0.0);
+            AGI_EXPECT(gpuProf.pass(GpuPassId::TotalFrame).gpuDurationUs >=
+                       gpuProf.pass(GpuPassId::ForwardPass).gpuDurationUs);
+
+            // Disable shadows and run 3 more frames without global waits to verify dense query resolve
+            scene.directionalLight().castsShadows = false;
+            for (int f = 0; f < 3; ++f) {
+                device.beginFrame({0.08f, 0.12f, 0.20f, 1.0f});
+                renderer.renderScene(device, scene);
+                device.endFrame();
+            }
+
+            const GpuFrameProfile noShadowProf = device.lastCompletedGpuProfile();
+            AGI_EXPECT(noShadowProf.valid);
+            AGI_EXPECT(noShadowProf.completedFrameNumber >= 5u);
+            AGI_EXPECT(!noShadowProf.pass(GpuPassId::ShadowPass).active);
+            AGI_EXPECT(noShadowProf.pass(GpuPassId::ForwardPass).active);
+        }
+    } else {
+        AGI_EXPECT(!device.isGpuProfilingActive());
+        AGI_EXPECT(!device.lastCompletedGpuProfile().valid);
+    }
+
+    device.waitIdle();
+}
+
 } // namespace
 
 int main() {
@@ -1110,6 +1190,7 @@ int main() {
     testGpuInFlightResourceLifetimeAndOutliveSafety();
     testMemoryAndGraphicsResourceMetrics();
     testCpuProfilerZonesHierarchyAndThreads();
+    testGpuTimestampProfilerAsyncReadback();
 
     if (g_failures == 0) {
         std::cout << "[PASS] All AGI Engine tests passed successfully!\n";

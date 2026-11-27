@@ -410,6 +410,50 @@ bool GraphicsDevice::initialize(const GraphicsDeviceDesc& desc) {
         return false;
     }
 
+    // 7. Create Asynchronous D3D12 GPU Timestamp Query Heap & Readback Ring (when profiling enabled)
+    m_impl->gpuProfilingActive            = false;
+    m_impl->gpuTimestampFrequencyHz       = 0;
+    m_impl->timestampReadbackPlacedBytes  = 0;
+    m_impl->submittedFrameCounter         = 0;
+    m_impl->lastCompletedGpuProfile       = GpuFrameProfile{};
+    for (GpuQuerySlotState& slot : m_impl->gpuQuerySlots) {
+        slot.resetForRecording(0);
+    }
+
+#if AGI_ENABLE_PROFILING
+    if (desc.enableGpuProfiling) {
+        UINT64 tsFreq = 0;
+        if (SUCCEEDED(m_impl->commandQueue->GetTimestampFrequency(&tsFreq)) && tsFreq > 0u) {
+            D3D12_QUERY_HEAP_DESC qhDesc{};
+            qhDesc.Type     = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
+            qhDesc.Count    = kTotalTimestampQueries;
+            qhDesc.NodeMask = 0;
+
+            const D3D12_HEAP_PROPERTIES rbHeap = makeHeapProps(D3D12_HEAP_TYPE_READBACK);
+            const D3D12_RESOURCE_DESC rbDesc   = makeBufferDesc(
+                static_cast<u64>(kTotalTimestampQueries) * sizeof(u64));
+
+            if (SUCCEEDED(m_impl->device->CreateQueryHeap(
+                    &qhDesc, IID_PPV_ARGS(m_impl->timestampQueryHeap.ReleaseAndGetAddressOf()))) &&
+                SUCCEEDED(m_impl->device->CreateCommittedResource(
+                    &rbHeap,
+                    D3D12_HEAP_FLAG_NONE,
+                    &rbDesc,
+                    D3D12_RESOURCE_STATE_COPY_DEST,
+                    nullptr,
+                    IID_PPV_ARGS(m_impl->timestampReadbackBuffer.ReleaseAndGetAddressOf())))) {
+                m_impl->gpuTimestampFrequencyHz      = static_cast<u64>(tsFreq);
+                m_impl->timestampReadbackPlacedBytes =
+                    m_impl->device->GetResourceAllocationInfo(0, 1, &rbDesc).SizeInBytes;
+                m_impl->gpuProfilingActive = true;
+            } else {
+                m_impl->timestampQueryHeap.Reset();
+                m_impl->timestampReadbackBuffer.Reset();
+            }
+        }
+    }
+#endif
+
     return createRenderTargetsAndDepth(*m_impl, m_width, m_height);
 }
 
@@ -427,6 +471,11 @@ void GraphicsDevice::shutdown() {
 
     m_impl->waitForGpuIdle();
     m_impl->reclaimCompletedResources(true);
+
+    m_impl->timestampReadbackBuffer.Reset();
+    m_impl->timestampQueryHeap.Reset();
+    m_impl->gpuProfilingActive           = false;
+    m_impl->timestampReadbackPlacedBytes = 0;
 
     for (auto& arena : m_impl->uploadArenas) {
         arena.destroy();
@@ -505,10 +554,19 @@ void GraphicsDevice::beginFrame(const math::Vec4& clearColor) {
 
     AGI_PROFILE_SCOPE(ProfileZoneId::RenderPrep);
 
+    // Harvest previous frame's resolved GPU timestamps for this slot (guaranteed complete, zero global wait)
+    if (m_impl->gpuProfilingActive && m_impl->gpuQuerySlots[idx].submitted) {
+        m_impl->harvestCompletedGpuSlot(idx);
+    }
+    m_impl->gpuQuerySlots[idx].resetForRecording(m_impl->submittedFrameCounter + 1u);
+
     m_impl->uploadArenas[idx].reset();
     m_impl->commandAllocators[idx]->Reset();
     m_impl->commandList->Reset(m_impl->commandAllocators[idx].Get(), nullptr);
     m_impl->isFrameOpen = true;
+
+    m_impl->beginGpuPass(GpuPassId::TotalFrame);
+    m_impl->beginGpuPass(GpuPassId::ClearAndSetup);
 
     // Transition current backbuffer: PRESENT -> RENDER_TARGET
     const D3D12_RESOURCE_BARRIER toRenderTarget = makeTransitionBarrier(
@@ -524,6 +582,8 @@ void GraphicsDevice::beginFrame(const math::Vec4& clearColor) {
     m_impl->commandList->ClearRenderTargetView(m_impl->rtvHandles[idx], rgba, 0, nullptr);
     m_impl->commandList->ClearDepthStencilView(
         m_impl->mainDsvHandle, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
+
+    m_impl->endGpuPass(GpuPassId::ClearAndSetup);
 }
 
 void GraphicsDevice::endFrame() {
@@ -539,6 +599,10 @@ void GraphicsDevice::endFrame() {
         D3D12_RESOURCE_STATE_PRESENT
     );
     m_impl->commandList->ResourceBarrier(1, &toPresent);
+
+    m_impl->endGpuPass(GpuPassId::TotalFrame);
+    m_impl->resolveActiveFrameGpuQueries();
+
     m_impl->commandList->Close();
     m_impl->isFrameOpen = false;
 
@@ -555,6 +619,10 @@ void GraphicsDevice::endFrame() {
     m_impl->commandQueue->Signal(m_impl->fence.Get(), fenceValue);
     m_impl->lastSignaledFenceValue = fenceValue;
     m_impl->frameFenceValues[idx]  = fenceValue;
+    ++m_impl->submittedFrameCounter;
+    if (m_impl->gpuProfilingActive && m_impl->gpuQuerySlots[idx].allocatedQueries > 0u) {
+        m_impl->gpuQuerySlots[idx].submitted = true;
+    }
     m_impl->finalizeOpenFrameRetirements(fenceValue);
 
     if (m_impl->swapChain) {
@@ -615,10 +683,13 @@ GraphicsMemoryStats GraphicsDevice::queryMemoryStats() const noexcept {
            static_cast<f32>(out.activeUploadArena.capacityBytes))
         : 0.0f;
 
-    // Buffers = user meshes + persistent upload arena pages
-    out.liveBufferCount        = m_impl->userBufferCount + uploadBufferPages;
-    out.liveBufferLogicalBytes = m_impl->userBufferLogicalBytes + out.totalUploadCapacityBytes;
-    out.liveBufferPlacedBytes  = m_impl->userBufferPlacedBytes + uploadPlacedBytes;
+    // Buffers = user meshes + persistent upload arena pages + optional GPU timestamp readback buffer
+    const u32 readbackBufferCount   = m_impl->timestampReadbackBuffer ? 1u : 0u;
+    const u64 readbackLogicalBytes  = m_impl->timestampReadbackBuffer
+        ? (static_cast<u64>(kTotalTimestampQueries) * sizeof(u64)) : 0u;
+    out.liveBufferCount        = m_impl->userBufferCount + uploadBufferPages + readbackBufferCount;
+    out.liveBufferLogicalBytes = m_impl->userBufferLogicalBytes + out.totalUploadCapacityBytes + readbackLogicalBytes;
+    out.liveBufferPlacedBytes  = m_impl->userBufferPlacedBytes + uploadPlacedBytes + m_impl->timestampReadbackPlacedBytes;
 
     // Textures = user textures/shadowmaps + swapchain/offscreen color buffers + main depth buffer
     out.liveTextureCount        = m_impl->userTextureCount + m_impl->bufferCount + 1u;
@@ -667,6 +738,22 @@ GraphicsMemoryStats GraphicsDevice::queryMemoryStats() const noexcept {
     out.srvPeakUsed = m_impl->srvPeakUsed;
 
     return out;
+}
+
+GpuFrameProfile GraphicsDevice::lastCompletedGpuProfile() const noexcept {
+    if (!m_impl || !m_impl->device || !m_impl->gpuProfilingActive) {
+        return {};
+    }
+    m_impl->pollReadyGpuQueriesNonBlocking();
+    return m_impl->lastCompletedGpuProfile;
+}
+
+bool GraphicsDevice::isGpuProfilingActive() const noexcept {
+    return m_impl && m_impl->gpuProfilingActive;
+}
+
+u64 GraphicsDevice::gpuTimestampFrequencyHz() const noexcept {
+    return m_impl ? m_impl->gpuTimestampFrequencyHz : 0u;
 }
 
 u32 GraphicsDevice::pendingDeferredResourceCount() const noexcept {
