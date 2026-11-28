@@ -49,6 +49,11 @@ ctest --test-dir build/audit -C Release --output-on-failure --timeout 90
 
 Demonstração física interativa: `build\audit\sandbox\Release\agi_physics_demo.exe`
 (`--help`; `--headless-steps N` mede sem renderizar).
+Ambiente jogável (v0.5): `agi_playground.exe` (`--help`; `--smoke-frames N
+--screenshot arq.bmp` executa um roteiro e sai, sem pessoa). O nível também é
+percorrido sem janela por `agi_playground_level_tests`. Ordem por tick fixo:
+plataformas cinemáticas, `CharacterController::update`, `PhysicsWorld::stepFixed`.
+Sensação de movimentação e câmera só se valida jogando: não declare playtest.
 O fluxo normal também aceita `cmake --preset msvc-x64`, `cmake --build --preset
 release` e `ctest --preset release`. MSBuild serial com `/nr:false` foi o caminho
 funcional nesta auditoria. Use [Quality Gates](docs/QUALITY_GATES.md) para

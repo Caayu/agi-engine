@@ -60,7 +60,8 @@ O documento [PERFORMANCE_ROADMAP.md](PERFORMANCE_ROADMAP.md) é um conjunto de p
 | **`v0.2.2`** (*Engineering Hardening; gates abertos no [encerramento](releases/v0.2.2_CLOSURE_REPORT.md)*) | **Fase 1 — Performance Foundation** (correções) | Falhas DX12 fail-closed e UINT64_MAX como remoção, profiler por epoch com bancos privados e acknowledgment, workloads matemáticos `_v2` observáveis e janela GPU completa. Nenhuma otimização. |
 | **`v0.3.0`** (*Encerrada em 2026-11-28 com exceção explícita para o gate de cauda; [encerramento](releases/v0.3.0_CLOSURE_REPORT.md), seção 11; próxima, não iniciada: [v0.4](V0_4_SCALABLE_PHYSICS.md)*) | **Fase 2 — Data-Oriented Core** (Etapa inicial) | Zero alocações no hot path da física, matemática TRS direta + cache por frame e indexação $O(1)$ com handles geracionais. |
 | **`v0.4.0`** | **Fase 3 — Scalable Physics** & base **Fase 6** | Broadphase espacial (BVH/SAP), frustum culling, ordenação de draws, subalocação `ID3D12Heap` e fila `COPY` assíncrona. |
-| **`v0.5.0+`** | **Fase 2 (SoA/SIMD)**, **Fase 5 (Parallel Runtime)** & **Fase 6 (GPU-Driven)** | Separação quente/frio SoA + SIMD `AVX2`, Job System *work-stealing* e submissão *bindless* / `ExecuteIndirect`. |
+| **`v0.5.0`** (*implementada, sem encerramento formal; [v0.5](V0_5_CHARACTER_AND_PLAYGROUND.md)*) | **Fase 4 — Motion & Arcana Prototype** (parte *Motion*) | Character controller cinemático por cápsula, câmeras de 1ª e 3ª pessoa, input por ações com controle, AGI Playground; contatos cinemático–dinâmico limitados no solver. |
+| **`v0.5.0+`** (*numeração do plano de performance, anterior à decisão de entregar a Fase 4 como `v0.5.0`; segue pendente*) | **Fase 2 (SoA/SIMD)**, **Fase 5 (Parallel Runtime)** & **Fase 6 (GPU-Driven)** | Separação quente/frio SoA + SIMD `AVX2`, Job System *work-stealing* e submissão *bindless* / `ExecuteIndirect`. |
 
 ---
 
@@ -85,6 +86,7 @@ O documento [PERFORMANCE_ROADMAP.md](PERFORMANCE_ROADMAP.md) é um conjunto de p
 - **Subsistemas:** `AGI Motion`, protótipo sistêmico de `AGI Arcana`, integração com `AGI Physics`.
 - **Escopo:** *Character controller* cinemático-físico robusto (cápsula varrida com resposta realista a inclinações, degraus, gelo, plataformas móveis e transferência de momento), câmeras de **primeira e terceira pessoa** com responsividade equivalente e bancada *graybox* de magias físicas composáveis (telecinese com massa real, impulsos vetoriais e campos gravitacionais locais).
 - **Critério Mensurável:** Latência *input-to-motion* consistente, ausência de *snagging* em costuras geométricas e conservação estável de momento na interação personagem–objetos.
+- **Status (`v0.5.0`):** a parte *Motion* está implementada e testada automaticamente ([v0.5](V0_5_CHARACTER_AND_PLAYGROUND.md)); gelo/materiais de superfície e a bancada de magias (*Arcana*: telecinese, gravidade local, antimagia) são a próxima milestone. Latência *input-to-motion* e sensação de movimento não foram medidas nem avaliadas por pessoa.
 
 ### Fase 5 — Parallel Runtime (`v0.5.0+`)
 - **Subsistemas:** `AGI Core`, `AGI Performance Lab`.

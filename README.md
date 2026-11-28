@@ -69,6 +69,25 @@ ctest --test-dir build -C Profiling --output-on-failure
 
 ---
 
+## AGI Playground (`agi_playground`, v0.5)
+
+O ambiente jogável da engine: personagem em primeira e terceira pessoa num nível de
+rampas, escadas, corredores, plataformas móveis e corpos físicos.
+
+```powershell
+cmake -S . -B build/v050 -G "Visual Studio 17 2022" -A x64
+cmake --build build/v050 --config Release --parallel 1 -- /nr:false
+.\build\v050\sandbox\Release\agi_playground.exe
+```
+
+`WASD` mover · mouse olhar · `Espaço` pular · `Shift` correr · `Ctrl`/`C` agachar ·
+`V` 1ª/3ª pessoa · botão esquerdo empurrar · botão direito arremessar · `1`–`4` criar corpos ·
+`R` respawn · `Backspace` reiniciar · `G` gravidade · `F1` painel e lista de controles ·
+`F2` debug · `Esc` libera o mouse (de novo, sai). Controle Xbox suportado.
+Detalhes: [docs/V0_5_CHARACTER_AND_PLAYGROUND.md](docs/V0_5_CHARACTER_AND_PLAYGROUND.md).
+
+---
+
 ## Controles no Sandbox (`agi_sandbox`)
 
 | Entrada | Ação |
