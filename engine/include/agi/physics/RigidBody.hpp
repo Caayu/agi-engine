@@ -50,6 +50,13 @@ struct RigidBody {
 
     // Simulation flags
     f32  gravityScale{1.0f};
+    // v0.6: local gravity. While hasGravityOverride is set, gravityOverride
+    // (m/s^2) stands for PhysicsConfig::gravity on this body; gravityScale
+    // still multiplies it. Written like gravityScale, through a fresh
+    // PhysicsWorld::getBodyMut(): that is what wakes a sleeping body whose
+    // gravity changed. Arcana gravity fields own it for the bodies inside them.
+    bool       hasGravityOverride{false};
+    math::Vec3 gravityOverride{0.0f, 0.0f, 0.0f};
     bool lockRotation{false};
     bool enableCcd{true};
     bool canSleep{true};
@@ -77,6 +84,19 @@ struct RigidBody {
         wakeUp();
         forceAccumulator  += force;
         torqueAccumulator += math::Vec3::cross(worldPoint - position, force);
+    }
+
+    // Torque about the centre of mass (N*m), consumed like a force by the
+    // next fixed step. Ignored while lockRotation is set.
+    void applyTorque(const math::Vec3& torque) noexcept {
+        if (type != BodyType::Dynamic || lockRotation) return;
+        wakeUp();
+        torqueAccumulator += torque;
+    }
+
+    // Gravity this body is under for a world gravity of `worldGravity`.
+    [[nodiscard]] math::Vec3 effectiveGravity(const math::Vec3& worldGravity) const noexcept {
+        return (hasGravityOverride ? gravityOverride : worldGravity) * gravityScale;
     }
 
     void applyImpulse(const math::Vec3& impulse) noexcept {

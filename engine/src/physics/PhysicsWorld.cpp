@@ -412,8 +412,11 @@ void PhysicsWorld::stepSingleInternal(f32 dt) {
         ++awake;
         body.updateWorldInertia();
 
+        // v0.6: a body under local gravity reads its own vector; the others
+        // keep the expression (and the bits) they always had.
         const math::Vec3 linearAccel =
-            m_config.gravity * body.gravityScale + body.forceAccumulator * body.invMass;
+            (body.hasGravityOverride ? body.gravityOverride : m_config.gravity) * body.gravityScale +
+            body.forceAccumulator * body.invMass;
         body.linearVelocity += linearAccel * dt;
 
         if (!body.lockRotation) {
@@ -734,6 +737,8 @@ void PhysicsWorld::watchBody(u32 slot, const RigidBody& body) noexcept {
     watched.slot         = slot;
     watched.generation   = rec.generation;
     watched.gravityScale = body.gravityScale;
+    watched.gravityOverride    = body.gravityOverride;
+    watched.hasGravityOverride = body.hasGravityOverride;
     watched.type         = body.type;
     m_watchList.push_back(watched); // capacity >= slot count (createBody)
 }
@@ -769,8 +774,15 @@ void PhysicsWorld::applyPendingWakeUps() noexcept {
             }
             wakeSleepingIn(now, kWakeMargin);                // what it now overlaps, itself included
         }
+        // v0.6: local gravity given, taken away or changed counts like a new scale.
+        const bool gravityChanged =
+            sameBody && (body.gravityScale != watched.gravityScale ||
+                         body.hasGravityOverride != watched.hasGravityOverride ||
+                         (body.hasGravityOverride && !(body.gravityOverride.x == watched.gravityOverride.x &&
+                                                       body.gravityOverride.y == watched.gravityOverride.y &&
+                                                       body.gravityOverride.z == watched.gravityOverride.z)));
         if (isAsleep(body) && (isNonZero(body.linearVelocity) || isNonZero(body.angularVelocity) ||
-                               !body.canSleep || (sameBody && body.gravityScale != watched.gravityScale))) {
+                               !body.canSleep || gravityChanged)) {
             body.wakeUp();
             ++m_wokenPending;
         }
@@ -1382,9 +1394,18 @@ void PhysicsWorld::preStepConstraints(f32 dt) {
         const RigidBody& b = m_bodies.atDense(m.indexB);
 
         // Gravity normal delta added during Phase 1 (removed from bounce velocity to preserve exact energy)
-        const f32 gravScaleDiff = (b.hasFiniteMass() ? b.gravityScale : 0.0f) -
-                                  (a.hasFiniteMass() ? a.gravityScale : 0.0f);
-        const f32 gravityAlongN = math::Vec3::dot(m_config.gravity * (gravScaleDiff * dt), m.normal);
+        f32 gravityAlongN = 0.0f;
+        if (!a.hasGravityOverride && !b.hasGravityOverride) {
+            const f32 gravScaleDiff = (b.hasFiniteMass() ? b.gravityScale : 0.0f) -
+                                      (a.hasFiniteMass() ? a.gravityScale : 0.0f);
+            gravityAlongN = math::Vec3::dot(m_config.gravity * (gravScaleDiff * dt), m.normal);
+        } else {
+            // v0.6: under local gravity the two bodies may not even share a
+            // direction; the difference of what each one was given this step.
+            const math::Vec3 gravityB = b.hasFiniteMass() ? b.effectiveGravity(m_config.gravity) : math::Vec3::zero();
+            const math::Vec3 gravityA = a.hasFiniteMass() ? a.effectiveGravity(m_config.gravity) : math::Vec3::zero();
+            gravityAlongN = math::Vec3::dot((gravityB - gravityA) * dt, m.normal);
+        }
 
         for (u32 i = 0; i < m.pointCount; ++i) {
             ContactPoint& cp = m.points[i];

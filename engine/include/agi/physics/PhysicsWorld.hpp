@@ -217,7 +217,7 @@ public:
     //   - a body it may rest on is removed, teleported, created, or changed
     //     through getBodyMut()/setCollisionFilter() (pose, collider, type or
     //     filter), or the body itself is edited that way (pose, velocity,
-    //     gravityScale, canSleep);
+    //     gravityScale, gravityOverride, canSleep);
     //   - config().gravity changes (bodies with gravityScale != 0).
     // Removal and wakeBody()/wakeBodiesInAabb() take effect at once; the other
     // edits are noticed by the next stepFixed(), which also carries every
@@ -349,6 +349,8 @@ private:
         u32             slot{0};
         u32             generation{0};
         f32             gravityScale{1.0f};
+        math::Vec3      gravityOverride{};
+        bool            hasGravityOverride{false};
         BodyType        type{BodyType::Static};
     };
     void watchBody(u32 slot, const RigidBody& body) noexcept;
