@@ -1698,7 +1698,7 @@ void registerScalablePhysicsBenchmarks(std::vector<BenchmarkResult>& results, co
         if (!shouldRunBenchmark(benchName, cli)) return;
         PhysicsConfig cfg{};
         cfg.enableSleeping = false;
-        cfg.broadphaseMode = mode;
+        cfg.broadphaseMode = BroadphaseMode::Auto; // settle fast; every mode yields the same state
         PhysicsWorld world{cfg};
         // Per-iteration profiler zones (warmup included); the last `samples`
         // entries belong to the timed samples.
@@ -1708,6 +1708,7 @@ void registerScalablePhysicsBenchmarks(std::vector<BenchmarkResult>& results, co
             [&] {
                 buildOpenWorld(world, bodyCount, cli.seed ^ 0x403ULL);
                 for (int s = 0; s < 240; ++s) world.stepFixed(1.0f / 120.0f); // settle
+                world.config().broadphaseMode = mode;
             },
             [&] { world.stepFixed(1.0f / 120.0f); doNotOptimize(world.activeManifolds().size()); },
             [&] {
