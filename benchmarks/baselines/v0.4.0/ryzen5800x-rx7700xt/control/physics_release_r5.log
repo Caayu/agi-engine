@@ -1,0 +1,67 @@
+====================================================================================================
+ AGI Engine v0.4.0 — Performance Foundation Benchmark Suite
+====================================================================================================
+ Timestamp (UTC)   : 2026-11-28T07:02:46Z
+ OS                : Windows 10.0.26300
+ CPU               : AMD Ryzen 7 5800X 8-Core Processor (8P / 16L cores | L1d 32 KB, L2 512 KB, L3 32768 KB)
+ System RAM        : 32692 MB | QPC Frequency: 10000000 Hz
+ GPU Adapter       : AMD Radeon RX 7700 XT
+ GPU Memory        : Dedicated 12080 MB | Budget 11312 MB | Shared 16346 MB | TS Freq 100000000 Hz
+ Build             : Release (MSVC 194435228) | Profiling=ON | LTO=OFF | PGO=OFF
+ Test Conditions   : Seed=0xA61E0200 | Offscreen=1280x720 | VSync=OFF
+----------------------------------------------------------------------------------------------------
+ Benchmark                              |  Mean(us) |   Med(us) |   P95(us) |   P99(us) |  CV(%) |   Allocs
+----------------------------------------------------------------------------------------------------
+ physics.body_lookup_random_128_v1      |      2.69 |      2.60 |      2.70 |      4.90 |  12.37 |      0.0
+ physics.body_churn_128_v1              |     13.87 |     13.80 |     14.10 |     17.21 |   5.16 |      0.0
+ physics.body_lookup_random_512_v1      |      2.89 |      2.80 |      2.90 |      5.21 |  14.76 |      0.0
+ physics.body_churn_512_v1              |     15.06 |     14.40 |     17.30 |     19.22 |  13.45 |      0.0
+ physics.body_lookup_random_2048_v1     |      3.40 |      3.40 |      3.50 |      3.50 |   1.72 |      0.0
+ physics.body_churn_2048_v1             |     16.39 |     15.45 |     24.24 |     27.75 |  19.02 |      0.0
+ physics.body_lookup_random_8192_v1     |      5.15 |      5.10 |      5.40 |      5.45 |   2.61 |      0.0
+ physics.body_churn_8192_v1             |     17.61 |     17.20 |     19.96 |     22.50 |   7.14 |      0.0
+ physics.body_lookup_random_32768_v1    |      6.91 |      6.90 |      7.02 |      7.24 |   1.69 |      0.0
+ physics.body_churn_32768_v1            |     22.60 |     22.50 |     23.97 |     25.03 |   4.75 |      0.0
+ physics.body_lookup_random_131072_v1   |      9.24 |      9.20 |      9.51 |      9.58 |   1.71 |      0.0
+ physics.body_churn_131072_v1           |     46.11 |     45.50 |     49.69 |     51.06 |   4.55 |      0.0
+ physics.body_lookup_random_524288_v1   |     16.36 |     12.55 |     28.59 |     29.64 |  41.34 |      0.0
+ physics.body_churn_524288_v1           |     61.62 |     61.30 |     64.28 |     64.86 |   3.07 |      0.0
+ physics.broadphase_128                 |      8.24 |      8.20 |      8.30 |      8.64 |   5.60 |      0.0
+ physics.broadphase_512                 |     68.30 |     67.90 |     71.31 |     72.06 |   1.97 |      0.0
+ physics.broadphase_1024                |    149.54 |    148.80 |    152.83 |    156.30 |   1.28 |      0.0
+ physics.narrowphase_sphere_sphere_500  |     23.97 |     23.70 |     26.03 |     31.63 |   5.49 |      0.0
+ physics.narrowphase_sphere_obb_500     |     46.90 |     46.60 |     48.53 |     51.02 |   2.55 |      0.0
+ physics.narrowphase_obb_obb_500        |    176.35 |    174.70 |    182.81 |    190.50 |   2.63 |      0.0
+ physics.world_pyramid_stack_66         |    160.57 |    157.05 |    194.28 |    205.26 |  14.56 |      0.0
+   -> CPU Physics Breakdown (us)        : Broadphase=3.45 | Narrowphase=26.42 | Solver=122.99 | Heap=0 B
+ physics.world_mixed_arena_160          |     69.12 |     63.50 |     99.59 |    108.22 |  24.56 |      0.1
+   -> CPU Physics Breakdown (us)        : Broadphase=12.35 | Narrowphase=8.49 | Solver=35.28 | Heap=691 B
+ physics.world_ccd_barrage_48           |     21.51 |     21.10 |     24.62 |     30.91 |  11.87 |      0.1
+   -> CPU Physics Breakdown (us)        : Broadphase=6.31 | Narrowphase=0.23 | Solver=1.31 | Heap=20 B
+ physics.broadphase_reference_128       |      8.56 |      8.30 |      8.30 |     14.81 |  28.62 |      0.0
+ physics.broadphase_reference_512       |     99.52 |     98.10 |    104.37 |    117.69 |   4.27 |      0.0
+ physics.broadphase_reference_1024      |    385.77 |    382.20 |    400.75 |    427.76 |   2.85 |      0.0
+ physics.broadphase_open_world_2048_v1  |     73.77 |     71.40 |     92.62 |     97.00 |  13.10 |      0.0
+ physics.broadphase_open_world_8192_v1  |    380.40 |    366.90 |    454.92 |    514.54 |  11.76 |      0.0
+ physics.broadphase_open_world_32768_v1 |   1663.97 |   1598.65 |   2019.49 |   2034.92 |  10.97 |      0.0
+ physics.broadphase_open_world_reference_2048_v1 |   1503.41 |   1501.60 |   1521.52 |   1618.16 |   2.08 |      0.0
+ physics.broadphase_open_world_reference_8192_v1 |  23134.82 |  23132.25 |  23274.71 |  23342.86 |   0.41 |      0.0
+ physics.broadphase_open_world_reference_32768_v1 | 368978.03 | 368119.40 | 371397.45 | 371831.73 |   0.54 |      0.0
+ physics.broadphase_dense_cluster_4096_v1 |   2938.38 |   2938.10 |   2955.18 |   2972.17 |   0.40 |      0.0
+ physics.broadphase_dense_cluster_reference_4096_v1 |   5951.95 |   5954.15 |   6016.70 |   6030.46 |   0.68 |      0.0
+ physics.world_open_world_8192_v1       |   4572.33 |   4576.80 |   4636.78 |   5198.65 |   2.74 |      0.0
+   -> CPU Physics Breakdown (us)        : Broadphase=767.94 | Narrowphase=688.58 | Solver=2811.97 | Heap=1331 B
+ physics.world_open_world_bruteforce_8192_v1 |  25202.70 |  24809.30 |  26976.88 |  28269.70 |   4.06 |      0.0
+   -> CPU Physics Breakdown (us)        : Broadphase=23224.71 | Narrowphase=343.83 | Solver=1358.61 | Heap=0 B
+ physics.world_open_world_32768_v1      |  34878.42 |  37447.45 |  40316.05 |  43043.00 |  14.51 |      0.1
+   -> CPU Physics Breakdown (us)        : Broadphase=6582.61 | Narrowphase=5222.72 | Solver=20561.32 | Heap=42443 B
+ physics.world_open_world_bruteforce_32768_v1 | 1132602.32 | 1126229.90 | 1150143.67 | 1153477.37 |   1.28 |      0.0
+   -> CPU Physics Breakdown (us)        : Broadphase=1100749.15 | Narrowphase=5457.50 | Solver=17310.95 | Heap=0 B
+ physics.query_raycast_8192_x1000_v1    |   1016.63 |   1014.65 |   1031.88 |   1041.08 |   0.87 |      0.0
+ physics.query_raycast_reference_8192_x1000_v1 | 260861.71 | 260811.95 | 261415.74 | 261526.19 |   0.14 |      0.0
+ physics.query_overlap_sphere_8192_x1000_v1 |   1618.64 |   1615.75 |   1647.42 |   1657.74 |   0.73 |      0.0
+ physics.query_capsule_cast_8192_x1000_v1 |   1404.00 |   1403.30 |   1413.45 |   1427.30 |   0.50 |      0.0
+ physics.broadphase_stream_cells_8192_v1 |    554.16 |    149.55 |   1779.10 |   1796.87 | 127.53 |      0.0
+====================================================================================================
+Exported JSON benchmark report -> C:\Users\kaio-\workspace\ag-engine\benchmarks\baselines\v0.4.0\ryzen5800x-rx7700xt\control\physics_release_r5.json
+Exported CSV benchmark report  -> C:\Users\kaio-\workspace\ag-engine\benchmarks\baselines\v0.4.0\ryzen5800x-rx7700xt\control\physics_release_r5.csv

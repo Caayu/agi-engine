@@ -1,0 +1,43 @@
+====================================================================================================
+ AGI Engine v0.3.0 — Performance Foundation Benchmark Suite
+====================================================================================================
+ Timestamp (UTC)   : 2026-11-28T07:00:41Z
+ OS                : Windows 10.0.26300
+ CPU               : AMD Ryzen 7 5800X 8-Core Processor (8P / 16L cores | L1d 32 KB, L2 512 KB, L3 32768 KB)
+ System RAM        : 32692 MB | QPC Frequency: 10000000 Hz
+ GPU Adapter       : AMD Radeon RX 7700 XT
+ GPU Memory        : Dedicated 12080 MB | Budget 11312 MB | Shared 16346 MB | TS Freq 100000000 Hz
+ Build             : Release (MSVC 194435228) | Profiling=ON | LTO=OFF | PGO=OFF
+ Test Conditions   : Seed=0xA61E0200 | Offscreen=1280x720 | VSync=OFF
+----------------------------------------------------------------------------------------------------
+ Benchmark                              |  Mean(us) |   Med(us) |   P95(us) |   P99(us) |  CV(%) |   Allocs
+----------------------------------------------------------------------------------------------------
+ physics.body_lookup_random_128_v1      |      3.30 |      3.30 |      3.40 |      3.40 |   1.01 |      0.0
+ physics.body_churn_128_v1              |     15.18 |     16.00 |     16.70 |     22.71 |  14.89 |      0.0
+ physics.body_lookup_random_512_v1      |      2.83 |      2.80 |      2.80 |      5.20 |  11.45 |      0.0
+ physics.body_churn_512_v1              |     14.29 |     13.80 |     16.60 |     17.80 |   8.35 |      0.0
+ physics.body_lookup_random_2048_v1     |      3.36 |      3.40 |      3.40 |      3.50 |   1.54 |      0.0
+ physics.body_churn_2048_v1             |     15.14 |     14.30 |     18.88 |     27.03 |  19.11 |      0.0
+ physics.body_lookup_random_8192_v1     |      5.11 |      5.10 |      5.40 |      5.80 |   3.95 |      0.0
+ physics.body_churn_8192_v1             |     18.74 |     18.20 |     22.92 |     25.32 |   9.84 |      0.0
+ physics.body_lookup_random_32768_v1    |      6.90 |      6.70 |      8.01 |      9.60 |  11.37 |      0.0
+ physics.body_churn_32768_v1            |     18.80 |     18.55 |     19.49 |     22.30 |   5.67 |      0.0
+ physics.body_lookup_random_131072_v1   |      9.95 |      9.40 |     12.61 |     14.52 |  17.94 |      0.0
+ physics.body_churn_131072_v1           |     42.13 |     41.35 |     45.17 |     45.35 |   4.33 |      0.0
+ physics.body_lookup_random_524288_v1   |     12.57 |     12.55 |     12.76 |     12.79 |   1.06 |      0.0
+ physics.body_churn_524288_v1           |     60.22 |     59.65 |     64.17 |     66.11 |   4.10 |      0.0
+ physics.broadphase_128                 |      8.39 |      8.10 |     11.30 |     12.56 |  11.08 |      0.0
+ physics.broadphase_512                 |     98.73 |     97.70 |    105.22 |    108.49 |   3.14 |      0.0
+ physics.broadphase_1024                |    460.53 |    409.75 |    590.68 |    647.20 |  20.29 |      0.0
+ physics.narrowphase_sphere_sphere_500  |     25.41 |     24.40 |     32.90 |     33.28 |  10.16 |      0.0
+ physics.narrowphase_sphere_obb_500     |     47.74 |     47.40 |     49.90 |     52.65 |   3.08 |      0.0
+ physics.narrowphase_obb_obb_500        |    177.39 |    175.60 |    185.41 |    189.88 |   2.43 |      0.0
+ physics.world_pyramid_stack_66         |    158.85 |    155.35 |    195.89 |    203.47 |  14.66 |      0.0
+   -> CPU Physics Breakdown (us)        : Broadphase=3.37 | Narrowphase=26.24 | Solver=121.58 | Heap=0 B
+ physics.world_mixed_arena_160          |     68.41 |     63.30 |     96.74 |    106.80 |  24.24 |      0.1
+   -> CPU Physics Breakdown (us)        : Broadphase=12.23 | Narrowphase=8.42 | Solver=34.88 | Heap=691 B
+ physics.world_ccd_barrage_48           |     21.19 |     20.70 |     24.34 |     28.38 |  11.00 |      0.1
+   -> CPU Physics Breakdown (us)        : Broadphase=5.98 | Narrowphase=0.24 | Solver=1.31 | Heap=20 B
+====================================================================================================
+Exported JSON benchmark report -> C:\Users\kaio-\workspace\ag-engine\benchmarks\baselines\v0.4.0\ryzen5800x-rx7700xt\before\physics_release_r3.json
+Exported CSV benchmark report  -> C:\Users\kaio-\workspace\ag-engine\benchmarks\baselines\v0.4.0\ryzen5800x-rx7700xt\before\physics_release_r3.csv

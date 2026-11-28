@@ -1,0 +1,17 @@
+campaign start 2026-11-28T03:59:01.1446996-03:00  rounds=5 affinity=0xFF00
+round 1  before  exit=0  seconds=2  cpuLoadAfter=3%
+round 1  after  exit=0  seconds=24  cpuLoadAfter=9%
+round 1  control  exit=0  seconds=24  cpuLoadAfter=2%
+round 2  control  exit=0  seconds=24  cpuLoadAfter=1%
+round 2  after  exit=0  seconds=24  cpuLoadAfter=8%
+round 2  before  exit=0  seconds=2  cpuLoadAfter=3%
+round 3  before  exit=0  seconds=2  cpuLoadAfter=4%
+round 3  after  exit=0  seconds=24  cpuLoadAfter=2%
+round 3  control  exit=0  seconds=24  cpuLoadAfter=3%
+round 4  control  exit=0  seconds=24  cpuLoadAfter=6%
+round 4  after  exit=0  seconds=24  cpuLoadAfter=1%
+round 4  before  exit=0  seconds=2  cpuLoadAfter=5%
+round 5  before  exit=0  seconds=2  cpuLoadAfter=2%
+round 5  after  exit=0  seconds=24  cpuLoadAfter=7%
+round 5  control  exit=0  seconds=24  cpuLoadAfter=3%
+campaign end 2026-11-28T04:03:10.4974808-03:00

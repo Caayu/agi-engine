@@ -1,0 +1,11 @@
+workload,reference,v04_median_us,reference_median_us,speedup,v04_p99_us,reference_p99_us,v04_broadphase_us,reference_broadphase_us
+physics.broadphase_128,physics.broadphase_reference_128,8.200,8.300,1.01,15.904,14.800,,
+physics.broadphase_512,physics.broadphase_reference_512,68.300,98.400,1.44,75.915,202.602,,
+physics.broadphase_1024,physics.broadphase_reference_1024,149.250,381.100,2.55,163.958,505.772,,
+physics.broadphase_open_world_2048_v1,physics.broadphase_open_world_reference_2048_v1,70.900,1493.350,21.06,97.106,1546.986,,
+physics.broadphase_open_world_8192_v1,physics.broadphase_open_world_reference_8192_v1,358.750,23349.800,65.09,461.602,25248.307,,
+physics.broadphase_open_world_32768_v1,physics.broadphase_open_world_reference_32768_v1,1606.250,370252.050,230.51,2057.031,383827.454,,
+physics.broadphase_dense_cluster_4096_v1,physics.broadphase_dense_cluster_reference_4096_v1,2944.450,5991.150,2.03,2985.915,6080.921,,
+physics.world_open_world_8192_v1,physics.world_open_world_bruteforce_8192_v1,4556.750,24919.400,5.47,4685.134,26073.582,767.357,23099.480
+physics.world_open_world_32768_v1,physics.world_open_world_bruteforce_32768_v1,37663.750,1129194.550,29.98,44416.760,1151631.680,6605.702,1105849.925
+physics.query_raycast_8192_x1000_v1,physics.query_raycast_reference_8192_x1000_v1,1014.400,255445.400,251.82,1060.335,265477.253,,

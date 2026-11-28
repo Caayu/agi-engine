@@ -1,0 +1,23 @@
+====================================================================================================
+ AGI Engine v0.4.0 — Performance Foundation Benchmark Suite
+====================================================================================================
+ Timestamp (UTC)   : 2026-11-28T07:13:59Z
+ OS                : Windows 10.0.26300
+ CPU               : AMD Ryzen 7 5800X 8-Core Processor (8P / 16L cores | L1d 32 KB, L2 512 KB, L3 32768 KB)
+ System RAM        : 32692 MB | QPC Frequency: 10000000 Hz
+ GPU Adapter       : AMD Radeon RX 7700 XT
+ GPU Memory        : Dedicated 12080 MB | Budget 11312 MB | Shared 16346 MB | TS Freq 100000000 Hz
+ Build             : Profiling (MSVC 194435228) | Profiling=ON | LTO=OFF | PGO=OFF
+ Test Conditions   : Seed=0xA61E0200 | Offscreen=1280x720 | VSync=OFF
+----------------------------------------------------------------------------------------------------
+ Benchmark                              |  Mean(us) |   Med(us) |   P95(us) |   P99(us) |  CV(%) |   Allocs
+----------------------------------------------------------------------------------------------------
+ physics.world_open_world_8192_v1       |   4696.38 |   4634.35 |   5053.43 |   5685.93 |   4.39 |      0.0
+   -> CPU Physics Breakdown (us)        : Broadphase=792.44 | Narrowphase=711.12 | Solver=2870.43 | Heap=1331 B
+ physics.world_open_world_bruteforce_8192_v1 |  25932.21 |  25620.50 |  27522.16 |  28379.07 |   3.27 |      0.0
+   -> CPU Physics Breakdown (us)        : Broadphase=23901.97 | Narrowphase=409.81 | Solver=1417.84 | Heap=0 B
+ physics.world_open_world_32768_v1      |  35927.71 |  37924.60 |  43891.40 |  53629.11 |  18.63 |      0.1
+   -> CPU Physics Breakdown (us)        : Broadphase=6938.58 | Narrowphase=5469.87 | Solver=20813.72 | Heap=42443 B
+ physics.world_open_world_bruteforce_32768_v1 | 1124955.62 | 1125316.75 | 1127285.20 | 1127528.96 |   0.22 |      0.0
+   -> CPU Physics Breakdown (us)        : Broadphase=1105392.60 | Narrowphase=5284.52 | Solver=16517.62 | Heap=0 B
+====================================================================================================
