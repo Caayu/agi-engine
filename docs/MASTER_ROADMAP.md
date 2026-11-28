@@ -58,7 +58,7 @@ O documento [PERFORMANCE_ROADMAP.md](PERFORMANCE_ROADMAP.md) é um conjunto de p
 | :--- | :--- | :--- |
 | **`v0.2.0` / `v0.2.1`** (*Entregas históricas; aceitação independente pendente*) | **Fase 1 — Performance Foundation** | Profiler CPU com acumuladores atômicos, timestamps GPU assíncronos, telemetria de memória/VRAM, upload arena, suíte `agi_benchmarks` e baselines arquivadas; garantias limitadas pela auditoria. |
 | **`v0.2.2`** (*Engineering Hardening; gates abertos no [encerramento](releases/v0.2.2_CLOSURE_REPORT.md)*) | **Fase 1 — Performance Foundation** (correções) | Falhas DX12 fail-closed e UINT64_MAX como remoção, profiler por epoch com bancos privados e acknowledgment, workloads matemáticos `_v2` observáveis e janela GPU completa. Nenhuma otimização. |
-| **`v0.3.0`** (*Próxima entrega; [plano executável](V0_3_DATA_ORIENTED_FOUNDATION.md)*) | **Fase 2 — Data-Oriented Core** (Etapa inicial) | Zero alocações no hot path da física, matemática TRS direta + cache por frame e indexação $O(1)$ com handles geracionais. |
+| **`v0.3.0`** (*Implementada; [encerramento](releases/v0.3.0_CLOSURE_REPORT.md); próxima: [v0.4](V0_4_SCALABLE_PHYSICS.md)*) | **Fase 2 — Data-Oriented Core** (Etapa inicial) | Zero alocações no hot path da física, matemática TRS direta + cache por frame e indexação $O(1)$ com handles geracionais. |
 | **`v0.4.0`** | **Fase 3 — Scalable Physics** & base **Fase 6** | Broadphase espacial (BVH/SAP), frustum culling, ordenação de draws, subalocação `ID3D12Heap` e fila `COPY` assíncrona. |
 | **`v0.5.0+`** | **Fase 2 (SoA/SIMD)**, **Fase 5 (Parallel Runtime)** & **Fase 6 (GPU-Driven)** | Separação quente/frio SoA + SIMD `AVX2`, Job System *work-stealing* e submissão *bindless* / `ExecuteIndirect`. |
 

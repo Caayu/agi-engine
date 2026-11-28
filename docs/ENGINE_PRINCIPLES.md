@@ -62,3 +62,12 @@ Este documento define os princípios inegociáveis de engenharia de sistemas que
 | **Problemas Comprovados (Alvo `v0.3.0+`)** | Alocações de `std::vector` por par OBB-OBB na narrowphase; realocação de `std::unordered_map` e `std::vector` por substep no `PhysicsWorld`; broadphase $O(N^2)$; sincronização `syncToScene` $O(B \times E)$; recomputação redundante de `worldMatrix()` + `normalMatrix()` duas vezes por entidade sombreada por frame. |
 | **Hipóteses Técnicas** | Percentual exato de ociosidade das unidades de execução da GPU (dependente de captura de timeline PIX/RGP) e peso relativo de bindings do driver D3D12 após eliminação do gargalo matricial em `Transform`. |
 | **Propostas Futuras (`v0.3.0+` & Visão 16 Fases)** | Ver [PERFORMANCE_ROADMAP.md](PERFORMANCE_ROADMAP.md) e [MASTER_ROADMAP.md](MASTER_ROADMAP.md). |
+
+### Atualização `v0.3.0`
+
+Resolvidos com evidência: alocações por par OBB-OBB e por substep (zero em
+regime estacionário), `syncToScene` agora O(corpos alterados), busca de
+entidade/corpo O(1) com handles geracionais e matriz world/normal calculada e
+enviada uma vez por objeto por frame. Continua comprovado e aberto: broadphase
+O(N²) (alvo [v0.4](V0_4_SCALABLE_PHYSICS.md)). Detalhes no
+[encerramento v0.3.0](releases/v0.3.0_CLOSURE_REPORT.md).

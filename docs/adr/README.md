@@ -8,3 +8,6 @@ ADRs sequencialmente; decisões substituídas devem apontar para sua sucessora.
 | --- | --- | --- |
 | [0001](0001-documentation-authority.md) | Aceita nesta consolidação | Autoridade documental e preservação histórica |
 | [0002](0002-profiler-publication.md) | Aceita e implementada na v0.2.2 | Publicação coerente do profiler por epoch |
+| [0003](0003-generational-slot-storage.md) | Aceita e implementada na v0.3.0 | Armazenamento denso com handles geracionais |
+| [0004](0004-change-driven-physics-sync.md) | Aceita e implementada na v0.3.0 | Sincronização física→cena orientada a mudanças e autoridade de pose |
+| [0005](0005-direct-trs-and-per-frame-object-constants.md) | Aceita e implementada na v0.3.0 | TRS direta e constantes por objeto compartilhadas entre passes |

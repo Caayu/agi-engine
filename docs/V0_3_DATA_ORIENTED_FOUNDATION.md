@@ -1,6 +1,6 @@
 # v0.3 — Data-Oriented Foundation: plano executável
 
-**Status: especificação; nenhuma otimização desta fase implementada na v0.2.2.**
+**Status: implementado na v0.3.0** — ver [encerramento](releases/v0.3.0_CLOSURE_REPORT.md). Texto abaixo é a especificação original, preservada.
 A referência experimental é o harness corrigido da v0.2.2, com dados brutos,
 workloads matemáticos `_v2` e janela GPU completa. O objetivo permanece uma
 fundação eficiente para The Northern Valley: mundo sistêmico offline e simulação

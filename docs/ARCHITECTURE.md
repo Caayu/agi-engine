@@ -55,16 +55,16 @@ Seja $E$ o número de entidades na `Scene`, $B$ o número total de `RigidBody`, 
 
 | Subsistema / Operação | Localização | Complexidade Tempo | Complexidade Espaço Auxiliar | Observação Técnica |
 | :--- | :--- | :---: | :---: | :--- |
-| `Scene::createEntity` | [Scene.cpp](../engine/src/scene/Scene.cpp#L5-L11) | $O(1)$ amortizado | $O(1)$ | Realoca `std::vector<Entity>` ao crescer. |
-| `Scene::findEntity(id)` | [Scene.cpp](../engine/src/scene/Scene.cpp#L13-L29) | $O(E)$ | $O(1)$ | Busca linear sequencial em struct AoS gorda. |
-| `Scene::findEntityByName` | [Scene.cpp](../engine/src/scene/Scene.cpp#L31-L38) | $O(E \cdot L)$ | $O(1)$ | Comparação de strings linear sobre todas as entidades. |
-| `PhysicsWorld::findBody` / `removeBody` | [PhysicsWorld.cpp](../engine/src/physics/PhysicsWorld.cpp#L85-L101) | $O(B)$ | $O(1)$ | `std::erase_if` desloca elementos subsequentes. |
-| `PhysicsWorld::computeBroadphasePairs` | [PhysicsWorld.cpp](../engine/src/physics/PhysicsWorld.cpp#L315-L344) | $O(B^2)$ | $O(B + P)$ | Calcula `B` AABBs e testa $\frac{B(B-1)}{2}$ pares. |
-| `PhysicsWorld::detectCollisions` (Narrowphase) | [PhysicsWorld.cpp](../engine/src/physics/PhysicsWorld.cpp#L346-L407) | $O(P)$ | $O(M)$ | Avalia SAT/clipping e consulta `m_manifoldCache` ($O(1)$ médio). |
-| `PhysicsWorld` Constraint Solver | [PhysicsWorld.cpp](../engine/src/physics/PhysicsWorld.cpp#L175-L291) | $O(M \cdot (I_v + I_p))$ | $O(M)$ | 16 iterações de velocidade + 5 iterações NGS sobre até 4 pontos/manifold. |
-| `PhysicsWorld::syncToScene` | [PhysicsWorld.cpp](../engine/src/physics/PhysicsWorld.cpp#L584-L595) | **$O(B \cdot E)$** | $O(1)$ | **Quadrático:** chama `scene.findEntity` ($O(E)$) para cada corpo vinculado. |
-| `PhysicsWorld::raycast` | [PhysicsWorld.cpp](../engine/src/physics/PhysicsWorld.cpp#L615-L642) | $O(B)$ | $O(1)$ | Testa interseção analítica contra todos os corpos sem filtro AABB/BVH. |
-| `Renderer::renderScene` | [Renderer.cpp](../engine/src/renderer/Renderer.cpp#L339-L476) | $O(2E)$ | $O(1)$ | Duas varreduras lineares completas sem *frustum culling* nem ordenação de estado. |
+| `Scene::createEntity` / `destroyEntity` (v0.3) | [Scene.cpp](../engine/src/scene/Scene.cpp), [SlotMap.hpp](../engine/include/agi/core/SlotMap.hpp) | $O(1)$ amortizado / $O(1)$ | $O(1)$ | Slot map geracional; remoção swap-and-pop ([ADR 0003](adr/0003-generational-slot-storage.md)). |
+| `Scene::get(handle)` (v0.3; antes `findEntity(id)` $O(E)$) | [Scene.hpp](../engine/include/agi/scene/Scene.hpp) | $O(1)$ | $O(1)$ | Duas leituras dependentes (slot + denso); handle obsoleto devolve `nullptr`. |
+| `Scene::findEntityByName` | [Scene.cpp](../engine/src/scene/Scene.cpp) | $O(E cdot L)$ | $O(1)$ | Comparação de strings linear (campo frio; uso de ferramenta). |
+| `PhysicsWorld::getBody` / `removeBody` (v0.3; antes $O(B)$) | [PhysicsWorld.cpp](../engine/src/physics/PhysicsWorld.cpp) | $O(1)$ | $O(1)$ | Slot map; remoção move um elemento. |
+| `PhysicsWorld::computeBroadphasePairs` | [PhysicsWorld.cpp](../engine/src/physics/PhysicsWorld.cpp) | $O(B^2)$ | $O(B + P)$ | Inalterado; alvo da [v0.4](V0_4_SCALABLE_PHYSICS.md). Bounds em scratch reutilizado (v0.3). |
+| `PhysicsWorld::detectCollisions` (Narrowphase) | [PhysicsWorld.cpp](../engine/src/physics/PhysicsWorld.cpp) | $O(P log M)$ | $O(M)$ | Cache de warm start em vetor ordenado com gerações (v0.3); clipping em scratch fixo, zero alocação. |
+| `PhysicsWorld` Constraint Solver | [PhysicsWorld.cpp](../engine/src/physics/PhysicsWorld.cpp) | $O(M cdot (I_v + I_p))$ | $O(M)$ | 16 iterações de velocidade + 5 iterações NGS sobre até 4 pontos/manifold. |
+| `PhysicsWorld::syncToScene` (v0.3; antes **$O(B cdot E)$**) | [PhysicsWorld.cpp](../engine/src/physics/PhysicsWorld.cpp) | $O(D)$, $D$ = corpos alterados | $O(B)$ | Lista de mudanças ([ADR 0004](adr/0004-change-driven-physics-sync.md)); `syncToSceneFull` é $O(B)$. |
+| `PhysicsWorld::raycast` | [PhysicsWorld.cpp](../engine/src/physics/PhysicsWorld.cpp) | $O(B)$ | $O(1)$ | Testa interseção analítica contra todos os corpos sem filtro AABB/BVH. |
+| `Renderer::renderScene` | [Renderer.cpp](../engine/src/renderer/Renderer.cpp) | $O(E)$ preparação + $O(E)$ por passe | $O(E)$ | v0.3: world/normal e upload 1× por objeto, compartilhados pelos passes ([ADR 0005](adr/0005-direct-trs-and-per-frame-object-constants.md)); sem culling. |
 
 ---
 
@@ -91,7 +91,8 @@ Seja $E$ o número de entidades na `Scene`, $B$ o número total de `RigidBody`, 
   - **Limitações conhecidas e documentadas:** Threads assíncronas não têm atribuição coerente de amostras ao frame de término. Saídas durante a coleta podem separar contagem, duração e extremos; `beginFrame()` pode descartar acúmulos. Recursão mútua também pode subcontar tempo exclusivo. Exigir quiescência dos produtores e seguir o [ADR 0002](adr/0002-profiler-publication.md) antes de jobs.
 - **Substituído na `v0.2.2`:** os acumuladores atômicos por campo descritos acima não existem mais. O profiler publica bancos privados por epoch com acknowledgment e pilha por instância (CPU-01/CPU-02); contrato e limites no [ADR 0002](adr/0002-profiler-publication.md). O backend DX12 passou a falhar fechado em erros de sincronização (GPU-01/GPU-02); ver [GPU_LIFETIME.md](GPU_LIFETIME.md). O restante deste documento descreve a `v0.2.1` e não foi reauditado linha a linha.
 
-### 3.4. [COMPROVADO — Alvo `v0.3.0`] Alocações Dinâmicas de Heap nos Hot Paths da Física
+### 3.4. [RESOLVIDO na `v0.3.0`] Alocações Dinâmicas de Heap nos Hot Paths da Física
+> v0.3.0: clipping com 2 polígonos fixos de 19 vértices (limite provado), bounds/âncoras em scratch e cache ordenado; 0 alocações em regime estacionário de `physics.narrowphase_obb_obb_500` e `physics.world_*`. Texto abaixo é o diagnóstico histórico.
 1. **`Narrowphase::collideBoxBox` ([Narrowphase.cpp](../engine/src/physics/Narrowphase.cpp#L44-L82), [L487-L501](../engine/src/physics/Narrowphase.cpp#L487-L501)):**
    - Apesar de `noexcept`, aloca até 6 instâncias de `std::vector` no heap por par OBB-OBB em colisão face-face (`2.532` alocações medidas em `physics.narrowphase_obb_obb_500`), quando o polígono recortado tem no máximo 8 vértices e cabe na stack.
 2. **`PhysicsWorld::computeBroadphasePairs` ([PhysicsWorld.cpp](../engine/src/physics/PhysicsWorld.cpp#L324)):**
@@ -99,7 +100,8 @@ Seja $E$ o número de entidades na `Scene`, $B$ o número total de `RigidBody`, 
 3. **`PhysicsWorld::stepSingleInternal` ([PhysicsWorld.cpp](../engine/src/physics/PhysicsWorld.cpp#L186-L209)):**
    - Executa `m_manifoldCache.clear()` + reinserções em `std::unordered_map` e aloca `std::vector<LocalSurfaceAnchor>` a cada substep (`379,2` alocações / `36.349 B` por step em `physics.world_pyramid_stack_66`).
 
-### 3.5. [COMPROVADO — Alvo `v0.3.0`] Trabalho Matemático Redundante em `Transform` e `Renderer`
+### 3.5. [RESOLVIDO na `v0.3.0` (itens 1–3)] Trabalho Matemático Redundante em `Transform` e `Renderer`
+> v0.3.0: TRS direta e um build/upload por objeto por frame ([ADR 0005](adr/0005-direct-trs-and-per-frame-object-constants.md)). O item 4 (inércia) segue aberto. Texto abaixo é o diagnóstico histórico.
 1. **`Transform::worldMatrix()` ([Transform.cpp](../engine/src/scene/Transform.cpp#L5-L10)):** Constrói três matrizes `Mat4` e executa duas multiplicações $4 \times 4$ completas em vez de composição afim TRS direta.
 2. **`Transform::normalMatrix()` ([Transform.cpp](../engine/src/scene/Transform.cpp#L12-L14)):** Recalcula `worldMatrix()` e executa inversão geral $4 \times 4$ por cofatores (`Mat4::inverse()`) + transposição, em vez de $\mathbf{R} \cdot \text{diag}(s_x^{-1}, s_y^{-1}, s_z^{-1})$.
 3. **Duplicação entre `ShadowPass` e `ForwardPass` ([Renderer.cpp](../engine/src/renderer/Renderer.cpp#L410-L416), [L448-L454](../engine/src/renderer/Renderer.cpp#L448-L454)):**
@@ -115,7 +117,8 @@ Seja $E$ o número de entidades na `Scene`, $B$ o número total de `RigidBody`, 
 - **Limites fixos de Descriptor Heaps ([D3D12Internal.hpp](../engine/src/renderer/D3D12Internal.hpp#L29-L33)):** `kMaxRtvDescriptors = 8`, `kMaxDsvDescriptors = 8`, `kMaxSrvDescriptors = 256`.
 - **Fragmentação interna de VRAM por `CreateCommittedResource`:** Alinhamento mínimo de `64 KB` por buffer (`128 KB` físicos para VB+IB de um cubo de `1.296 B` lógicos).
 
-### 3.8. [COMPROVADO — Alvo `v0.3.0`] Estabilidade de Referências em `Scene` e `PhysicsWorld`
+### 3.8. [RESOLVIDO na `v0.3.0`] Estabilidade de Referências em `Scene` e `PhysicsWorld`
+> v0.3.0: criação devolve handles geracionais; ponteiros continuam instáveis por contrato ([ADR 0003](adr/0003-generational-slot-storage.md)).
 - `Scene::createEntity` e `PhysicsWorld::createBody` retornam referências diretas a elementos de `std::vector` sujeitas a invalidação em realocações ou remoções.
 
 ---

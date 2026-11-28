@@ -20,7 +20,7 @@ Esta trilha educacional acompanha passo a passo a construção da **AGI Engine**
 | Módulo | Título e Escopo Técnico | Fase Alinhada | Status |
 | :---: | :--- | :--- | :---: |
 | **01** | [Arquitetura de Profilers de CPU e GPU de Baixo Overhead (`01_cpu_gpu_profilers.md`)](01_cpu_gpu_profilers.md)<br>*QPC/TSC, protocolo MESI, publicação atômica lock-free `thread_local`, queries assíncronas D3D12, anéis `READBACK` e rigor estatístico.* | Fase 1 (`v0.2.0` / `v0.2.1`) | **Disponível** |
-| **02** | *Memória Explícita, Hierarquia de Cache, Layouts SoA e Matemática TRS/SIMD* *(planejado para `v0.3.0+`)* | Fase 2 (*Data-Oriented Core*) | Planejado |
+| **02** | [Fundação Orientada a Dados: Identidade, Mudança, Memória e TRS (`02_data_oriented_foundation.md`)](02_data_oriented_foundation.md)<br>*Sparse set geracional, swap-and-pop, sync por mudanças, scratch com limite provado, TRS direta e reutilização entre passes — com contas e medições.* | Fase 2 (`v0.3.0`) | **Disponível** |
 | **03** | *Detecção de Colisão 3D (SAT, Sutherland-Hodgman), Broadphase Espacial e Solvers Iterativos 6-DOF* *(planejado)* | Fase 3 (*Scalable Physics*) | Planejado |
 | **04** | *Controladores de Personagem Varredores, Câmeras 1P/3P e Sistemas Físicos Composáveis* *(planejado)* | Fase 4 (*Motion & Arcana*) | Planejado |
 | **05** | *Job Systems Work-Stealing, Modelos de Memória e Grafos de Frame Paralelos* *(planejado)* | Fase 5 (*Parallel Runtime*) | Planejado |
