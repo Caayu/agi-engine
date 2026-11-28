@@ -70,3 +70,9 @@ add_executable(agi_spatial_physics_tests SpatialPhysicsTests.cpp)
 target_link_libraries(agi_spatial_physics_tests PRIVATE agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_spatial_physics_tests)
 add_test(NAME agi_spatial_physics_tests COMMAND agi_spatial_physics_tests)
+
+# v0.5: kinematic/dynamic/static contact consistency (crush regression, backlog P3).
+add_executable(agi_kinematic_contact_tests KinematicContactTests.cpp)
+target_link_libraries(agi_kinematic_contact_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_kinematic_contact_tests)
+add_test(NAME agi_kinematic_contact_tests COMMAND agi_kinematic_contact_tests)

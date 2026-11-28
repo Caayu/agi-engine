@@ -411,6 +411,7 @@ void PhysicsWorld::stepSingleInternal(f32 dt) {
     {
         AGI_PROFILE_SCOPE(ProfileZoneId::PhysicsSolver);
 
+        m_stepStats.kinematicYields = 0;
         for (u32 iter = 0; iter < m_config.positionIterations; ++iter) {
             for (usize mIdx = 0; mIdx < m_manifolds.size(); ++mIdx) {
                 const ContactManifold& m = m_manifolds[mIdx];
@@ -418,6 +419,20 @@ void PhysicsWorld::stepSingleInternal(f32 dt) {
                 RigidBody& b             = bodies[m.indexB];
                 if (a.isSleeping && b.isSleeping) {
                     continue;
+                }
+                // A kinematic contact that ended the velocity solve at its
+                // impulse limit has yielded: the dynamic body is held by
+                // something else. Pushing it out of the kinematic body here
+                // would drive it into that obstacle position by position.
+                if (m.normalImpulseLimit != std::numeric_limits<f32>::infinity()) {
+                    f32 total = 0.0f;
+                    for (u32 p = 0; p < m.pointCount; ++p) {
+                        total += m.points[p].normalImpulse;
+                    }
+                    if (total >= 0.999f * m.normalImpulseLimit) {
+                        m_stepStats.kinematicYields += (iter == 0u) ? 1u : 0u;
+                        continue;
+                    }
                 }
 
                 const math::Mat3 rotA = math::Mat3::fromQuat(a.rotation);
@@ -751,6 +766,7 @@ void PhysicsWorld::computeBroadphasePairsReference(std::vector<BroadphasePair>& 
 
 void PhysicsWorld::detectCollisions() {
     m_manifolds.clear();
+    m_kinematicManifolds             = 0;
     m_stepStats.manifolds            = 0;
     m_stepStats.warmStartedManifolds = 0;
     computeBroadphasePairs(m_broadphasePairs);
@@ -778,6 +794,12 @@ void PhysicsWorld::detectCollisions() {
         manifold.indexB = pair.indexB;
         manifold.bodyA  = m_bodies.handleAt(pair.indexA);
         manifold.bodyB  = m_bodies.handleAt(pair.indexB);
+        // Exactly one kinematic body means kinematic against dynamic (no pair
+        // forms without a finite mass). Marked for limitKinematicPush().
+        if ((a.type == BodyType::Kinematic) != (b.type == BodyType::Kinematic)) {
+            manifold.normalImpulseLimit = -1.0f;
+            ++m_kinematicManifolds;
+        }
 
         // Wake sleeping body when struck by a moving body
         if (a.isSleeping && !b.isSleeping) {
@@ -857,7 +879,64 @@ const PhysicsWorld::CachedManifold* PhysicsWorld::findCachedManifold(BodyHandle 
     return &cached;
 }
 
+void PhysicsWorld::limitKinematicPush(f32 dt) {
+    // v0.5 (backlog P3). A kinematic body has infinite mass, so pressing a
+    // dynamic body against something that cannot move is an infeasible pair
+    // of constraints. Sequential impulses answer it by growing both
+    // accumulated impulses every iteration and every step (warm start), and
+    // that stored impulse comes out as velocity the moment the two sides stop
+    // cancelling. Each kinematic-dynamic manifold is therefore given the
+    // budget a real push needs: stop the dynamic body's approach (restitution
+    // included) plus kinematicPushAcceleration on its mass for this step,
+    // split over the contact points. Beyond it the contact yields, the rest
+    // of the problem is feasible again and the solver converges.
+    //
+    // The approach speed is read here, before any manifold is warm started:
+    // inside preStepConstraints the bodies already carry the cached impulses
+    // of earlier manifolds, and a budget measured from those would feed the
+    // stored impulse back into its own limit.
+    const bool bounded = std::isfinite(m_config.kinematicPushAcceleration);
+    const f32 pushDv   = bounded ? std::max(m_config.kinematicPushAcceleration, 0.0f) * dt : 0.0f;
+    for (ContactManifold& m : m_manifolds) {
+        if (!(m.normalImpulseLimit < 0.0f)) {
+            continue; // not marked by detectCollisions
+        }
+        m.normalImpulseLimit = std::numeric_limits<f32>::infinity();
+        if (!bounded || m.pointCount == 0u) {
+            continue;
+        }
+        const RigidBody& a = m_bodies.atDense(m.indexA);
+        const RigidBody& b = m_bodies.atDense(m.indexB);
+        f32 approach = 0.0f;
+        for (u32 i = 0; i < m.pointCount; ++i) {
+            const math::Vec3& p = m.points[i].position;
+            approach = std::max(approach, -math::Vec3::dot(b.velocityAtPoint(p) - a.velocityAtPoint(p), m.normal));
+        }
+        const RigidBody& dynamicBody = (a.type == BodyType::Kinematic) ? b : a;
+        const f32 budget = dynamicBody.mass * (approach * (1.0f + m.materialProps.restitution) + pushDv);
+        if (!std::isfinite(budget)) {
+            continue;
+        }
+        // The budget belongs to the manifold, not to each point: a body leaning
+        // on one corner needs all of it there.
+        m.normalImpulseLimit = budget;
+        f32 cached = 0.0f;
+        for (u32 i = 0; i < m.pointCount; ++i) {
+            cached += m.points[i].normalImpulse;
+        }
+        if (cached > budget) { // the cached impulses may exceed this step's budget
+            const f32 scale = budget / cached;
+            for (u32 i = 0; i < m.pointCount; ++i) {
+                m.points[i].normalImpulse *= scale;
+            }
+        }
+    }
+}
+
 void PhysicsWorld::preStepConstraints(f32 dt) {
+    if (m_kinematicManifolds != 0u) {
+        limitKinematicPush(dt);
+    }
     for (ContactManifold& m : m_manifolds) {
         RigidBody& a = m_bodies.atDense(m.indexA);
         RigidBody& b = m_bodies.atDense(m.indexB);
@@ -948,6 +1027,14 @@ void PhysicsWorld::solveVelocityConstraints() {
             const f32 dJn   = -cp.normalMass * (vn + cp.velocityBias);
             const f32 oldJn = cp.normalImpulse;
             cp.normalImpulse = std::max(oldJn + dJn, 0.0f);
+            if (m.normalImpulseLimit != std::numeric_limits<f32>::infinity()) {
+                // Kinematic push: the points of the manifold share its budget.
+                f32 others = 0.0f;
+                for (u32 j = 0; j < m.pointCount; ++j) {
+                    others += (j != i) ? m.points[j].normalImpulse : 0.0f;
+                }
+                cp.normalImpulse = std::min(cp.normalImpulse, std::max(m.normalImpulseLimit - others, 0.0f));
+            }
             const f32 applyJn = cp.normalImpulse - oldJn;
 
             const math::Vec3 impulse = m.normal * applyJn;

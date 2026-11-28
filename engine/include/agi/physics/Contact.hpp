@@ -5,6 +5,7 @@
 #include "agi/physics/PhysicsMaterial.hpp"
 #include "agi/physics/RigidBody.hpp"
 #include <array>
+#include <limits>
 
 namespace agi {
 
@@ -42,6 +43,12 @@ struct ContactManifold {
     std::array<ContactPoint, kMaxPoints> points{};
     u32                                  pointCount{0};
     CombinedMaterialProps                materialProps{};
+    // v0.5: upper bound of the accumulated normal impulse of all points
+    // together. Infinite except between a kinematic and a dynamic body, where
+    // the solver bounds the push so an infeasible squeeze cannot accumulate
+    // impulse without limit (PhysicsConfig::kinematicPushAcceleration).
+    // Negative only inside a step, between collision detection and pre-step.
+    f32                                  normalImpulseLimit{std::numeric_limits<f32>::infinity()};
 
     void addPoint(const math::Vec3& worldPos, f32 penetrationDepth) noexcept;
 };

@@ -36,6 +36,17 @@ struct PhysicsConfig {
     f32        positionCorrectionBeta{0.35f};
     bool       enableWarmStarting{true};
     bool       enableSleeping{true};
+    // v0.5: strength of kinematic bodies. A kinematic body has infinite mass,
+    // so pressing a dynamic body against something that cannot yield (a
+    // static, another kinematic, a jammed pile) has no solution and an
+    // unbounded contact impulse. Each kinematic-dynamic contact is therefore
+    // limited to the impulse that stops the dynamic body's approach plus this
+    // acceleration (m/s^2) on its mass for the step: enough to carry a stack
+    // of about kinematicPushAcceleration / |gravity| equal bodies. Past the
+    // limit the contact yields: the kinematic body moves through the dynamic
+    // one instead of driving it into the obstacle. Infinity restores the
+    // unbounded v0.4 contact.
+    f32        kinematicPushAcceleration{250.0f};
     // v0.4: pair-finding strategy. The trees are maintained in every mode
     // (spatial queries use them); BruteForce/DynamicTree force one path for
     // A/B comparison and validation.
@@ -81,6 +92,7 @@ struct PhysicsStepStats {
     u32 ccdSubSteps{0};
     u32 manifolds{0};          // manifolds of the last substep
     u32 warmStartedManifolds{0}; // manifolds of the last substep that matched the cache
+    u32 kinematicYields{0};      // kinematic-dynamic manifolds of the last substep that hit their impulse limit
 };
 
 class PhysicsWorld {
@@ -293,6 +305,7 @@ private:
 
     void stepSingleInternal(f32 dt);
     void detectCollisions();
+    void limitKinematicPush(f32 dt);
     void preStepConstraints(f32 dt);
     void solveVelocityConstraints();
     void rebuildManifoldCache();
@@ -319,6 +332,7 @@ private:
     SlotMap<RigidBody, BodyTag>    m_bodies;
     std::vector<BroadphasePair>    m_broadphasePairs;
     std::vector<ContactManifold>   m_manifolds;
+    u32                            m_kinematicManifolds{0}; // kinematic-dynamic manifolds of this substep
     PhysicsStepStats               m_stepStats{};
 
     // Warm-start cache: entries + keys sorted by key (binary search). Both
