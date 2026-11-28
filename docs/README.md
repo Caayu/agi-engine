@@ -1,8 +1,9 @@
 # Documentação da AGI Engine
 
-A versão declarada no código é **0.5.3** (*Living Village Playtest Fixes*, `a8ca9fb`), acrescida na `main` da fundação de **Agent Skills** (`ba3eddd`) e da captura de bordas de input sub-frame por eventos (`0c46522`..`2abbbf9`), além desta consolidação oficial do Master Roadmap e da Visão de Produto (sem tag e sem push).
+A versão declarada no código é **0.6.0** (*Arcana & Combat Foundation*, `9ccd3f8`), sem tag e sem push.
 
-- **Estado atual (`v0.5.3` + `2abbbf9`):** colisores do vilarejo medidos contra os modelos glTF e a malha do terreno (`0` buracos em `89.401` amostras), sombras direcionais alinhadas à grade de texels, sonda de chão corrigida junto a obstáculos baixos, `CollisionDebugView` (`F3`), oito *Agent Skills* canônicas em `.agents/skills/` e `InputSystem::frameEvents()` resolvendo perda de toques curtos de teclado/mouse dentro do mesmo frame (`agi_input_tap_tests` — ver [handoff v0.5.3](handoffs/v0.5.3.md) e [evidência de input](releases/evidence/v0.5.3/input-taps.md)). **Playtest humano desta entrega ainda não foi realizado.**
+- **Estado atual (`v0.6.0`):** primeira fundação jogável de magia sistêmica e combate. `agi::arcana::ArcanaWorld` mantém manifestações com ciclo de vida explícito (telecinese por mola amortecida com limites de força, campos gravitacionais com regra de sobreposição, corte de energia por *shape cast*, aprimoramento por modificadores derivados) e três artefatos de antimagia (anulação, reflexão, absorção); `agi::combat::SwordFighter` dá ataque leve, forte e defesa com varredura da lâmina; o `agi_village` joga tudo isso numa área de experimentação no Círculo Rúnico (tecla `9`). Regras e controles em [v0.6 — Arcana & Combat](V0_6_ARCANA_AND_COMBAT.md); validação e limites no [handoff v0.6.0](handoffs/v0.6.0.md); números e capturas na [evidência](releases/evidence/v0.6.0/README.md). **Nenhum playtest humano foi realizado: sensação de combate, de telecinese e escolha de teclas aguardam o responsável.**
+- **Entrega anterior (`v0.5.3` + `2abbbf9`):** colisores do vilarejo medidos contra os modelos glTF e a malha do terreno (`0` buracos em `89.401` amostras), sombras direcionais alinhadas à grade de texels, sonda de chão corrigida junto a obstáculos baixos, `CollisionDebugView` (`F3`), *Agent Skills* canônicas em `.agents/skills/` e `InputSystem::frameEvents()` resolvendo perda de toques curtos de teclado/mouse dentro do mesmo frame (`agi_input_tap_tests` — ver [handoff v0.5.3](handoffs/v0.5.3.md) e [evidência de input](releases/evidence/v0.5.3/input-taps.md)). O playtest humano daquela entrega também segue pendente.
 - **Histórico recente integrado:** `v0.5.2` (*Asset Foundation & Living Village*: `glTF 2.0/GLB`, `AssetCache`, `SceneManifest`, *frustum culling* e o cenário espacial `agi_village` — ver [V0_5_2_ASSET_FOUNDATION_AND_VILLAGE.md](V0_5_2_ASSET_FOUNDATION_AND_VILLAGE.md), [handoff v0.5.2](handoffs/v0.5.2.md) e [assets/LICENSES.md](../assets/LICENSES.md)); `v0.5.1` (sono por ilha com *wake-up* por suporte e solver estabilizado — [handoff v0.5.1](handoffs/v0.5.1.md), [evidência](releases/evidence/v0.5.1/README.md), [Arcana Readiness](ARCANA_READINESS.md)); `v0.5.0` (`CharacterController`, câmeras 1P/3P, `InputMap` e `agi_playground` — [v0.5](V0_5_CHARACTER_AND_PLAYGROUND.md), [handoff](handoffs/v0.5.0.md)); `v0.4.0` (`DynamicAabbTree` e consultas espaciais — [v0.4](V0_4_SCALABLE_PHYSICS.md), [handoff](handoffs/v0.4.0.md)); `v0.3.0` (*Data-Oriented Foundation*, encerrada em 2026-11-28 com **exceção explícita** adiando o gate de cauda `P95/P99` — [encerramento v0.3.0](releases/v0.3.0_CLOSURE_REPORT.md), seção 11; histórico anterior em [v0.2.2](releases/v0.2.2_CLOSURE_REPORT.md) e [auditoria](audits/2026-11-27-engineering-audit.md)).
 
 ## Autoridade documental
@@ -23,7 +24,7 @@ Para evitar fontes canônicas concorrentes (complementando a [ADR 0001](adr/0001
 | Pergunta | Documento responsável |
 | --- | --- |
 | Como contribuir, commitar e validar? | [AGENTS.md](../AGENTS.md), [Quality Gates](QUALITY_GATES.md) |
-| Que conhecimento operacional os agentes carregam? | [Agent Skills](../.agents/README.md) (8 skills ativas em `.agents/skills/`; catálogo futuro em [Master Roadmap](MASTER_ROADMAP.md)) |
+| Que conhecimento operacional os agentes carregam? | [Agent Skills](../.agents/README.md) (9 skills ativas em `.agents/skills/`, com `agi-arcana` desde a v0.6; catálogo futuro em [Master Roadmap](MASTER_ROADMAP.md)) |
 | Quais são os 17 pilares oficiais, métricas de latência/compressão e regras Anti-Slop? | [Pilares e Princípios de Engenharia](ENGINE_PRINCIPLES.md) |
 | Qual é o roadmap até o *First Playable*, `AGI Engine 1.0` e lançamento comercial? | [Master Roadmap](MASTER_ROADMAP.md) |
 | Qual experiência, magia, narrativa, ciência de mundo e direção artística construímos? | [Visão de Produto e Game Design](vision/GAME_DESIGN.md) |
@@ -31,7 +32,8 @@ Para evitar fontes canônicas concorrentes (complementando a [ADR 0001](adr/0001
 | Onde navegar visualmente pelo roadmap e pelos laboratórios interativos? | [Design Bible & Master Roadmap HTML](vision/AGI_Master_Roadmap.html) |
 | O que existe no código hoje? | [Arquitetura implementada](ARCHITECTURE.md) |
 | Que garantias o backend DX12 oferece? | [Estados, sincronização e lifetime GPU](GPU_LIFETIME.md) |
-| Que contratos a física oferece para a `v0.6.0` (*Arcana* e artefatos demoníacos)? | [Arcana Readiness](ARCANA_READINESS.md) |
+| Como funcionam a magia, a espada e os artefatos da `v0.6.0`, e como jogá-los? | [v0.6 — Arcana & Combat Foundation](V0_6_ARCANA_AND_COMBAT.md) |
+| Que contratos a física e o personagem oferecem à *Arcana*, e o que ainda falta? | [Arcana Readiness](ARCANA_READINESS.md) |
 | Como jogar e validar os ambientes entregues na `v0.5+`? | [Asset Foundation & Living Village](V0_5_2_ASSET_FOUNDATION_AND_VILLAGE.md), [v0.5 — Character & Playground](V0_5_CHARACTER_AND_PLAYGROUND.md) |
 | O que a `v0.4` e a `v0.3` entregaram? | [v0.4 — Scalable Physics](V0_4_SCALABLE_PHYSICS.md), [v0.3 — Data-Oriented Foundation](V0_3_DATA_ORIENTED_FOUNDATION.md) |
 | Como detalhar as primeiras entregas táticas de performance? | [Roadmap de performance](PERFORMANCE_ROADMAP.md), subordinado ao Master Roadmap |
@@ -40,7 +42,7 @@ Para evitar fontes canônicas concorrentes (complementando a [ADR 0001](adr/0001
 | Por que uma decisão arquitetônica foi tomada? | [ADRs](adr/README.md) |
 | Como medir e interpretar benchmarks? | [Metodologia](BENCHMARK_METHODOLOGY.md) |
 | Onde estão as baselines históricas imutáveis? | [Baseline comentada](PERFORMANCE_BASELINE.md) e diretórios em `benchmarks/baselines/` (`v0.2.0` a `v0.4.0`) |
-| O que foi reportado em cada entrega histórica? | Handoffs ([v0.5.3](handoffs/v0.5.3.md), [v0.5.2](handoffs/v0.5.2.md), [v0.5.1](handoffs/v0.5.1.md), [v0.5.0](handoffs/v0.5.0.md), [v0.4.0](handoffs/v0.4.0.md), [v0.3.0](handoffs/v0.3.0.md), [v0.2.2](handoffs/v0.2.2.md)) e encerramentos ([v0.3.0](releases/v0.3.0_CLOSURE_REPORT.md), [v0.2.2](releases/v0.2.2_CLOSURE_REPORT.md), [v0.2.1](releases/v0.2.1_CLOSURE_REPORT.md)) |
+| O que foi reportado em cada entrega histórica? | Handoffs ([v0.6.0](handoffs/v0.6.0.md), [v0.5.3](handoffs/v0.5.3.md), [v0.5.2](handoffs/v0.5.2.md), [v0.5.1](handoffs/v0.5.1.md), [v0.5.0](handoffs/v0.5.0.md), [v0.4.0](handoffs/v0.4.0.md), [v0.3.0](handoffs/v0.3.0.md), [v0.2.2](handoffs/v0.2.2.md)) e encerramentos ([v0.3.0](releases/v0.3.0_CLOSURE_REPORT.md), [v0.2.2](releases/v0.2.2_CLOSURE_REPORT.md), [v0.2.1](releases/v0.2.1_CLOSURE_REPORT.md)) |
 | Como estudar os fundamentos? | [Formação técnica](learning/README.md) |
 
 ## Preservação e atualização

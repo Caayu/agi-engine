@@ -4,8 +4,9 @@ Registro vivo de regressões relevantes e oportunidades medidas. Cada item diz
 o que foi **medido**, o que é **hipótese** e o que seria necessário para
 decidir. Não é plano aprovado: entra numa milestone quando um requisito
 concreto (jogo, orçamento de frame) ou uma medição o justificar. Criado na
-v0.4 (*Scalable Physics*), atualizado na v0.5 e na v0.5.1 (medições desta em
-[evidência v0.5.1](releases/evidence/v0.5.1/README.md)); números da campanha em
+v0.4 (*Scalable Physics*), atualizado na v0.5, na v0.5.1 (medições desta em
+[evidência v0.5.1](releases/evidence/v0.5.1/README.md)) e na v0.6.0 (P20, P21:
+[evidência v0.6.0](releases/evidence/v0.6.0/README.md)); números da campanha em
 [`benchmarks/baselines/v0.4.0/`](../benchmarks/baselines/v0.4.0/ryzen5800x-rx7700xt/README.md)
 salvo indicação.
 
@@ -28,6 +29,8 @@ salvo indicação.
 | P17 | Sono ignora forças | Análise: o critério olha só velocidades; um corpo com aceleração abaixo de ≈ 0,075 m/s² adormece no ar (0,045 m/s em 0,6 s). Ver [Arcana Readiness](ARCANA_READINESS.md), seção B | Considerar a força resultante, ou exigir contato para dormir sob gravidade não nula | Quando houver gravidade local fraca no jogo |
 | P18 | Renderer sem culling, ordenação ou instancing | Avaliação técnica de 2026-11-28 (P0-02), **não verificado nem medido nesta entrega**: todo objeto da cena é desenhado nos dois passes | Frustum culling, ordenação de draws, instancing | Milestone de renderer; medir com a cena-alvo |
 | P19 | Upload síncrono de malhas e texturas | Idem (P0-03), **não verificado nem medido**: criação de recurso espera a GPU (`waitForGpuIdle`) | Upload em lote sem esperar a fila | Pipeline de assets |
+| P20 | Arcana ociosa | v0.6.0, `agi_village --smoke-frames 600` (Release, 197 corpos, 3 execuções): a camada de Arcana e combate custa 11,0 a 11,3 µs por tick sem nada conjurado (o personagem custa 6,4 µs) | Hipótese, não medida por zona: as duas consultas de mira da telecinese (`raycast` + `sphereCast` de 14 m para destacar o objeto que seria pego) feitas a cada tick; uma vez por frame bastaria | Zona de profiler em `ArcanaGame::tick`, ou repetir o smoke com outra habilidade selecionada |
+| P21 | Campos gravitacionais | v0.6.0: cada campo faz uma `overlapSphere` por tick e reavalia a gravidade de todos os corpos tocados (`ArcanaWorld::applyFieldsToBodies`). Roteiro `gravity` (1 campo, 9 corpos sob efeito, Release): a camada inteira ficou em 18 µs por tick | Custo proporcional a corpos × campos que os contêm; hoje o teto é 3 campos por conjurador. Sem medição com muitos conjuradores | Medir com dezenas de campos (NPCs conjurando) antes de pensar em cache por campo |
 
 ## Resolvidos
 

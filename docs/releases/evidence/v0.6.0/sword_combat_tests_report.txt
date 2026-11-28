@@ -1,0 +1,34 @@
+
+== Attack timing: seconds from the command (windup / active / recovery) ==
+ataque leve   30 Hz: active from 0.100 s (0.100), over at 0.467 s (0.460)
+ataque leve   60 Hz: active from 0.100 s (0.100), over at 0.467 s (0.460)
+ataque leve  120 Hz: active from 0.100 s (0.100), over at 0.467 s (0.460)
+ataque leve  240 Hz: active from 0.100 s (0.100), over at 0.462 s (0.460)
+ataque forte  30 Hz: active from 0.300 s (0.300), over at 0.900 s (0.900)
+ataque forte  60 Hz: active from 0.300 s (0.300), over at 0.900 s (0.900)
+ataque forte 120 Hz: active from 0.300 s (0.300), over at 0.900 s (0.900)
+ataque forte 240 Hz: active from 0.304 s (0.300), over at 0.904 s (0.900)
+corte arcano  30 Hz: active from 0.100 s (0.080), over at 0.433 s (0.420)
+corte arcano  60 Hz: active from 0.083 s (0.080), over at 0.433 s (0.420)
+corte arcano 120 Hz: active from 0.083 s (0.080), over at 0.425 s (0.420)
+corte arcano 240 Hz: active from 0.083 s (0.080), over at 0.421 s (0.420)
+
+== Light attack on a crate straight ahead: hit 0.142 s after the command (active window 0.100 to 0.220) ==
+
+== Impact ==
+ataque leve  x1.0 on 76.5 kg: 1.44 m/s (impulse / mass = 1.44), blow along (-0.57, 0.03, 0.82)
+ataque forte x1.0 on 76.5 kg: 4.18 m/s (impulse / mass = 4.18), blow along (-0.17, -0.56, 0.81)
+ataque leve  x1.8 on 76.5 kg: 2.59 m/s (impulse / mass = 2.59), blow along (-0.57, 0.03, 0.82)
+
+== Swept blade: a 6 cm post in the middle of the arc ==
+ 20 Hz: hit 1 at 0.200 s; the blade at the end of the ticks never touches it
+ 30 Hz: hit 1 at 0.200 s; the blade at the end of the ticks never touches it
+ 60 Hz: hit 1 at 0.183 s; the blade at the end of the ticks touches it
+120 Hz: hit 1 at 0.183 s; the blade at the end of the ticks touches it
+240 Hz: hit 1 at 0.179 s; the blade at the end of the ticks touches it
+
+== Chained light attack: second one starts at 0.325 s (rule: 0.320), not at the end of the recovery (0.460) ==
+
+== Guard: holds 0.075 s after the command (guardRaise 0.070) ==
+guard after a heavy attack: 0.600 s (rule: 0.600; full recovery would be 0.900)
+All sword combat tests passed.

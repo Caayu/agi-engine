@@ -1,11 +1,14 @@
-# Arcana Readiness — contratos e pontos de extensão (v0.5.1)
+# Arcana Readiness — contratos e pontos de extensão (v0.5.1, atualizado na v0.6.0)
 
-O que a engine **já oferece** para magia sistêmica, telecinese, manipulação
+O que a engine oferece para magia sistêmica, telecinese, manipulação
 gravitacional, combate marcial arcano e artefatos demoníacos, com o contrato
-de cada ponto e o que falta. Nada aqui implementa um sistema mágico: a v0.5.1
-só corrigiu a física por baixo (sono, solver, identidade, telemetria — ver
-[handoff](handoffs/v0.5.1.md)). Cada item traz o símbolo no código; em caso de
-divergência, o cabeçalho vence.
+de cada ponto e o que falta. Escrito na v0.5.1, que só corrigiu a física por
+baixo ([handoff](handoffs/v0.5.1.md)). **A v0.6.0 implementou a primeira
+fundação sobre estes contratos** (`agi::arcana::ArcanaWorld`,
+`agi::combat::SwordFighter`): regras e controles em
+[v0.6 — Arcana & Combat](V0_6_ARCANA_AND_COMBAT.md); o que ela mudou aqui está
+marcado *v0.6*. Cada item traz o símbolo no código; em caso de divergência, o
+cabeçalho vence.
 
 Regra geral de tempo: efeitos contínuos são reaplicados **por tick fixo**
 (120 Hz), na ordem `plataformas cinemáticas → CharacterController::update →
@@ -17,6 +20,7 @@ depois de um tick.
 | Alvo | API | Contrato |
 | --- | --- | --- |
 | Corpo dinâmico | `RigidBody::applyForce`, `applyForceAtPoint` (N) | Acumula; consumida pelo próximo `stepFixed` (todos os subpassos de CCD) e zerada. Acorda o corpo. Ignorada em corpo estático/cinemático |
+| Corpo dinâmico | `applyTorque` (N·m, *v0.6*) | Acumula como a força; ignorado com `lockRotation` |
 | Corpo dinâmico | `applyImpulse`, `applyImpulseAtPoint` (N·s) | Muda a velocidade na hora. Acorda o corpo |
 | Corpo dinâmico | `linearVelocity`/`angularVelocity` por `getBodyMut` | Escrita direta; o próximo passo acorda o corpo se a velocidade for não nula |
 | Personagem | `CharacterController::addForce` (N, um tick), `addImpulse` (N·s), `addVelocity`, `setVelocity` | Valem no próximo `update()`. Velocidade para longe do chão descola o personagem |
@@ -35,9 +39,10 @@ depois de um tick.
   (`PhysicsConfig::kinematicPushAcceleration`, 250 m/s² × massa do empurrado):
   contra algo que não pode ceder, o cinemático atravessa em vez de esmagar,
   em qualquer velocidade (v0.5.1).
-- Falta: restrições/juntas (segurar um corpo a distância fixa hoje é força de
-  mola), limite de força por efeito, e amortecimento angular dedicado para
-  objetos levitados.
+- *v0.6:* a telecinese (`ArcanaWorld::castTelekinesis`) é essa mola, com
+  ganhos implícitos, amortecimento crítico linear e angular e limites de
+  força, torque e velocidade de transporte por efeito.
+- Falta: restrições/juntas (distância fixa, dobradiça).
 
 ## B. Gravidade por corpo
 
@@ -47,18 +52,16 @@ depois de um tick.
   propagação se ele se mover.
 - `PhysicsWorld::config().gravity` é a gravidade do mundo; mudá-la acorda
   todos os corpos adormecidos com `gravityScale != 0` no próximo passo.
-- **Direção local diferente da do mundo:** ainda não há vetor de gravidade por
-  corpo. O equivalente hoje é `gravityScale = 0` mais
-  `applyForce(massa * g_local)` por tick. Funciona, mas a restituição e o
-  teste de separação do solver descontam só a gravidade *do mundo* escalada
-  (`gravScaleDiff` em `PhysicsWorld::preStepConstraints`), então o quique de
-  um corpo sob gravidade local por força tem um erro de até `|g_local| · dt`
-  (8 cm/s a 1 g).
-- Menor extensão correta para a v0.6: um vetor opcional por corpo (por
-  exemplo `gravityOverride` + flag) somado no mesmo ponto de
-  `stepSingleInternal` em que a gravidade entra, e usado nos dois lugares de
-  `preStepConstraints` que hoje leem `gravityScale`. Mudança de três linhas na
-  integração; os testes de sono já cobrem a mudança de gravidade por corpo.
+- **Direção local diferente da do mundo (*v0.6*):** `RigidBody::gravityOverride`
+  com `hasGravityOverride`. Enquanto ligado, o vetor vale no lugar de
+  `config().gravity` para aquele corpo (`gravityScale` continua
+  multiplicando), na integração e nos dois pontos de
+  `PhysicsWorld::preStepConstraints` que descontam a gravidade do passo.
+  Escreve-se por `getBodyMut`, como `gravityScale`: dar, tirar ou mudar o
+  vetor acorda o corpo adormecido. Corpos sem override executam a mesma
+  expressão de antes (golden hashes inalterados).
+- Os campos de `ArcanaWorld` são donos desse vetor nos corpos dentro deles:
+  não o use para outro fim num corpo que possa entrar num campo.
 - Um corpo sob aceleração muito fraca (abaixo de ~0,075 m/s², isto é,
   `gravityScale` menor que ~0,008 a 1 g) não passa de 0,045 m/s em 0,6 s, é
   considerado em repouso e **adormece no ar**: o critério de sono olha só
@@ -77,10 +80,20 @@ depois de um tick.
 - Coberto por `agi_character_tests` (gravidade e `up` alterados, impulsos,
   forças) e exercitado no Playground (`G` alterna a gravidade do mundo, `F`
   aplica um impulso).
-- Limites conhecidos: a altura do salto é calculada com o módulo da gravidade
-  **do mundo**, não do override (`CharacterController::jump`); a
-  `CharacterCamera` recebe `up` no alvo mas a vista ainda assume `+Y`; o
-  Playground só alterna gravidades verticais.
+- *v0.6:* `setModifiers(CharacterModifiers)` escala velocidades e altura do
+  salto sem tocar no `CharacterConfig`; é o que o aprimoramento usa.
+  `ArcanaWorld` é dono do override de gravidade e dos modificadores do
+  personagem que recebe.
+- **Decisão da v0.6 sobre o salto:** a velocidade de decolagem continua
+  calculada com a gravidade **do mundo**, como o `CharacterConfig` documenta
+  (a força das pernas não muda). Um campo local muda a altura alcançada:
+  medido 1,15 m sem campo, 2,30 m a meia gravidade, 0,575 m ao dobro
+  (`agi_arcana_tests`). A proposta anterior, usar `gravity()`, manteria a
+  altura e mudaria só a duração; **fica para o responsável confirmar jogando.**
+- Limites conhecidos: a `CharacterCamera` recebe `up` no alvo mas a vista
+  ainda assume `+Y`; `ArcanaWorld` muda a gravidade do personagem, não o seu
+  `up` (num campo invertido ele sobe, não anda no teto); no chão a gravidade
+  lateral não o move (só no ar); o Playground só alterna gravidades verticais.
 
 ## D. Eventos de contato e impacto
 
@@ -156,7 +169,9 @@ critério mudaria comportamento validado.
 | --- | --- | --- | --- |
 | `Narrowphase.cpp`, guarda de costura em `collideBoxBox` (`faceAxis(slot).y`) | Em contato raso (< 1,5 cm) entre caixa estática e dinâmica, prefere a face `+Y` da estática como suporte, para não tropeçar na emenda de dois pisos | Sobre uma "parede que virou chão" a guarda não age: volta o risco de enroscar na emenda. Não cria contato errado | Ao ter chão em outra orientação: passar a direção de suporte (`-g` do corpo dinâmico) |
 | `PhysicsWorld::isGrounded` (`normal.y`) | Suporte = normal com componente `+Y` | Responde errado para corpo sob gravidade não vertical | Junto com o vetor de gravidade por corpo (seção B). Hoje só o cubo de `agi_sandbox` usa |
-| `CharacterController::jump` | Módulo da gravidade do mundo | Altura de salto errada sob override de módulo diferente | Usar `gravity()` (uma linha), com teste |
+| `CharacterController::jump` | Módulo da gravidade do mundo | A altura do salto muda com o campo local (decisão da v0.6, seção C) | Se o responsável preferir altura constante: `gravity()` (uma linha) |
+| `ArcanaWorld::fieldGravityAt`, `ArcanaWorld::reflect` (*v0.6*) | `Vec3::up()` como eixo de desempate: repulsão exatamente no centro do campo; envergadura de um corte refletido | Nenhum fora desses casos degenerados | Junto com gravidade arbitrária do personagem |
+| `ArcanaGame::fieldCenter`, emissores e raias (*v0.6*) | Campos e raias montados sobre o chão em `+Y` | É conteúdo do vilarejo | Ao criar cenário com outro "para baixo" |
 | `CharacterCamera` / `Camera` (`lookAtLH` com `Vec3::up()`) | Horizonte do mundo | Com `up` do personagem inclinado a câmera não rola junto | Quando a gravidade do jogador puder mudar de direção em jogo |
 | `Capsule::upright` | Constrói no eixo `Y` | Só um construtor de conveniência; o controlador usa `m_up` | Não precisa |
 | Normais de fallback (`Vec3::up()` em contatos degenerados) | Eixo arbitrário quando dois centros coincidem | Nenhum | Não precisa |
@@ -174,6 +189,10 @@ teleportado, com filtro trocado ou plataforma que começa a andar acordam o
 que estava em cima; o teste `agi_sleep_solver_tests` cobre cada caso.
 
 ## I. Escopo consolidado de entrada da `v0.6.0` (Arcana e Artefatos Demoníacos)
+
+> *v0.6:* os itens 2 a 4 foram implementados, com uma diferença deliberada no
+> salto (seção C). O item 1 continua aberto: nenhum playtest humano foi feito.
+> Estado e limites: [handoff v0.6.0](handoffs/v0.6.0.md).
 
 Conforme o [Master Roadmap](MASTER_ROADMAP.md) e a [Visão de Produto](vision/GAME_DESIGN.md), a `v0.6.0` inaugura a fundação de RPG com um recorte enxuto e representativo apoiado nos contratos acima:
 

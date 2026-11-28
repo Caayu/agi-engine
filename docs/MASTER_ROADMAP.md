@@ -1,7 +1,7 @@
 # AGI Engine — Master Roadmap & Visão Consolidada de Produto
 
-**Estado atual do repositório:** `v0.5.3` (*Living Village Playtest Fixes*, `a8ca9fb`) + *Agent Skills Foundation* (`ba3eddd`) + input sub-frame por eventos (`0c46522`..`2abbbf9`), integrados à `main` (sem tag, sem push)  
-**Próxima frente de implementação:** `v0.6.x — RPG Foundation` (iniciando por `AGI Arcana` e artefatos demoníacos) $\rightarrow$ `v0.7.x — First Playable`  
+**Estado atual do repositório:** `v0.6.0` (*Arcana & Combat Foundation*, `9ccd3f8`; [handoff](handoffs/v0.6.0.md)), sobre a `v0.5.3` + *Agent Skills Foundation* (`ba3eddd`) + input sub-frame por eventos (`0c46522`..`2abbbf9`), integrados à `main` (sem tag, sem push)  
+**Próxima frente de implementação:** playtest humano da `v0.6.0`, depois `v0.6.1 — RPG Core & Combate Base` (dentro de `v0.6.x — RPG Foundation`) $\rightarrow$ `v0.7.x — First Playable`  
 ** Documentos subordinados e complementares:** [GAME_DESIGN.md](vision/GAME_DESIGN.md) · [TECHNICAL_VISION.md](vision/TECHNICAL_VISION.md) · [ENGINE_PRINCIPLES.md](ENGINE_PRINCIPLES.md) · [ARCANA_READINESS.md](ARCANA_READINESS.md) · [PERFORMANCE_ROADMAP.md](PERFORMANCE_ROADMAP.md) · [RESEARCH_BACKLOG.md](RESEARCH_BACKLOG.md) · [Design Bible HTML](vision/AGI_Master_Roadmap.html)
 
 > [!IMPORTANT]
@@ -88,13 +88,14 @@ flowchart TD
 | **`v0.5.1`** | *Arcana Physics Readiness*: sono por ilhas com *wake-up* por suporte, correção de restituição/prensa lenta e contratos em [ARCANA_READINESS.md](ARCANA_READINESS.md). | **Implementado** |
 | **`v0.5.2`** | *Asset Foundation & Nordic Village*: importador `glTF/GLB`, `AssetCache`, `SceneManifest` (`.scene`), *frustum culling* e cenário espacial `agi_village` (~150×150 m). *(Nota: entrega o ambiente físico/arquitetônico da vila, não ainda a simulação social autônoma completa.)* | **Implementado** |
 | **`v0.5.3` + `2abbbf9`** | *Playtest Fixes, Agent Skills & Sub-Frame Input*: colisores ajustados aos modelos, terreno visual = físico, sombras alinhadas a texel, sonda de chão junto a obstáculos baixos, `CollisionDebugView` (`F3`), 8 *Agent Skills* e bordas de input por eventos (`0c46522`). | **Implementado** (*playtest humano pendente*) |
+| **`v0.6.0`** | *Arcana & Combat Foundation*: manifestações mágicas com ciclo de vida explícito (`ArcanaWorld`: telecinese, campos gravitacionais, corte de energia, aprimoramento), três artefatos de antimagia (anulação, reflexão, absorção), combate com espada (`SwordFighter`) e área de experimentação jogável no `agi_village` ([v0.6](V0_6_ARCANA_AND_COMBAT.md)). | **Implementado** (*playtest humano pendente; valores experimentais*) |
 
-### 3.2. `v0.6.x` — RPG Foundation — *Planejado (Próximo Ciclo)*
+### 3.2. `v0.6.x` — RPG Foundation — *Em andamento (`v0.6.0` entregue)*
 
 O conteúdo exato das subversões pode ajustar-se às dependências práticas descobertas no código; **o combate é integrado incrementalmente ao longo de toda a `v0.6.x`**.
 
 - **Pré-requisito / Abertura da `v0.6.0` (Responsividade):** executar playtest humano da `v0.5.3` + `0c46522`, decidir se gamepad/jump-buffer exigem ajuste imediato e aplicar os ajustes cirúrgicos de gravidade local mapeados em [ARCANA_READINESS.md](ARCANA_READINESS.md) (`CharacterController::jump` usando `gravity()`, vetor opcional `gravityOverride` por `RigidBody`).
-- **`v0.6.0` — AGI Arcana & Artefatos Demoníacos:**
+- **`v0.6.0` — AGI Arcana & Artefatos Demoníacos — *implementado*** (o que foi entregue, com limites e decisões experimentais, está no [handoff v0.6.0](handoffs/v0.6.0.md); do pré-requisito acima, `gravityOverride` entrou, o salto manteve a decolagem pela gravidade do mundo por decisão registrada em [ARCANA_READINESS.md](ARCANA_READINESS.md), seção C, e **o playtest humano continua pendente**). Escopo planejado:
   - Conjunto inicial enxuto e representativo de magia física: **Telecinese** (seleção, levantamento, atração/repulsão, distância, rotação, arremesso com massa/torque/colisão reais), **Gravidade Local** (redução, aumento, inversão, redirecionamento e volumes localizados sobre corpos e personagem) e **Magia Aplicada a Armas** (aprimoramento temporário, manipulação física e projeção de cortes de energia).
   - Experimentação jogável das **três espadas demoníacas de antimagia** (decisão criativa aprovada: antimagia rara ligada a artefatos, não escola convencional): **Anulação** (encerra sustentação mágica ativa sem reverter consequências físicas já produzidas), **Reflexão** (redireciona manifestações elegíveis preservando atribuição e sem loops infinitos) e **Absorção** (captura limitada com leitura visual clara; reutilização experimental).
   - Feedback visual (VFX) funcional e legível, sem exagero luminoso.

@@ -1,0 +1,53 @@
+
+== Telekinesis: lifting 2 m, by mass (settle = within 3 cm and under 5 cm/s) ==
+small crate    16.5 kg: settles in 0.56 s, overshoot 0.000 m, top speed 8.92 m/s, final error 0.0000 m
+crate          76.5 kg: settles in 0.62 s, overshoot 0.000 m, top speed 7.81 m/s, final error 0.0000 m
+barrel        318.0 kg: settles in 2.16 s, overshoot 0.000 m, top speed 1.03 m/s, final error 0.0000 m
+stone block  1228.8 kg: rose 0.0000 m, load 3.79
+
+== Telekinesis against a wall: farthest z 5.696 (wall face 5.85), top speed 7.84 m/s, speed while pressed 0.000 m/s ==
+
+== Telekinesis: throw ==
+  16.5 kg leaves at 17.00 m/s (expected 17.00)
+  76.5 kg leaves at 17.00 m/s (expected 17.00)
+ 318.0 kg leaves at 8.80 m/s (expected 8.80)
+
+== Telekinesis: the same lift at different tick rates and stiffness ==
+ 60 Hz: settles in 0.717 s, overshoot 0.0000 m, top speed 8.41 m/s, final error 0.00000 m
+120 Hz: settles in 0.700 s, overshoot 0.0000 m, top speed 7.84 m/s, final error 0.00000 m
+240 Hz: settles in 0.700 s, overshoot 0.0000 m, top speed 7.56 m/s, final error 0.00000 m
+30 Hz spring at a 60 Hz tick: final error 0.00000 m, final speed 0.0000 m/s, top speed 8.99 m/s
+
+== Weightless field: enters at -8.828 m/s, leaves at -8.750 m/s, then gains -2.80 m/s ==
+
+== Gravity fields and the character ==
+jump apex: 1.150 m with no field, 2.300 m at half gravity, 0.575 m at double gravity
+inverted field for 1.5 s: rose to 10.22 m, back at y = 0.000
+
+== Energy slash: travel ==
+ 30 Hz: lives 1.167 s, ends at z = 28.000 m
+ 60 Hz: lives 1.167 s, ends at z = 28.000 m
+120 Hz: lives 1.167 s, ends at z = 28.000 m
+240 Hz: lives 1.167 s, ends at z = 28.000 m
+
+== Energy slash: bodies and barriers ==
+ 30 Hz: crate hit at z = 9.165 m after 0.400 s, leaves at 3.39 m/s (expected 3.40)
+ 60 Hz: crate hit at z = 9.165 m after 0.383 s, leaves at 3.40 m/s (expected 3.40)
+120 Hz: crate hit at z = 9.165 m after 0.383 s, leaves at 3.40 m/s (expected 3.40)
+240 Hz: crate hit at z = 9.165 m after 0.379 s, leaves at 3.40 m/s (expected 3.40)
+
+== Energy slash: the character and the guard ==
+unguarded: knocked back at 4.41 m/s (impulse / mass = 4.50), ends at z = -0.72
+guarded: pushed at 0.81 m/s (18% of 4.50)
+
+== Enhancement ==
+walk 4.60 m/s, enhanced 6.21 m/s (x1.35)
+jump 1.150 m, enhanced 1.840 m
+
+== Reflector ==
+reflected once, returned to the emitter at (0.10, 1.00, 13.70)
+two reflectors: turned 3 times, intensity 0.729 of 1, still reflectable: no
+
+== Repeated casting ==
+2000 volleys of four casts over 12000 ticks: 8160 manifestations cast in total, 11 active at the end, 0 allocations
+All arcana tests passed.

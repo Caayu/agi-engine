@@ -1,0 +1,41 @@
+
+== Yard: 6 targets, 2 emitters, 1 levitator, 16 props ==
+
+== Telekinesis in the yard ==
+small crate (16.6 kg): lifted to y = 4.90, turned 63.0 degrees in 0.5 s, held at 4.0 m
+thrown at 17.0 m/s; the top crate of the stack ended 1.43 m from where it was
+
+== Barrel of 620 kg: rose 0.000 m, dragged 1.13 m along the ground, load 1.23 ==
+
+== Gravity fields in the yard ==
+inverted field: 9 bodies under it, highest rise after 0.6 s: 1.09 m
+gravidade reduzida       gravity 1.5 m east of the centre: (  0.00,  -1.47,   0.00)
+gravidade aumentada      gravity 1.5 m east of the centre: (  0.00, -24.53,   0.00)
+gravidade zero           gravity 1.5 m east of the centre: (  0.00,   0.00,   0.00)
+gravidade invertida      gravity 1.5 m east of the centre: (  0.00,   5.89,   0.00)
+gravidade redirecionada  gravity 1.5 m east of the centre: (  5.16,   0.00,   8.35)
+atração                  gravity 1.5 m east of the centre: (-16.00,  -9.81,   0.00)
+repulsão                 gravity 1.5 m east of the centre: ( 22.00,  -9.81,   0.00)
+jump: 1.15 m, inside a field of reduced gravity: 4.62 m
+
+== Sword in the yard ==
+target hit by a light (110 N*s) and a heavy (320 N*s) attack; stool of 53 kg sent off at 4.36 m/s (impulse / mass = 5.98)
+
+== Energy slash: left the blade 0.083 s after the command, pushed a crate of the stack 0.20 m ==
+
+== Enhancement: walk 4.60 m/s -> 6.21 m/s, blows x1.80 ==
+light attack on the stool: 1.32 m/s, enhanced 2.41 m/s
+
+== Nullifying sword ==
+levitated crate: held at y = 4.75; 3.1 s after the nullifier at (51.10, 2.57, 7.71), 0.00 m/s
+
+== Reflecting sword ==
+emitter fired 1, the reflected slash hit it 1 time(s); the wielder moved 0.000 m
+sealed slash: not reflected, parried; the wielder was pushed 0.012 m
+
+== Absorbing sword ==
+five shots: charge 100/100 after four, the fifth refused and parried (pushed 0.012 m)
+
+== Reset and reload ==
+after the mess the props were up to 3.92 m away; after the reset, 0.0000 m
+All arcana village tests passed.

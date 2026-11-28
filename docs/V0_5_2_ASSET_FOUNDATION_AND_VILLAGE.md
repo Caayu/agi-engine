@@ -80,15 +80,16 @@ ctest --test-dir build/village -C Release --output-on-failure --timeout 180
 | `Shift` / `LS` | Correr |
 | `Ctrl` / `C` / `B` | Agachar |
 | `V` / `Y` | Alternar câmera: **1ª pessoa ↔ 3ª pessoa** |
-| Clique Esq / `E` / `X` | Empurrar objeto dinâmico mirado (barril, caixa, banqueta, balde) |
-| Clique Dir / `1`, `2`, `3` | Criar novo modelo 3D dinâmico (barril, caixa ou banqueta) no ponto mirado |
+| `E` / botão `X` do controle | Empurrar objeto dinâmico mirado (barril, caixa, banqueta, balde); arremessa o objeto seguro por telecinese |
+| `1`, `2`, `3` | Criar novo modelo 3D dinâmico (barril, caixa ou banqueta) no ponto mirado |
+| Botões do mouse, `Tab`, `Z`, `X`, `F`, `H`, `0` | **Espada e Arcana (v0.6):** ver [v0.6 — Arcana & Combat](V0_6_ARCANA_AND_COMBAT.md). Até a v0.5.3 os cliques empurravam e criavam barris |
 | `6`, `7`, `8`, `9` | Teleporte rápido: **6** Portão Sul · **7** Praça Central · **8** Interior do Longhouse · **9** Círculo Rúnico Arcana |
 | `F5` / `Backspace` | **Recarregar `nordic_village.scene` do disco a quente** |
 | `F1` | Alternar painel HUD (métricas compactas → controles completos → oculto) |
 | `F2` | Alternar *frustum culling* ligado/desligado |
 | `F3` | **Visão de colisores**: estáticos, dinâmicos, compostos, cápsula; o painel nomeia o colisor na mira e o que bloqueou o personagem |
 | `F4` / `F6` | VSync / limite de FPS |
-| `G`, `F` | Alternar gravidade (normal/lunar/zero) e aplicar impulso externo ao personagem |
+| `G`, `L` | Alternar gravidade do mundo (normal/lunar/zero) e aplicar impulso externo ao personagem (o impulso era `F` até a v0.5.3) |
 | `Esc` | Liberar cursor do mouse (`Esc` novamente encerra) |
 
 ---
