@@ -24,21 +24,18 @@ continua sendo a regra geral do projeto; as skills não a repetem.
 
 ## Princípios e onde cada um é aplicado
 
-As skills aplicam estes princípios em vez de enunciá-los. Só *Performance by
-Design* tinha texto próprio no repositório (`AGENTS.md`); os demais estão aqui
-na leitura operacional que as skills usam, com a fonte de cada um.
+Os **17 pilares oficiais inegociáveis**, a filosofia operacional e os critérios transversais *Anti-Slop* estão consolidados em [`docs/ENGINE_PRINCIPLES.md`](../docs/ENGINE_PRINCIPLES.md). As skills aplicam esses pilares diretamente em procedimentos verificáveis sem repeti-los por extenso:
 
-| Princípio | Leitura operacional | Skill | Fonte no repositório |
+| Pilar / Princípio | Leitura operacional nas skills | Skill principal | Fonte canônica |
 | --- | --- | --- | --- |
-| Gameplay First | A mudança termina em algo que se joga num executável | `agi-responsive-gameplay` | `docs/vision/GAME_DESIGN.md` |
-| Responsiveness First | Nenhum input se perde ou espera; suavização só no desenho | `agi-responsive-gameplay` | `docs/vision/GAME_DESIGN.md` (Pilar 1), `docs/V0_5_CHARACTER_AND_PLAYGROUND.md` |
-| Fluidity by Design | Tick fixo, desenho interpolado, resultado igual em qualquer FPS | `agi-responsive-gameplay` | `docs/V0_5_CHARACTER_AND_PLAYGROUND.md` (seções D e F) |
-| Performance by Design | Complexidade certa desde o início; otimizar só o que foi medido | `agi-performance` | `AGENTS.md`, `docs/ENGINE_PRINCIPLES.md` |
-| Anti-Slop | Afirmação sem comando e resultado não entra; nada de segunda cópia, recurso inventado ou texto de enchimento | `agi-delivery`, `agi-cpp-engineering` | `docs/handoffs/v0.5.3.md`, `docs/handoffs/v0.5.1.md` |
-| Simplicidade | Estrutura direta; abstração só no segundo uso | `agi-cpp-engineering` | `AGENTS.md`, `docs/ENGINE_PRINCIPLES.md` |
-| Corretude | Reproduzir em teste antes de corrigir; oráculo simples preservado | `agi-testing`, `agi-physics` | `docs/QUALITY_GATES.md` |
-| Evidências verificáveis | Medido, derivado, hipótese e proposta sempre rotulados | `agi-performance`, `agi-delivery` | `docs/ENGINE_PRINCIPLES.md` (seção 1) |
-| Autoria humana | Sensação de jogo, arte, escopo e exceções são decididos por uma pessoa; o agente propõe e mede | `agi-delivery`, `agi-responsive-gameplay`, `agi-assets` | `AGENTS.md` ("não declare playtest"), `docs/MASTER_ROADMAP.md` (Fase 11) |
+| Gameplay First | A mudança termina em comportamento experimentável num executável jogável | `agi-responsive-gameplay`, `agi-delivery` | `docs/ENGINE_PRINCIPLES.md`, `docs/MASTER_ROADMAP.md` |
+| Responsiveness First | Nenhum comando válido some ou atrasa; suavização apenas visual | `agi-responsive-gameplay` | `docs/ENGINE_PRINCIPLES.md`, `docs/releases/evidence/v0.5.3/input-taps.md` |
+| Fluidity by Design | Simulação a `120 Hz`, desenho interpolado, regras invariantes ao FPS | `agi-responsive-gameplay` | `docs/ENGINE_PRINCIPLES.md`, `docs/V0_5_CHARACTER_AND_PLAYGROUND.md` |
+| Performance by Design & Minimum Waste | Complexidade certa desde o início; zero alocação recorrente no hot path; otimização complexa só medida | `agi-performance`, `agi-cpp-engineering`, `agi-physics` | `AGENTS.md`, `docs/ENGINE_PRINCIPLES.md` |
+| Maximum Perceived Quality & Content Density | Priorizar impacto real em imagem/som/tato e reuso sem duplicar geometria/texturas (futuro `AGI Compression Lab`) | `agi-rendering`, `agi-assets` | `docs/ENGINE_PRINCIPLES.md`, `docs/vision/TECHNICAL_VISION.md` |
+| World Coherence, Monumentality & Layering | Terreno visual = físico, colisores fiéis ao modelo e coerência espacial de cena | `agi-assets`, `agi-physics` | `docs/ENGINE_PRINCIPLES.md`, `docs/vision/GAME_DESIGN.md` |
+| Anti-Slop & Evidências Verificáveis | Afirmação exige comando e resultado; medido, derivado, hipótese e proposta rotulados; sem documentos ou abstrações concorrentes | `agi-delivery`, `agi-testing`, `agi-cpp-engineering` | `docs/ENGINE_PRINCIPLES.md`, `docs/QUALITY_GATES.md` |
+| Human Creative Direction & Mathematical Authorship | Sensação de jogo, direção artística (8 estágios), cânone e exceções pertencem ao responsável humano; algoritmos assistem autoria | `agi-delivery`, `agi-responsive-gameplay`, `agi-assets` | `AGENTS.md`, `docs/ENGINE_PRINCIPLES.md`, `docs/vision/GAME_DESIGN.md` |
 
 ## Como ler as skills
 
@@ -59,7 +56,7 @@ Conferido em 2026-11-28 nas versões instaladas na máquina do projeto.
 | Agente | Versão | Onde lê | Situação |
 | --- | --- | --- | --- |
 | Codex CLI | 0.169.0 | `.agents/skills/` | Nativo; descoberta verificada por execução |
-| Antigravity (Gemini) | 44.9.1 | `<workspace>/.agents/skills/` | Nativo segundo a documentação embutida do produto; não há modo sem interface para testar |
+| Antigravity (Gemini) | 44.9.1 | `<workspace>/.agents/skills/` | Nativo; descoberta de `<workspace>/.agents/skills/` exercitada em sessão ativa (2026-11-28) |
 | Claude Code | 2.1.325 | `.claude/skills/` | Não lê `.agents/skills`. Usa uma junção NTFS criada por `link-skills.ps1`; descoberta verificada por execução |
 | Gemini CLI | 0.23.0 | — | **Sem suporte a skills nesta versão.** `.gemini/settings.json` (`context.fileName`) manda carregar o `AGENTS.md`, cujo ponteiro leva às skills. Não verificado por execução: o CLI instalado não autentica nesta máquina |
 
