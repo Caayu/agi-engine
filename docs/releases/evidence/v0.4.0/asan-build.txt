@@ -1,0 +1,85 @@
+-- Selecting Windows SDK version 10.0.26100.0 to target Windows 10.0.26300.
+-- The CXX compiler identification is MSVC 19.44.35228.0
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/VC/Tools/MSVC/14.44.35207/bin/Hostx64/x64/cl.exe - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Configuring done (1.8s)
+-- Generating done (0.3s)
+-- Build files have been written to: C:/Users/kaio-/workspace/ag-engine/build/v040-asan
+VersÃ£o do MSBuild 17.14.40+3e7442088 para .NET Framework
+
+  1>Checking Build System
+  Building Custom Rule C:/Users/kaio-/workspace/ag-engine/engine/CMakeLists.txt
+  MemoryHooks.cpp
+  agi_memory_hooks.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\v040-asan\engine\agi_memory_hooks.dir\Release\agi_memory_hooks.lib
+  Building Custom Rule C:/Users/kaio-/workspace/ag-engine/engine/CMakeLists.txt
+  Application.cpp
+  Log.cpp
+  MemoryStats.cpp
+  Profiler.cpp
+  Time.cpp
+  DynamicAabbTree.cpp
+  Narrowphase.cpp
+  PhysicsMaterial.cpp
+  PhysicsWorld.cpp
+  RigidBody.cpp
+  SpatialQuery.cpp
+  Input.cpp
+  WindowWin32.cpp
+  GraphicsDevice.cpp
+  Mesh.cpp
+  Primitives.cpp
+  Renderer.cpp
+  Shader.cpp
+  ShadowMap.cpp
+  Texture2D.cpp
+  Gerando CÃ³digo...
+  Compilando...
+  Camera.cpp
+  Scene.cpp
+  Transform.cpp
+  Gerando CÃ³digo...
+  agi_engine.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\v040-asan\engine\Release\agi_engine.lib
+  Building Custom Rule C:/Users/kaio-/workspace/ag-engine/tests/CMakeLists.txt
+  AuditTests.cpp
+  agi_audit_tests.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\v040-asan\tests\Release\agi_audit_tests.exe
+  Building Custom Rule C:/Users/kaio-/workspace/ag-engine/tests/CMakeLists.txt
+  DataFoundationTests.cpp
+  agi_data_foundation_tests.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\v040-asan\tests\Release\agi_data_foundation_tests.exe
+  Building Custom Rule C:/Users/kaio-/workspace/ag-engine/tests/CMakeLists.txt
+  GoldenPhysicsTests.cpp
+  agi_golden_physics_tests.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\v040-asan\tests\Release\agi_golden_physics_tests.exe
+  Building Custom Rule C:/Users/kaio-/workspace/ag-engine/tests/CMakeLists.txt
+  GpuFailureTests.cpp
+  agi_gpu_failure_tests.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\v040-asan\tests\Release\agi_gpu_failure_tests.exe
+  Building Custom Rule C:/Users/kaio-/workspace/ag-engine/tests/CMakeLists.txt
+  GpuValidationTests.cpp
+  agi_gpu_validation_tests.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\v040-asan\tests\Release\agi_gpu_validation_tests.exe
+  Building Custom Rule C:/Users/kaio-/workspace/ag-engine/sandbox/CMakeLists.txt
+  main.cpp
+  PhysicsDemoApp.cpp
+  DemoOverlay.cpp
+  Gerando CÃ³digo...
+  agi_physics_demo.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\v040-asan\sandbox\Release\agi_physics_demo.exe
+  Copying HLSL shaders to agi_physics_demo output directory
+  Building Custom Rule C:/Users/kaio-/workspace/ag-engine/tests/CMakeLists.txt
+  ProfilerPublicationTests.cpp
+  agi_profiler_publication_tests.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\v040-asan\tests\Release\agi_profiler_publication_tests.exe
+  Building Custom Rule C:/Users/kaio-/workspace/ag-engine/sandbox/CMakeLists.txt
+  main.cpp
+  CubeSandboxApp.cpp
+  Gerando CÃ³digo...
+  agi_sandbox.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\v040-asan\sandbox\Release\agi_sandbox.exe
+  Copying HLSL shaders to agi_sandbox output directory
+  Building Custom Rule C:/Users/kaio-/workspace/ag-engine/tests/CMakeLists.txt
+  SpatialPhysicsTests.cpp
+  agi_spatial_physics_tests.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\v040-asan\tests\Release\agi_spatial_physics_tests.exe
+  Building Custom Rule C:/Users/kaio-/workspace/ag-engine/tests/CMakeLists.txt
+  EngineTests.cpp
+  agi_tests.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\v040-asan\tests\Release\agi_tests.exe
+  Building Custom Rule C:/Users/kaio-/workspace/ag-engine/tests/CMakeLists.txt
+  DistStripTests.cpp
+  agi_tests_dist_strip.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\v040-asan\tests\Release\agi_tests_dist_strip.exe
+  Building Custom Rule C:/Users/kaio-/workspace/ag-engine/CMakeLists.txt
