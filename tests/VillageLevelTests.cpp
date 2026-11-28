@@ -333,7 +333,23 @@ void testObstaclesAreTheOnesThatAreDrawn() {
         AGI_EXPECT(r.walkTo(-10.2f, 8.0f)); // past its side
         AGI_EXPECT(r.lastBlocker.empty());
     }
-}
+    {   // A crate is 0.37 m tall, about the radius of the capsule: leaning on
+        // it used to leave the character "in the air" on the paving stones.
+        VillageRun r;
+        r.place({9.2f, 0.05f, 3.4f});
+        int airTicks = 0;
+        for (int i = 0; i < 360; ++i) {
+            CharacterInput in{};
+            in.move   = (i < 240) ? Vec3{0.0f, 0.0f, 1.0f} : Vec3{}; // run north into it, then stand
+            in.sprint = true;
+            r.tick(in);
+            airTicks += r.character->isGrounded() ? 0 : 1;
+        }
+        AGI_EXPECT(airTicks == 0);
+        // It slides along the crate into the corner the crate makes with the stall.
+        AGI_EXPECT(r.lastBlocker == "sq_static_crate_1" || r.lastBlocker == "market_stall_east");
+        AGI_EXPECT(std::fabs(r.pos().y) < 0.01f && r.pos().z < 5.2f);
+    }}
 
 } // namespace
 

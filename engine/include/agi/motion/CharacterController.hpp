@@ -6,6 +6,7 @@
 #include "agi/math/Vec3.hpp"
 #include "agi/physics/PhysicsWorld.hpp"
 #include <array>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -250,8 +251,11 @@ private:
     [[nodiscard]] math::Vec3 horizontal(const math::Vec3& v) const noexcept { return v - m_up * math::Vec3::dot(v, m_up); }
     [[nodiscard]] bool isWalkableNormal(const math::Vec3& normal) const noexcept;
 
+    // lsoIgnore: more bodies the cast passes through (the ground probe looks
+    // past what it has already found it cannot stand on).
     bool sweep(const Capsule& capsule, const math::Vec3& direction, f32 maxDistance, SweepHit& out,
-               BodyHandle ignore = {}, u8 bodyTypes = kQueryAllBodies) const;
+               BodyHandle ignore = {}, u8 bodyTypes = kQueryAllBodies,
+               std::span<const BodyHandle> alsoIgnore = {}) const;
     f32 sweepMove(math::Vec3& feet, const math::Vec3& direction, f32 distance, SweepHit& hit, BodyHandle ignore = {}) const;
     [[nodiscard]] GroundProbe probeGround(const math::Vec3& feet, f32 maxDrop, f32 predictDt) const;
     struct Surface {

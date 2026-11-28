@@ -549,6 +549,54 @@ void testLedgesAndRims() {
     }
 }
 
+// v0.5.3: an obstacle about as tall as the capsule radius (a low crate) is
+// touched by the side of the lower cap when the character leans on it. The
+// ground probe met that rim before the floor and, the rim being too tall to
+// step on, reported no ground at all: the character stood on the floor "in
+// the air" (no jump, air control) until it walked away from the obstacle.
+void testLeaningOnLowObstacleStaysGrounded() {
+    for (const f32 height : {0.34f, 0.37f, 0.40f, 0.44f, 0.50f}) { // taller than a step (0.30 m)
+        Sim sim;
+        addFloor(sim.world);
+        addBox(sim.world, {0.45f, 0.5f * height, 0.20f}, {0.0f, 0.5f * height, 2.0f}); // across the way north
+        sim.character->teleport({0.0f, 0.02f, 0.0f});
+        sim.settle();
+        sim.airTicks = 0;
+        sim.run(moveInput({0.0f, 0.0f, 1.0f}, true), 240); // run into it and keep pushing
+        sim.settle(120);                                   // then just stand there
+        AGI_EXPECT(sim.airTicks == 0u);
+        AGI_EXPECT(sim.character->isGrounded() && near(sim.character->position().y, 0.0f, 0.002f));
+        AGI_EXPECT(sim.character->position().z < 2.0f - 0.20f - sim.character->radius() + 0.01f); // taller than a step: still in the way
+        CharacterInput jump{};
+        jump.jumpPressed = true;
+        jump.jumpHeld    = true;
+        sim.jumps        = 0;
+        sim.tick(jump);
+        AGI_EXPECT(sim.jumps == 1u); // the ground is there to jump from
+        AGI_EXPECT(!sim.everCrushed && sim.maxPenetration < 0.005f);
+    }
+
+    // Wedged between two low obstacles that meet at an angle.
+    Sim sim;
+    addFloor(sim.world);
+    addBox(sim.world, {1.0f, 0.185f, 0.20f}, {-0.9f, 0.185f, 2.0f}, math::Quat::fromAxisAngle({0.0f, 1.0f, 0.0f}, math::radians(35.0f)));
+    addBox(sim.world, {1.0f, 0.185f, 0.20f}, {0.9f, 0.185f, 2.0f}, math::Quat::fromAxisAngle({0.0f, 1.0f, 0.0f}, math::radians(-35.0f)));
+    sim.character->teleport({0.0f, 0.02f, 0.0f});
+    sim.settle();
+    sim.airTicks = 0;
+    sim.run(moveInput({0.0f, 0.0f, 1.0f}, true), 240);
+    sim.settle(120);
+    AGI_EXPECT(sim.airTicks == 0u);
+    AGI_EXPECT(sim.character->isGrounded() && near(sim.character->position().y, 0.0f, 0.002f));
+
+    // What must not change: the rim of a ledge over a drop is still not ground.
+    Sim ledge;
+    addBox(ledge.world, {2.0f, 0.5f, 2.0f}, {0.0f, 1.5f, 0.0f}); // a block with its top at y = 2
+    addBox(ledge.world, {40.0f, 0.5f, 40.0f}, {0.0f, -0.5f, 0.0f});
+    ledge.character->teleport({0.0f, 2.02f, 2.0f + 0.30f}); // the axis 0.30 m outside the edge: hanging on the rim
+    ledge.run(CharacterInput{}, 240);
+    AGI_EXPECT(ledge.character->isGrounded() && near(ledge.character->position().y, 0.0f, 0.01f)); // slid off and fell to the floor
+}
 void testCrouchUnderObstacle() {
     Sim sim;
     addFloor(sim.world);
@@ -1040,6 +1088,7 @@ int main() {
     testJump();
     testCoyoteAndLedge();
     testLedgesAndRims();
+    testLeaningOnLowObstacleStaysGrounded();
     testCrouchUnderObstacle();
     testMovingPlatforms();
     testDynamicBodies();

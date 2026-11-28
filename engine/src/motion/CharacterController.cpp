@@ -187,7 +187,7 @@ void CharacterController::recordContact(const SweepHit& hit, CharacterContact::K
 // surfaces all the time: a body it already touches must block motion into it
 // and be ignored for motion along or away from it, per body.
 bool CharacterController::sweep(const Capsule& capsule, const Vec3& direction, f32 maxDistance, SweepHit& out,
-                                BodyHandle ignore, u8 bodyTypes) const {
+                                BodyHandle ignore, u8 bodyTypes, std::span<const BodyHandle> alsoIgnore) const {
     out = SweepHit{};
     ++m_sweepCount;
     if (!(maxDistance >= 0.0f) || !std::isfinite(maxDistance) || !isFinite(direction) || !isFinite(capsule.pointA)) {
@@ -211,7 +211,7 @@ bool CharacterController::sweep(const Capsule& capsule, const Vec3& direction, f
     f32 bestInto = 0.0f;
     for (const BodyHandle handle : m_scratch) {
         const RigidBody* body = m_world->getBody(handle);
-        if (body == nullptr) {
+        if (body == nullptr || std::find(alsoIgnore.begin(), alsoIgnore.end(), handle) != alsoIgnore.end()) {
             continue;
         }
         ShapeCastHit cast{};
@@ -320,6 +320,30 @@ CharacterController::GroundProbe CharacterController::probeGround(const Vec3& fe
     SweepHit hit{};
     if (!sweep(Capsule::sphere(start, r), m_up * -1.0f, reach, hit)) {
         return ground;
+    }
+    // The first thing the cap meets is not always what is under the feet. An
+    // obstacle about as tall as the cap's radius that the character leans on
+    // (a low crate, the foot of a steep rock) touches the cap's side, a little
+    // before the floor does: a rim too tall to stand on, or a face too steep.
+    // Taking it for the ground left the character "in the air" on a floor it
+    // was standing on (v0.5.3). So look past what cannot be stood on for
+    // something that can, within the same reach; when there is nothing, the
+    // first contact stands, as before (hanging on the rim of a ledge).
+    if (!classifySurface(hit).walkable) {
+        std::array<BodyHandle, 4> passed{};
+        usize passedCount = 0;
+        SweepHit next     = hit;
+        while (passedCount < passed.size()) {
+            passed[passedCount++] = next.body;
+            if (!sweep(Capsule::sphere(start, r), m_up * -1.0f, reach, next, {}, kQueryAllBodies,
+                       std::span<const BodyHandle>(passed.data(), passedCount))) {
+                break;
+            }
+            if (classifySurface(next).walkable) {
+                hit = next;
+                break;
+            }
+        }
     }
     // A moving body is probed where it will be: the cast is repeated from the
     // position the character has relative to the body after the step. On a
