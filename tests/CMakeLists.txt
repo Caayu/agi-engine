@@ -146,3 +146,11 @@ add_executable(agi_input_tap_tests InputTapTests.cpp)
 target_link_libraries(agi_input_tap_tests PRIVATE agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_input_tap_tests)
 add_test(NAME agi_input_tap_tests COMMAND agi_input_tap_tests)
+
+# v0.6 Arcana: manifestations (telekinesis, gravity fields, energy slash,
+# enhancement) and the three antimagic artifacts over the real PhysicsWorld
+# and CharacterController. `--report` prints the measurements.
+add_executable(agi_arcana_tests ArcanaTests.cpp)
+target_link_libraries(agi_arcana_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_arcana_tests)
+add_test(NAME agi_arcana_tests COMMAND agi_arcana_tests)

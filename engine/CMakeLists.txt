@@ -24,6 +24,7 @@ endif()
 agi_apply_optimization_policy(agi_memory_hooks)
 
 add_library(agi_engine STATIC
+    src/arcana/Arcana.cpp
     src/assets/GltfAsset.cpp
     src/assets/SceneManifest.cpp
     src/core/Application.cpp

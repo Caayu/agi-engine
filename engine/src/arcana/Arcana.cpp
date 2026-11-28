@@ -1,0 +1,925 @@
+#include "agi/arcana/Arcana.hpp"
+
+#include "agi/motion/CharacterController.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+namespace agi::arcana {
+
+namespace {
+
+using math::Quat;
+using math::Vec3;
+
+constexpr f32 kInfinity = std::numeric_limits<f32>::infinity();
+// Braking a held body is assumed to have at least this much (m/s^2), so one
+// too heavy to lift still creeps towards the hold point instead of freezing.
+constexpr f32 kMinCarryAcceleration = 0.5f;
+// Change of field gravity (m/s^2) a sleeping body is not woken for. A body
+// falls asleep below 0.045 m/s, so it moves under 0.4 mm (0.8 mm at a 60 Hz
+// tick) between the gravity it was last given and the pose it froze at; the
+// steepest field allowed (maxRadialAcceleration over a 1 m core) changes by
+// under 0.05 m/s^2 over that distance.
+constexpr f32 kSleeperGravityTolerance = 0.1f;
+
+[[nodiscard]] bool isFinite(f32 v) noexcept { return std::isfinite(v); }
+[[nodiscard]] bool isFinite(const Vec3& v) noexcept { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
+[[nodiscard]] bool isFinite(const Quat& q) noexcept {
+    return std::isfinite(q.x) && std::isfinite(q.y) && std::isfinite(q.z) && std::isfinite(q.w);
+}
+[[nodiscard]] bool sameVec(const Vec3& a, const Vec3& b) noexcept { return a.x == b.x && a.y == b.y && a.z == b.z; }
+
+[[nodiscard]] Vec3 clampLength(const Vec3& v, f32 maxLength) noexcept {
+    const f32 lengthSq = v.lengthSquared();
+    if (lengthSq <= maxLength * maxLength) {
+        return v;
+    }
+    return v * (maxLength / std::sqrt(lengthSq));
+}
+
+// Unit vector across `direction`, as level as `up` allows: the span of a cut.
+[[nodiscard]] Vec3 lateralFor(const Vec3& direction, const Vec3& up) noexcept {
+    Vec3 lateral = Vec3::cross(up, direction);
+    if (lateral.lengthSquared() < 1.0e-6f) {
+        lateral = Vec3::cross(Vec3::unitX(), direction);
+    }
+    if (lateral.lengthSquared() < 1.0e-6f) {
+        lateral = Vec3::cross(Vec3::unitZ(), direction);
+    }
+    return lateral.normalized();
+}
+
+[[nodiscard]] f32 pointSegmentDistanceSq(const Vec3& p, const Vec3& a, const Vec3& b) noexcept {
+    const Vec3 ab    = b - a;
+    const f32 lenSq  = ab.lengthSquared();
+    const f32 t      = lenSq > 1.0e-12f ? std::clamp(Vec3::dot(p - a, ab) / lenSq, 0.0f, 1.0f) : 0.0f;
+    return (p - (a + ab * t)).lengthSquared();
+}
+
+// Squared distance between segments [p1, q1] and [p2, q2] (either may be a point).
+[[nodiscard]] f32 segmentSegmentDistanceSq(const Vec3& p1, const Vec3& q1, const Vec3& p2, const Vec3& q2) noexcept {
+    const Vec3 d1 = q1 - p1;
+    const Vec3 d2 = q2 - p2;
+    const Vec3 r  = p1 - p2;
+    const f32 a   = d1.lengthSquared();
+    const f32 e   = d2.lengthSquared();
+    const f32 f   = Vec3::dot(d2, r);
+    constexpr f32 kTiny = 1.0e-10f;
+    f32 s = 0.0f;
+    f32 t = 0.0f;
+    if (a <= kTiny && e <= kTiny) {
+        return r.lengthSquared();
+    }
+    if (a <= kTiny) {
+        t = std::clamp(f / e, 0.0f, 1.0f);
+    } else {
+        const f32 c = Vec3::dot(d1, r);
+        if (e <= kTiny) {
+            s = std::clamp(-c / a, 0.0f, 1.0f);
+        } else {
+            const f32 b     = Vec3::dot(d1, d2);
+            const f32 denom = a * e - b * b;
+            s = denom > kTiny ? std::clamp((b * f - c * e) / denom, 0.0f, 1.0f) : 0.0f;
+            t = (b * s + f) / e;
+            if (t < 0.0f) {
+                t = 0.0f;
+                s = std::clamp(-c / a, 0.0f, 1.0f);
+            } else if (t > 1.0f) {
+                t = 1.0f;
+                s = std::clamp((b - c) / a, 0.0f, 1.0f);
+            }
+        }
+    }
+    return ((p1 + d1 * s) - (p2 + d2 * t)).lengthSquared();
+}
+
+// I * v for a body, from the inverse inertia it stores (diagonal in body space).
+[[nodiscard]] Vec3 applyInertia(const RigidBody& body, const Vec3& v) noexcept {
+    const Vec3 local = body.rotation.conjugate().rotate(v);
+    const Vec3& inv  = body.localInvInertia;
+    const Vec3 scaled{inv.x > 0.0f ? local.x / inv.x : 0.0f,
+                      inv.y > 0.0f ? local.y / inv.y : 0.0f,
+                      inv.z > 0.0f ? local.z / inv.z : 0.0f};
+    return body.rotation.rotate(scaled);
+}
+
+} // namespace
+
+std::string_view manifestationKindName(ManifestationKind kind) noexcept {
+    switch (kind) {
+        case ManifestationKind::Telekinesis:  return "telecinese";
+        case ManifestationKind::GravityField: return "campo gravitacional";
+        case ManifestationKind::EnergySlash:  return "corte de energia";
+        case ManifestationKind::Enhancement:  return "aprimoramento";
+    }
+    return "?";
+}
+
+std::string_view endReasonName(EndReason reason) noexcept {
+    switch (reason) {
+        case EndReason::Released:   return "solta";
+        case EndReason::Thrown:     return "arremessada";
+        case EndReason::Expired:    return "expirada";
+        case EndReason::Nullified:  return "anulada";
+        case EndReason::Absorbed:   return "absorvida";
+        case EndReason::TargetLost: return "alvo perdido";
+        case EndReason::OutOfRange: return "fora de alcance";
+        case EndReason::Impact:     return "impacto";
+        case EndReason::Blocked:    return "bloqueada";
+        case EndReason::Replaced:   return "substituída";
+        case EndReason::Reset:      return "reinício";
+    }
+    return "?";
+}
+
+ArcanaWorld::ArcanaWorld(PhysicsWorld& world, const ArcanaConfig& config)
+    : m_world(&world), m_config(config) {
+    m_events.reserve(kMaxEvents);
+    m_items.reserve(32);
+}
+
+// ---------------------------------------------------------------------------
+// Store
+// ---------------------------------------------------------------------------
+Vec3 ArcanaWorld::positionOf(const Manifestation& m) const noexcept {
+    switch (m.kind) {
+        case ManifestationKind::Telekinesis: {
+            const RigidBody* body = m_world->getBody(m.target);
+            return body != nullptr ? body->position : m.holdPoint;
+        }
+        case ManifestationKind::GravityField: return m.center;
+        case ManifestationKind::EnergySlash:  return m.position;
+        case ManifestationKind::Enhancement:  return m.origin;
+    }
+    return m.origin;
+}
+
+void ArcanaWorld::pushEvent(EventType type, const Manifestation& m, ManifestationHandle handle, CasterId actor,
+                            const Vec3& position, const Vec3& direction, f32 magnitude, BodyHandle body, EndReason reason) {
+    if (m_events.size() >= kMaxEvents) {
+        ++m_stats.eventsDropped; // nobody is reading: keep the list bounded
+        return;
+    }
+    ArcanaEvent event{};
+    event.type          = type;
+    event.kind          = m.kind;
+    event.reason        = reason;
+    event.manifestation = handle;
+    event.serial        = m.serial;
+    event.source        = m.source;
+    event.owner         = m.owner;
+    event.actor         = actor;
+    event.body          = body;
+    event.position      = position;
+    event.direction     = direction;
+    event.magnitude     = magnitude;
+    m_events.push_back(event); // capacity reserved in the constructor
+}
+
+ManifestationHandle ArcanaWorld::add(const Manifestation& m) {
+    if (m_items.size() >= kMaxManifestations) {
+        return {};
+    }
+    Manifestation item = m;
+    item.serial        = m_nextSerial++;
+    const ManifestationHandle handle = m_items.insert(item);
+    ++m_stats.castTotal;
+    ++m_stats.active[static_cast<usize>(item.kind)];
+    rebuildFieldOrder();
+    pushEvent(EventType::Cast, item, handle, item.source, positionOf(item),
+              item.kind == ManifestationKind::EnergySlash ? item.direction : Vec3::zero(), item.intensity, item.target);
+    return handle;
+}
+
+bool ArcanaWorld::end(ManifestationHandle handle, EndReason reason, CasterId actor) {
+    const Manifestation* m = m_items.get(handle);
+    if (m == nullptr) {
+        return false;
+    }
+    const ManifestationKind kind = m->kind;
+    pushEvent(EventType::Ended, *m, handle, actor, positionOf(*m),
+              kind == ManifestationKind::EnergySlash ? m->direction : Vec3::zero(), m->energy, m->target, reason);
+    m_items.erase(handle);
+    ++m_stats.endedTotal;
+    --m_stats.active[static_cast<usize>(kind)];
+    rebuildFieldOrder(); // dense indices moved
+    if (kind == ManifestationKind::GravityField) {
+        if (m_inUpdate) {
+            m_fieldsDirty = true;
+        } else {
+            applyFieldsToBodies(); // what was only inside it gets the world's gravity back now
+        }
+    }
+    return true;
+}
+
+u32 ArcanaWorld::endAll(CasterId owner, ManifestationKind kind, EndReason reason) {
+    u32 ended = 0;
+    for (usize i = 0; i < m_items.size();) {
+        const Manifestation& m = m_items.atDense(i);
+        if (m.owner == owner && m.kind == kind) {
+            end(m_items.handleAt(i), reason, owner);
+            ++ended;
+        } else {
+            ++i;
+        }
+    }
+    return ended;
+}
+
+void ArcanaWorld::clear() {
+    m_stats.endedTotal += static_cast<u32>(m_items.size());
+    m_items.clear();
+    m_events.clear();
+    m_fieldOrder.clear();
+    m_stats.active = {};
+    // Bodies of a world that was itself cleared are gone: their handles are
+    // stale and getBodyMut() returns nothing.
+    for (const u64 bits : m_affected) {
+        if (RigidBody* body = m_world->getBodyMut(BodyHandle::fromBits(bits))) {
+            body->hasGravityOverride = false;
+            body->gravityOverride    = Vec3::zero();
+        }
+    }
+    m_affected.clear();
+    m_stats.bodiesUnderFields = 0;
+    m_fieldsDirty             = false;
+}
+
+void ArcanaWorld::enforceLimit(CasterId owner, ManifestationKind kind, u32 limit) {
+    for (;;) {
+        u32 count                 = 0;
+        u32 oldestSerial          = 0;
+        ManifestationHandle oldest{};
+        for (usize i = 0; i < m_items.size(); ++i) {
+            const Manifestation& m = m_items.atDense(i);
+            if (m.owner != owner || m.kind != kind) {
+                continue;
+            }
+            ++count;
+            if (oldest.isNull() || m.serial < oldestSerial) {
+                oldest       = m_items.handleAt(i);
+                oldestSerial = m.serial;
+            }
+        }
+        if (count < std::max(limit, 1u)) {
+            return;
+        }
+        end(oldest, EndReason::Replaced, owner);
+    }
+}
+
+ManifestationHandle ArcanaWorld::find(CasterId owner, ManifestationKind kind) const noexcept {
+    ManifestationHandle newest{};
+    u32 newestSerial = 0;
+    for (usize i = 0; i < m_items.size(); ++i) {
+        const Manifestation& m = m_items.atDense(i);
+        if (m.owner == owner && m.kind == kind && (newest.isNull() || m.serial > newestSerial)) {
+            newest       = m_items.handleAt(i);
+            newestSerial = m.serial;
+        }
+    }
+    return newest;
+}
+
+// ---------------------------------------------------------------------------
+// Casting
+// ---------------------------------------------------------------------------
+ManifestationHandle ArcanaWorld::castTelekinesis(CasterId caster, const TelekinesisDesc& desc) {
+    const RigidBody* body = m_world->getBody(desc.target);
+    if (body == nullptr || !body->hasFiniteMass() || !isFinite(desc.anchor) || !isFinite(desc.holdPoint) ||
+        !isFinite(desc.intensity) || desc.intensity <= 0.0f) {
+        return {};
+    }
+    const f32 range = m_config.telekinesisRange;
+    if ((body->position - desc.anchor).lengthSquared() > range * range) {
+        return {};
+    }
+    // One body answers to one hold: a new one takes it over.
+    for (usize i = 0; i < m_items.size();) {
+        const Manifestation& m = m_items.atDense(i);
+        if (m.kind == ManifestationKind::Telekinesis && m.target == desc.target) {
+            end(m_items.handleAt(i), EndReason::Replaced, caster);
+        } else {
+            ++i;
+        }
+    }
+    enforceLimit(caster, ManifestationKind::Telekinesis, 1u);
+
+    body = m_world->getBody(desc.target);
+    Manifestation m{};
+    m.kind          = ManifestationKind::Telekinesis;
+    m.eligibility   = desc.eligibility;
+    m.source        = caster;
+    m.owner         = caster;
+    m.intensity     = desc.intensity;
+    m.castIntensity = desc.intensity;
+    m.energy        = m_config.telekinesisEnergy * desc.intensity;
+    m.origin        = body->position;
+    m.target        = desc.target;
+    m.anchor        = desc.anchor;
+    m.holdPoint     = desc.holdPoint;
+    m.holdRotation  = body->rotation;
+    return add(m);
+}
+
+ManifestationHandle ArcanaWorld::castGravityField(CasterId caster, const GravityFieldDesc& desc) {
+    if (!isFinite(desc.center) || !isFinite(desc.radius) || desc.radius <= 0.0f || !isFinite(desc.scale) ||
+        !isFinite(desc.direction) || !isFinite(desc.strength) || desc.strength < 0.0f || !isFinite(desc.duration) ||
+        !isFinite(desc.intensity) || desc.intensity <= 0.0f) {
+        return {};
+    }
+    enforceLimit(caster, ManifestationKind::GravityField, m_config.maxFieldsPerCaster);
+
+    Manifestation m{};
+    m.kind          = ManifestationKind::GravityField;
+    m.eligibility   = desc.eligibility;
+    m.source        = caster;
+    m.owner         = caster;
+    m.intensity     = desc.intensity;
+    m.castIntensity = desc.intensity;
+    m.energy        = m_config.fieldEnergy * desc.intensity;
+    m.duration      = desc.duration;
+    m.origin        = desc.center;
+    m.mode          = desc.mode;
+    m.center        = desc.center;
+    m.radius        = desc.radius;
+    m.scale         = desc.scale;
+    m.direction     = desc.direction.normalized(); // zero stays zero
+    m.strength      = desc.strength;
+    m.coreRadius    = std::min(std::max(m_config.fieldCoreMin, m_config.fieldCoreFraction * desc.radius), desc.radius);
+    return add(m);
+}
+
+ManifestationHandle ArcanaWorld::castEnergySlash(CasterId caster, const EnergySlashDesc& desc) {
+    const Vec3 direction = desc.direction.normalized();
+    if (!isFinite(desc.origin) || !isFinite(desc.direction) || direction.lengthSquared() < 0.5f || !isFinite(desc.up) ||
+        !isFinite(desc.speed) || desc.speed <= 0.0f || !isFinite(desc.range) || desc.range <= 0.0f ||
+        !isFinite(desc.halfSpan) || desc.halfSpan < 0.0f || !isFinite(desc.radius) || desc.radius <= 0.0f ||
+        !isFinite(desc.intensity) || desc.intensity <= 0.0f) {
+        return {};
+    }
+    enforceLimit(caster, ManifestationKind::EnergySlash, m_config.maxSlashesPerCaster);
+
+    Manifestation m{};
+    m.kind          = ManifestationKind::EnergySlash;
+    m.eligibility   = desc.eligibility;
+    m.source        = caster;
+    m.owner         = caster;
+    m.intensity     = desc.intensity;
+    m.castIntensity = desc.intensity;
+    m.energy        = m_config.slashEnergy * desc.intensity;
+    m.origin        = desc.origin;
+    m.position      = desc.origin;
+    m.direction     = direction;
+    m.lateral       = lateralFor(direction, desc.up);
+    m.speed         = desc.speed;
+    m.range         = desc.range;
+    m.halfSpan      = desc.halfSpan;
+    m.slashRadius   = desc.radius;
+    return add(m);
+}
+
+ManifestationHandle ArcanaWorld::castEnhancement(CasterId caster, const EnhancementDesc& desc) {
+    if (caster == kNoCaster || !isFinite(desc.duration) || !isFinite(desc.speedScale) || desc.speedScale < 0.0f ||
+        !isFinite(desc.jumpScale) || desc.jumpScale < 0.0f || !isFinite(desc.strengthScale) || desc.strengthScale < 0.0f ||
+        !isFinite(desc.intensity) || desc.intensity <= 0.0f) {
+        return {};
+    }
+    // Casting again replaces the running one: the scales never stack.
+    enforceLimit(caster, ManifestationKind::Enhancement, 1u);
+
+    Manifestation m{};
+    m.kind          = ManifestationKind::Enhancement;
+    m.eligibility   = desc.eligibility;
+    m.source        = caster;
+    m.owner         = caster;
+    m.intensity     = desc.intensity;
+    m.castIntensity = desc.intensity;
+    m.energy        = m_config.enhancementEnergy * desc.intensity;
+    m.duration      = desc.duration;
+    m.speedScale    = desc.speedScale;
+    m.jumpScale     = desc.jumpScale;
+    m.strengthScale = desc.strengthScale;
+    return add(m);
+}
+
+// ---------------------------------------------------------------------------
+// Telekinesis
+// ---------------------------------------------------------------------------
+bool ArcanaWorld::setTelekinesisHold(ManifestationHandle handle, const Vec3& anchor, const Vec3& holdPoint,
+                                     const Quat& holdRotation, const Vec3& holdVelocity) noexcept {
+    Manifestation* m = m_items.get(handle);
+    if (m == nullptr || m->kind != ManifestationKind::Telekinesis || !isFinite(anchor) || !isFinite(holdPoint) ||
+        !isFinite(holdRotation) || !isFinite(holdVelocity)) {
+        return false;
+    }
+    m->anchor       = anchor;
+    m->holdPoint    = holdPoint;
+    m->holdRotation = holdRotation.normalized();
+    m->holdVelocity = holdVelocity;
+    return true;
+}
+
+bool ArcanaWorld::throwTelekinesis(ManifestationHandle handle, const Vec3& direction) {
+    const Manifestation* m = m_items.get(handle);
+    const Vec3 dir         = direction.normalized();
+    if (m == nullptr || m->kind != ManifestationKind::Telekinesis || !isFinite(direction) || dir.lengthSquared() < 0.5f) {
+        return false;
+    }
+    RigidBody* body = m_world->getBodyMut(m->target);
+    if (body == nullptr || !body->hasFiniteMass()) {
+        end(handle, EndReason::TargetLost);
+        return false;
+    }
+    // The same push for every body: a light one reaches the throw speed, a
+    // heavy one leaves as fast as the impulse can make it.
+    const f32 impulse = std::min(body->mass * m_config.telekinesisThrowSpeed, m_config.telekinesisThrowImpulse) * m->intensity;
+    body->applyImpulse(dir * impulse);
+    return end(handle, EndReason::Thrown, m->owner);
+}
+
+void ArcanaWorld::stepTelekinesis(ManifestationHandle handle, f32 dt) {
+    Manifestation& m = *m_items.get(handle);
+    const RigidBody* seen = m_world->getBody(m.target);
+    if (seen == nullptr || !seen->hasFiniteMass()) {
+        end(handle, EndReason::TargetLost);
+        return;
+    }
+    const f32 reach = m_config.telekinesisRange * 1.25f;
+    if ((seen->position - m.anchor).lengthSquared() > reach * reach) {
+        end(handle, EndReason::OutOfRange);
+        return;
+    }
+    RigidBody* body = m_world->getBodyMut(m.target);
+
+    // Linear hold: a critically damped spring to the hold point. The gains are
+    // those of the implicit Euler step of that spring, which is what the
+    // physics integrator then performs with a constant force: stable for any
+    // frequency and tick length, so no energy is created at the contacts.
+    const f32 damping = std::max(m_config.telekinesisDamping, 0.0f);
+    const f32 w       = math::kTwoPi * std::max(m_config.telekinesisFrequency, 0.01f);
+    const f32 kp      = w * w;
+    const f32 kd      = 2.0f * damping * w + kp * dt;
+    const f32 denom   = 1.0f + 2.0f * damping * w * dt + kp * dt * dt;
+    // Holding is also carrying the weight, inside the same force budget: what
+    // is too heavy for it stays on the ground.
+    const Vec3 gravity  = body->effectiveGravity(m_world->config().gravity);
+    const f32 maxForce  = std::max(m_config.telekinesisMaxForce * m.intensity, 0.0f);
+    // The spring approaches along v = (kp / kd) * error, braking at
+    // (kp / kd) * v. The body is carried no faster than the force left after
+    // its weight can brake that way: a light body is quick, a heavy one moves
+    // slowly and neither swings past the hold point into what is behind it.
+    // A far hold point pulls as one at the matching distance would.
+    const f32 braking    = std::max(maxForce * body->invMass - gravity.length(), kMinCarryAcceleration);
+    const f32 carrySpeed = std::min(m_config.telekinesisMaxCarrySpeed, braking * kd / kp);
+    const Vec3 error     = clampLength(m.holdPoint - body->position, carrySpeed * kd / kp);
+    const Vec3 target    = clampLength(m.holdVelocity, m_config.telekinesisMaxCarrySpeed);
+    const Vec3 accel     = (error * kp + (target - body->linearVelocity) * kd) / denom;
+    Vec3 force           = (accel - gravity) * body->mass;
+    const f32 wanted    = force.length();
+    m.load              = maxForce > 0.0f ? wanted / maxForce : kInfinity;
+    if (wanted > maxForce) {
+        force = force * (maxForce / wanted);
+    }
+    body->applyForce(force);
+
+    if (!body->lockRotation) {
+        Quat qe = m.holdRotation * body->rotation.conjugate();
+        if (qe.w < 0.0f) {
+            qe = {-qe.x, -qe.y, -qe.z, -qe.w}; // the short way round
+        }
+        const Vec3 axis{qe.x, qe.y, qe.z};
+        const f32 sine    = axis.length();
+        const Vec3 turn   = sine > 1.0e-6f ? axis * (2.0f * std::atan2(sine, qe.w) / sine) : Vec3::zero();
+        const f32 wa      = math::kTwoPi * std::max(m_config.telekinesisAngularFrequency, 0.01f);
+        const f32 kpa     = wa * wa;
+        const f32 kda     = 2.0f * damping * wa + kpa * dt;
+        const f32 denomA  = 1.0f + 2.0f * damping * wa * dt + kpa * dt * dt;
+        const Vec3 alpha  = (turn * kpa - body->angularVelocity * kda) / denomA;
+        const Vec3 torque = clampLength(applyInertia(*body, alpha), std::max(m_config.telekinesisMaxTorque * m.intensity, 0.0f));
+        body->applyTorque(torque);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Gravity fields
+// ---------------------------------------------------------------------------
+void ArcanaWorld::rebuildFieldOrder() {
+    m_fieldOrder.clear();
+    for (usize i = 0; i < m_items.size(); ++i) {
+        const Manifestation& m = m_items.atDense(i);
+        if (m.kind == ManifestationKind::GravityField) {
+            m_fieldOrder.push_back({m.serial, static_cast<u32>(i)});
+        }
+    }
+    std::sort(m_fieldOrder.begin(), m_fieldOrder.end(),
+              [](const FieldRef& a, const FieldRef& b) noexcept { return a.serial < b.serial; });
+}
+
+bool ArcanaWorld::fieldGravityAt(const Vec3& point, const Vec3& worldGravity, Vec3& out) const noexcept {
+    bool inside = false;
+    Vec3 base   = worldGravity;
+    Vec3 radial{};
+    for (const FieldRef& ref : m_fieldOrder) { // casting order: the last Directional one wins
+        const Manifestation& f = m_items.atDense(ref.dense);
+        const Vec3 offset      = point - f.center;
+        const f32 distanceSq   = offset.lengthSquared();
+        if (!(distanceSq <= f.radius * f.radius)) {
+            continue;
+        }
+        inside = true;
+        switch (f.mode) {
+            case GravityFieldMode::Directional:
+                base = f.direction.lengthSquared() > 0.0f ? f.direction * (worldGravity.length() * f.scale)
+                                                          : worldGravity * f.scale;
+                break;
+            case GravityFieldMode::Attract: {
+                const f32 distance = std::sqrt(distanceSq);
+                if (distance > 1.0e-5f) {
+                    // Fades to nothing at the centre: no singularity, and what
+                    // gathers there comes to rest instead of jittering.
+                    const f32 pull = f.strength * std::min(distance / std::max(m_config.attractCoreRadius, 1.0e-3f), 1.0f);
+                    radial -= offset * (pull / distance);
+                }
+                break;
+            }
+            case GravityFieldMode::Repel: {
+                const f32 distance = std::sqrt(distanceSq);
+                radial += (distance > 1.0e-4f ? offset / distance : Vec3::up()) * f.strength;
+                break;
+            }
+        }
+    }
+    out = inside ? base + clampLength(radial, std::max(m_config.maxRadialAcceleration, 0.0f)) : worldGravity;
+    return inside;
+}
+
+// Gives every dynamic body the gravity of the fields its centre is in, and
+// the world's gravity back to the bodies that were under a field and no longer
+// are. Bodies are found through the broadphase, per field; a body is written
+// only when its gravity changes, so one resting inside a field stays asleep
+// and one whose field appears, changes or ends is woken by the edit.
+void ArcanaWorld::applyFieldsToBodies() {
+    m_fieldsDirty = false;
+    m_touched.clear();
+    QueryFilter filter{};
+    filter.bodyTypes = kQueryDynamic;
+    for (const FieldRef& ref : m_fieldOrder) {
+        const Manifestation& f = m_items.atDense(ref.dense);
+        m_world->overlapSphere(f.center, f.radius, m_queryScratch, filter);
+        for (const BodyHandle body : m_queryScratch) {
+            m_touched.push_back(body.bits());
+        }
+    }
+    std::sort(m_touched.begin(), m_touched.end());
+    m_touched.erase(std::unique(m_touched.begin(), m_touched.end()), m_touched.end());
+
+    const Vec3 worldGravity = m_world->config().gravity;
+    m_affectedNext.clear();
+    for (const u64 bits : m_touched) {
+        const BodyHandle handle = BodyHandle::fromBits(bits);
+        const RigidBody* body   = m_world->getBody(handle);
+        Vec3 gravity{};
+        if (body == nullptr || !body->hasFiniteMass() || !fieldGravityAt(body->position, worldGravity, gravity)) {
+            continue; // touched a field with a corner only: its centre is outside
+        }
+        m_affectedNext.push_back(bits);
+        // A body asleep is rewritten (and so woken) only for a change it could
+        // feel. The gravity it was given came from where it was a tick before
+        // it froze; in a field that varies with position the two differ by a
+        // hair, and answering that hair would wake it every time it fell asleep.
+        const bool changed = !body->hasGravityOverride ||
+            (body->isSleeping ? (body->gravityOverride - gravity).lengthSquared() > kSleeperGravityTolerance * kSleeperGravityTolerance
+                              : !sameVec(body->gravityOverride, gravity));
+        if (changed) {
+            RigidBody* edit          = m_world->getBodyMut(handle);
+            edit->hasGravityOverride = true;
+            edit->gravityOverride    = gravity;
+        }
+    }
+    // Both lists are sorted: what was affected and is not any more.
+    usize next = 0;
+    for (const u64 bits : m_affected) {
+        while (next < m_affectedNext.size() && m_affectedNext[next] < bits) {
+            ++next;
+        }
+        if (next < m_affectedNext.size() && m_affectedNext[next] == bits) {
+            continue;
+        }
+        if (RigidBody* body = m_world->getBodyMut(BodyHandle::fromBits(bits))) {
+            body->hasGravityOverride = false;
+            body->gravityOverride    = Vec3::zero();
+        }
+    }
+    m_affected.swap(m_affectedNext);
+    m_stats.bodiesUnderFields = static_cast<u32>(m_affected.size());
+}
+
+void ArcanaWorld::applyFieldsToCharacter(const CharacterLink& character) {
+    if (character.controller == nullptr) {
+        return;
+    }
+    Vec3 gravity{};
+    if (fieldGravityAt(character.controller->center(), m_world->config().gravity, gravity)) {
+        character.controller->setGravityOverride(gravity);
+        m_characterGravity = true;
+    } else if (m_characterGravity) {
+        character.controller->clearGravityOverride();
+        m_characterGravity = false;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Enhancement and guard
+// ---------------------------------------------------------------------------
+// The character's modifiers are derived from the active enhancement on every
+// tick, never accumulated: without one they are the identity.
+void ArcanaWorld::applyEnhancement(const CharacterLink& character) {
+    if (character.controller == nullptr) {
+        return;
+    }
+    CharacterModifiers modifiers{};
+    if (const Manifestation* m = m_items.get(find(character.caster, ManifestationKind::Enhancement))) {
+        modifiers.speedScale      = m->speedScale;
+        modifiers.jumpHeightScale = m->jumpScale;
+    }
+    character.controller->setModifiers(modifiers);
+}
+
+// One artifact on one manifestation. True when it ended or redirected it;
+// false when the manifestation goes on as it was (not eligible, or no room).
+bool ArcanaWorld::applyArtifact(ManifestationHandle handle, ArtifactKind artifact, CasterId wielder, const Vec3& redirect,
+                                f32& absorbRoom, ArtifactOutcome& outcome) {
+    Manifestation* m = m_items.get(handle);
+    if (m == nullptr) {
+        return false;
+    }
+    switch (artifact) {
+        case ArtifactKind::None:
+            return false;
+        case ArtifactKind::Nullifier:
+            if ((m->eligibility & kNullifiable) == 0u) {
+                return false;
+            }
+            end(handle, EndReason::Nullified, wielder);
+            ++outcome.nullified;
+            return true;
+        case ArtifactKind::Reflector:
+            if (m->kind != ManifestationKind::EnergySlash || (m->eligibility & kReflectable) == 0u) {
+                return false;
+            }
+            reflect(handle, wielder, redirect);
+            ++outcome.reflected;
+            return true;
+        case ArtifactKind::Absorber: {
+            if ((m->eligibility & kAbsorbable) == 0u) {
+                return false;
+            }
+            if (m->energy > absorbRoom) {
+                // No room: the manifestation is left exactly as it was.
+                ++outcome.refused;
+                if (m->age - m->lastRefusal > 0.5f) {
+                    m->lastRefusal = m->age;
+                    pushEvent(EventType::AbsorbRefused, *m, handle, wielder, positionOf(*m), Vec3::zero(), m->energy);
+                }
+                return false;
+            }
+            absorbRoom             -= m->energy;
+            outcome.energyAbsorbed += m->energy;
+            ++outcome.absorbed;
+            end(handle, EndReason::Absorbed, wielder);
+            return true;
+        }
+    }
+    return false;
+}
+
+void ArcanaWorld::applyGuardToWielder(const CharacterLink& character, f32& absorbRoom) {
+    const Guard& guard = character.guard;
+    if (!guard.active || character.caster == kNoCaster ||
+        (guard.artifact != ArtifactKind::Nullifier && guard.artifact != ArtifactKind::Absorber)) {
+        return;
+    }
+    // Raising an antimagic blade in guard strips what is cast on its wielder.
+    ArtifactOutcome outcome{};
+    applyArtifact(find(character.caster, ManifestationKind::Enhancement), guard.artifact, character.caster, guard.direction,
+                  absorbRoom, outcome);
+}
+
+// ---------------------------------------------------------------------------
+// Energy slash
+// ---------------------------------------------------------------------------
+void ArcanaWorld::reflect(ManifestationHandle handle, CasterId reflector, const Vec3& direction) {
+    Manifestation& m = *m_items.get(handle);
+    Vec3 dir         = direction.normalized();
+    if (!isFinite(direction) || dir.lengthSquared() < 0.5f) {
+        dir = -m.direction; // no usable aim: straight back
+    }
+    // The same manifestation goes on, under whoever turned it: nothing is
+    // duplicated, and its new owner is the one body it can no longer reach.
+    m.direction = dir;
+    m.lateral   = lateralFor(dir, Vec3::up());
+    m.owner     = reflector;
+    m.travelled = 0.0f;
+    m.intensity = std::min(m.intensity * std::clamp(m_config.reflectRetention, 0.0f, 1.0f), m.castIntensity);
+    m.energy    = m_config.slashEnergy * m.intensity;
+    if (m.reflections < 255u) {
+        ++m.reflections;
+    }
+    if (m.reflections >= m_config.maxReflections) {
+        m.eligibility = static_cast<u8>(m.eligibility & ~kReflectable); // two mirrors cannot keep it alive for ever
+    }
+    pushEvent(EventType::Reflected, m, handle, reflector, m.position, dir, m.intensity);
+}
+
+void ArcanaWorld::stepSlash(ManifestationHandle handle, f32 dt, const CharacterLink& character, f32& absorbRoom) {
+    Manifestation& m    = *m_items.get(handle);
+    const f32 remaining = std::min(m.speed * dt, m.range - m.travelled);
+    if (!(remaining > 0.0f)) {
+        end(handle, EndReason::Expired);
+        return;
+    }
+    const Vec3 halfSpan = m.lateral * m.halfSpan;
+
+    // What it reaches first along this tick's travel: a body (exact shape
+    // cast) or the character (the capsule sampled at steps shorter than the
+    // cut is thick). Neither depends on how long the tick is.
+    QueryFilter filter{};
+    filter.maskBits = ~kCharacterCollisionCategory; // character proxies are the character, handled below
+    const Capsule shape{m.position - halfSpan, m.position + halfSpan, m.slashRadius};
+    const ShapeCastHit bodyHit = m_world->capsuleCast(shape, m.direction, remaining, filter);
+    const f32 bodyTravel       = bodyHit.hit ? bodyHit.distance : kInfinity;
+
+    f32 characterTravel = kInfinity;
+    if (character.controller != nullptr && m.owner != character.caster) {
+        const Capsule body = character.controller->capsule();
+        const f32 reach    = m.slashRadius + body.radius;
+        const f32 step     = std::max(std::min(m.slashRadius, 0.5f * reach), 0.02f);
+        const u32 samples  = static_cast<u32>(std::min(std::ceil(remaining / step), 64.0f));
+        for (u32 k = 0; k <= samples; ++k) {
+            const f32 travel  = samples == 0u ? 0.0f : remaining * static_cast<f32>(k) / static_cast<f32>(samples);
+            const Vec3 centre = m.position + m.direction * travel;
+            if (segmentSegmentDistanceSq(centre - halfSpan, centre + halfSpan, body.pointA, body.pointB) <= reach * reach) {
+                characterTravel = travel;
+                break;
+            }
+        }
+    }
+
+    if (characterTravel <= bodyTravel && characterTravel <= remaining) {
+        m.position  += m.direction * characterTravel;
+        m.travelled += characterTravel;
+        const Guard& guard  = character.guard;
+        const Vec3 guardDir = guard.direction.normalized();
+        const bool guarded  = guard.active &&
+                              Vec3::dot(-m.direction, guardDir) >= std::cos(std::clamp(m_config.guardArc, 0.0f, math::kPi));
+        const f32 impulse   = m_config.slashCharacterImpulse * m.intensity;
+        if (guarded) {
+            ArtifactOutcome outcome{};
+            if (applyArtifact(handle, guard.artifact, character.caster, guardDir, absorbRoom, outcome)) {
+                return; // nullified, absorbed, or sent back along the aim
+            }
+            // A plain blade, an artifact this slash is not eligible for, or an
+            // absorber that is full: steel still parries, at a price.
+            const f32 through = impulse * std::clamp(m_config.parryKnockback, 0.0f, 1.0f);
+            character.controller->addImpulse(m.direction * through);
+            pushEvent(EventType::SlashBlocked, m, handle, character.caster, m.position, m.direction, through);
+            end(handle, EndReason::Blocked, character.caster);
+            return;
+        }
+        character.controller->addImpulse((m.direction + character.controller->up() * 0.2f).normalized() * impulse);
+        pushEvent(EventType::SlashHitCharacter, m, handle, character.caster, m.position, m.direction, impulse);
+        end(handle, EndReason::Impact);
+        return;
+    }
+
+    if (bodyHit.hit) {
+        m.position  += m.direction * bodyHit.distance;
+        m.travelled += bodyHit.distance;
+        f32 impulse  = 0.0f;
+        if (RigidBody* body = m_world->getBodyMut(bodyHit.body); body != nullptr && body->hasFiniteMass()) {
+            impulse = std::min(m_config.slashBodyImpulse * m.intensity, body->mass * m_config.slashMaxBodySpeed);
+            body->applyImpulseAtPoint(m.direction * impulse, bodyHit.point);
+        }
+        // Static geometry is a barrier: the cut ends against it.
+        pushEvent(EventType::SlashHitBody, m, handle, kNoCaster, bodyHit.point, m.direction, impulse, bodyHit.body);
+        end(handle, EndReason::Impact);
+        return;
+    }
+
+    m.position  += m.direction * remaining;
+    m.travelled += remaining;
+    if (m.travelled >= m.range - 1.0e-4f) {
+        end(handle, EndReason::Expired);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Artifacts
+// ---------------------------------------------------------------------------
+ArtifactOutcome ArcanaWorld::sweepArtifact(const ArtifactSweep& sweep) {
+    ArtifactOutcome outcome{};
+    const Capsule& blade = sweep.blade;
+    if (sweep.artifact == ArtifactKind::None || !isFinite(blade.pointA) || !isFinite(blade.pointB) ||
+        !isFinite(blade.radius) || blade.radius < 0.0f) {
+        return outcome;
+    }
+    f32 absorbRoom = std::max(sweep.absorbRoom, 0.0f);
+    for (usize i = 0; i < m_items.size();) {
+        const ManifestationHandle handle = m_items.handleAt(i);
+        const Manifestation& m           = m_items.atDense(i);
+        bool touched                     = false;
+        switch (m.kind) {
+            case ManifestationKind::EnergySlash:
+                if (m.owner != sweep.wielder) {
+                    const Vec3 halfSpan = m.lateral * m.halfSpan;
+                    const f32 reach     = blade.radius + m.slashRadius;
+                    touched = segmentSegmentDistanceSq(m.position - halfSpan, m.position + halfSpan, blade.pointA,
+                                                       blade.pointB) <= reach * reach;
+                }
+                break;
+            case ManifestationKind::GravityField: {
+                const f32 reach = blade.radius + m.coreRadius;
+                touched         = pointSegmentDistanceSq(m.center, blade.pointA, blade.pointB) <= reach * reach;
+                break;
+            }
+            case ManifestationKind::Telekinesis:
+                if (const RigidBody* body = m_world->getBody(m.target)) {
+                    touched = SpatialQuery::closestSegmentBody(*body, blade.pointA, blade.pointB).distance <= blade.radius;
+                }
+                break;
+            case ManifestationKind::Enhancement:
+                break; // carried by a character, not somewhere a blade can reach
+        }
+        if (touched) {
+            applyArtifact(handle, sweep.artifact, sweep.wielder, sweep.redirect, absorbRoom, outcome);
+        }
+        if (m_items.contains(handle)) {
+            ++i; // otherwise the last one was moved into this place
+        }
+    }
+    return outcome;
+}
+
+// ---------------------------------------------------------------------------
+// Update
+// ---------------------------------------------------------------------------
+void ArcanaWorld::update(f32 dt, const CharacterLink& character) {
+    if (!std::isfinite(dt) || dt <= 0.0f) {
+        return;
+    }
+    m_inUpdate = true;
+
+    // 1. Time. What expires here applies nothing in this tick.
+    for (usize i = 0; i < m_items.size();) {
+        Manifestation& m = m_items.atDense(i);
+        m.age += dt;
+        if (m.duration > 0.0f && m.age >= m.duration) {
+            end(m_items.handleAt(i), EndReason::Expired);
+        } else {
+            ++i;
+        }
+    }
+
+    // 2. Gravity of the fields that are left, before anything reads it.
+    applyFieldsToBodies();
+    applyFieldsToCharacter(character);
+
+    // 3. What the character carries.
+    f32 absorbRoom = (character.guard.active && character.guard.artifact == ArtifactKind::Absorber)
+        ? std::max(character.guard.absorbRoom, 0.0f) : 0.0f;
+    applyGuardToWielder(character, absorbRoom);
+    applyEnhancement(character);
+
+    // 4. Forces of the holds, then the travelling cuts. A manifestation that
+    // ends itself is replaced in its place by the last one, not yet stepped.
+    for (usize i = 0; i < m_items.size();) {
+        const ManifestationHandle handle = m_items.handleAt(i);
+        if (m_items.atDense(i).kind == ManifestationKind::Telekinesis) {
+            stepTelekinesis(handle, dt);
+        }
+        if (m_items.contains(handle)) {
+            ++i;
+        }
+    }
+    for (usize i = 0; i < m_items.size();) {
+        const ManifestationHandle handle = m_items.handleAt(i);
+        if (m_items.atDense(i).kind == ManifestationKind::EnergySlash) {
+            stepSlash(handle, dt, character, absorbRoom);
+        }
+        if (m_items.contains(handle)) {
+            ++i;
+        }
+    }
+
+    m_inUpdate = false;
+    if (m_fieldsDirty) {
+        applyFieldsToBodies(); // a field ended inside this update
+        applyFieldsToCharacter(character);
+    }
+}
+
+} // namespace agi::arcana

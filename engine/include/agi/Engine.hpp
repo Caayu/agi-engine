@@ -80,3 +80,6 @@ inline constexpr std::string_view kEngineVersion  = "0.5.3";
 // Assets & Scene Loading
 #include "agi/assets/GltfAsset.hpp"
 #include "agi/assets/SceneManifest.hpp"
+
+// Gameplay foundations (v0.6): systemic magic
+#include "agi/arcana/Arcana.hpp"
