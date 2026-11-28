@@ -2,7 +2,7 @@
 
 Estado: **implementada** e integrada à `main` (sem push, sem tag). Entrega a fundação mínima de importação de modelos 3D (`glTF 2.0 / GLB`), cache compartilhado de recursos de GPU (`AssetCache`), carregador declarativo de cenários (`SceneManifest`), *frustum culling* básico e o executável **`agi_village`** — um vilarejo medieval nórdico explorável em primeira e terceira pessoa (~150 × 150 m) construído inteiramente com modelos 3D reais.
 
-Continuidade: [handoff](handoffs/v0.5.2.md). Origem, autoria e licenças de todos os modelos e bibliotecas: [assets/LICENSES.md](../assets/LICENSES.md).
+Continuidade: [handoff v0.5.3](handoffs/v0.5.3.md) (correções do playtest: colisores, terreno, sombras, visão de colisores) e [handoff v0.5.2](handoffs/v0.5.2.md). Origem, autoria e licenças de todos os modelos e bibliotecas: [assets/LICENSES.md](../assets/LICENSES.md).
 
 ---
 
@@ -30,6 +30,7 @@ Para evitar reinventar parsers de JSON, buffers binários e compressores de imag
 O arquivo [`assets/village/nordic_village.scene`](../assets/village/nordic_village.scene) separa completamente os dados de conteúdo do código C++ num formato textual legível por linha:
 
 - **Ambiente e Iluminação:** `spawn`, `sun` (direção solar, cor, intensidade, tamanho ortográfico e alcance de sombras), `point_light` (luz da lareira interna do Longhouse), `ambient` (hemisfério céu/chão) e `fog` (neblina atmosférica linear).
+- **Colisores (v0.5.3):** um arquétipo sem `archetype_box`/`archetype_sphere` recebe uma caixa ajustada aos limites do modelo, em qualquer escala — é o padrão para props. Colisores declarados ficam para o que uma caixa não representa e devem caber dentro do modelo; `agi_village_collision_tests` mede cada objeto contra o modelo real e os `terrain_*` contra a malha do terreno.
 - **Arquétipos (`archetype`):** associam um identificador lógico (`longhouse`, `cottage_a`, `blacksmith`, `barrel`, `crate`, `pine_tall`, `runestone_altar`, etc.) a um caminho relativo `.glb` ou `.gltf`, escala de UV, cor de tingimento e **colisores simplificados compostos** (`archetype_box`, `archetype_sphere`) no espaço local do modelo.
 - **Objetos (`object`):** posicionam, rotacionam (`yaw`, `pitch`, `roll` em graus) e escalam instâncias de qualquer arquétipo com papel físico `static`, `dynamic` ou `decor` e material físico (`wood`, `stone`, `metal`, `rubber`).
 - **Substituição e Edição sem Recompilar:** alterar caminhos de modelos, adicionar objetos ou ajustar posições/rotações/escalas em `assets/village/nordic_village.scene` não requer recompilar a engine — basta pressionar `F5` ou `Backspace` dentro de `agi_village` para recarregar o cenário a quente do disco.
@@ -45,7 +46,7 @@ O vilarejo foi organizado como um assentamento medieval nórdico coerente num va
 3. **Bairro Residencial e Forja do Ferreiro (`y = 0,0 m`):** seis cabanas nórdicas de madeira e pedra com chaminés (`nordic_cottage_a.glb`, `nordic_cottage_b.glb`), pátios cercados com portões, mesas externas e a **Forja do Ferreiro** (`nordic_blacksmith.glb`) com fornalha acesa, chaminé e bigorna sob alpendre acessível.
 4. **Terraço Norte e Salão Comunal com Interior Acessível (*Jarl's Great Longhouse*, `y = +2,0 m`):** ligado à praça por uma rampa de pedra (`z = 16 .. 30 m`, inclinação de 8,1°). O jogador caminha pelo alpendre e atravessa a porta sul aberta (2,2 m de largura) para explorar o **interior completo do Longhouse**: piso de tábuas (`y = 2,20 m`), 4 pilares internos, caibros do telhado, lareira central iluminada por `PointLight` quente, mesas de banquete (`polyhaven/wooden_table_02`) com tigelas (`polyhaven/wooden_bowl_01`), banquetas (`polyhaven/wooden_stool_01`), barris, baldes e baú.
 5. **Colina Leste — Círculo Rúnico Sagrado (*Arcana Sanctuary*, `y = +2,4 m`):** ligada à praça pela rampa leste (`x = 20 .. 34 m`). Contém o **Altar Rúnico Central** (`nordic_runestone_altar.glb`) cercado por **6 Monolitos Rúnicos** (`nordic_runestone_pillar.glb`) e objetos dinâmicos dispostos especificamente para os futuros testes de telecinese, gravidade local e impulsos mágicos da frente *Arcana*.
-6. **Colina Oeste — Moinho e Mirante (`y = +2,0 m`):** ligada pela rampa oeste (`x = -20 .. -32 m`), abrigando o moinho de vento (`kenney/windmill.glb`), carroça e vista panorâmica do vale.
+6. **Colina Oeste — Moinho e Mirante (`y = +2,0 m`):** ligada pela rampa oeste (`x = -20 .. -32 m`), abrigando o moinho de vento (torre `nordic_mill_tower.glb` com as pás `kenney/windmill.glb` no eixo), carroça e vista panorâmica do vale.
 7. **Floresta Boreal, Rochas e Montanhas:** mais de 34 pinheiros (`nordic_pine_tall.glb`, `nordic_pine_medium.glb`), matacões de granito (`nordic_boulder.glb`, `kenney/rock-large.glb`, `rock-wide.glb`), terreno contínuo com variação real de altura (`nordic_terrain.glb`) e anel de montanhas nevadas ao fundo (`nordic_mountains.glb`).
 
 ---
@@ -65,6 +66,8 @@ ctest --test-dir build/village -C Release --output-on-failure --timeout 180
 - `--scene caminho/arquivo.scene`: carrega um arquivo de cenário alternativo.
 - `--third-person`: inicia com câmera em terceira pessoa (padrão: primeira pessoa; tecla `V` alterna a qualquer momento).
 - `--no-vsync`: desativa VSync.
+- `--collision-debug`: inicia com a visão de colisores (`F3`) ligada.
+- `--reload-check N`: recarrega o cenário N vezes ao iniciar e confere entidades, corpos e recursos GPU.
 - `--smoke-frames N --screenshot saida.bmp`: executa um passeio roteirizado pelo vilarejo por `N` quadros, grava captura real do backbuffer D3D12 e encerra.
 - `--smoke-frames N --pose X Y Z YAW PITCH --screenshot saida.bmp`: captura uma vista estacionária na pose informada.
 
@@ -83,6 +86,8 @@ ctest --test-dir build/village -C Release --output-on-failure --timeout 180
 | `F5` / `Backspace` | **Recarregar `nordic_village.scene` do disco a quente** |
 | `F1` | Alternar painel HUD (métricas compactas → controles completos → oculto) |
 | `F2` | Alternar *frustum culling* ligado/desligado |
+| `F3` | **Visão de colisores**: estáticos, dinâmicos, compostos, cápsula; o painel nomeia o colisor na mira e o que bloqueou o personagem |
+| `F4` / `F6` | VSync / limite de FPS |
 | `G`, `F` | Alternar gravidade (normal/lunar/zero) e aplicar impulso externo ao personagem |
 | `Esc` | Liberar cursor do mouse (`Esc` novamente encerra) |
 

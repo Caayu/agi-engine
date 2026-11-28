@@ -78,6 +78,10 @@ Ambiente jogável (v0.5): `agi_playground.exe` (`--help`; `--smoke-frames N
 --screenshot arq.bmp` executa um roteiro e sai, sem pessoa). O nível também é
 percorrido sem janela por `agi_playground_level_tests`. Ordem por tick fixo:
 plataformas cinemáticas, `CharacterController::update`, `PhysicsWorld::stepFixed`.
+Vilarejo (v0.5.2+): `agi_village.exe` (`F3` desenha os colisores e nomeia o da
+mira e o que bloqueou o personagem). Colisor de prop é a caixa ajustada ao modelo;
+ao editar `assets/village/nordic_village.scene` rode `agi_village_collision_tests`
+(`--report` mede cada objeto contra o modelo e o terreno físico contra a malha).
 Sensação de movimentação e câmera só se valida jogando: não declare playtest.
 O fluxo normal também aceita `cmake --preset msvc-x64`, `cmake --build --preset
 release` e `ctest --preset release`. MSBuild serial com `/nr:false` foi o caminho

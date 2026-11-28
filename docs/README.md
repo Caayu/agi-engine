@@ -1,12 +1,15 @@
 # Documentação da AGI Engine
 
-A versão declarada é **0.5.1** (*Arcana Readiness & Asset Foundation / Living Village*, integrada à `main`, a
-fonte única de verdade do projeto; sem tag e sem push): fundação de importação
+A versão declarada é **0.5.3** (*Living Village Playtest Fixes*, integrada à `main`, a
+fonte única de verdade do projeto; sem tag e sem push): colisores do vilarejo
+medidos contra os modelos e a malha do terreno, sombras estáveis e a visão de
+colisores (F3) — ver o [handoff mais recente](handoffs/v0.5.3.md). Ela corrige o
+playtest da entrega anterior (*Asset Foundation / Living Village*): fundação de importação
 de modelos 3D (`glTF 2.0 / GLB`), cache compartilhado de recursos GPU,
 carregador declarativo de cenários (`.scene`), *frustum culling* e o vilarejo
 nórdico explorável (`agi_village`) com modelos CC0 reais — ver
 [Asset Foundation & Living Village](V0_5_2_ASSET_FOUNDATION_AND_VILLAGE.md), o
-[handoff mais recente](handoffs/v0.5.2.md) e o registro de licenças em
+[handoff v0.5.2](handoffs/v0.5.2.md) e o registro de licenças em
 [assets/LICENSES.md](../assets/LICENSES.md) — sobre as correções de física
 que preparam magia sistêmica, telecinese e gravidade local (sono por ilha
 com wake-up quando o suporte muda, solver sem restituição espúria e com
@@ -49,7 +52,7 @@ e os encerramentos da [v0.2.2](releases/v0.2.2_CLOSURE_REPORT.md) e da
 | Como medir e interpretar? | [Metodologia](BENCHMARK_METHODOLOGY.md) |
 | Onde estão os resultados originais? | [Baseline comentada](PERFORMANCE_BASELINE.md), [v0.2.0](../benchmarks/baselines/v0.2.0/ryzen5800x-rx7700xt/README.md), [v0.2.1](../benchmarks/baselines/v0.2.1/ryzen5800x-rx7700xt/README.md), [v0.2.2](../benchmarks/baselines/v0.2.2/ryzen5800x-rx7700xt/README.md), [v0.3.0](../benchmarks/baselines/v0.3.0/ryzen5800x-rx7700xt/README.md), [fechamento da v0.3.0](../benchmarks/baselines/v0.3.0-closure/ryzen5800x-rx7700xt/README.md), [v0.4.0](../benchmarks/baselines/v0.4.0/ryzen5800x-rx7700xt/README.md) |
 | O que foi reportado em uma entrega? | [Encerramento v0.3.0](releases/v0.3.0_CLOSURE_REPORT.md), [v0.2.2](releases/v0.2.2_CLOSURE_REPORT.md), [histórico v0.2.1](releases/v0.2.1_CLOSURE_REPORT.md) |
-| Como continuar um trabalho interrompido? | [Handoff Living Village](handoffs/v0.5.2.md), [v0.5.1](handoffs/v0.5.1.md), [v0.5](handoffs/v0.5.0.md), [v0.4](handoffs/v0.4.0.md), [v0.3.0](handoffs/v0.3.0.md), [v0.2.2](handoffs/v0.2.2.md) |
+| Como continuar um trabalho interrompido? | [Handoff v0.5.3](handoffs/v0.5.3.md), [Living Village](handoffs/v0.5.2.md), [v0.5.1](handoffs/v0.5.1.md), [v0.5](handoffs/v0.5.0.md), [v0.4](handoffs/v0.4.0.md), [v0.3.0](handoffs/v0.3.0.md), [v0.2.2](handoffs/v0.2.2.md) |
 | Como estudar os fundamentos? | [Formação técnica](learning/README.md) |
 | Onde explorar a visão interativamente? | [Design Bible HTML](vision/AGI_Master_Roadmap.html) |
 
