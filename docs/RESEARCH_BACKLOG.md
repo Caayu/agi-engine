@@ -1,6 +1,6 @@
 # AGI Engine — Backlog de Pesquisa e Experimentação (`RESEARCH_BACKLOG.md`)
 
-**Status:** Registro Vivo de P&D (`v0.2.1 — Foundation Validation & Project Vision`)  
+**Status:** Registro Vivo de P&D (atualizado na consolidação do Master Roadmap sobre `v0.5.3` / `2abbbf9`)  
 **Governança:** Nenhuma hipótese abaixo entra no runtime principal sem protótipo isolado e validação empírica no `AGI Performance Lab` (ver [ENGINE_PRINCIPLES.md](ENGINE_PRINCIPLES.md) e [MASTER_ROADMAP.md](MASTER_ROADMAP.md)).
 
 ---
@@ -19,6 +19,8 @@ Construir um RPG sistêmico *offline* de mundo aberto (*The Northern Valley*) co
 ## 2. Curto Prazo — Fundação, Física e Observabilidade (Fases 1 a 5)
 
 ### `RES-11` — Publicação coerente de telemetria antes de jobs
+
+> **Status (`v0.2.2`):** publicação por *epoch* com bancos privados implementada ([ADR 0002](adr/0002-profiler-publication.md)). A suíte adversarial com *workers* reais de um *Job System* permanece pré-requisito antes de paralelizar subsistemas na `v0.8.x`.
 
 - **Problema confirmado:** atomics por campo removem a race original, mas não
   publicam uma amostra indivisível nem associam frames corretamente sob coleta
@@ -40,6 +42,7 @@ Construir um RPG sistêmico *offline* de mundo aberto (*The Northern Valley*) co
 - **Critério de Aceitação:** Metodologia documentada capaz de distinguir *queue starvation* real de artefatos de gerenciamento dinâmico de energia da GPU.
 
 ### `RES-02` — Ponto de Cruzamento entre BVH Dinâmica e Sweep-and-Prune (SAP)
+> **Status (`v0.4.0`):** resolvido e entregue com duas `DynamicAabbTree` + `BroadphaseMode::Auto` abaixo de `256` corpos ([ADR 0007](adr/0007-dynamic-aabb-tree-broadphase.md)); oportunidades residuais registradas em [PERFORMANCE_BACKLOG.md](PERFORMANCE_BACKLOG.md).
 - **Subsistemas:** `AGI Physics`, `AGI Performance Lab`
 - **Fase Alvo:** Fase 3 (*Scalable Physics*, `v0.4.0`)
 - **Pergunta / Hipótese:** Em cenas típicas de RPG onde `70%–90%` dos colisores são estáticos ou adormecidos (rochas, construções, mobília em repouso) e `10%–30%` movem-se ativamente, qual estrutura entrega menor `P95` combinando atualização incremental + *raycasts* de câmera/combate/IA: uma **BVH dinâmica dual** (árvore estática + árvore ativa com *fat AABBs*) ou **Sweep-and-Prune multi-box**?
@@ -77,18 +80,13 @@ Construir um RPG sistêmico *offline* de mundo aberto (*The Northern Valley*) co
   integração apenas após protótipo isolado e ADR. Upscaling/reconstrução temporal
   é investigação separada, com latência, ghosting e qualidade reportados.
 
-### `RES-13` — Campos de força, antimagia e coerência física
+### `RES-13` — Campos de força, artefatos demoníacos de antimagia e coerência física
 
-- **Pergunta:** como compor gravidade vetorial, telecinese e supressão mágica
-  preservando energia limitada, estabilidade de contatos e legibilidade?
-- **Pré-condições:** direção de suporte sem eixo Y fixo, despertar por alteração
-  de campo, forças reaplicadas por tick e caches invalidados quando necessário.
-- **Experimento:** campos sobrepostos, entrada/saída de volumes, interrupção de
-  concentração, objeto contra parede e pilha adormecida. Separar origem mágica
-  de consequência material; definir se antimagia remove fonte ou efeito sustentado.
-- **Aceitação:** nenhuma explosão numérica/energia ilimitada, política de prioridades
-  reproduzível e teste de contrajogo compreensível. O protótipo de combate deve
-  funcionar sem combinações avançadas; esta pesquisa não autoriza gameplay nesta auditoria.
+- **Decisão criativa aprovada:** a antimagia é poder raro restrito a **artefatos demoníacos** (três conceitos de espadas: **Anulação**, **Reflexão** e **Absorção**), não uma escola convencional aprendível.
+- **Pergunta técnica (`v0.6.0`):** como compor gravidade vetorial local, telecinese, magia em armas e as três operações de antimagia preservando energia limitada, estabilidade de contatos e legibilidade?
+- **Pré-condições:** direção de suporte sem eixo `+Y` fixo, vetor `gravityOverride` por corpo, `CharacterController::jump` usando `gravity()`, despertar por alteração de campo e forças reaplicadas por tick ([ARCANA_READINESS.md](ARCANA_READINESS.md)).
+- **Regras propostas a experimentar:** (1) *Anulação* encerra efeitos mágicos ativos elegíveis sem reverter consequências físicas já produzidas (queda gravitacional, calor já transferido); (2) *Reflexão* redireciona manifestações elegíveis preservando atribuição e impedindo loops infinitos entre refletores; (3) *Absorção* possui capacidade finita com leitura visual (reúso de carga como hipótese opcional).
+- **Aceitação:** zero explosão numérica/energia ilimitada, política determinística de prioridades entre campos sobrepostos e contrajogo legível aprovado em playtest humano.
 
 ### `RES-04` — Iluminação Global Difusa Híbrida sem Ray Tracing Obrigatório
 - **Subsistemas:** `AGI Radiance`, `AGI Render`
@@ -144,3 +142,17 @@ Construir um RPG sistêmico *offline* de mundo aberto (*The Northern Valley*) co
 - **Pergunta / Hipótese:** Como suportar feitiços sistêmicos de **bolha de dilatação temporal local** (objetos e projéteis em `0,1×` `dt` dentro de um volume enquanto o restante do mundo roda em `1,0×` `dt`), **reversão causal seletiva** (*rewind* curto de estado físico/elemental de um objeto) e **portais/dobras espaciais locais** sem explodir o consumo de memória de histórico nem desestabilizar o solver de contatos na fronteira da bolha?
 - **Metodologia Experimental:** Buffers circulares comprimidos de deltas por entidade elegível + escalonamento local de massa efetiva/velocidade nas restrições que cruzam a interface temporal.
 - **Critério de Aceitação / Descarte:** Isolado na Fase 16 para nunca bloquear *Living Village* (Fase 14) nem *The Northern Valley* (Fase 15); só promove mecânicas para o jogo quando demonstrar estabilidade numérica total em contatos mistos na borda do campo e orçamento fixo pré-alocado de memória.
+
+### `RES-14` — Renderização Adaptativa e Preditiva Orientada a Movimento e Relevância
+- **Subsistemas:** `AGI Render`, `AGI Radiance`, `AGI Performance Lab`
+- **Fase Alvo:** `v0.8.x`+ (pesquisa opcional — nunca bloqueia o *First Playable*)
+- **Pergunta / Hipótese:** Priorizar amostragem e frequência de atualização de caches temporais usando visibilidade atual, orientação, velocidade angular da câmera, previsão curta de movimento, relevância espacial e eventos de gameplay reduz desperdício de GPU sem perda perceptível?
+- **Restrições Inegociáveis:** (1) preservar contribuições fora da câmera para sombras, iluminação indireta, reflexões, áudio, física e persistência; (2) garantir *fallback* determinístico imediato em rotações bruscas ou movimentos inesperados; (3) jamais apresentar hipótese ou reconstrução temporal como resolução nativa ou ganho comprovado antes de medição A/B.
+- **Critério de Aceitação / Descarte:** Ganho medido em `P50/P95/P99` de GPU frente ao baseline não-preditivo em cenas reais do jogo, sem *popping*/descontinuidade severa em movimentos rápidos sob revisão humana.
+
+### `RES-15` — `AGI Compression Lab`: Densidade Máxima de Conteúdo e Meta Aspiracional `< 20 GB`
+- **Subsistemas:** `AGI Compression Lab`, `AGI Forge`, `AGI World`, `AGI Core`
+- **Fase Alvo:** Pesquisa iniciada após o *First Playable* (`v0.8.x`), amadurecida em *Production Readiness* (`v0.9.x`)
+- **Pergunta / Hipótese:** É viável entregar um RPG de mundo aberto denso, autoral e audiovisual rico com instalação **inferior a 20 GB** (meta aspiracional, não compromisso rígido prévio) sem introduzir *stalls* de descompressão, degradar qualidade percebida nem inflar consumo de CPU/GPU/RAM?
+- **Candidatos a Investigar (antes de algoritmos próprios):** `Zstandard`, `LZ4`, `meshoptimizer`, `BCn`, `KTX2` / `Basis Universal` (`UASTC`), `ACL`, `Opus`, *delta/entropy coding*, quantização adaptativa, compartilhamento de geometria/materiais, reconstrução matemática determinística, SIMD e descompressão paralela.
+- **Protocolo de Validação:** Medir separadamente download, tamanho instalado, tamanho por asset, RAM, VRAM, velocidade de descompressão, latência de *streaming*, *frame time*, qualidade perceptível, integridade e tamanho de atualizações; validar reconstrução bit-exata para *lossless* e métricas + revisão humana em jogo para compressão perceptual, mantendo intocados os originais de autoria.

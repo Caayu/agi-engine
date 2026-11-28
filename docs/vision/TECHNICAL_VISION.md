@@ -1,289 +1,187 @@
-# AGI Engine — Visão Técnica e Arquitetura de Longo Prazo
+# AGI Engine — Visão Técnica, Subsistemas Conceituais e Portabilidade
 
-**Status:** Documento de Visão Arquitetural (`v0.2.1 — Foundation Validation & Project Vision`)  
-**Escopo Atual do Código (`v0.2.1`):** Fundação de Performance, Matemática, Cena, Física Rígida 3D e Renderizador Forward Direct3D 12 (ver [../ARCHITECTURE.md](../ARCHITECTURE.md))
+**Estado documental:** Arquitetura Conceitual Consolidada de Longo Prazo (`v0.5.3` / `2abbbf9`)  
+**Código atualmente implementado:** ver [../ARCHITECTURE.md](../ARCHITECTURE.md) · **Sequência de entregas:** [../MASTER_ROADMAP.md](../MASTER_ROADMAP.md) · **Pilares e métricas:** [../ENGINE_PRINCIPLES.md](../ENGINE_PRINCIPLES.md)
 
 > [!IMPORTANT]
-> **Fronteira Epistêmica:** Os subsistemas descritos abaixo documentam as **responsabilidades conceituais de longo prazo** da AGI Engine para viabilizar *The Northern Valley*. **Nenhum novo módulo foi implementado na `v0.2.1`**, e os nomes `AGI *` definem **domínios conceituais de responsabilidade**, não necessariamente bibliotecas estáticas ou dinâmicas independentes.
+> **Fronteira Arquitetural:** Os domínios `AGI *` abaixo organizam as **responsabilidades conceituais de longo prazo** da engine especializada para o nosso RPG. Eles **não** implicam dezenas de bibliotecas independentes, processos separados, *frameworks* genéricos ou abstrações prematuras. Só existe no runtime hoje o que está marcado como **Implementado** ou **Parcialmente implementado** e confirmado em [../ARCHITECTURE.md](../ARCHITECTURE.md).
 
 ---
 
-## 1. Missão Técnica da Engine
+## 1. Princípios Estruturais da Arquitetura
 
-A **AGI Engine** é uma engine C++ de alto desempenho especializada em **RPGs sistêmicos de mundo aberto**, construída com três compromissos centrais:
-
-1. **Máxima Eficiência Computacional:** Extrair o máximo de trabalho útil por ciclo de clock e por byte transferido da hierarquia de memória (Data-Oriented Design, layouts SoA, arenas lineares, vetorização SIMD, paralelismo *work-stealing* e renderização *GPU-driven* em Direct3D 12).
-2. **Simulação Persistente e Contínua:** Manter clima, estado material, economia, ecossistema social e consequências avançando continuamente em todo o mundo aberto — dentro e fora do campo de visão do jogador — por meio de atualização multirresolução.
-3. **Autonomia Offline Completa:** Toda a experiência — física, renderização, acústica, sociedade e inclusive eventuais modelos locais de diálogo — deve operar **100% offline** na máquina do usuário, sem dependência de servidores remotos, telemetria invasiva ou APIs em nuvem.
-
----
-
-## 2. Princípios de Arquitetura de Longo Prazo
-
-Estes princípios expandem os fundamentos de baixo nível definidos em [../ENGINE_PRINCIPLES.md](../ENGINE_PRINCIPLES.md) para a escala de um RPG sistêmico completo:
-
-### 2.1. Compartilhamento Explícito de Estados Físicos e Eventos
-Subsistemas não operam em silos herméticos. Propriedades físicas fundamentais (posição, velocidade, massa, temperatura superficial, umidade, rugosidade acústica, luminância local) residem em tabelas compartilhadas orientadas a dados ou são propagadas por barramentos de eventos tipados em lote. Quando a chuva molha uma ponte de madeira, `AGI Weather` atualiza o campo de umidade de `AGI Elements`, que altera imediatamente o coeficiente de atrito consultado por `AGI Physics`, a inflamabilidade consultada por `AGI Arcana` e o timbre de passos sintetizado por `AGI Resonance`.
-
-### 2.2. Proibição de Duplicação de Simulações
-Nunca manter duas representações concorrentes resolvendo o mesmo fenômeno (por exemplo, uma malha física separada para gameplay e outra simulação paralela redundante para efeitos elementais ou IA quando ambas dependem do mesmo volume espacial). Uma única fonte de verdade espacial e material alimenta física, percepção de NPCs, áudio e renderização.
-
-### 2.3. LOD Sistêmico e Atualização Multirresolução
-Simular um vale inteiro na mesma frequência (`120 Hz` / `60 Hz`) é fisicamente inviável e desperdiça orçamento computacional. Todo subsistema de mundo aberto deve ser projetado em **anéis concêntricos de fidelidade**:
-
-| Nível Sistêmico | Raio Típico / Condição | Frequência de Atualização | Modelo Computacional |
-| :--- | :--- | :---: | :--- |
-| **LOD 0 — Bolha Tática (Micro)** | Arredores imediatos do jogador (`~0–120 m`) | `60–120 Hz` (contínuo) | Corpos rígidos completos, animação esquelética, IK, campos térmicos finos, acústica por raios/oclusão e Utility AI por frame/tick curto. |
-| **LOD 1 — Vizinhança Ativa (Meso)** | Células visíveis distantes / vila adjacente (`~120–600 m`) | `2–10 Hz` (escalonado) | Cinemática simplificada em trilhas de navegação, balanço térmico agregado por estrutura, percepção simplificada e atualização fatiada (*time-sliced*). |
-| **LOD 2 — Região Fora de Vista (Macro)** | Assentamentos e rotas distantes (`> 600 m` / descarregados) | `0,1–1 Hz` ou *event-driven* | Equações diferenciais discretas de produção/consumo, deslocamento de caravanas em grafo viário, acumulação climática regional e resolução estatística determinística. |
-
-A transição entre anéis (*hydration* ao aproximar, *dehydration* ao afastar) deve conservar invariantes (massa de itens, inventários, saúde, posição plausível na rotina e estado de missões).
-
-### 2.4. O LLM Nunca Será Autoridade Direta sobre o Estado do Mundo
-A verdade canônica do mundo pertence **exclusivamente** ao runtime determinístico C++ (`AGI Society`, `AGI Identity`, `AGI Narrative`, `AGI Cognitive` via Utility AI). Quando modelos generativos locais forem empregados para diálogo:
-- O modelo recebe um **contexto estruturado somente-leitura** (fatos conhecidos pelo NPC, estado emocional, relação com o jogador e intenção comunicativa já escolhida pela Utility AI);
-- O modelo produz texto/intenções candidatas sujeitas a validação sintática e semântica estrita (*schema/grammar constraints*);
-- **Nenhuma mutação de inventário, facção, reputação, missão ou física ocorre por texto livre do LLM** — apenas ações discretas previstas e validadas pelas regras da engine podem alterar o estado do jogo.
-
-### 2.5. Preservação da Identidade Visual entre Configurações Gráficas
-Reduzir configurações gráficas (*High* $\rightarrow$ *Medium* $\rightarrow$ *Low*) deve reduzir resolução interna de efeitos, densidade de amostras ou distância de detalhe secundário, mas **nunca alterar a atmosfera artística nem quebrar regras sistêmicas** (ex.: uma caverna escura ou nevasca densa não pode ficar artificialmente clara e transparente no perfil *Low*, preservando tanto a melancolia nórdica quanto a justiça da furtividade).
-
-### 2.6. Ray Tracing Opcional
-Toda iluminação global, sombras adaptativas e reflexos em `AGI Radiance` devem possuir um caminho base eficiente em rasterização + *compute shaders* capaz de entregar a direção artística completa em GPUs sem aceleração dedicada ou com orçamento apertado. *Hardware Ray Tracing* (`DXR`) atuará estritamente como refinamento opcional de precisão.
-
-### 2.7. Mensurabilidade Obrigatória e Integridade Científica de Benchmarks
-- **Toda otimização deve ser mensurável:** Mudanças motivadas por desempenho exigem baseline prévia e validação estatística (`Mediana`, `P95`, `P99`, alocações e memória) no `AGI Performance Lab`.
-- **Proibição absoluta de manipulação de benchmarks:** É vedado alterar silenciosamente sementes, reduzir qualidade/carga de trabalho por trás dos bastidores, introduzir atalhos específicos para cenas de teste (*benchmark-only cheats*) ou omitir regressões em percentis altos para atingir metas numéricas.
-
-### 2.8. Soluções Simples e Eficientes sobre Abstrações Prematuras
-Preferir arrays contíguos, structs planas, funções livres/estáticas claras e despacho direto a hierarquias profundas de herança, metaprogramação opaca ou *frameworks* genéricos antes que pelo menos dois subsistemas concretos comprovem a necessidade de generalização.
+1. **Especialização no nosso RPG:** evoluir sistemas sob medida para um RPG sistêmico de mundo aberto *offline* em 1ª/3ª pessoa, sem copiar indiscriminadamente a complexidade de engines generalistas.
+2. **Estado físico e material único:** subsistemas compartilham tabelas densas e eventos tipados em vez de duplicar simulações paralelas (ex.: umidade em `AGI Elements` alimenta atrito em `AGI Physics`, condução em `AGI Arcana` e timbre em `AGI Resonance`).
+3. **Orçamento adaptativo multirresolução (LOD Sistêmico):**
+   - **LOD 0 — Bolha Tática (`~0–120 m`, `60–120 Hz`):** corpos rígidos completos, cápsulas, animação/IK, campos elementais ativos, acústica local e cognição tática.
+   - **LOD 1 — Vizinhança Ativa (`~120–600 m`, `2–10 Hz` fatiado):** deslocamento simplificado, balanço térmico agregado e percepção econômica.
+   - **LOD 2 — Região Fora de Vista (`> 600 m` / descarregada, `0,1–1 Hz` ou orientada a eventos):** conservação determinística de estoques, rotas, clima regional e consequências persistentes sem perder identidade dos agentes.
+4. **Autoridade determinística do estado:** a simulação C++ detém 100% da verdade do mundo. Renderização, VFX e áudio consomem *snapshots*/eventos; `AGI Forge` e `AGI Compression Lab` operam sobre o pipeline de autoria/empacotamento; eventual modelo local de linguagem nunca altera estado diretamente.
 
 ---
 
-## 3. Mapa Conceitual de Integração entre Subsistemas
+## 2. Mapa de Dependências entre Domínios Conceituais
 
 ```mermaid
 flowchart TB
-    subgraph Foundation["Camada 1 — Fundação & Observabilidade"]
-        Core["AGI Core\n(Memória, DoD/SoA, SIMD, Jobs)"]
-        Perf["AGI Performance Lab\n(Profilers CPU/GPU, Benchmarks, R&D)"]
-        Forge["AGI Forge\n(Geração Paramétrica, Revisão & Aprovação)"]
+    subgraph L1["Camada 1 — Fundação, Observabilidade, Ferramentas & Compressão"]
+        Core["AGI Core (Memória, SlotMap, Matemática, Jobs/SIMD)"]
+        Perf["AGI Performance Lab (Profilers, Benchmarks, Latência)"]
+        Comp["AGI Compression Lab (Lossless/Perceptual, Streaming Pak)"]
+        Forge["AGI Forge (Autoria Matemática, Aprovação Humana & Bake)"]
+        Plat["Platform, Input & Persistence (Win32/D3D12, PAL Futura, Save)"]
     end
 
-    subgraph PhysicalWorld["Camada 2 — Verdade Espacial, Física & Ambiental"]
-        World["AGI World\n(Terreno, Streaming, Persistência)"]
-        Weather["AGI Weather\n(Estações, Clima Regional, Nevascas)"]
-        Elements["AGI Elements\n(Calor, Umidade, Combustão, Eletricidade)"]
-        Cryo["AGI Cryosphere\n(Neve, Gelo, Acumulação, Deformação)"]
-        Hydro["AGI Hydrology\n(Rios, Água, Interação com Fluidos)"]
-        Phys["AGI Physics\n(Corpos Rígidos Escaláveis, Contatos, Joints)"]
+    subgraph L2["Camada 2 — Mundo Autoral, Física & Estado Ambiental"]
+        World["AGI World (Cenas, Terreno, Células, Portais/Streaming)"]
+        Phys["AGI Physics (Corpos Rígidos 120 Hz, Árvores AABB, Consultas)"]
+        Weather["AGI Weather (Frentes, Vento, Neblina, Estações)"]
+        Cryo["AGI Cryosphere (Neve, Gelo, Acumulação/Derretimento)"]
+        Hydro["AGI Hydrology (Rios, Correntes, Escoamento)"]
+        Elem["AGI Elements (Temperatura, Umidade, Combustão, Condutividade)"]
     end
 
-    subgraph Agency["Camada 3 — Locomoção, Combate, Magia & Encontro"]
-        Motion["AGI Motion\n(Controller, Câmeras 1P & 3P)"]
-        Anim["AGI Animation\n(Esqueleto, Blending, IK)"]
-        Combat["AGI Combat\n(Combate Físico Responsivo)"]
-        Arcana["AGI Arcana\n(Magia Composável, Gravidade, Tempo/Espaço)"]
-        Enc["AGI Encounter\n(Vetorização Sistêmica de Abordagens)"]
+    subgraph L3["Camada 3 — Personagem, Combate, Magia & RPG"]
+        Motion["AGI Motion (CharacterController, Câmeras 1P/3P)"]
+        Anim["AGI Animation (Esqueleto, Blending, IK, Skinning)"]
+        Arcana["AGI Arcana (Telecinese, Gravidade, Armas, Antimagia)"]
+        Combat["AGI Combat ( Ataques, Defesa, Buffering, Colisões Varridas)"]
+        Prog["AGI Progression + Inventory & Equipment"]
+        Enc["AGI Encounter (Espaços & Abordagens Sistêmicas)"]
     end
 
-    subgraph LivingSociety["Camada 4 — Cognição, Sociedade & Consequência"]
-        Soc["AGI Society\n(Economia, Rotinas, Famílias, Facções)"]
-        Id["AGI Identity\n(Karma Multidimensional, Reputação)"]
-        Cog["AGI Cognitive\n(Personalidade, Memória, Utility AI, LLM Local)"]
-        Narr["AGI Narrative\n(Histórias Artesanais & Emergentes)"]
+    subgraph L4["Camada 4 — Cognição, Identidade, Sociedade & Narrativa"]
+        Id["AGI Identity (Identidade, Karma, Reputação Não-Onisciente)"]
+        Cog["AGI Cognitive (Percepção, Memória, Utility AI/GOAP, Diálogo)"]
+        Soc["AGI Society (Rotinas, Ofícios, Comércio, Facções)"]
+        Narr["AGI Narrative (Missões, Consequências & Cânone)"]
     end
 
-    subgraph Presentation["Camada 5 — Apresentação Visual & Acústica"]
-        Ren["AGI Render\n(Pipeline D3D12 GPU-Driven)"]
-        Rad["AGI Radiance\n(Luz Híbrida, Sombras, GI, DXR Opcional)"]
-        Res["AGI Resonance\n(Áudio Procedural, Acústica, Percepção)"]
+    subgraph L5["Camada 5 — Apresentação Visual, Sonora & Interface"]
+        Ren["AGI Render (D3D12, PBR, Culling, Instancing, LODs)"]
+        Rad["AGI Radiance (Sombras, GI Híbrida, Atmosfera, Volumetria)"]
+        Res["AGI Resonance (Síntese Híbrida, Acústica Monumental, Audição)"]
+        UI["UI / UX & Acessibilidade (HUD, Menus, Foco Gamepad/Mouse)"]
     end
 
-    Core --> PhysicalWorld
-    Core --> Agency
-    Core --> LivingSociety
-    Core --> Presentation
-    Perf -.->|Instrumenta & Valida| Core
-    Forge -.->|Alimenta Assets Validados| World
-    Forge -.->|Alimenta Personagens| Anim
+    Core --> L2
+    Core --> L3
+    Core --> L4
+    Core --> L5
+    Plat --> Core
+    Perf -.-> Core
+    Forge --> Comp --> World
 
-    World --> Weather
-    Weather --> Elements
+    World --> Weather --> Elem
     Weather --> Cryo
     Weather --> Hydro
-    Elements <--> Phys
+    Elem <--> Phys
     Cryo <--> Phys
     Hydro <--> Phys
 
-    Phys --> Motion
-    Motion <--> Anim
-    Phys <--> Combat
-    Elements <--> Arcana
+    Phys --> Motion <--> Anim
     Phys <--> Arcana
+    Elem <--> Arcana
+    Motion --> Combat
+    Arcana <--> Combat
+    Combat <--> Prog
     Enc --> Combat
-    Enc --> Arcana
     Enc --> Cog
 
-    Soc <--> Id
-    Id <--> Cog
-    Soc <--> Narr
-    Cog <--> Narr
+    Id <--> Cog <--> Soc
+    Narr <--> Cog
+    Narr <--> Id
     Weather --> Soc
 
-    PhysicalWorld --> Ren
-    Ren <--> Rad
-    PhysicalWorld --> Res
-    Res -->|Percepção Auditiva| Cog
-    Rad -->|Visibilidade / Luz| Cog
+    L2 --> Ren <--> Rad
+    L2 --> Res
+    Res --> Cog
+    Rad --> Cog
+    L3 --> UI
+    L4 --> UI
 ```
 
 ---
 
-## 4. Catálogo de Subsistemas Planejados (Responsabilidades Conceituais)
+## 3. Catálogo dos 23 Domínios `AGI *` e Domínios Transversais
 
-### 4.1. Fundação, Runtime e Ferramentas
+### 3.1. Fundação, Métricas, Compressão e Ferramentas
+1. **`AGI Core`** (*Parcialmente implementado*): `Types.hpp`, `SlotMap` geracional, álgebra `agi::math` (escalar + TRS SSE2), relógio e log; evolução futura quando medida: separação SoA seletiva, SIMD (`AVX2`) e *Job System* leve sobre escopos fechados ([ADR 0002](../adr/0002-profiler-publication.md)).
+2. **`AGI Performance Lab`** (*Implementado; níveis proporcionais propostos*): `CpuProfiler` lock-free por *epoch*, timestamps assíncronos D3D12, contadores de alocação/VRAM, `agi_benchmarks`, baselines históricas e futura instrumentação de latência (*input-to-motion* / *input-to-frame*).
+3. **`AGI Compression Lab`** (*Proposta — início pós-First Playable*): laboratório de teoria da informação, compressão *lossless* e perceptual, quantização adaptativa, deduplicação e *streaming* comprimido (detalhes na Seção 6).
+4. **`AGI Forge`** (*Parcialmente implementado via builders iniciais; expansão em `v0.8.x`–`v0.9.x`*): ferramentas pequenas orientadas por necessidade real — laboratórios paramétricos de terreno, vegetação, arquitetura e materiais, inspeção de colisores/NPCs/missões/iluminação, integração com Blender/Python/Geometry Nodes, *bake* determinístico e registro do fluxo humano de aprovação. Não construir editor monolítico universal prematuramente.
 
-#### 1. `AGI Core`
-- **Responsabilidade:** Gerenciamento explícito de memória (arenas por frame, *slab/pool allocators*, * handles* geracionais $O(1)$), estruturas orientadas a dados (SoA / *hot-cold splitting*), kernels matemáticos vetorizados (SIMD `SSE4.2`/`AVX2`) e runtime paralelo baseado em *Job System work-stealing* com grafo declarativo de dependências por frame.
-- **Estado em `v0.2.1`:** Embrião funcional presente em `agi::core` e `agi::math` (tipos fixos, relógio, log, `MemoryTracker` inicial e álgebra escalar). Evolução orientada a dados inicia na `v0.3.0` (Fase 2).
+### 3.2. Mundo, Física e Simulação Ambiental
+5. **`AGI Physics`** (*Implementado; juntas/sensores futuros*): corpos rígidos a `120 Hz`, `DynamicAabbTree` dupla, SAT sem heap, solver SI + NGS com *warm start* integral, sono por ilhas, CCD discreto e consultas espaciais; extensões previstas em [../ARCANA_READINESS.md](../ARCANA_READINESS.md) (vetor de gravidade por corpo, eventos início/fim de contato, sensores e juntas).
+6. **`AGI World`** (*Parcialmente implementado*): hoje `Scene` + `SceneManifest` (`.scene`) + terreno verificado da vila; evoluirá para terreno contínuo com LOD, células espaciais, *streaming* regional assíncrono, visibilidade interior/exterior para arquitetura monumental (portais, PVS ou hierarquia de oclusão) e serialização compacta de deltas.
+7. **`AGI Weather`** (*Planejado — `v0.8.x`*): frentes regionais, temperatura, umidade, pressão, vento vetorial, precipitação, neblina, estações e eventos extremos persistentes.
+8. **`AGI Cryosphere`** (*Parcialmente implementado — apenas preset de atrito `ice()`*): acumulação, compactação, derretimento e recongelamento de neve e gelo com alteração real de superfície e travessia.
+9. **`AGI Hydrology`** (*Planejado — `v0.8.x`*): rios, correntes, nível d'água, empuxo/arrasto hidrodinâmico, escoamento e enchentes localizadas quando aplicável.
+10. **`AGI Elements`** (*Planejado — `v0.8.x`*): substrato compartilhado de temperatura, umidade, inflamabilidade/combustão, congelamento e condutividade elétrica sobre objetos e células ativas esparsas.
 
-#### 2. `AGI Performance Lab`
-- **Responsabilidade:** Infraestrutura permanente de observabilidade científica: profiler lock-free de CPU por zonas, timestamps assíncronos de GPU, telemetria de memória/VRAM, suíte determinística `agi_benchmarks`, preservação histórica de baselines por hardware, detecção automatizada de regressões e bancada de microexperimentos para pesquisa arquitetural.
-- **Estado em `v0.2.1`:** Núcleo operacional implementado na `v0.2.0` e validado concorrentemente na `v0.2.1`.
+### 3.3. Movimentação, Magia, Combate, Progressão e Encontro
+11. **`AGI Motion`** (*Implementado; ajustes pontuais em `v0.6.0`*): `CharacterController` cinemático por cápsula varrida (`120 Hz`), câmeras 1ª/3ª pessoa interpoladas com paridade de mira/base de movimento e API de influências externas (`addForce`, `addImpulse`, `setGravityOverride`, `setUpDirection`).
+12. **`AGI Animation`** (*Planejado — `v0.8.x`*): avaliação esquelética, *blending*/*inertialization*, IK de pés/mãos/olhar, *compute skinning*, LOD de animação e integração limpa entre 1ª/3ª pessoa e combate.
+13. **`AGI Arcana`** (*Planejado — `v0.6.0`*): infraestrutura sistêmica de magia (telecinese, gravidade local, magia em armas e futura gramática composicional) mais as regras técnicas dos artefatos demoníacos de antimagia (anulação, reflexão, absorção).
+14. **`AGI Combat`** (*Planejado — `v0.6.1`+*): janelas de ataque/defesa/esquiva/contra-ataque, *input buffering*, cancelamentos intencionais, colisores varridos, impacto físico/arcano e legibilidade de ameaças.
+15. **`AGI Progression`** (*Planejado — `v0.6.1`–`v0.6.2`*): vida, recursos vitais, atributos, resistências, efeitos temporários e evolução orgânica por prática significativa (conhecimento, proficiência, capacidade, domínio, experiência prática).
+16. **`AGI Encounter`** (*Planejado — `v0.7.x`–`v0.8.x`*): estruturação espacial e sistêmica de desafios e *dungeons* permitindo combate direto, magia, furtividade, diplomacia ou uso do ambiente.
 
-#### 3. `AGI Forge`
-- **Responsabilidade:** Pipeline *offline*/ferramental de geração paramétrica controlada para anatomia/rostos naturais, vestuário medieval em camadas, arquitetura vernacular nórdica e vegetação/rochas, obrigatoriamente acoplado a **fluxos de revisão, ajuste fino e aprovação humana** (*human-in-the-loop*), empacotamento binário rápido e geração de LODs visuais/físicos.
-- **Estado em `v0.2.1`:** Não implementado (primitivas geométricas procedurais básicas existem apenas para testes em `Primitives`).
+### 3.4. Cognição, Identidade, Sociedade e Narrativa
+17. **`AGI Identity`** (*Planejado — `v0.6.4`*): identidade persistente, histórico de atos, karma multidimensional e reputação regional/faccional propagada por testemunhas, relatos e rumores.
+18. **`AGI Cognitive`** (*Planejado — base `v0.7.x`, expansão `v0.9.x`*): diálogo/estado determinístico inicial evoluindo para percepção visual/auditiva limitada, memória estruturada e decisão híbrida (*Utility AI* + GOAP + FSMs), com camada opcional de LLM local quantizado sem qualquer autoridade sobre o estado do mundo.
+19. **`AGI Society`** (*Planejado — `v0.9.x`*): rotinas diárias/sazonais, famílias, ofícios, cadeias de produção/comércio e reações coletivas em orçamento adaptativo (LOD 0/1/2).
+20. **`AGI Narrative`** (*Planejado — `v0.7.x`+*): missões, diálogos autorais e consequências persistentes articuladas sobre pré-condições reais do mundo.
 
----
-
-### 4.2. Renderização, Iluminação e Acústica
-
-#### 4. `AGI Render`
-- **Responsabilidade:** Pipeline gráfico explícito Direct3D 12 de alta vazão: subalocação de `ID3D12Heap`, streaming assíncrono em fila `COPY`, *frustum/occlusion culling* em CPU/GPU, recursos *bindless* (`Shader Model 6.6`), submissão *GPU-driven* (`ExecuteIndirect`), materiais PBR naturais enxutos e pós-processamento sóbrio.
-- **Estado em `v0.2.1`:** Base inicial D3D12 funcional (`GraphicsDevice` double-buffered, `FrameUploadArena` multi-página, coleta diferida por fence e pipeline Forward de 2 passagens).
-
-#### 5. `AGI Radiance`
-- **Responsabilidade:** Solução de iluminação híbrida e atmosfera: sombras solares adaptativas otimizadas para ângulos rasos de latitudes nórdicas (cascaded/virtual shadow maps eficientes), iluminação global difusa/especular escalável sem exigir hardware RT, espalhamento atmosférico/neblina volumétrica coerente, amostragem de luminância para gameplay (furtividade) e camada opcional de *ray tracing* (`DXR`) para sombras de contato, oclusão e reflexos/GI refinados.
-- **Estado em `v0.2.1`:** Apenas shadow map direcional simples `2048x2048` PCF 3x3 + luz pontual + neblina linear.
-
-#### 6. `AGI Resonance`
-- **Responsabilidade:** Síntese e espacialização de áudio baseada em física: geração procedural/parametrizada de impactos, passos, vento, água e rangidos conforme material, massa, velocidade de impacto e umidade; acústica geométrica simplificada (oclusão, absorção por neve/madeira/pedra, reverberação de vales e interiores) e emissão simultânea de estímulos quantificados de **percepção auditiva** para `AGI Cognitive` (eliminando "raios mágicos de barulho" desconectados do som real).
-- **Estado em `v0.2.1`:** Não implementado.
-
----
-
-### 4.3. Mundo, Clima, Termodinâmica e Física
-
-#### 7. `AGI Physics`
-- **Responsabilidade:** Simulação física 3D determinística e escalável: broadphase espacial hierárquica/incremental, narrowphase livre de alocações no heap, solver iterativo paralelo com *island splitting* e dados SoA, juntas/restrições mecânicas (cordas, portas, pontes, alavancas, carroças), destruição estrutural seletiva e interação tátil com objetos de inventário/cenário.
-- **Estado em `v0.2.1`:** Base funcional 6-DOF Sequential Impulse + SAT/Sutherland-Hodgman + CCD adaptativo implementada em `agi::physics`, com gargalos de escala e alocação já medidos para refatoração nas Fases 2 e 3.
-
-#### 8. `AGI World`
-- **Responsabilidade:** Representação espacial contínua do mundo aberto: terrenos de grande escala com LOD geométrico contínuo (ex.: *clipmaps* / CDLOD), particionamento celular hierárquico, *streaming* assíncrono preditivo sem travamentos (*zero hitching*), sistema de coordenadas estável em grandes distâncias e persistência incremental compacta (*delta serialization* de estados alterados).
-- **Estado em `v0.2.1`:** Apenas contêiner plano `agi::Scene` em memória para cenas pequenas.
-
-#### 9. `AGI Weather`
-- **Responsabilidade:** Dinâmica atmosférica sazonal e regional: passagem das estações, frentes frias, vento vetorial influenciado pelo relevo do vale, neblina orográfica, chuvas, tempestades e nevascas que alteram diretamente visibilidade, temperatura ambiente, propagação sonora, atrito do solo e decisões de rotina dos NPCs.
-- **Estado em `v0.2.1`:** Não implementado.
-
-#### 10. `AGI Cryosphere`
-- **Responsabilidade:** Dinâmica física e visual da neve e do gelo: acumulação progressiva dependente de inclinação e abrigo do vento, compactação e deformação persistente por pegadas/rodas/corpos, derretimento governado por `AGI Elements`, formação de gelo sobre superfícies úmidas e rios rasos, variação de atrito/resistência ao movimento e risco localizado de deslizamento.
-- **Estado em `v0.2.1`:** Apenas preset estático de atrito `PhysicsMaterial::ice()` no motor de corpos rígidos.
-
-#### 11. `AGI Hydrology`
-- **Responsabilidade:** Representação eficiente de corpos d'água: rios de montanha com campo de fluxo direcional, lagos, zonas alagadiças, empuxo hidrostático e arrasto hidrodinâmico sobre objetos/personagens em `AGI Physics`, umedecimento de materiais em contato e acoplamento com chuva/degelo de `AGI Weather` e `AGI Cryosphere`.
-- **Estado em `v0.2.1`:** Não implementado.
-
-#### 12. `AGI Elements`
-- **Responsabilidade:** Substrato sistêmico de propriedades materiais e transferências energéticas: capacidade térmica, temperatura superficial, teor de umidade, inflamabilidade/combustão progressiva, congelamento e condução elétrica em grades esparsas e entidades, permitindo reações emergentes previsíveis sem scripts ad-hoc.
-- **Estado em `v0.2.1`:** Não implementado.
+### 3.5. Renderização, Iluminação, Áudio e Domínios Transversais
+21. **`AGI Render`** (*Parcialmente implementado*): pipeline D3D12 explícito (hoje Forward 2-pass + upload arenas + fences + `glTF`/`AssetCache` + *frustum culling*); evoluções na Seção 4.
+22. **`AGI Radiance`** (*Parcialmente implementado*): sombras direcionais estáveis alinhadas a texel; evolução para cascatas, iluminação global híbrida, atmosfera e volumetria (Seção 4).
+23. **`AGI Resonance`** (*Planejado — `v0.8.x`*): síntese física/DSP combinada a samples, acústica espacial/monumental e percepção auditiva (Seção 5).
+24. **Domínios Transversais (`Platform`, `Input`, `Inventory & Equipment`, `UI/UX`, `Persistence`)**: janela Win32, `InputSystem` por eventos e `InputMap`/gamepad já ativos; inventário orientado a dados (`v0.6.3`), renderização 2D/fontes/batching/foco de UI e serialização versionada de save/load (`v0.7.x`), e futura *Platform Abstraction Layer* (`v0.9.x`).
 
 ---
 
-### 4.4. Personagem, Movimento, Combate e Magia
+## 4. Renderização, Iluminação Avançada e Hipóteses Adaptativas
 
-#### 13. `AGI Animation`
-- **Responsabilidade:** Pipeline esquelético orientado a dados: avaliação em lote de poses em espaço local/modelo, *blending* inercial e paramétrico, *motion matching* ou grafos enxutos orientados por dados, *inverse kinematics* (adaptação de pés em terreno irregular/neve, alcance de mãos em objetos/armas, direção do olhar) e integração limpa com reações físicas (*hit reactions* / *ragdoll* parcial).
-- **Estado em `v0.2.1`:** Não implementado.
+### 4.1. `AGI Render` & `AGI Radiance`
+- **Pipeline base raster + compute:** evolução incremental para PBR fisicamente fundamentado (BRDF GGX, normal mapping, HDR, *tone mapping*, IBL), ordenação de estado, *instancing*, subalocação `ID3D12Heap`, fila `COPY` assíncrona, cache de PSOs/compilação antecipada de shaders, LODs, *streaming* e visibilidade hierárquica (incluindo *portal culling* / PVS para interiores e *dungeons* monumentais). Submissão *GPU-driven* (`ExecuteIndirect` / *bindless*) entra apenas quando o custo de CPU justificar em perfil real.
+- **Iluminação e atmosfera nórdica:** sombras solares em cascatas estáveis para ângulos rasos, *ambient occlusion*, reflexões, *probes*/*spherical harmonics*/*distance fields* com caches temporais, volumetria e espalhamento atmosférico. *Hardware Ray Tracing* (`DXR`) é estritamente **opcional**; *path tracing* offline serve apenas como oráculo visual de referência para medir erro.
 
-#### 14. `AGI Motion`
-- **Responsabilidade:** Controlador cinemático-físico de personagem (varredura de cápsula robusta com resposta a rampas, degraus, gelo, neve profunda, correnteza e plataformas móveis) e arquitetura unificada de câmeras de **primeira e terceira pessoa**, garantindo transições suaves, zero *clipping* e precisão equivalente de mira e movimentação.
-- **Estado em `v0.2.1`:** Não implementado.
-
-#### 15. `AGI Combat`
-- **Responsabilidade:** Sistema de combate físico, responsivo e acessível: janelas precisas de ataque/defesa/esquiva, colisores varridos por arma/membro, cálculo de impacto baseado em velocidade/massa/material/armadura, sistema de postura/equilíbrio, arquearia balística afetada por gravidade e vento, e leitura clara tanto em 1ª quanto em 3ª pessoa.
-- **Estado em `v0.2.1`:** Não implementado.
-
-#### 16. `AGI Arcana`
-- **Responsabilidade:** Gramática sistêmica de magias composáveis integrada às leis do mundo: vetores de entrega + operadores físicos/elementais (impulsos gravitacionais locais, telecinese com conservação/limite de momento, transferência intensa de calor/frio, canalização elétrica) e frente dedicada de **pesquisa avançada em manipulação temporal e espacial localizada** (desaceleração temporal em bolha local, reversão curta de estado de objetos selecionados, portais/dobras espaciais restritas).
-- **Estado em `v0.2.1`:** Não implementado.
-
-#### 17. `AGI Encounter`
-- **Responsabilidade:** Camada de estruturação sistêmica de espaços e conflitos: anotação leve de *affordances* táticas do ambiente (rotas furtivas, pontos de ancoragem física, coberturas, perigos elementais, ganchos sociais/diplomáticos) e coordenação tática de grupos para garantir que combates e desafios ofereçam múltiplas linhas de abordagem sem scripts frágeis.
-- **Estado em `v0.2.1`:** Não implementado.
+### 4.2. Renderização Adaptativa e Preditiva (*Hipótese Tecnológica — `RES-14`*)
+Investigar a priorização de amostragem e atualização de caches utilizando visibilidade atual, orientação, velocidade angular da câmera, previsão curta de movimento, relevância espacial e eventos de gameplay para reduzir desperdício mantendo qualidade percebida.
+- **Restrições obrigatórias de segurança:** (1) jamais descartar elementos fora da câmera que afetem sombras visíveis, luz indireta, reflexões, áudio, física ou persistência; (2) manter *fallback* imediato e sem artefato severo em rotações bruscas ou movimentos inesperados; (3) tratar integralmente como **hipótese experimental a medir**, sem alegar inovação ou ganho antes de protótipo e controle A/B.
 
 ---
 
-### 4.5. Cognição, Sociedade, Identidade e Narrativa
+## 5. `AGI Resonance` — Áudio Físico, Espacial e Monumental
 
-#### 18. `AGI Cognitive`
-- **Responsabilidade:** Mente individual dos agentes autônomos: modelo compacto de traços de personalidade, estado fisiológico/emocional, memória episódica filtrada por relevância (eventos vistos/ouvidos via `AGI Radiance` e `AGI Resonance`), tomada de decisão determinística de baixo custo via **Utility AI** e, em camada opcional estritamente isolada, geração local controlada de diálogos contextuais (sem autoridade direta sobre o estado do mundo).
-- **Estado em `v0.2.1`:** Não implementado.
-
-#### 19. `AGI Society`
-- **Responsabilidade:** Simulação socioeconômica multirresolução: cadeias reais de recursos rurais/medievais (lenha, minério, ferramentas, grãos, pesca, peles), oferta/demanda local, transporte físico/macro entre assentamentos, agendas diárias e sazonais adaptativas, vínculos genealógicos/familiares, propriedade e dinâmicas políticas de facções.
-- **Estado em `v0.2.1`:** Não implementado.
-
-#### 20. `AGI Narrative`
-- **Responsabilidade:** Orquestração híbrida entre narrativa autoral e simulação emergente: representação de arcos artesanais baseados em pré-condições de estado do mundo (resilientes à morte de NPCs não-essenciais ou a resoluções criativas inesperadas) combinada a geradores de tensões/rumores/contratos orgânicos derivados de eventos reais de `AGI Society` e `AGI Identity`.
-- **Estado em `v0.2.1`:** Não implementado.
-
-#### 21. `AGI Identity`
-- **Responsabilidade:** Modelo multidimensional de identidade comportamental, karma situado e reputação: rastreamento de padrões de conduta do jogador por eixo moral/cultural e por comunidade/facção, propagação verossímil de testemunhos entre NPCs (um crime sem testemunhas ou evidências não gera onisciência instantânea nos guardas de outra vila) e desdobramento de consequências sociais, jurídicas e econômicas duradouras.
-- **Estado em `v0.2.1`:** Não implementado.
+O áudio não é cosmética tardia: ele transmite massa, materialidade e escala arquitetônica desde a integração de gameplay (`v0.8.x`):
+- **Abordagem híbrida:** combinar síntese procedural fisicamente fundamentada onde ela traz variação orgânica compacta (síntese modal, ressonância, excitação por impacto/atrito de madeira, metal, pedra, gelo, neve, água e vento) com *samples* curados onde a qualidade artística exigir.
+- **Espacialização e monumentalidade:** propagação, oclusão por paredes/portais, absorção por materiais (neve vs rocha) e reverberação parametrizada pelo volume real de cavernas, salões e vales, alimentando de forma consistente a **audição limitada dos NPCs** em thread dedicada sem alocações bloqueantes (com SIMD onde medido necessário).
 
 ---
 
-## 5. Estratégia de Modularidade Física no Repositório
+## 6. `AGI Compression Lab` — Engenharia de Densidade e Armazenamento
 
-Embora existam **21 responsabilidades conceituais**, a organização física em CMake/C++ seguirá o princípio da simplicidade:
-- Evitar dezenas de micro-DLLs com overhead de fronteira ABI, duplicação de templates e barreiras ao inlining/LTO;
-- Agrupar subsistemas fortemente acoplados em módulos coesos sobre layouts de dados explícitos, mantendo cabeçalhos públicos mínimos, tempos de compilação enxutos e fronteiras de dependência acíclicas auditáveis.
+Introduzido como frente de P&D após o *First Playable* (`v0.8.x`) e consolidado na preparação de produção (`v0.9.x`, [RES-15](../RESEARCH_BACKLOG.md)):
+- **Escopo técnico:** teoria da informação, compressão *lossless* e perceptual, codificação de entropia, quantização adaptativa, compressão geométrica (malhas, índices, atributos), texturas, animações, áudio, terrenos/campos de altura, estruturas espaciais, deduplicação de blocos, representações paramétricas/reconstrução matemática determinística, empacotamento binário, *streaming* comprimido direto para RAM/VRAM e atualizações diferenciais (*delta patches*).
+- **Candidatos tecnológicos (avaliar existentes antes de criar formato próprio):** `Zstandard`, `LZ4`, `meshoptimizer`, `BCn`, `KTX2` / `Basis Universal` (`UASTC`), `ACL` (*Animation Compression Library*), `Opus`, *delta/entropy coding*, quantização adaptativa, SIMD e descompressão paralela em *workers*. Soluções próprias só entram diante de ganho expressivo demonstrado em benchmark.
+- **Garantias:** separar formatos de autoria, distribuição e runtime; reconstrução exata verificada para *lossless*; revisão humana em jogo para compressão perceptual; zero *stalls* de descompressão no *frame time* e investigação sem compromisso rígido da meta aspiracional de instalação **< 20 GB**.
 
 ---
 
-## 6. Dependências e autoridade de estado
+## 7. Console Readiness — Diretrizes para PlayStation 5
 
-O HTML agrupa responsabilidades em 14 módulos; este catálogo detalha 21. São
-visões em granularidades diferentes, sem compromisso de criar 21 bibliotecas.
-Nenhum laboratório JavaScript constitui implementação desses subsistemas em C++.
+Windows + Direct3D 12 continuam sendo a plataforma inicial de desenvolvimento. **Não implementar backend PlayStation nem camada multiplataforma genérica nesta fase.**
 
-Antes de jobs: identidade estável, ownership, política de memória, fases de
-mutação e publicação coerente de telemetria ([ADR 0002](../adr/0002-profiler-publication.md)).
-Antes de streaming: IDs persistentes, esquema versionado de save, migrações e
-transições micro/macro que conservem estado. Antes de gravimancia/telecinese:
-contrato de forças por tick, direção de suporte desacoplada do eixo Y, despertar
-por mudança de campo e invalidação de caches. Antimagia exige distinguir fonte,
-efeito sustentado e consequência material, com ordem determinística de resolução.
+### 7.1. Arquitetura Portável sem Perda de Especialização
+- **Core C++20 e Gameplay limpos:** manter matemática, `SlotMap`, física, `Arcana`, combate, progressão, IA, sociedade e persistência livres de cabeçalhos `Windows.h` e `d3d12.h`.
+- **Fronteiras isoladas (futura *Platform Abstraction Layer* enxuta):** separar janela/apresentação, input (com suporte nativo a controles desde já), sistema de arquivos/armazenamento assíncrono, alocadores/orçamentos de memória, *threads*, áudio e carregamento de pacotes.
+- **Backends gráficos especializados:** evitar interfaces de mais-baixo-denominador-comum que escondam filas assíncronas, subalocação explícita de memória ou *shaders* otimizados do console.
 
-Simulação é dona do estado canônico. Renderer e áudio consomem snapshots/eventos;
-percepção produz evidência limitada; diálogo apenas realiza texto validado. Forge
-produz ativos candidatos offline, sujeitos a validação e aprovação humana.
-Serialização, eventos e jobs ainda são propostas: não criar abstrações genéricas
-antes de um caminho vertical demonstrar a necessidade.
-
-A Fase 13 de diálogo generativo é opcional e **não bloqueia a Fase 14**. O mundo
-deve funcionar com texto determinístico. Persistência fora da região ativa é
-requisito de visão; avanço com aplicativo fechado permanece decisão aberta.
-GI, sombras adaptativas, áudio físico e tempo/espaço têm hipóteses e critérios
-de descarte no backlog. Metas numéricas futuras são orçamentos experimentais,
-não performance medida nem garantia de viabilidade conjunta.
-
-## 7. Documentos Relacionados
-
-- [Game Design — *The Northern Valley* (`GAME_DESIGN.md`)](GAME_DESIGN.md)
-- [Master Roadmap de 16 Fases (`../MASTER_ROADMAP.md`)](../MASTER_ROADMAP.md)
-- [Roadmap Curto Prazo de Performance (`../PERFORMANCE_ROADMAP.md`)](../PERFORMANCE_ROADMAP.md)
-- [Backlog de Pesquisa (`../RESEARCH_BACKLOG.md`)](../RESEARCH_BACKLOG.md)
+### 7.2. Metas Aspiracionais e Dependências Reais no PlayStation 5
+- **Metas técnicas a investigar apenas quando houver hardware real (não são compromissos comerciais):**
+  - *Modo principal:* **60 FPS reais** com saída em **4K** (usando reconstrução temporal ou resolução dinâmica quando necessário).
+  - *Modo performance:* **até 120 FPS reais** com resolução e qualidade adaptativas, respeitando o orçamento de memória unificada disponibilizado pelo SDK.
+- **Pré-requisitos externos (nenhum disponível hoje no projeto):** aprovação oficial no programa de desenvolvedores PlayStation, acordos/NDAs, acesso ao SDK oficial, hardware de desenvolvimento (*devkit*), implementação do backend gráfico/áudio/storage, medição real e certificação (*TRC*). *(Plataformas Nintendo permanecem possibilidade futura sem compromisso.)*
+- **Cronograma de ação:** **Agora (`v0.6`–`v0.7`)** evitar acoplamentos desnecessários $\rightarrow$ **Pós-*First Playable* (`v0.8`)** auditar fronteiras reais de plataforma $\rightarrow$ **Amadurecimento (`v0.9`)** consolidar PAL e orçamentos rígidos de memória $\rightarrow$ **Pós-acesso oficial** desenvolver, medir e certificar o port.

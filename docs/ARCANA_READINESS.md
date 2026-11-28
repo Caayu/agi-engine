@@ -172,3 +172,20 @@ custa zero até ser tocado, empurrado, ter o suporte alterado ou a gravidade
 mudada. `RigidBody::isSleeping` é só leitura para o jogo. Suporte removido,
 teleportado, com filtro trocado ou plataforma que começa a andar acordam o
 que estava em cima; o teste `agi_sleep_solver_tests` cobre cada caso.
+
+## I. Escopo consolidado de entrada da `v0.6.0` (Arcana e Artefatos Demoníacos)
+
+Conforme o [Master Roadmap](MASTER_ROADMAP.md) e a [Visão de Produto](vision/GAME_DESIGN.md), a `v0.6.0` inaugura a fundação de RPG com um recorte enxuto e representativo apoiado nos contratos acima:
+
+1. **Verificação prévia de responsividade (`v0.5.3` / `2abbbf9`):**
+   - A perda de toques curtos de teclado e mouse dentro do mesmo frame foi corrigida em `0c46522` (`InputSystem::frameEvents()` + `InputMap::update`, validada por `agi_input_tap_tests`; [evidência](releases/evidence/v0.5.3/input-taps.md)).
+   - Permanece pendente o **playtest humano** de movimentação/câmera/sombras e a decisão humana sobre dois limites registrados: *polling* uma vez por frame no gamepad XInput e redução de até 1 frame na antecedência garantida do *jump buffer* em FPS baixo.
+2. **Ajustes cirúrgicos na física/controlador (Seções B e G):**
+   - `CharacterController::jump` passando a usar `gravity()` em vez da gravidade global do mundo;
+   - Vetor opcional de gravidade por corpo (`gravityOverride`) integrado em `stepSingleInternal` e `preStepConstraints`, evitando erro de restituição quando a direção gravitacional difere do mundo.
+3. **Mecânicas iniciais de `AGI Arcana`:**
+   - **Telecinese:** seleção (`raycast`/`overlapSphere`), sustentação, atração/repulsão, ajuste de distância, rotação e arremesso sobre corpos dinâmicos reais;
+   - **Gravidade local:** redução, aumento, inversão, redirecionamento e volumes localizados sobre corpos e `CharacterController`;
+   - **Magia aplicada a armas:** aprimoramento temporário, manipulação espacial e projeção de cortes de energia, com VFX funcional e legível.
+4. **Artefatos demoníacos de antimagia (*decisão criativa aprovada; regras técnicas em experimentação*):**
+   - A antimagia **não** é escola aprendível convencional, mas poder raro vinculado às **três espadas demoníacas**: **Anulação** (encerra sustentação mágica ativa sem reverter consequências físicas já produzidas, como queda gravitacional subsequente ou calor já transferido), **Reflexão** (redireciona manifestações elegíveis preservando atribuição e impedindo ciclos infinitos entre refletores) e **Absorção** (captura até capacidade finita com estado visual legível; reúso de carga como hipótese experimental).

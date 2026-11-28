@@ -47,6 +47,15 @@ flowchart TD
 - **`agi::renderer`** ([GraphicsDevice.hpp](../engine/include/agi/renderer/GraphicsDevice.hpp), [Renderer.hpp](../engine/include/agi/renderer/Renderer.hpp), [D3D12Internal.hpp](../engine/src/renderer/D3D12Internal.hpp)):
   - Backend explícito Direct3D 12 com suporte *windowed* (`DXGI_SWAP_EFFECT_FLIP_DISCARD` + `DXGI_PRESENT_ALLOW_TEARING` quando VSync desligado) e *headless/offscreen*, `kFrameCount = 2` frames em voo, arenas de upload multi-página alinhadas em `256 B`, fila de destruição diferida por fence, timestamp queries assíncronas de GPU e pipeline forward de 2 passagens (`ShadowDepth` + `LitForward`).
 
+### Atualização Consolidada — Módulos e Capacidades Implementados até `v0.5.3` (`2abbbf9`)
+
+As seções originais abaixo preservam a auditoria histórica da `v0.2.1` com anotações da `v0.3.0`–`v0.5.1`. Desde então, a árvore `main` incorporou e testou os seguintes módulos reais:
+- **Armazenamento Geracional (`agi::core::SlotMap`, `v0.3.0`):** handles geracionais de 64 bits (`EntityHandle`, `BodyHandle`) com acesso $O(1)$ e invalidação segura em remoções e `clear()` ([ADR 0003](adr/0003-generational-slot-storage.md)).
+- **Broadphase e Consultas Espaciais (`agi::physics::DynamicAabbTree`, `SpatialQuery`, `v0.4.0`):** duas árvores AABB dinâmicas (estáticos + móveis) com reconstrução SAH e consultas `raycast`, `overlapAabb/Sphere/Box/Capsule`, `sphereCast` e `capsuleCast` ([ADR 0007](adr/0007-dynamic-aabb-tree-broadphase.md)).
+- **Movimento, Câmeras e Input por Eventos (`agi::motion`, `agi::input`, `agi::platform`, `v0.5.0`–`v0.5.3` + `0c46522`):** `CharacterController` por cápsula varrida a `120 Hz` (degraus, rampas, bordas, sonda multi-corpo junto a obstáculos baixos, *coyote/jump buffer*, interface de forças/gravidade), `CharacterCamera` em 1ª e 3ª pessoa interpoladas, `Gamepad` (XInput) e `InputSystem::frameEvents()` + `InputMap` preservando toques curtos de teclado/mouse que começam e terminam dentro do mesmo frame.
+- **Pipeline de Assets, Culling e Sombras Estáveis (`agi::assets`, `agi::renderer`, `v0.5.2`–`v0.5.3`):** importador `glTF 2.0 / GLB` (`GltfAsset` sobre `cgltf` + `stb_image`), `AssetCache` deduplicado, `SceneManifest` declarativo (`.scene`) com colisores ajustados aos limites do modelo, *frustum culling* por câmera/luz e sombras direcionais alinhadas à grade de texels com bias em unidades de mundo.
+- **Executáveis Jogáveis, Diagnóstico e Agent Skills (`sandbox/`, `.agents/`):** `agi_physics_demo`, `agi_playground`, `agi_village` (*Nordic Living Village* com recarga a quente `F5` e `CollisionDebugView` `F3`) e as 8 *Agent Skills* canônicas em `.agents/skills/`.
+
 ---
 
 ## 2. Auditoria de Complexidade Algorítmica (Comprovada)
@@ -64,7 +73,7 @@ Seja $E$ o número de entidades na `Scene`, $B$ o número total de `RigidBody`, 
 | `PhysicsWorld` Constraint Solver | [PhysicsWorld.cpp](../engine/src/physics/PhysicsWorld.cpp) | $O(M cdot (I_v + I_p))$ | $O(M)$ | 16 iterações de velocidade + 5 iterações NGS sobre até 4 pontos/manifold. $M$ conta só contatos com um corpo dinâmico acordado (v0.5.1); as velocidades de impacto são lidas antes de qualquer warm start e o warm start é integral. |
 | `PhysicsWorld::syncToScene` (v0.3; antes **$O(B cdot E)$**) | [PhysicsWorld.cpp](../engine/src/physics/PhysicsWorld.cpp) | $O(D)$, $D$ = corpos alterados | $O(B)$ | Lista de mudanças ([ADR 0004](adr/0004-change-driven-physics-sync.md)); `syncToSceneFull` é $O(B)$. |
 | `PhysicsWorld::raycast` e consultas | [PhysicsWorld.cpp](../engine/src/physics/PhysicsWorld.cpp), [SpatialQuery.cpp](../engine/src/physics/SpatialQuery.cpp) | v0.4: $O(log B + k)$ típico pela árvore (+ corpos pendentes na fila) | $O(1)$ (pilha fixa) | Raycast, sobreposição AABB/esfera/cápsula/caixa, casts de esfera/cápsula, com filtros. |
-| `Renderer::renderScene` | [Renderer.cpp](../engine/src/renderer/Renderer.cpp) | $O(E)$ preparação + $O(E)$ por passe | $O(E)$ | v0.3: world/normal e upload 1× por objeto, compartilhados pelos passes ([ADR 0005](adr/0005-direct-trs-and-per-frame-object-constants.md)); sem culling. |
+| `Renderer::renderScene` | [Renderer.cpp](../engine/src/renderer/Renderer.cpp) | $O(E)$ preparação + $O(E_v)$ por passe | $O(E)$ | v0.3: world/normal e upload 1× por objeto, compartilhados pelos passes ([ADR 0005](adr/0005-direct-trs-and-per-frame-object-constants.md)); v0.5.2–v0.5.3: *frustum culling* ($E_v$ visíveis) e sombras direcionais alinhadas à grade de texels. |
 
 ---
 
