@@ -153,6 +153,68 @@ MeshData buildSphereData(f32 radius, u32 slices, u32 stacks) {
     return data;
 }
 
+MeshData buildCapsuleData(f32 radius, f32 halfHeight, u32 slices, u32 capStacks) {
+    // A sphere whose two hemispheres are pulled apart by the cylinder: the
+    // equator ring appears twice (at +halfHeight and -halfHeight) and the
+    // quads between the two copies are the side wall.
+    const u32 safeSlices = std::max(slices, 6u);
+    const u32 safeCap    = std::max(capStacks, 2u);
+    const u32 rings      = 2u * safeCap + 2u; // top cap, equator twice, bottom cap
+    const f32 half       = std::max(halfHeight, 0.0f);
+    const f32 total      = 2.0f * (half + radius);
+    const math::Vec4 white{1.0f, 1.0f, 1.0f, 1.0f};
+
+    MeshData data{};
+    const u32 stride = safeSlices + 1u;
+    data.vertices.reserve(static_cast<usize>(rings) * stride);
+    data.indices.reserve(static_cast<usize>(rings - 1u) * safeSlices * 6u);
+
+    for (u32 ring = 0; ring < rings; ++ring) {
+        const bool top  = ring <= safeCap;
+        const u32 stack = top ? ring : ring - 1u; // 0 .. 2 * safeCap over the two caps
+        const f32 phi   = static_cast<f32>(stack) / static_cast<f32>(2u * safeCap) * math::kPi;
+        const f32 cosP  = std::cos(phi);
+        const f32 sinP  = std::sin(phi);
+        const f32 yOff  = top ? half : -half;
+        for (u32 slice = 0; slice <= safeSlices; ++slice) {
+            const f32 u     = static_cast<f32>(slice) / static_cast<f32>(safeSlices);
+            const f32 theta = u * math::kTwoPi;
+            const math::Vec3 normal{sinP * std::sin(theta), cosP, sinP * std::cos(theta)};
+            const math::Vec3 position = normal * radius + math::Vec3{0.0f, yOff, 0.0f};
+            const f32 v = (total > 0.0f) ? (half + radius - position.y) / total : 0.0f;
+            data.vertices.push_back(Vertex{position, normal, {u, v}, white});
+        }
+    }
+    for (u32 ring = 0; ring + 1u < rings; ++ring) {
+        for (u32 slice = 0; slice < safeSlices; ++slice) {
+            const u32 i00 = ring * stride + slice;
+            const u32 i10 = (ring + 1u) * stride + slice;
+            const u32 i01 = ring * stride + slice + 1u;
+            const u32 i11 = (ring + 1u) * stride + slice + 1u;
+            if (ring != 0u) { // the first ring is the pole: one triangle per slice
+                data.indices.push_back(i00);
+                data.indices.push_back(i10);
+                data.indices.push_back(i01);
+            }
+            if (ring + 2u != rings) {
+                data.indices.push_back(i01);
+                data.indices.push_back(i10);
+                data.indices.push_back(i11);
+            }
+        }
+    }
+    return data;
+}
+
+std::shared_ptr<Mesh> createCapsule(GraphicsDevice& device, f32 radius, f32 halfHeight, u32 slices, u32 capStacks) {
+    const MeshData data = buildCapsuleData(radius, halfHeight, slices, capStacks);
+    auto mesh = std::make_shared<Mesh>();
+    if (!mesh->upload(device, data)) {
+        return nullptr;
+    }
+    return mesh;
+}
+
 std::shared_ptr<Mesh> createCube(GraphicsDevice& device, f32 size) {
     const MeshData data = buildCubeData(size);
     auto mesh = std::make_shared<Mesh>();
