@@ -143,6 +143,8 @@ struct BenchmarkResult {
     u32               dsvUsed{0};
     u32               drawCallsPerFrame{0};
     u32               trianglesPerFrame{0};
+    u32               uploadAllocationsPerFrame{0}; // arena allocations of the last frame (v0.3)
+    u32               transformBuildsPerFrame{0};   // world+normal pairs (v0.3)
 };
 
 [[nodiscard]] f64 computePercentileSorted(const std::vector<f64>& sorted, f64 p) noexcept {
@@ -1620,6 +1622,8 @@ void registerGraphicsBenchmarks(
         res.dsvUsed                  = gMem.dsvUsed;
         res.drawCallsPerFrame        = totalDraws;
         res.trianglesPerFrame        = rStats.trianglesSubmitted * 2u;
+        res.uploadAllocationsPerFrame = gMem.activeUploadArena.allocationCount;
+        res.transformBuildsPerFrame  = rStats.transformBuilds;
         if (device.isWarpAdapter()) {
             res.limitation = "Executed on Microsoft WARP12 software rasterizer.";
         }
@@ -1745,6 +1749,8 @@ void registerGraphicsBenchmarks(
         res.dsvUsed                  = gMem.dsvUsed;
         res.drawCallsPerFrame        = totalDraws;
         res.trianglesPerFrame        = rStats.trianglesSubmitted * 2u;
+        res.uploadAllocationsPerFrame = gMem.activeUploadArena.allocationCount;
+        res.transformBuildsPerFrame  = rStats.transformBuilds;
         if (device.isWarpAdapter()) {
             res.limitation = "Executed on Microsoft WARP12 software rasterizer.";
         } else if (!device.isGpuProfilingActive()) {
@@ -1966,7 +1972,9 @@ bool writeJsonReport(
         out << "      \"srvUsed\": " << r.srvUsed << ",\n";
         out << "      \"dsvUsed\": " << r.dsvUsed << ",\n";
         out << "      \"drawCallsPerFrame\": " << r.drawCallsPerFrame << ",\n";
-        out << "      \"trianglesPerFrame\": " << r.trianglesPerFrame << "\n";
+        out << "      \"trianglesPerFrame\": " << r.trianglesPerFrame << ",\n";
+        out << "      \"uploadAllocationsPerFrame\": " << r.uploadAllocationsPerFrame << ",\n";
+        out << "      \"transformBuildsPerFrame\": " << r.transformBuildsPerFrame << "\n";
         out << "    }" << ((i + 1u < results.size()) ? "," : "") << "\n";
     }
 

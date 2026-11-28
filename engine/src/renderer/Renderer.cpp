@@ -2,6 +2,8 @@
 #include "BuiltinShaders.hpp"
 #include "D3D12Internal.hpp"
 #include <cmath>
+#include <span>
+#include <vector>
 
 namespace agi {
 
@@ -200,6 +202,10 @@ struct Renderer::Impl {
     Shader                              shadowShader;
     ShadowMap                           shadowMap;
     std::shared_ptr<Texture2D>          whiteTexture;
+    // CPU-side per-frame scratch: GPU virtual address of each entity's
+    // PerObjectCB in the current frame arena (0 = not drawn). Rebuilt every
+    // renderScene(); never read across frames, so it cannot outlive the arena.
+    std::vector<D3D12_GPU_VIRTUAL_ADDRESS> objectCb;
     ComPtr<ID3D12RootSignature>         rootSignature;
     ComPtr<ID3D12PipelineState>         shadowPso;
     ComPtr<ID3D12PipelineState>         litPso;
@@ -396,6 +402,48 @@ void Renderer::renderScene(GraphicsDevice& device, const Scene& scene, const mat
     }
 
     // -------------------------------------------------------------------------
+    // Per-object constants, built once per frame and shared by every pass
+    // (v0.3, ADR 0005). Shadow and forward shaders declare the same b1 layout.
+    // The upload allocation lives in this frame's arena, which is recycled only
+    // after this frame slot's fence completes, so both passes of the same
+    // command list may reference it. m_impl->objectCb is CPU-only scratch
+    // (GPU virtual addresses), rebuilt every frame and never read across frames.
+    // -------------------------------------------------------------------------
+    const std::span<const Entity> entities = scene.entities();
+    std::vector<D3D12_GPU_VIRTUAL_ADDRESS>& objectCb = m_impl->objectCb;
+    {
+        AGI_PROFILE_SCOPE(ProfileZoneId::RenderPrep);
+        objectCb.resize(entities.size()); // capacity reused after the first frame
+        for (usize i = 0; i < entities.size(); ++i) {
+            const Entity& entity = entities[i];
+            objectCb[i] = 0;
+            if (!entity.visible || !entity.mesh) {
+                continue;
+            }
+            PerObjectCBData objData{};
+            entity.transform.worldAndNormalMatrices(objData.world, objData.normalMatrix);
+            objData.baseColor        = entity.material.baseColor;
+            objData.uvScale          = entity.material.uvScale;
+            objData.specularStrength = entity.material.specularStrength;
+            objData.shininess        = entity.material.shininess;
+            ++m_stats.transformBuilds;
+
+            const FrameUploadAllocation objCbAlloc = arena.allocateConstant(objData);
+            if (!objCbAlloc.isValid()) {
+                // Same accounting as v0.2: one dropped draw per pass it would join.
+                ++m_stats.droppedDraws;
+                if (dirLight.castsShadows && entity.castsShadow) {
+                    ++m_stats.droppedDraws;
+                }
+                continue;
+            }
+            ++m_stats.objectConstantUploads;
+            m_stats.objectConstantBytes += objCbAlloc.alignedBytes;
+            objectCb[i] = objCbAlloc.gpuAddress;
+        }
+    }
+
+    // -------------------------------------------------------------------------
     // Pass 1: Directional Shadow Map Pass (Depth-Only PSO)
     // -------------------------------------------------------------------------
     if (dirLight.castsShadows) {
@@ -405,25 +453,12 @@ void Renderer::renderScene(GraphicsDevice& device, const Scene& scene, const mat
         m_impl->shadowMap.beginPass(device);
         cmdList->SetPipelineState(m_impl->shadowPso.Get());
 
-        for (const Entity& entity : scene.entities()) {
-            if (!entity.visible || !entity.castsShadow || !entity.mesh) {
-                continue;
+        for (usize i = 0; i < entities.size(); ++i) {
+            const Entity& entity = entities[i];
+            if (!entity.visible || !entity.castsShadow || !entity.mesh || objectCb[i] == 0) {
+                continue; // a failed upload was already counted as dropped
             }
-
-            PerObjectCBData objData{};
-            objData.world            = entity.transform.worldMatrix();
-            objData.normalMatrix     = entity.transform.normalMatrix();
-            objData.baseColor        = entity.material.baseColor;
-            objData.uvScale          = entity.material.uvScale;
-            objData.specularStrength = entity.material.specularStrength;
-            objData.shininess        = entity.material.shininess;
-
-            const FrameUploadAllocation objCbAlloc = arena.allocateConstant(objData);
-            if (!objCbAlloc.isValid()) {
-                ++m_stats.droppedDraws;
-                continue;
-            }
-            cmdList->SetGraphicsRootConstantBufferView(1, objCbAlloc.gpuAddress);
+            cmdList->SetGraphicsRootConstantBufferView(1, objectCb[i]);
 
             entity.mesh->draw(device);
             ++m_stats.shadowDrawCalls;
@@ -443,25 +478,12 @@ void Renderer::renderScene(GraphicsDevice& device, const Scene& scene, const mat
         cmdList->SetPipelineState(m_impl->litPso.Get());
         cmdList->SetGraphicsRootDescriptorTable(3, m_impl->shadowMap.impl()->srvHandle.gpu);
 
-        for (const Entity& entity : scene.entities()) {
-            if (!entity.visible || !entity.mesh) {
+        for (usize i = 0; i < entities.size(); ++i) {
+            const Entity& entity = entities[i];
+            if (!entity.visible || !entity.mesh || objectCb[i] == 0) {
                 continue;
             }
-
-            PerObjectCBData objData{};
-            objData.world            = entity.transform.worldMatrix();
-            objData.normalMatrix     = entity.transform.normalMatrix();
-            objData.baseColor        = entity.material.baseColor;
-            objData.uvScale          = entity.material.uvScale;
-            objData.specularStrength = entity.material.specularStrength;
-            objData.shininess        = entity.material.shininess;
-
-            const FrameUploadAllocation objCbAlloc = arena.allocateConstant(objData);
-            if (!objCbAlloc.isValid()) {
-                ++m_stats.droppedDraws;
-                continue;
-            }
-            cmdList->SetGraphicsRootConstantBufferView(1, objCbAlloc.gpuAddress);
+            cmdList->SetGraphicsRootConstantBufferView(1, objectCb[i]);
 
             const Texture2D* tex = (entity.material.albedoTexture &&
                                     entity.material.albedoTexture->impl()->srvHandle.isValid() &&

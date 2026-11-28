@@ -683,6 +683,96 @@ void testTrsEdgeCases() {
     static_assert(sizeof(math::Mat4) == 64u, "cbuffer float4x4 is 64 bytes");
 }
 
+// ---------------------------------------------------------------------------
+// D06: per-object constants shared between shadow and forward passes.
+// ---------------------------------------------------------------------------
+void testRendererSharesObjectConstants() {
+    GraphicsDevice device{};
+    GraphicsDeviceDesc desc{};
+    desc.nativeWindowHandle = nullptr;
+    desc.width  = 160;
+    desc.height = 120;
+    desc.vsync  = false;
+    if (!device.initialize(desc)) {
+        std::cout << "[SKIP] no D3D12 device for renderer reuse test\n";
+        return;
+    }
+    Renderer renderer{};
+    AGI_EXPECT(renderer.initialize(device));
+    auto cube = Primitives::createCube(device, 1.0f);
+    AGI_EXPECT(cube != nullptr);
+
+    Scene scene{};
+    scene.camera().setPerspective(math::radians(60.0f), 160.0f / 120.0f, 0.1f, 100.0f);
+    scene.camera().setPosition({0.0f, 3.0f, -8.0f});
+    scene.camera().lookAt({0.0f, 0.0f, 0.0f});
+    scene.directionalLight().castsShadows = true;
+    // 6 shadow casters, 3 forward-only, 2 invisible, 2 without mesh.
+    std::vector<EntityHandle> casters;
+    for (int i = 0; i < 13; ++i) {
+        const EntityHandle h = scene.createEntity();
+        Entity& e = *scene.get(h);
+        e.mesh = (i >= 11) ? nullptr : cube;
+        e.castsShadow = i < 6;
+        e.visible = !(i == 9 || i == 10);
+        e.transform.position = {static_cast<f32>(i % 5) * 1.2f - 2.4f, 0.0f, static_cast<f32>(i / 5) * 1.5f};
+        e.transform.scale = {0.5f, 0.5f + 0.1f * static_cast<f32>(i), 0.5f};
+        if (i < 6) casters.push_back(h);
+    }
+    auto frame = [&] {
+        device.beginFrame({0.0f, 0.0f, 0.0f, 1.0f});
+        renderer.renderScene(device, scene);
+        const RenderStats s = renderer.lastFrameStats();
+        device.endFrame();
+        return s;
+    };
+    RenderStats s = frame();
+    AGI_EXPECT(s.drawCalls == 9u && s.shadowDrawCalls == 6u && s.droppedDraws == 0u);
+    AGI_EXPECT(s.transformBuilds == 9u);          // v0.2: 15 (6 shadow + 9 forward)
+    AGI_EXPECT(s.objectConstantUploads == 9u);    // v0.2: 15
+    AGI_EXPECT(s.objectConstantBytes == 9u * 256u);
+
+    // Identical frames produce identical images.
+    std::vector<u32> a, b;
+    u32 w = 0, h = 0;
+    AGI_EXPECT(device.readBackbufferRGBA8(a, w, h));
+    frame();
+    AGI_EXPECT(device.readBackbufferRGBA8(b, w, h));
+    AGI_EXPECT(a == b);
+
+    // Changing scale/light between frames changes the image; counts unchanged.
+    scene.get(casters[0])->transform.scale = {2.0f, 2.0f, 2.0f};
+    scene.directionalLight().direction = {0.3f, -1.0f, 0.2f};
+    s = frame();
+    AGI_EXPECT(s.transformBuilds == 9u && s.shadowDrawCalls == 6u);
+    AGI_EXPECT(device.readBackbufferRGBA8(b, w, h));
+    AGI_EXPECT(a != b);
+
+    // Destroy entities and release a mesh while a frame is being recorded:
+    // the scratch only holds arena addresses, the mesh is kept alive by the
+    // device's deferred release until the frame's fence.
+    device.beginFrame({0.0f, 0.0f, 0.0f, 1.0f});
+    renderer.renderScene(device, scene);
+    for (const EntityHandle c : casters) scene.destroyEntity(c);
+    cube.reset();
+    device.endFrame();
+    s = frame();
+    AGI_EXPECT(s.drawCalls == 3u && s.shadowDrawCalls == 0u && s.transformBuilds == 3u);
+    AGI_EXPECT(scene.entityCount() == 7u);
+
+    // Shadows off: one upload per forward draw, still one build per object.
+    scene.directionalLight().castsShadows = false;
+    s = frame();
+    AGI_EXPECT(s.objectConstantUploads == 3u && s.shadowDrawCalls == 0u);
+
+    // Reinit rebuilds the scratch; nothing from the old renderer is reused.
+    renderer.shutdown();
+    AGI_EXPECT(renderer.initialize(device));
+    s = frame();
+    AGI_EXPECT(s.drawCalls == 3u && s.transformBuilds == 3u);
+    AGI_EXPECT(device.waitIdle());
+}
+
 } // namespace
 
 int main() {
@@ -705,6 +795,7 @@ int main() {
     testZeroAllocationSteadyState();
     testTrsWorldExactAndNormalBounded();
     testTrsEdgeCases();
+    testRendererSharesObjectConstants();
     std::cout << "sizeof(Entity)=" << sizeof(Entity) << " sizeof(RigidBody)=" << sizeof(RigidBody)
               << " sizeof(EntityHandle)=" << sizeof(EntityHandle) << '\n';
     if (g_failures == 0) {

@@ -748,7 +748,7 @@ void testUploadArenaCapacityOverflowAndGrowth() {
         device.waitIdle();
     }
 
-    // 2. Growable multi-page upload arena: initial 2048-byte page grows seamlessly to handle 121 CBs
+    // 2. Growable multi-page upload arena: initial 2048-byte page grows seamlessly to handle 61 CBs (121 before v0.3)
     {
         GraphicsDevice device{};
         GraphicsDeviceDesc desc{};
@@ -790,7 +790,10 @@ void testUploadArenaCapacityOverflowAndGrowth() {
         AGI_EXPECT(renderer.lastFrameStats().droppedDraws == 0u);
         AGI_EXPECT(statsAfterGrow.pageCount >= 2u);
         AGI_EXPECT(statsAfterGrow.overflowCount == 0u);
-        AGI_EXPECT(statsAfterGrow.usedBytes == 121u * 256u);
+        // v0.3 (ADR 0005): 1 PerFrameCB + 60 PerObjectCBs shared by shadow and forward
+        // passes (v0.2 uploaded each object twice: 121 allocations).
+        AGI_EXPECT(statsAfterGrow.usedBytes == 61u * 256u);
+        AGI_EXPECT(statsAfterGrow.allocationCount == 61u);
 
         const u32 pagesSlot0 = statsAfterGrow.pageCount;
 
@@ -997,8 +1000,9 @@ void testMemoryAndGraphicsResourceMetrics() {
     const GraphicsMemoryStats midFrameMem = device.queryMemoryStats();
     device.endFrame();
 
-    // 1 PerFrameCB + 1 Shadow PerObjectCB + 1 Forward PerObjectCB = 3 * 256 = 768 bytes
-    AGI_EXPECT(midFrameMem.activeUploadArena.usedBytes == 3u * 256u);
+    // v0.3: 1 PerFrameCB + 1 PerObjectCB shared by shadow and forward = 2 * 256 bytes
+    // (v0.2 uploaded the object once per pass: 3 * 256).
+    AGI_EXPECT(midFrameMem.activeUploadArena.usedBytes == 2u * 256u);
     AGI_EXPECT(midFrameMem.activeUploadUtilization > 0.0f && midFrameMem.activeUploadUtilization < 1.0f);
 
     // Release texA and verify descriptor reclamation once GPU finishes

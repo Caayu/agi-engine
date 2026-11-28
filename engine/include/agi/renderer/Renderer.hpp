@@ -15,6 +15,11 @@ struct RenderStats {
     u32 shadowDrawCalls{0};
     u32 trianglesSubmitted{0};
     u32 droppedDraws{0};
+    // v0.3: per-object constants are built and uploaded once per frame and
+    // shared by every pass (ADR 0005).
+    u32 transformBuilds{0};       // world+normal pairs computed this frame
+    u32 objectConstantUploads{0}; // PerObjectCB allocations this frame
+    u64 objectConstantBytes{0};   // aligned upload bytes for PerObjectCB
 };
 
 class Renderer final : public NonCopyable {
