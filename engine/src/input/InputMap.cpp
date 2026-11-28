@@ -4,6 +4,48 @@
 
 namespace agi {
 
+namespace {
+
+[[nodiscard]] bool isKeyOrButton(const ButtonBinding& b) noexcept {
+    return b.source == ButtonBinding::Source::Key || b.source == ButtonBinding::Source::MouseButton;
+}
+
+[[nodiscard]] bool isPadSource(const ButtonBinding& b) noexcept {
+    return b.source == ButtonBinding::Source::PadButton || b.source == ButtonBinding::Source::PadAxis;
+}
+
+[[nodiscard]] bool matches(const ButtonBinding& b, const ButtonEvent& e) noexcept {
+    return e.code == b.code && (e.mouse ? b.source == ButtonBinding::Source::MouseButton
+                                        : b.source == ButtonBinding::Source::Key);
+}
+
+[[nodiscard]] bool levelNow(const InputSystem& input, const ButtonBinding& b) noexcept {
+    return (b.source == ButtonBinding::Source::Key) ? input.isKeyDown(static_cast<Key>(b.code))
+                                                    : input.isMouseButtonDown(static_cast<MouseButton>(b.code));
+}
+
+// The events are changes of level, so the first one of a source says what
+// the source was before it.
+[[nodiscard]] bool levelAtFrameStart(const InputSystem& input, std::span<const ButtonEvent> events,
+                                     const ButtonBinding& b) noexcept {
+    for (const ButtonEvent& e : events) {
+        if (matches(b, e)) {
+            return !e.down;
+        }
+    }
+    return levelNow(input, b);
+}
+
+[[nodiscard]] bool padSourceDown(const GamepadState& pad, const ButtonBinding& b) noexcept {
+    if (b.source == ButtonBinding::Source::PadButton) {
+        return pad.isDown(static_cast<GamepadButton>(b.code));
+    }
+    const f32 v = pad.axis(static_cast<GamepadAxis>(b.code));
+    return (b.threshold >= 0.0f) ? (v >= b.threshold) : (v <= b.threshold);
+}
+
+} // namespace
+
 InputMap::InputMap(usize actionCount, usize axisCount)
     : m_actions(actionCount), m_axes(axisCount) {}
 
@@ -56,34 +98,71 @@ void InputMap::update(const InputSystem& input, const GamepadState& pad, f32 fra
     bool padUsed = false;
     bool kbmUsed = false;
 
+    const std::span<const ButtonEvent> events = input.frameEvents();
     for (ActionState& action : m_actions) {
-        bool down = false;
+        // The frame is replayed for this action: its sources as they were
+        // when the frame began, then every key and button change in the order
+        // it arrived, then the pad (polled once per frame, so its changes
+        // have no time of their own and come last). The action is on while
+        // any source is down; each time it turns on it started, each time it
+        // turns off it ended. Comparing only the levels at the two ends of
+        // the frame would miss whatever began and ended in between.
+        std::array<bool, kMaxBindings> level{};
+        u32  sourcesDown = 0;
+        bool on          = false;
+        bool started     = false;
+        bool ended       = false;
+        const auto set = [&](u8 source, bool down) noexcept {
+            if (level[source] == down) {
+                return;
+            }
+            level[source] = down;
+            sourcesDown   = down ? sourcesDown + 1u : sourcesDown - 1u;
+            if ((sourcesDown > 0u) != on) {
+                on = !on;
+                (on ? started : ended) = true;
+            }
+        };
+
+        u8 padHeld = 0;
         if (enabled) {
             for (u8 i = 0; i < action.bindingCount; ++i) {
                 const ButtonBinding& b = action.bindings[i];
-                switch (b.source) {
-                    case ButtonBinding::Source::Key:
-                        if (input.isKeyDown(static_cast<Key>(b.code))) { down = true; kbmUsed = true; }
-                        break;
-                    case ButtonBinding::Source::MouseButton:
-                        if (input.isMouseButtonDown(static_cast<MouseButton>(b.code))) { down = true; kbmUsed = true; }
-                        break;
-                    case ButtonBinding::Source::PadButton:
-                        if (pad.isDown(static_cast<GamepadButton>(b.code))) { down = true; padUsed = true; }
-                        break;
-                    case ButtonBinding::Source::PadAxis: {
-                        const f32 v = pad.axis(static_cast<GamepadAxis>(b.code));
-                        if ((b.threshold >= 0.0f) ? (v >= b.threshold) : (v <= b.threshold)) { down = true; padUsed = true; }
-                        break;
+                level[i] = isKeyOrButton(b) ? levelAtFrameStart(input, events, b)
+                                            : (isPadSource(b) && ((action.padHeld >> i) & 1u) != 0u);
+                sourcesDown += level[i] ? 1u : 0u;
+            }
+            on = sourcesDown > 0u;
+            for (const ButtonEvent& e : events) {
+                for (u8 i = 0; i < action.bindingCount; ++i) {
+                    if (matches(action.bindings[i], e)) {
+                        set(i, e.down);
+                        kbmUsed = true;
                     }
-                    case ButtonBinding::Source::None:
-                        break;
+                }
+            }
+            for (u8 i = 0; i < action.bindingCount; ++i) {
+                const ButtonBinding& b = action.bindings[i];
+                if (isKeyOrButton(b)) {
+                    set(i, levelNow(input, b)); // no change unless the frame had more events than are kept
+                    kbmUsed |= level[i];
+                } else if (isPadSource(b)) {
+                    set(i, padSourceDown(pad, b));
+                    if (level[i]) {
+                        padHeld = static_cast<u8>(padHeld | (1u << i));
+                        padUsed = true;
+                    }
                 }
             }
         }
-        action.pressed  = down && !action.down;
-        action.released = !down && action.down;
-        action.down     = down;
+        action.padHeld = padHeld;
+
+        // `on && !action.down`: sources that were already down when the map
+        // was enabled again are a press, as before.
+        const bool wasDown = action.down;
+        action.pressed  = started || (on && !wasDown);
+        action.released = ended || (!on && wasDown);
+        action.down     = on;
         if (action.pressed) {
             action.pressPending = true;
             action.sincePress   = 0.0f;

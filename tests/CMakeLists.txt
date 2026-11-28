@@ -138,3 +138,11 @@ add_executable(agi_village_collision_tests
 target_link_libraries(agi_village_collision_tests PRIVATE agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_village_collision_tests)
 add_test(NAME agi_village_collision_tests COMMAND agi_village_collision_tests)
+
+# Input that begins and ends between two frames (a tap, a release and press):
+# every press is one command at any frame rate, through the frame loop of the
+# playable executables. `--report` prints the taps sent and lost per frame rate.
+add_executable(agi_input_tap_tests InputTapTests.cpp)
+target_link_libraries(agi_input_tap_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_input_tap_tests)
+add_test(NAME agi_input_tap_tests COMMAND agi_input_tap_tests)

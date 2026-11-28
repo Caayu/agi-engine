@@ -68,11 +68,25 @@ public:
     void clearAxis(u16 axis) noexcept;
     [[nodiscard]] std::span<const AxisBinding> axisBindings(u16 axis) const noexcept;
 
-    // Samples the devices once per frame. With `enabled` false (no focus, a
-    // menu open) every action reads as released and every axis as zero;
-    // actions that were down report wasReleased in that frame.
+    // Reads the devices once per frame, after the window's messages. With
+    // `enabled` false (no focus, a menu open) every action reads as released
+    // and every axis as zero; actions that were down report wasReleased in
+    // that frame.
     void update(const InputSystem& input, const GamepadState& pad, f32 frameDt, bool enabled = true) noexcept;
 
+    // isDown is the action at the end of the frame. wasPressed/wasReleased
+    // say that it started/ended during the frame, from the key and button
+    // events in the order they arrived (InputSystem::frameEvents), so the
+    // frame rate decides when a press is seen, never whether: a tap that is
+    // over before the frame ends is a press and a release with isDown false;
+    // a held source released and pressed again is a release and a press with
+    // isDown true. An action bound to several sources is on while any of
+    // them is down: a tap of one while another holds it is not a press, and
+    // one let go before another goes down is.
+    // Limits: one press per action per frame (two complete taps inside one
+    // frame are one press). The gamepad is polled, so a pad button pressed
+    // and released between two frames is not seen, and a pad change counts
+    // as happening after the keys and buttons of its frame.
     [[nodiscard]] bool isDown(u16 action) const noexcept;
     [[nodiscard]] bool wasPressed(u16 action) const noexcept;
     [[nodiscard]] bool wasReleased(u16 action) const noexcept;
@@ -97,6 +111,7 @@ private:
         bool pressed{false};
         bool released{false};
         bool pressPending{false}; // a press not consumed yet
+        u8   padHeld{0};          // bit i: pad binding i was down at the last update
         f32  sincePress{0.0f};
     };
     struct AxisState {
