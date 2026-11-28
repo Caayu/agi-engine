@@ -116,6 +116,7 @@ struct CharacterContact {
     math::Vec3 point{};
     math::Vec3 normal{0.0f, 1.0f, 0.0f};
     Kind       kind{Kind::Wall};
+    BodyHandle body{}; // what was touched (v0.5.3): lets a debug view name the collider in the way
 };
 
 // Queries and contacts of the last update(), for debug drawing.
@@ -281,7 +282,7 @@ private:
     void ensureProxies();
     void removeProxies() noexcept;
     void updateMoveState(const CharacterInput& input);
-    void recordContact(const math::Vec3& point, const math::Vec3& normal, CharacterContact::Kind kind) noexcept;
+    void recordContact(const SweepHit& hit, CharacterContact::Kind kind) noexcept;
 
     PhysicsWorld*   m_world;
     CharacterConfig m_config;

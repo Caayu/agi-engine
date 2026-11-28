@@ -172,9 +172,9 @@ bool CharacterController::fits(const Vec3& feetPosition, f32 height) const {
     return m_world->overlapCapsule(probe, m_scratch, queryFilter(kQueryStatic | kQueryKinematic)) == 0u;
 }
 
-void CharacterController::recordContact(const Vec3& point, const Vec3& normal, CharacterContact::Kind kind) noexcept {
+void CharacterController::recordContact(const SweepHit& hit, CharacterContact::Kind kind) noexcept {
     if (m_debug.contactCount < CharacterDebugInfo::kMaxContacts) {
-        m_debug.contacts[m_debug.contactCount++] = CharacterContact{point, normal, kind};
+        m_debug.contacts[m_debug.contactCount++] = CharacterContact{hit.point, hit.normal, kind, hit.body};
     }
 }
 
@@ -730,11 +730,11 @@ CharacterController::SlideResult CharacterController::slideGround(Vec3& feet, co
         const bool dynamic = hit.bodyType == BodyType::Dynamic;
         if (!dynamic && isWalkableNormal(hit.normal)) {
             normal = hit.normal; // a ramp begins or ends: keep walking on the new plane
-            recordContact(hit.point, hit.normal, CharacterContact::Kind::Ground);
+            recordContact(hit, CharacterContact::Kind::Ground);
             continue;
         }
         if (dynamic) {
-            recordContact(hit.point, hit.normal, CharacterContact::Kind::Dynamic);
+            recordContact(hit, CharacterContact::Kind::Dynamic);
             if (push && pushDynamicBody(hit, v + m_baseVelocity, dt)) {
                 break; // it gives way: nothing lost but the rest of this tick
             }
@@ -745,13 +745,13 @@ CharacterController::SlideResult CharacterController::slideGround(Vec3& feet, co
         const f32 flat  = wall.length();
         if (flat < 1.0e-3f) {
             if (!dynamic) {
-                recordContact(hit.point, hit.normal, CharacterContact::Kind::Ceiling);
+                recordContact(hit, CharacterContact::Kind::Ceiling);
             }
             v = Vec3::zero(); // the head meets the ceiling on the way up a ramp
             break;
         }
         if (!dynamic) {
-            recordContact(hit.point, hit.normal, upDot > kMinEdgeUp ? CharacterContact::Kind::Steep : CharacterContact::Kind::Wall);
+            recordContact(hit, upDot > kMinEdgeUp ? CharacterContact::Kind::Steep : CharacterContact::Kind::Wall);
         }
         if (planeCount < kMaxPlanes) {
             planes[planeCount++] = wall / flat;
@@ -790,7 +790,7 @@ CharacterController::SlideResult CharacterController::slideAir(Vec3& feet, const
         const bool dynamic = hit.bodyType == BodyType::Dynamic;
         const f32 upDot    = Vec3::dot(hit.normal, m_up);
         if (dynamic) {
-            recordContact(hit.point, hit.normal, CharacterContact::Kind::Dynamic);
+            recordContact(hit, CharacterContact::Kind::Dynamic);
             if (pushDynamicBody(hit, v, dt)) {
                 break;
             }
@@ -798,7 +798,7 @@ CharacterController::SlideResult CharacterController::slideAir(Vec3& feet, const
         if (Vec3::dot(v, m_up) <= 0.0f && upDot > kMinEdgeUp) {
             const Surface surface = classifySurface(hit);
             if (surface.walkable) {
-                recordContact(hit.point, hit.normal, CharacterContact::Kind::Ground);
+                recordContact(hit, CharacterContact::Kind::Ground);
                 const f32 impact         = -Vec3::dot(v, m_up);
                 const SlideResult walked = slideGround(feet, horizontal(v), surface.normal, timeLeft, true);
                 result.velocity          = walked.velocity;
@@ -809,7 +809,7 @@ CharacterController::SlideResult CharacterController::slideAir(Vec3& feet, const
             }
         }
         if (!dynamic) {
-            recordContact(hit.point, hit.normal,
+            recordContact(hit,
                           upDot < -kMinEdgeUp ? CharacterContact::Kind::Ceiling
                                               : (upDot > kMinEdgeUp ? CharacterContact::Kind::Steep : CharacterContact::Kind::Wall));
             if (upDot > kMinEdgeUp) {
@@ -880,7 +880,7 @@ bool CharacterController::tryStepUp(const Vec3& startFeet, const Vec3& plainFeet
     if (horizontal(feet - startFeet).lengthSquared() <= horizontal(plainFeet - startFeet).lengthSquared() + 1.0e-8f) {
         return false;
     }
-    recordContact(hit.point, hit.normal, CharacterContact::Kind::Step);
+    recordContact(hit, CharacterContact::Kind::Step);
     outFeet     = feet;
     outVelocity = over.velocity;
     return true;
