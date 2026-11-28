@@ -1,0 +1,12 @@
+# interleaved A/B Release started 2026-11-28T03:11:51Z
+r1 before start=2026-11-28T03:11:51Z end=2026-11-28T03:13:03Z exit=0
+r1 after start=2026-11-28T03:13:03Z end=2026-11-28T03:13:07Z exit=0
+r2 after start=2026-11-28T03:13:07Z end=2026-11-28T03:13:11Z exit=0
+r2 before start=2026-11-28T03:13:11Z end=2026-11-28T03:14:23Z exit=0
+r3 before start=2026-11-28T03:14:23Z end=2026-11-28T03:15:34Z exit=0
+r3 after start=2026-11-28T03:15:34Z end=2026-11-28T03:15:38Z exit=0
+r4 after start=2026-11-28T03:15:38Z end=2026-11-28T03:15:42Z exit=0
+r4 before start=2026-11-28T03:15:42Z end=2026-11-28T03:17:04Z exit=0
+r5 before start=2026-11-28T03:17:04Z end=2026-11-28T03:18:23Z exit=0
+r5 after start=2026-11-28T03:18:23Z end=2026-11-28T03:18:27Z exit=0
+# finished 2026-11-28T03:18:27Z
