@@ -6,6 +6,8 @@
 #include <cstring>
 #include <functional>
 #include <iostream>
+#include <iterator>
+#include <limits>
 #include <map>
 #include <random>
 #include <string>
@@ -684,6 +686,120 @@ void testTrsEdgeCases() {
 }
 
 // ---------------------------------------------------------------------------
+// v0.3.0 closure: the SSE2 TRS (ADR 0006) against the scalar v0.3.0 code.
+// The oracle below is the scalar formulation that shipped in e7fbff1, kept
+// here verbatim. Every output float must have the same bits; where an input is
+// non-finite both sides must be NaN in the same element (the payload of a NaN
+// produced from two different NaN operands depends on operand order).
+// ---------------------------------------------------------------------------
+math::Mat4 scalarOracleWorld(const Transform& t) {
+    const math::Mat4 r = t.rotation.toMat4();
+    math::Mat4 w{};
+    const f32 sc[3] = {t.scale.x, t.scale.y, t.scale.z};
+    const f32 tr[3] = {t.position.x, t.position.y, t.position.z};
+    for (usize i = 0; i < 3; ++i) {
+        for (usize j = 0; j < 3; ++j) w.m[i][j] = r.m[i][j] * sc[j];
+        w.m[i][3] = tr[i];
+    }
+    w.m[3][0] = 0.0f; w.m[3][1] = 0.0f; w.m[3][2] = 0.0f; w.m[3][3] = 1.0f;
+    return w;
+}
+
+math::Mat4 scalarOracleNormal(const Transform& t) {
+    const math::Mat4 r = t.rotation.toMat4();
+    const math::Vec3& s = t.scale;
+    const math::Vec3& p = t.position;
+    const f32 det = s.x * s.y * s.z;
+    if (std::fabs(det) < 1.0e-8f) return math::Mat4::identity();
+    const f32 inv[3] = {1.0f / s.x, 1.0f / s.y, 1.0f / s.z};
+    math::Mat4 n{};
+    for (usize i = 0; i < 3; ++i) {
+        for (usize j = 0; j < 3; ++j) n.m[i][j] = r.m[i][j] * inv[j];
+        n.m[i][3] = 0.0f;
+    }
+    for (usize j = 0; j < 3; ++j) n.m[3][j] = -(r.m[0][j] * p.x + r.m[1][j] * p.y + r.m[2][j] * p.z) * inv[j];
+    n.m[3][3] = 1.0f;
+    return n;
+}
+
+bool sameBitsOrBothNan(const math::Mat4& a, const math::Mat4& b) {
+    for (usize r = 0; r < 4; ++r) {
+        for (usize c = 0; c < 4; ++c) {
+            u32 ba = 0, bb = 0;
+            std::memcpy(&ba, &a.m[r][c], 4);
+            std::memcpy(&bb, &b.m[r][c], 4);
+            if (ba != bb && !(std::isnan(a.m[r][c]) && std::isnan(b.m[r][c]))) return false;
+        }
+    }
+    return true;
+}
+
+void testTrsSimdBitIdenticalToScalar() {
+    std::mt19937_64 rng(0xA61E0307ULL);
+    std::uniform_real_distribution<f32> pos(-1000.0f, 1000.0f);
+    std::uniform_real_distribution<f32> ang(-math::kPi, math::kPi);
+    std::uniform_real_distribution<f32> mag(0.05f, 20.0f);
+    std::uniform_real_distribution<f32> qlen(0.5f, 2.0f);
+    bool finiteSame = true, overloadSame = true, fullyWritten = true;
+    u32 sentinelBits = 0x7FC12345u; // a NaN payload no computation here produces
+    f32 sentinel = 0.0f;
+    std::memcpy(&sentinel, &sentinelBits, 4);
+    auto checkOne = [&](const Transform& t, bool& flag) {
+        const math::Mat4 w = t.worldMatrix();
+        const math::Mat4 n = t.normalMatrix();
+        flag &= sameBitsOrBothNan(w, scalarOracleWorld(t));
+        flag &= sameBitsOrBothNan(n, scalarOracleNormal(t));
+        // Combined API, Mat4 and raw-row overloads: same bits, every float written.
+        math::Mat4 w2{}, n2{};
+        t.worldAndNormalMatrices(w2, n2);
+        overloadSame &= sameBitsOrBothNan(w2, w) && sameBitsOrBothNan(n2, n);
+        f32 rw[4][4], rn[4][4];
+        for (auto& row : rw) for (f32& v : row) v = sentinel;
+        for (auto& row : rn) for (f32& v : row) v = sentinel;
+        t.worldAndNormalMatrices(rw, rn);
+        overloadSame &= std::memcmp(rw, &w2, sizeof(rw)) == 0 && std::memcmp(rn, &n2, sizeof(rn)) == 0;
+        for (auto& row : rw) for (f32& v : row) { u32 b = 0; std::memcpy(&b, &v, 4); fullyWritten &= b != sentinelBits; }
+        for (auto& row : rn) for (f32& v : row) { u32 b = 0; std::memcpy(&b, &v, 4); fullyWritten &= b != sentinelBits; }
+    };
+    for (int i = 0; i < 200000; ++i) {
+        Transform t{};
+        t.position = {pos(rng), pos(rng), pos(rng)};
+        math::Quat q = math::Quat::fromEuler(ang(rng), ang(rng), ang(rng));
+        if (i % 3 == 0) { const f32 l = qlen(rng); q = {q.x * l, q.y * l, q.z * l, q.w * l}; }
+        t.rotation = q;
+        const u32 mode = static_cast<u32>(i % 4);
+        const f32 su = mag(rng);
+        t.scale = mode == 0 ? math::Vec3{su, su, su}
+                : mode == 1 ? math::Vec3{mag(rng), mag(rng), mag(rng)}
+                : mode == 2 ? math::Vec3{-mag(rng), mag(rng), mag(rng)}
+                            : math::Vec3{-mag(rng), -mag(rng), -mag(rng)};
+        checkOne(t, finiteSame);
+    }
+    AGI_EXPECT(finiteSame);
+
+    // Degenerate and extreme inputs: zeros of both signs, denormals, values
+    // that overflow or underflow in the products, infinities and NaN, in every
+    // component. Behaviour stays defined and equal to the scalar code.
+    const f32 inf = std::numeric_limits<f32>::infinity();
+    const f32 special[] = {0.0f, -0.0f, 1.0f, -1.0f, 0.5f, 3.0f, 1.0e-20f, -1.0e-20f, 1.0e20f, -1.0e20f,
+                           std::numeric_limits<f32>::max(), std::numeric_limits<f32>::min(),
+                           std::numeric_limits<f32>::denorm_min(), 1.0e-6f, 1.0e-3f, inf, -inf,
+                           std::numeric_limits<f32>::quiet_NaN()};
+    std::uniform_int_distribution<usize> pick(0, std::size(special) - 1);
+    bool specialSame = true;
+    for (int i = 0; i < 200000; ++i) {
+        Transform t{};
+        t.position = {special[pick(rng)], special[pick(rng)], special[pick(rng)]};
+        t.rotation = {special[pick(rng)], special[pick(rng)], special[pick(rng)], special[pick(rng)]};
+        t.scale    = {special[pick(rng)], special[pick(rng)], special[pick(rng)]};
+        checkOne(t, specialSame);
+    }
+    AGI_EXPECT(specialSame);
+    AGI_EXPECT(overloadSame);
+    AGI_EXPECT(fullyWritten);
+}
+
+// ---------------------------------------------------------------------------
 // D06: per-object constants shared between shadow and forward passes.
 // ---------------------------------------------------------------------------
 void testRendererSharesObjectConstants() {
@@ -773,6 +889,124 @@ void testRendererSharesObjectConstants() {
     AGI_EXPECT(device.waitIdle());
 }
 
+// ---------------------------------------------------------------------------
+// v0.3.0 closure: geometry and albedo bindings are sent only when they change,
+// and the mirror of the command list state is dropped with the command list.
+// ---------------------------------------------------------------------------
+void testRendererSkipsRedundantBindings() {
+    GraphicsDevice device{};
+    GraphicsDeviceDesc desc{};
+    desc.nativeWindowHandle = nullptr;
+    desc.width  = 320;
+    desc.height = 240;
+    desc.vsync  = false;
+    if (!device.initialize(desc)) {
+        std::cout << "[SKIP] no D3D12 device for redundant binding test\n";
+        return;
+    }
+    Renderer renderer{};
+    AGI_EXPECT(renderer.initialize(device));
+    auto cube   = Primitives::createCube(device, 1.0f);
+    auto sphere = Primitives::createSphere(device, 0.5f, 16, 12);
+    auto texA   = Texture2D::createCheckerboard(device, 64, 4, {1.0f, 1.0f, 1.0f, 1.0f}, {0.2f, 0.2f, 0.2f, 1.0f});
+    auto texB   = Texture2D::createCheckerboard(device, 64, 8, {0.9f, 0.6f, 0.3f, 1.0f}, {0.3f, 0.2f, 0.1f, 1.0f});
+    AGI_EXPECT(cube && sphere && texA && texB);
+
+    constexpr int kCount = 16;
+    // The same 16 objects (8 cubes with texA, 8 spheres with texB, disjoint in
+    // space) created in two orders. Draw order is creation order.
+    auto build = [&](Scene& scene, bool interleaved) {
+        scene.camera().setPerspective(math::radians(60.0f), 320.0f / 240.0f, 0.1f, 100.0f);
+        scene.camera().setPosition({0.0f, 7.0f, -12.0f});
+        scene.camera().lookAt({0.0f, 0.0f, 0.0f});
+        scene.directionalLight().castsShadows = true;
+        for (int slot = 0; slot < kCount; ++slot) {
+            // object k: cubes are k < 8, spheres k >= 8
+            const int k = interleaved ? (slot / 2 + (slot % 2) * 8) : slot;
+            Entity& e = *scene.get(scene.createEntity());
+            e.mesh = k < 8 ? cube : sphere;
+            e.material.albedoTexture = k < 8 ? texA : texB;
+            e.material.baseColor = {0.4f + 0.03f * static_cast<f32>(k), 0.9f - 0.03f * static_cast<f32>(k), 0.6f, 1.0f};
+            e.transform.position = {static_cast<f32>(k % 4) * 2.2f - 3.3f, 0.2f * static_cast<f32>(k % 3),
+                                    static_cast<f32>(k / 4) * 2.2f - 3.3f};
+            e.transform.rotation = math::Quat::fromEuler(0.1f * static_cast<f32>(k), 0.37f * static_cast<f32>(k), 0.0f);
+            e.transform.scale = {0.8f, 0.6f + 0.05f * static_cast<f32>(k), 1.1f};
+        }
+    };
+    auto frame = [&](const Scene& scene, std::vector<u32>& pixels) {
+        device.beginFrame({0.05f, 0.05f, 0.08f, 1.0f});
+        renderer.renderScene(device, scene);
+        const RenderStats s = renderer.lastFrameStats();
+        device.endFrame();
+        u32 w = 0, h = 0;
+        AGI_EXPECT(device.readBackbufferRGBA8(pixels, w, h));
+        return s;
+    };
+
+    Scene grouped{}, interleaved{};
+    build(grouped, false);
+    build(interleaved, true);
+    std::vector<u32> g1, g2, i1;
+
+    // Grouped: per pass one binding for the cubes and one for the spheres.
+    RenderStats s = frame(grouped, g1);
+    AGI_EXPECT(s.drawCalls == 16u && s.shadowDrawCalls == 16u && s.droppedDraws == 0u);
+    AGI_EXPECT(s.geometryBinds == 4u);  // shadow: cube, sphere; forward: cube, sphere
+    AGI_EXPECT(s.textureBinds == 2u);   // forward: texA, texB
+
+    // A new command list starts with nothing bound: the same frame again
+    // must send the same bindings and produce the same image.
+    s = frame(grouped, g2);
+    AGI_EXPECT(s.geometryBinds == 4u && s.textureBinds == 2u);
+    AGI_EXPECT(g1 == g2);
+
+    // Interleaved: every draw changes mesh and texture, nothing is skipped,
+    // and the image of the same opaque objects does not depend on the order.
+    s = frame(interleaved, i1);
+    AGI_EXPECT(s.drawCalls == 16u && s.shadowDrawCalls == 16u);
+    AGI_EXPECT(s.geometryBinds == 32u && s.textureBinds == 16u);
+    AGI_EXPECT(i1 == g1);
+    usize lit = 0;
+    for (const u32 px : g1) lit += (px != g1.front()) ? 1u : 0u;
+    AGI_EXPECT(lit > g1.size() / 50u); // the scene is actually visible
+
+    // One mesh, one texture: a single binding per frame, re-sent every frame
+    // even though the previous frame ended with the same mesh bound.
+    Scene single{};
+    single.camera() = grouped.camera();
+    single.directionalLight().castsShadows = true;
+    for (int k = 0; k < 5; ++k) {
+        Entity& e = *single.get(single.createEntity());
+        e.mesh = cube;
+        e.material.albedoTexture = texA;
+        e.transform.position = {static_cast<f32>(k) * 1.8f - 3.6f, 0.0f, 0.0f};
+    }
+    std::vector<u32> s1, s2;
+    s = frame(single, s1);
+    AGI_EXPECT(s.geometryBinds == 1u && s.textureBinds == 1u && s.drawCalls == 5u && s.shadowDrawCalls == 5u);
+    s = frame(single, s2);
+    AGI_EXPECT(s.geometryBinds == 1u && s.textureBinds == 1u);
+    AGI_EXPECT(s1 == s2);
+
+    // No texture falls back to the white texture: still one table for the run.
+    for (Entity& e : single.entities()) e.material.albedoTexture = nullptr;
+    s = frame(single, s2);
+    AGI_EXPECT(s.textureBinds == 1u);
+    AGI_EXPECT(s1 != s2);
+
+    // Re-uploading a mesh between frames changes its buffers; the next frame
+    // binds the new views (compared by value, not by owner pointer).
+    AGI_EXPECT(device.waitIdle());
+    cube = Primitives::createCube(device, 0.5f);
+    AGI_EXPECT(cube != nullptr);
+    for (Entity& e : single.entities()) { e.mesh = cube; e.material.albedoTexture = texA; }
+    std::vector<u32> s3;
+    s = frame(single, s3);
+    AGI_EXPECT(s.geometryBinds == 1u && s.drawCalls == 5u);
+    AGI_EXPECT(s3 != s1); // smaller cubes
+    AGI_EXPECT(device.waitIdle());
+}
+
 } // namespace
 
 int main() {
@@ -795,7 +1029,9 @@ int main() {
     testZeroAllocationSteadyState();
     testTrsWorldExactAndNormalBounded();
     testTrsEdgeCases();
+    testTrsSimdBitIdenticalToScalar();
     testRendererSharesObjectConstants();
+    testRendererSkipsRedundantBindings();
     std::cout << "sizeof(Entity)=" << sizeof(Entity) << " sizeof(RigidBody)=" << sizeof(RigidBody)
               << " sizeof(EntityHandle)=" << sizeof(EntityHandle) << '\n';
     if (g_failures == 0) {
