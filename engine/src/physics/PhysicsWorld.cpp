@@ -5,6 +5,9 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <cstddef>
+#include <cstring>
+#include <emmintrin.h> // SSE2: baseline of every x64 target
 #include <limits>
 
 namespace agi {
@@ -452,15 +455,36 @@ void PhysicsWorld::computeBroadphasePairs(std::vector<BroadphasePair>& outPairs)
             bodies[i].position, bodies[i].rotation);
     }
 
-    // Same pairs in the same (i, j) order as v0.2; the per-i values are hoisted.
+    // Same pairs in the same (i, j) order as v0.2. The six comparisons of
+    // AABB::overlaps are evaluated together, as two packed compares, instead
+    // of a chain of up to six conditional branches:
+    //   A.min <= B.max  (x, y, z)   and   B.min <= A.max  (x, y, z).
+    // "a >= b" and "b <= a" agree for every input, NaN included (both false),
+    // so the predicate is exactly AABB::overlaps. The branch chain made this
+    // O(N^2) loop depend on where the linker placed it: the same instructions
+    // ran 6% to 14% slower when shifted by 32 bytes relative to a 64-byte line
+    // (v0.3.0 closure). With one rarely taken branch per pair it no longer
+    // does, and overlap is tested before the mass filter so body records are
+    // only read for the few pairs that overlap.
+    static_assert(sizeof(AABB) == 24u && offsetof(AABB, max) == 12u, "packed loads below read min and max as six floats");
+    const char* const boundsBytes = reinterpret_cast<const char*>(worldBounds);
     for (usize i = 0; i < count; ++i) {
         const bool finiteA = bodies[i].hasFiniteMass();
         const AABB boundsA = worldBounds[i];
+        const __m128 aMax = _mm_setr_ps(boundsA.max.x, boundsA.max.y, boundsA.max.z, 0.0f); // lanes 0..2
+        const __m128 aMin = _mm_setr_ps(0.0f, boundsA.min.x, boundsA.min.y, boundsA.min.z); // lanes 1..3
         for (usize j = i + 1; j < count; ++j) {
-            if (!finiteA && !bodies[j].hasFiniteMass()) {
+            // Two overlapping 16-byte views of the 24-byte box, both inside it:
+            //   bytes 0..15 = (min.x, min.y, min.z, max.x), bytes 8..23 = (min.z, max.x, max.y, max.z).
+            __m128 lo, hi;
+            std::memcpy(&lo, boundsBytes + j * sizeof(AABB), sizeof(lo));
+            std::memcpy(&hi, boundsBytes + j * sizeof(AABB) + 8u, sizeof(hi));
+            const int minLeMax = _mm_movemask_ps(_mm_cmple_ps(lo, aMax)); // bits 0..2: B.min <= A.max
+            const int maxGeMin = _mm_movemask_ps(_mm_cmple_ps(aMin, hi)); // bits 1..3: A.min <= B.max
+            if ((minLeMax & (maxGeMin >> 1) & 7) != 7) {
                 continue;
             }
-            if (!boundsA.overlaps(worldBounds[j])) {
+            if (!finiteA && !bodies[j].hasFiniteMass()) {
                 continue;
             }
             outPairs.push_back(BroadphasePair{static_cast<u32>(i), static_cast<u32>(j)});
