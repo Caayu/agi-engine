@@ -63,3 +63,10 @@ target_link_libraries(agi_gpu_validation_tests PRIVATE agi_engine agi_project_wa
 agi_apply_optimization_policy(agi_gpu_validation_tests)
 add_test(NAME agi_gpu_validation COMMAND agi_gpu_validation_tests)
 set_tests_properties(agi_gpu_validation PROPERTIES SKIP_RETURN_CODE 77)
+
+# v0.4: dynamic AABB tree, tree broadphase vs the quadratic oracle, spatial
+# queries vs brute-force references.
+add_executable(agi_spatial_physics_tests SpatialPhysicsTests.cpp)
+target_link_libraries(agi_spatial_physics_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_spatial_physics_tests)
+add_test(NAME agi_spatial_physics_tests COMMAND agi_spatial_physics_tests)

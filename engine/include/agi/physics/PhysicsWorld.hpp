@@ -4,6 +4,8 @@
 #include "agi/core/Types.hpp"
 #include "agi/math/Vec3.hpp"
 #include "agi/physics/Contact.hpp"
+#include "agi/physics/DynamicAabbTree.hpp"
+#include "agi/physics/SpatialQuery.hpp"
 #include "agi/physics/RigidBody.hpp"
 #include "agi/scene/Scene.hpp"
 #include <array>
@@ -11,6 +13,11 @@
 #include <vector>
 
 namespace agi {
+
+enum class BroadphaseMode : u8 {
+    DynamicTree = 0,
+    BruteForce  = 1
+};
 
 struct PhysicsConfig {
     math::Vec3 gravity{0.0f, -9.81f, 0.0f};
@@ -23,11 +30,34 @@ struct PhysicsConfig {
     f32        positionCorrectionBeta{0.35f};
     bool       enableWarmStarting{true};
     bool       enableSleeping{true};
+    // v0.4: DynamicTree is the default. BruteForce runs the v0.3 O(N^2)
+    // reference inside the step (same pairs, same order) for A/B comparison
+    // and validation; queries use the trees in both modes.
+    BroadphaseMode broadphaseMode{BroadphaseMode::DynamicTree};
 };
 
+// Candidate pair of dense body indices, indexA < indexB. The list is sorted
+// by (indexA, indexB): the order the v0.3 quadratic loop produced, which the
+// solver (Gauss-Seidel) and the golden trajectories depend on.
 struct BroadphasePair {
     u32 indexA{0};
     u32 indexB{0};
+};
+
+// Counters of the last broadphase update (v0.4). Refresh counters also
+// include the flush at the end of stepFixed().
+struct BroadphaseStats {
+    u32 proxiesRefreshed{0};  // queued proxies whose bounds were recomputed
+    u32 proxiesReinserted{0}; // leaves moved because the tight box left its fat box
+    u32 treeTransfers{0};     // proxies inserted, parked or moved between trees
+    u32 queriers{0};          // finite-mass bodies that queried the trees
+    u32 candidates{0};        // leaves visited by pair queries (fat-box overlaps)
+    u32 pairs{0};             // pairs after the exact AABB, mass and filter tests
+    u32 staticProxies{0};
+    u32 movableProxies{0};
+    u32 parkedProxies{0};     // bodies with NaN bounds: kept out of the trees
+    i32 staticHeight{0};
+    i32 movableHeight{0};
 };
 
 // Result of one physics -> scene synchronization (ADR 0004).
@@ -89,9 +119,28 @@ public:
     // or non-positive dt is ignored. Reproducibility is limited to a fixed build.
     void stepFixed(f32 dt);
 
-    // Evaluates AABB broadphase overlap candidate pairs (exposed for deterministic benchmarking).
-    // Uses a world-owned bounds scratch buffer: not reentrant, main thread only.
+    // Broadphase (v0.4, ADR 0007): every pair of bodies whose world AABBs
+    // overlap (closed intervals), at least one with finite mass, accepted by
+    // both CollisionFilters; sorted by (indexA, indexB). Exactly the pairs and
+    // order of computeBroadphasePairsReference(). Static bodies live in one
+    // dynamic AABB tree with tight boxes, kinematic/dynamic ones in another
+    // with fat boxes; each finite-mass body queries both. Main thread only.
     void computeBroadphasePairs(std::vector<BroadphasePair>& outPairs);
+    // The v0.3 O(N^2) loop, kept as test oracle and benchmark reference.
+    // Uses a world-owned bounds scratch buffer: not reentrant.
+    void computeBroadphasePairsReference(std::vector<BroadphasePair>& outPairs);
+    // Applies queued proxy updates (creation, pose/filter/type changes) to the
+    // trees. stepFixed() and computeBroadphasePairs() do it; call it after bulk
+    // edits to make the next queries take the fast path. May allocate.
+    void updateBroadphase();
+    [[nodiscard]] usize pendingProxyUpdates() const noexcept { return m_proxyQueue.size(); }
+    [[nodiscard]] const BroadphaseStats& lastBroadphaseStats() const noexcept { return m_bpStats; }
+    [[nodiscard]] const DynamicAabbTree& staticTree() const noexcept { return m_trees[kTreeStatic]; }
+    [[nodiscard]] const DynamicAabbTree& movableTree() const noexcept { return m_trees[kTreeMovable]; }
+    [[nodiscard]] usize broadphaseBytes() const noexcept;
+
+    // Changes the body's pair/query filter. Returns false for a stale handle.
+    bool setCollisionFilter(BodyHandle handle, const CollisionFilter& filter) noexcept;
 
     // Copies the poses of bodies changed since the last sync into their linked
     // entities (position and rotation; scale stays Scene-owned). Physics is the
@@ -109,11 +158,44 @@ public:
     // Checks active manifolds to determine if a body is resting on a walkable surface
     [[nodiscard]] bool isGrounded(BodyHandle handle, f32 minUpDot = 0.60f) const noexcept;
 
+    // ---- Spatial queries (v0.4) --------------------------------------------
+    // All queries are const, main thread only, and see every body as of the
+    // last write: bodies changed since the last updateBroadphase() are tested
+    // exhaustively (linear in pendingProxyUpdates()), the rest through the
+    // trees. Invalid input (NaN, negative distance/radius, zero direction)
+    // returns no hit / no result. Results are the same as a brute-force loop
+    // over SpatialQuery predicates; overlap output order is unspecified.
+
+    // Closest hit along the ray. Ties at equal distance go to the body with
+    // the highest dense index (the v0.3 linear loop's rule). On a miss,
+    // distance == maxDistance and hit == false.
     [[nodiscard]] RaycastHit raycast(
         const math::Vec3& origin,
         const math::Vec3& direction,
         f32 maxDistance = 200.0f,
         BodyHandle ignoreBody = {}) const noexcept;
+    [[nodiscard]] RaycastHit raycast(
+        const math::Vec3& origin,
+        const math::Vec3& direction,
+        f32 maxDistance,
+        const QueryFilter& filter) const noexcept;
+
+    // Bodies whose world AABB overlaps `box`. Clears `out`; returns its size.
+    usize overlapAabb(const AABB& box, std::vector<BodyHandle>& out, const QueryFilter& filter = {}) const;
+    // Bodies whose collider touches the shape (exact).
+    usize overlapSphere(const math::Vec3& center, f32 radius, std::vector<BodyHandle>& out,
+                        const QueryFilter& filter = {}) const;
+    usize overlapCapsule(const Capsule& capsule, std::vector<BodyHandle>& out, const QueryFilter& filter = {}) const;
+    usize overlapBox(const math::Vec3& center, const math::Vec3& halfExtents, const math::Quat& rotation,
+                     std::vector<BodyHandle>& out, const QueryFilter& filter = {}) const;
+
+    // Linear shape casts (translation only, finite maxDistance) returning the
+    // first body hit; same tie rule as raycast. A shape already touching a
+    // body reports distance 0 (startPenetrating if overlapping).
+    [[nodiscard]] ShapeCastHit sphereCast(const math::Vec3& center, f32 radius, const math::Vec3& direction,
+                                          f32 maxDistance, const QueryFilter& filter = {}) const noexcept;
+    [[nodiscard]] ShapeCastHit capsuleCast(const Capsule& capsule, const math::Vec3& direction,
+                                           f32 maxDistance, const QueryFilter& filter = {}) const noexcept;
 
     [[nodiscard]] PhysicsConfig& config() noexcept { return m_config; }
     [[nodiscard]] const PhysicsConfig& config() const noexcept { return m_config; }
@@ -154,6 +236,44 @@ private:
         std::array<math::Vec3, ContactManifold::kMaxPoints> localSurfB{};
     };
 
+    // ---- Broadphase proxies (ADR 0007) --------------------------------------
+    static constexpr u8  kTreeStatic  = 0u;
+    static constexpr u8  kTreeMovable = 1u;
+    static constexpr u8  kTreeNone    = 0xFFu; // not inserted (new, removed or NaN bounds)
+    static constexpr u32 kNoQuerier   = 0xFFFFFFFFu;
+
+    // One record per body slot (indexed like the SlotMap slot table), so a
+    // tree leaf (userData = slot) reaches everything a pair or query test
+    // needs without touching the RigidBody.
+    struct ProxyRecord {
+        AABB            tight{};                          // bounds at the last refresh
+        CollisionFilter filter{};
+        u32             node{DynamicAabbTree::kNullNode}; // leaf in m_trees[tree]
+        u32             dense{0};                         // current dense index
+        u32             generation{0};                    // 0 = slot not alive
+        u32             querierIndex{kNoQuerier};         // position in m_queriers
+        BodyType        bodyType{BodyType::Static};
+        u8              tree{kTreeNone};
+        u8              queued{0};                        // present in m_proxyQueue
+        u8              pad{0};
+    };
+
+    void queueProxy(u32 slot) noexcept {
+        ProxyRecord& rec = m_proxies[slot];
+        if (rec.queued == 0u) {
+            rec.queued = 1u;
+            m_proxyQueue.push_back(slot); // capacity >= slot count, reserved in createBody
+        }
+    }
+    void queueProxyAt(usize denseIndex) noexcept { queueProxy(m_bodies.slotIndexAt(denseIndex)); }
+    void refreshProxy(u32 slot);
+    void removeQuerier(ProxyRecord& rec) noexcept;
+    [[nodiscard]] AABB fatBounds(u8 tree, const AABB& tight, const RigidBody& body) const noexcept;
+    [[nodiscard]] BodyHandle handleOfSlot(u32 slot) const noexcept { return BodyHandle{slot, m_proxies[slot].generation}; }
+
+    template <typename Exact>
+    usize overlapQuery(const AABB& bounds, const QueryFilter& filter, std::vector<BodyHandle>& out, Exact&& exact) const;
+
     void stepSingleInternal(f32 dt);
     void detectCollisions();
     void preStepConstraints(f32 dt);
@@ -188,6 +308,15 @@ private:
     // buffers are reused, so the steady state performs no heap allocation.
     std::vector<CachedManifold>    m_cacheEntries;
     std::vector<CacheKey>          m_cacheKeys;
+
+    // Broadphase (ADR 0007). The queue holds each slot at most once (flag in
+    // ProxyRecord), so its capacity never needs to exceed the slot count.
+    DynamicAabbTree                m_trees[2];
+    std::vector<ProxyRecord>       m_proxies;
+    std::vector<u32>               m_proxyQueue;
+    std::vector<u32>               m_queriers;   // slots of finite-mass bodies in a tree
+    std::vector<u64>               m_pairKeys;   // (indexA << 32) | indexB, sorted per update
+    BroadphaseStats                m_bpStats{};
 
     // Per-step scratch (reused capacity).
     std::vector<AABB>              m_boundsScratch;
