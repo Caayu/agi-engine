@@ -1,75 +1,50 @@
 # Documentação da AGI Engine
 
-A versão declarada é **0.5.3** (*Living Village Playtest Fixes*, integrada à `main`, a
-fonte única de verdade do projeto; sem tag e sem push): colisores do vilarejo
-medidos contra os modelos e a malha do terreno, sombras estáveis e a visão de
-colisores (F3) — ver o [handoff mais recente](handoffs/v0.5.3.md). Ela corrige o
-playtest da entrega anterior (*Asset Foundation / Living Village*): fundação de importação
-de modelos 3D (`glTF 2.0 / GLB`), cache compartilhado de recursos GPU,
-carregador declarativo de cenários (`.scene`), *frustum culling* e o vilarejo
-nórdico explorável (`agi_village`) com modelos CC0 reais — ver
-[Asset Foundation & Living Village](V0_5_2_ASSET_FOUNDATION_AND_VILLAGE.md), o
-[handoff v0.5.2](handoffs/v0.5.2.md) e o registro de licenças em
-[assets/LICENSES.md](../assets/LICENSES.md) — sobre as correções de física
-que preparam magia sistêmica, telecinese e gravidade local (sono por ilha
-com wake-up quando o suporte muda, solver sem restituição espúria e com
-prensa lenta que cede, pilhas que ficam em pé, mais a telemetria de perdas
-do profiler por frame; ver o [handoff v0.5.1](handoffs/v0.5.1.md), a
-[evidência](releases/evidence/v0.5.1/README.md) e os contratos em
-[Arcana Readiness](ARCANA_READINESS.md)). A **v0.5.0** (*Character Controller &
-Player Experience*) trouxe o personagem jogável em primeira e terceira
-pessoa, input por ações e o AGI Playground — ver
-[v0.5](V0_5_CHARACTER_AND_PLAYGROUND.md) e o
-[handoff](handoffs/v0.5.0.md). A **v0.4.0** (*Scalable Physics*) trouxe a
-broadphase por árvores AABB e as consultas espaciais
-([v0.4](V0_4_SCALABLE_PHYSICS.md), [handoff](handoffs/v0.4.0.md)). Não há
-relatório de encerramento formal da v0.4 nem da v0.5; os gates herdados
-(cauda P95/P99) continuam adiados. A **v0.3.0** (*Data-Oriented Foundation*) foi
-**encerrada em 2026-11-28 com uma exceção explícita** (gate de cauda P95/P99 adiado por autorização do responsável; demais gates satisfeitos no escopo testado — [encerramento](releases/v0.3.0_CLOSURE_REPORT.md), seção 11; commit de código `9277781`). O código implementa a fundação,
-física rígida e renderer DX12. O RPG e os laboratórios do HTML são visão e
-protótipos independentes. Leia primeiro a [auditoria independente](audits/2026-11-27-engineering-audit.md)
-e os encerramentos da [v0.2.2](releases/v0.2.2_CLOSURE_REPORT.md) e da
-[v0.3.0](releases/v0.3.0_CLOSURE_REPORT.md) (a seção 11 é o relatório final).
+A versão declarada no código é **0.5.3** (*Living Village Playtest Fixes*, `a8ca9fb`), acrescida na `main` da fundação de **Agent Skills** (`ba3eddd`) e da captura de bordas de input sub-frame por eventos (`0c46522`..`2abbbf9`), além desta consolidação oficial do Master Roadmap e da Visão de Produto (sem tag e sem push).
+
+- **Estado atual (`v0.5.3` + `2abbbf9`):** colisores do vilarejo medidos contra os modelos glTF e a malha do terreno (`0` buracos em `89.401` amostras), sombras direcionais alinhadas à grade de texels, sonda de chão corrigida junto a obstáculos baixos, `CollisionDebugView` (`F3`), oito *Agent Skills* canônicas em `.agents/skills/` e `InputSystem::frameEvents()` resolvendo perda de toques curtos de teclado/mouse dentro do mesmo frame (`agi_input_tap_tests` — ver [handoff v0.5.3](handoffs/v0.5.3.md) e [evidência de input](releases/evidence/v0.5.3/input-taps.md)). **Playtest humano desta entrega ainda não foi realizado.**
+- **Histórico recente integrado:** `v0.5.2` (*Asset Foundation & Living Village*: `glTF 2.0/GLB`, `AssetCache`, `SceneManifest`, *frustum culling* e o cenário espacial `agi_village` — ver [V0_5_2_ASSET_FOUNDATION_AND_VILLAGE.md](V0_5_2_ASSET_FOUNDATION_AND_VILLAGE.md), [handoff v0.5.2](handoffs/v0.5.2.md) e [assets/LICENSES.md](../assets/LICENSES.md)); `v0.5.1` (sono por ilha com *wake-up* por suporte e solver estabilizado — [handoff v0.5.1](handoffs/v0.5.1.md), [evidência](releases/evidence/v0.5.1/README.md), [Arcana Readiness](ARCANA_READINESS.md)); `v0.5.0` (`CharacterController`, câmeras 1P/3P, `InputMap` e `agi_playground` — [v0.5](V0_5_CHARACTER_AND_PLAYGROUND.md), [handoff](handoffs/v0.5.0.md)); `v0.4.0` (`DynamicAabbTree` e consultas espaciais — [v0.4](V0_4_SCALABLE_PHYSICS.md), [handoff](handoffs/v0.4.0.md)); `v0.3.0` (*Data-Oriented Foundation*, encerrada em 2026-11-28 com **exceção explícita** adiando o gate de cauda `P95/P99` — [encerramento v0.3.0](releases/v0.3.0_CLOSURE_REPORT.md), seção 11; histórico anterior em [v0.2.2](releases/v0.2.2_CLOSURE_REPORT.md) e [auditoria](audits/2026-11-27-engineering-audit.md)).
+
+## Autoridade documental
+
+Para evitar fontes canônicas concorrentes (complementando a [ADR 0001](adr/0001-documentation-authority.md)):
+
+1. **Código** (`engine/`, `sandbox/`, `shaders/`, `tests/`): descreve apenas o comportamento **atualmente implementado**. Uma implementação que diverge de contrato aprovado é defeito ou dívida técnica, nunca revogação tácita do contrato; o código atual tampouco restringe a visão futura.
+2. **Contratos aprovados** ([AGENTS.md](../AGENTS.md), [ENGINE_PRINCIPLES.md](ENGINE_PRINCIPLES.md), [QUALITY_GATES.md](QUALITY_GATES.md), [ARCANA_READINESS.md](ARCANA_READINESS.md), cabeçalhos públicos): definem comportamento esperado, pilares oficiais e invariantes.
+3. **ADRs** ([adr/README.md](adr/README.md)): registram decisões arquitetônicas e alternativas descartadas.
+4. **Handoffs, encerramentos e baselines** (`docs/handoffs/`, `docs/releases/`, `benchmarks/baselines/`): registram entregas e evidências históricas (**imutáveis**; ajustes interpretativos entram em documentos vivos ou errata datada).
+5. **Roadmap** ([MASTER_ROADMAP.md](MASTER_ROADMAP.md), espelhado visualmente em [vision/AGI_Master_Roadmap.html](vision/AGI_Master_Roadmap.html), com detalhamento inicial em [PERFORMANCE_ROADMAP.md](PERFORMANCE_ROADMAP.md) e pesquisa incerta em [RESEARCH_BACKLOG.md](RESEARCH_BACKLOG.md)): governa sequência, prioridades, maturidade da `AGI 1.0` e fases comerciais do jogo.
+6. **World Bible** (semente consolidada em [vision/GAME_DESIGN.md](vision/GAME_DESIGN.md)): guarda o cânone criativo/científico aprovado pelo diretor humano, separado de *Research Library* (estudos) e *World Specification* (parâmetros técnicos).
+7. **Skills** ([`.agents/README.md`](../.agents/README.md) e `.agents/skills/`): guardam procedimentos operacionais e lições medidas de sistemas já existentes.
+8. **Art Bible** (diretriz consolidada em [vision/GAME_DESIGN.md](vision/GAME_DESIGN.md)): guarda identidade artística aprovada, referências, rejeições e o fluxo humano de curadoria em 8 estágios.
 
 ## Fontes de verdade e navegação
 
 | Pergunta | Documento responsável |
 | --- | --- |
-| Como contribuir e validar? | [AGENTS.md](../AGENTS.md), [Quality Gates](QUALITY_GATES.md) |
-| Que conhecimento por área os agentes carregam? | [Agent Skills](../.agents/README.md): oito skills em `.agents/skills/`, fonte única para Claude Code, Codex e Gemini |
-| Qual experiência estamos construindo? | [Game Design](vision/GAME_DESIGN.md) |
-| Que responsabilidades técnicas serão necessárias? | [Visão técnica](vision/TECHNICAL_VISION.md) |
-| O que existe no código hoje? | [Arquitetura](ARCHITECTURE.md) e evidências da auditoria |
+| Como contribuir, commitar e validar? | [AGENTS.md](../AGENTS.md), [Quality Gates](QUALITY_GATES.md) |
+| Que conhecimento operacional os agentes carregam? | [Agent Skills](../.agents/README.md) (8 skills ativas em `.agents/skills/`; catálogo futuro em [Master Roadmap](MASTER_ROADMAP.md)) |
+| Quais são os 17 pilares oficiais, métricas de latência/compressão e regras Anti-Slop? | [Pilares e Princípios de Engenharia](ENGINE_PRINCIPLES.md) |
+| Qual é o roadmap até o *First Playable*, `AGI Engine 1.0` e lançamento comercial? | [Master Roadmap](MASTER_ROADMAP.md) |
+| Qual experiência, magia, narrativa, ciência de mundo e direção artística construímos? | [Visão de Produto e Game Design](vision/GAME_DESIGN.md) |
+| Quais são os 23+ subsistemas conceituais, `AGI Compression Lab` e *Console Readiness* (PS5)? | [Visão Técnica e Subsistemas](vision/TECHNICAL_VISION.md) |
+| Onde navegar visualmente pelo roadmap e pelos laboratórios interativos? | [Design Bible & Master Roadmap HTML](vision/AGI_Master_Roadmap.html) |
+| O que existe no código hoje? | [Arquitetura implementada](ARCHITECTURE.md) |
 | Que garantias o backend DX12 oferece? | [Estados, sincronização e lifetime GPU](GPU_LIFETIME.md) |
-| Quais princípios governam mudanças? | [Princípios de engenharia](ENGINE_PRINCIPLES.md) |
-| Qual a ordem de evolução? | [Master Roadmap](MASTER_ROADMAP.md) |
-| Como detalhar as primeiras entregas de performance? | [Roadmap de performance](PERFORMANCE_ROADMAP.md), subordinado ao Master Roadmap |
-| Como jogar e o que a v0.5+ entregou? | [Asset Foundation & Living Village](V0_5_2_ASSET_FOUNDATION_AND_VILLAGE.md), [v0.5 — Character Controller & Player Experience](V0_5_CHARACTER_AND_PLAYGROUND.md) (controles, decisões, validação) |
-| O que a v0.4 entregou e como usar? | [v0.4 — Scalable Physics](V0_4_SCALABLE_PHYSICS.md) (implementada; plano original preservado); histórico: [v0.3](V0_3_DATA_ORIENTED_FOUNDATION.md) |
-| Que contratos a física oferece para magia, telecinese e gravidade local? | [Arcana Readiness](ARCANA_READINESS.md) (forças, gravidade por corpo, eventos de contato, volumes, identidade, onde `+Y` ainda é fixo) |
+| Que contratos a física oferece para a `v0.6.0` (*Arcana* e artefatos demoníacos)? | [Arcana Readiness](ARCANA_READINESS.md) |
+| Como jogar e validar os ambientes entregues na `v0.5+`? | [Asset Foundation & Living Village](V0_5_2_ASSET_FOUNDATION_AND_VILLAGE.md), [v0.5 — Character & Playground](V0_5_CHARACTER_AND_PLAYGROUND.md) |
+| O que a `v0.4` e a `v0.3` entregaram? | [v0.4 — Scalable Physics](V0_4_SCALABLE_PHYSICS.md), [v0.3 — Data-Oriented Foundation](V0_3_DATA_ORIENTED_FOUNDATION.md) |
+| Como detalhar as primeiras entregas táticas de performance? | [Roadmap de performance](PERFORMANCE_ROADMAP.md), subordinado ao Master Roadmap |
 | Que oportunidades e regressões de performance estão registradas? | [Performance Backlog](PERFORMANCE_BACKLOG.md) |
-| O que é pesquisa ainda incerta? | [Research Backlog](RESEARCH_BACKLOG.md) |
-| Por que uma decisão foi tomada? | [ADRs](adr/README.md) |
-| Como medir e interpretar? | [Metodologia](BENCHMARK_METHODOLOGY.md) |
-| Onde estão os resultados originais? | [Baseline comentada](PERFORMANCE_BASELINE.md), [v0.2.0](../benchmarks/baselines/v0.2.0/ryzen5800x-rx7700xt/README.md), [v0.2.1](../benchmarks/baselines/v0.2.1/ryzen5800x-rx7700xt/README.md), [v0.2.2](../benchmarks/baselines/v0.2.2/ryzen5800x-rx7700xt/README.md), [v0.3.0](../benchmarks/baselines/v0.3.0/ryzen5800x-rx7700xt/README.md), [fechamento da v0.3.0](../benchmarks/baselines/v0.3.0-closure/ryzen5800x-rx7700xt/README.md), [v0.4.0](../benchmarks/baselines/v0.4.0/ryzen5800x-rx7700xt/README.md) |
-| O que foi reportado em uma entrega? | [Encerramento v0.3.0](releases/v0.3.0_CLOSURE_REPORT.md), [v0.2.2](releases/v0.2.2_CLOSURE_REPORT.md), [histórico v0.2.1](releases/v0.2.1_CLOSURE_REPORT.md) |
-| Como continuar um trabalho interrompido? | [Handoff v0.5.3](handoffs/v0.5.3.md), [Living Village](handoffs/v0.5.2.md), [v0.5.1](handoffs/v0.5.1.md), [v0.5](handoffs/v0.5.0.md), [v0.4](handoffs/v0.4.0.md), [v0.3.0](handoffs/v0.3.0.md), [v0.2.2](handoffs/v0.2.2.md) |
+| O que é pesquisa aberta ou experimental? | [Research Backlog](RESEARCH_BACKLOG.md) |
+| Por que uma decisão arquitetônica foi tomada? | [ADRs](adr/README.md) |
+| Como medir e interpretar benchmarks? | [Metodologia](BENCHMARK_METHODOLOGY.md) |
+| Onde estão as baselines históricas imutáveis? | [Baseline comentada](PERFORMANCE_BASELINE.md) e diretórios em `benchmarks/baselines/` (`v0.2.0` a `v0.4.0`) |
+| O que foi reportado em cada entrega histórica? | Handoffs ([v0.5.3](handoffs/v0.5.3.md), [v0.5.2](handoffs/v0.5.2.md), [v0.5.1](handoffs/v0.5.1.md), [v0.5.0](handoffs/v0.5.0.md), [v0.4.0](handoffs/v0.4.0.md), [v0.3.0](handoffs/v0.3.0.md), [v0.2.2](handoffs/v0.2.2.md)) e encerramentos ([v0.3.0](releases/v0.3.0_CLOSURE_REPORT.md), [v0.2.2](releases/v0.2.2_CLOSURE_REPORT.md), [v0.2.1](releases/v0.2.1_CLOSURE_REPORT.md)) |
 | Como estudar os fundamentos? | [Formação técnica](learning/README.md) |
-| Onde explorar a visão interativamente? | [Design Bible HTML](vision/AGI_Master_Roadmap.html) |
 
 ## Preservação e atualização
 
-O HTML já está em `docs/vision/`; não existe uma segunda cópia na raiz. Ele
-contém alterações locais anteriores a esta auditoria e permanece integralmente
-preservado. Seus checkboxes são progresso de navegador, sem relação com Git.
-Desenhos, fórmulas e som Web Audio não provam implementação no runtime C++.
-Os Markdown de visão incorporam as decisões e perguntas relevantes do HTML;
-status corrente e critérios de aprovação ficam no roadmap/gates, não no HTML.
+`docs/vision/AGI_Master_Roadmap.html` preserva integralmente sua identidade visual, ilustração vetorial e laboratórios interativos (com as Revisões 01 e 02 preservadas no histórico Git e a Revisão 03 alinhada ao [Master Roadmap](MASTER_ROADMAP.md)). Seus checkboxes persistem apenas em `localStorage` do navegador, e seus laboratórios SVG/JS/Web Audio são protótipos conceituais independentes do runtime C++.
 
-Relatórios de release e arquivos de baseline são registros históricos. Corrija
-interpretações em documentos vivos ou em uma errata datada, sem reescrever os
-resultados originais. Nesta revisão não foi necessário mover arquivos: a
-estrutura existente já separava visão, formação, releases e baselines.
-Não foram encontrados `GEMINI.md`, `CLAUDE.md` ou `AGENTS.md` anteriores no
-repositório. A atribuição “Gemini implementa” no HTML é contexto histórico;
-as instruções operacionais atuais estão no AGENTS da raiz.
+Relatórios de encerramento, handoffs antigos e arquivos de baseline são registros históricos imutáveis: interpretações superadas recebem atualização em documentos vivos ou errata datada, sem reescrever medições originais.
