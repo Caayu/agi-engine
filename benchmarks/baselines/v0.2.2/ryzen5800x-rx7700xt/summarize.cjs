@@ -40,7 +40,7 @@ for (const e of byKey.values()) {
     g.length ? fx(med(g)) : '', g.length ? fx(Math.max(...e.runs.map((b) => b.gpuFrameP99Us || 0))) : '',
     sum('expectedGpuSamples'), sum('collectedGpuSamples'), sum('missingGpuSamples')].join(','));
 }
-fs.writeFileSync(path.join(dir, 'summary.csv'), [header, ...rows].join('\n') + '\n');
+fs.writeFileSync(path.join(dir, 'summary.csv'), [header, ...rows].join('\r\n') + '\r\n');
 // Same workload IDs only (default protocol). Not an interleaved A/B: different
 // sessions, and the harness now wraps samples in profiler epochs outside timing.
 const out = ['profile,workload,audit_median_of_medians_us,v022_median_of_medians_us,delta_percent'];
@@ -53,5 +53,5 @@ if (fs.existsSync(audit)) {
     out.push([p, w, mm, fx(v), fx(100 * (v - Number(mm)) / Number(mm))].join(','));
   }
 }
-fs.writeFileSync(path.join(dir, 'comparison_audit.csv'), out.join('\n') + '\n');
+fs.writeFileSync(path.join(dir, 'comparison_audit.csv'), out.join('\r\n') + '\r\n');
 console.log(`summary rows=${rows.length} comparison rows=${out.length - 1}`);
