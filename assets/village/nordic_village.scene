@@ -293,7 +293,7 @@ object fence_yard_ne1        fence       static  11.5 0.0   6.0    0 0 0   1.8 1
 object fence_yard_ne2        fence_gate  static  11.5 0.12 17.0    0 0 0   1.8 1.6 1.6 wood
 
 # ============================================================================
-# 7. East Arcane Sanctuary Hill (y = 2.4 m) — Prepared for Future Arcana Magic
+# 7. East Arcane Sanctuary Hill (y = 2.4 m) — Runestone Circle and Arcana yard
 # ============================================================================
 
 object arcane_altar          runestone_altar  static  46.0 2.4   0.0     0 0 0   1.0 1.0 1.0 stone
@@ -309,6 +309,54 @@ object arcane_dyn_crate_1    crate            dynamic 42.2 2.42  2.2    15 0 0  
 object arcane_dyn_crate_2    crate            dynamic 42.2 2.78  2.2    -5 0 0   0.9 0.9 0.9 wood
 object arcane_dyn_barrel_1   barrel           dynamic 49.9 2.42 -2.0     0 0 0   1.0 1.0 1.0 wood
 object arcane_dyn_barrel_2   barrel           dynamic 49.9 2.42  2.0    40 0 0   1.0 1.0 1.0 wood
+
+# ----------------------------------------------------------------------------
+# 7b. Arcana experimentation yard (v0.6) — temporary geometry, existing models
+# ----------------------------------------------------------------------------
+# The game finds these by name (sandbox/src/arcana/ArcanaGame.cpp):
+#   arcana_target_*           training targets: count the blows they take
+#   arcana_emitter_*          fire energy slashes at whoever stands in the lane
+#                             in front of them (local +Z, 2.5 to 17 m, 3.4 m wide)
+#   arcana_emitter_sealed*    slashes that only the nullifying sword ends
+#   arcana_levitator_N        keeps arcana_levitated_N in the air by telekinesis
+#   arcana_* / arcane_*       dynamic: put back by "reset the experiment" (key 0)
+# Masses come from the model's box and the material: small crate 16.5 kg, crate
+# 76.5 kg, barrel 318 kg (lifted slowly), big barrel 621 kg (too heavy to lift).
+
+# Light props, west of the altar: quick to lift, turn and throw
+object arcana_light_crate_1  crate            dynamic 41.6 2.415 -1.9    30 0 0   0.6 0.6 0.6 wood
+object arcana_light_crate_2  crate            dynamic 42.5 2.415 -2.7   -20 0 0   0.6 0.6 0.6 wood
+object arcana_light_crate_3  crate            dynamic 41.8 2.415 -3.4    75 0 0   0.6 0.6 0.6 wood
+
+# A wall of crates to throw things at: two columns, three high (0.35 m each)
+object arcana_stack_a1       crate            dynamic 43.6 2.415 -4.40    0 0 0   1.0 1.0 1.0 wood
+object arcana_stack_a2       crate            dynamic 43.6 2.770 -4.40    0 0 0   1.0 1.0 1.0 wood
+object arcana_stack_a3       crate            dynamic 43.6 3.125 -4.40    0 0 0   1.0 1.0 1.0 wood
+object arcana_stack_b1       crate            dynamic 43.6 2.415 -4.88    0 0 0   1.0 1.0 1.0 wood
+object arcana_stack_b2       crate            dynamic 43.6 2.770 -4.88    0 0 0   1.0 1.0 1.0 wood
+object arcana_stack_b3       crate            dynamic 43.6 3.125 -4.88    0 0 0   1.0 1.0 1.0 wood
+
+# Too heavy for telekinesis to lift: it can only be dragged
+object arcana_heavy_barrel   barrel           dynamic 50.6 2.42  -5.0     0 0 0   1.25 1.25 1.25 wood
+
+# Training targets north of the altar: three standing stones and a stool that
+# a blow sends flying
+object arcana_target_1       runestone_pillar static  43.6 2.4   5.6    180 0 0   0.5 0.5 0.5 stone
+object arcana_target_2       runestone_pillar static  46.0 2.4   6.2    180 0 0   0.5 0.5 0.5 stone
+object arcana_target_3       runestone_pillar static  48.4 2.4   5.6    180 0 0   0.5 0.5 0.5 stone
+object arcana_target_stool   stool            dynamic 44.8 2.42  4.3      0 0 0   1.0 1.0 1.0 wood
+
+# The levitator and the crate it holds 2.2 m above where the crate is placed
+object arcana_levitator_1    runestone_pillar static  52.4 2.4   7.0    225 0 0   0.5 0.5 0.5 stone
+object arcana_levitated_1    crate            dynamic 50.6 2.415 6.4     20 0 0   0.8 0.8 0.8 wood
+
+# Barriers: slabs to throw things against and to stand behind
+object arcana_barrier_1      runestone_pillar static  41.0 2.4  11.5     25 0 0   1.8 0.55 1.0 stone
+object arcana_barrier_2      runestone_pillar static  42.0 2.4 -20.0      0 0 0   1.8 0.55 1.0 stone
+
+# Emitters south of the circle, facing north (+Z); the second one is sealed
+object arcana_emitter_1        runestone_pillar static 43.0 2.4 -31.0     0 0 0   0.6 0.6 0.6 stone
+object arcana_emitter_sealed_1 runestone_pillar static 50.0 2.4 -31.0     0 0 0   0.6 0.6 0.6 stone
 
 # ============================================================================
 # 8. West Windmill & Overlook Ridge (y = 2.0 m)
