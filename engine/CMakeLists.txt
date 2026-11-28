@@ -29,10 +29,12 @@ add_library(agi_engine STATIC
     src/core/MemoryStats.cpp
     src/core/Profiler.cpp
     src/core/Time.cpp
+    src/physics/DynamicAabbTree.cpp
     src/physics/Narrowphase.cpp
     src/physics/PhysicsMaterial.cpp
     src/physics/PhysicsWorld.cpp
     src/physics/RigidBody.cpp
+    src/physics/SpatialQuery.cpp
     src/platform/Input.cpp
     src/platform/WindowWin32.cpp
     src/renderer/GraphicsDevice.cpp

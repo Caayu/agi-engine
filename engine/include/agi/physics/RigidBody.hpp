@@ -5,6 +5,7 @@
 #include "agi/math/Quat.hpp"
 #include "agi/math/Vec3.hpp"
 #include "agi/physics/Collider.hpp"
+#include "agi/physics/CollisionFilter.hpp"
 #include "agi/physics/PhysicsMaterial.hpp"
 #include "agi/core/SlotMap.hpp"
 #include "agi/scene/Entity.hpp"
@@ -29,6 +30,7 @@ struct RigidBody {
     BodyType        type{BodyType::Dynamic};
     Collider        collider{};
     PhysicsMaterial material{};
+    CollisionFilter filter{};          // v0.4: pair and query filtering
 
     // Pose
     math::Vec3 position{0.0f, 0.0f, 0.0f};
