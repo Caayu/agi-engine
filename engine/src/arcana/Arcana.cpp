@@ -15,8 +15,9 @@ using math::Vec3;
 
 constexpr f32 kInfinity = std::numeric_limits<f32>::infinity();
 // Braking a held body is assumed to have at least this much (m/s^2), so one
-// too heavy to lift still creeps towards the hold point instead of freezing.
-constexpr f32 kMinCarryAcceleration = 0.5f;
+// too heavy to lift is still dragged towards the hold point (at about 0.3 m/s)
+// instead of freezing.
+constexpr f32 kMinCarryAcceleration = 2.5f;
 // Change of field gravity (m/s^2) a sleeping body is not woken for. A body
 // falls asleep below 0.045 m/s, so it moves under 0.4 mm (0.8 mm at a 60 Hz
 // tick) between the gravity it was last given and the pose it froze at; the
