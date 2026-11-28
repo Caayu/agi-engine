@@ -8,6 +8,7 @@ namespace agi::physics_demo {
 // the render window, holding one multi-line text control in a monospace
 // font. The engine renderer has no text path; a native child of the main
 // window would be covered by the flip-model swap chain, an owned popup is not.
+// Mouse input passes through it to the window underneath.
 class DemoOverlay {
 public:
     DemoOverlay() = default;

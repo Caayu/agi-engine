@@ -40,14 +40,15 @@ struct Window::Impl {
     bool           cursorCaptured{false};
     bool           focused{true};
 
+    // Pins the hidden cursor to the middle of the client area: clicks always
+    // land on this window (never on an overlay or the title bar) and the
+    // cursor reappears where the player expects it. Look uses raw motion.
     void clipCursorToClient() const {
         RECT rect{};
         if (hwnd != nullptr && GetClientRect(hwnd, &rect)) {
-            POINT topLeft{rect.left, rect.top};
-            POINT bottomRight{rect.right, rect.bottom};
-            ClientToScreen(hwnd, &topLeft);
-            ClientToScreen(hwnd, &bottomRight);
-            const RECT screen{topLeft.x, topLeft.y, bottomRight.x, bottomRight.y};
+            POINT center{(rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2};
+            ClientToScreen(hwnd, &center);
+            const RECT screen{center.x, center.y, center.x + 1, center.y + 1};
             ClipCursor(&screen);
         }
     }

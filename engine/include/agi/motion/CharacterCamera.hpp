@@ -50,7 +50,7 @@ struct CharacterCameraConfig {
 struct CharacterCameraTarget {
     math::Vec3 feetPosition{};
     math::Vec3 up{0.0f, 1.0f, 0.0f};
-    math::Vec3 velocity{};
+    math::Vec3 velocity{};  // the character's own motion (relative to the ground it stands on)
     bool       crouching{false};
     bool       grounded{true};
     bool       sprinting{false};

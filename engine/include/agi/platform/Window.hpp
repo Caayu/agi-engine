@@ -34,8 +34,8 @@ public:
     void setTitle(std::string_view title);
     void setResizeCallback(ResizeCallback callback);
 
-    // Captured: the cursor is hidden and confined to the client area and the
-    // InputSystem reports raw mouse motion (InputSystem::lookDelta). Losing
+    // Captured: the cursor is hidden and held at the centre of the client area
+    // and the InputSystem reports raw mouse motion (InputSystem::lookDelta). Losing
     // focus always releases the capture; it is not taken back automatically,
     // so the application decides when (typically on the next click).
     void setCursorCaptured(bool captured);

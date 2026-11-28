@@ -306,7 +306,7 @@ void PlaygroundApp::onUpdate(f32 dt) {
     CharacterCameraTarget target{};
     target.feetPosition = m_previous.feet + (m_current.feet - m_previous.feet) * alpha;
     target.up           = m_character->up();
-    target.velocity     = m_current.velocity;
+    target.velocity     = m_current.ownVelocity; // riding a platform is not walking: no bob, no turning
     target.crouching    = m_current.crouching;
     target.grounded     = m_current.grounded;
     target.sprinting    = m_current.sprinting;
@@ -550,6 +550,7 @@ PlaygroundApp::CharacterSnapshot PlaygroundApp::snapshot() const {
     CharacterSnapshot s{};
     s.feet      = m_character->position() + m_character->up() * m_character->stepSmoothingOffset();
     s.velocity  = m_character->velocity();
+    s.ownVelocity = m_character->relativeVelocity();
     s.height    = m_character->height();
     s.groundYaw = m_groundYaw;
     s.crouching = m_character->isCrouching();
@@ -791,11 +792,14 @@ void PlaygroundApp::debugCircle(const Vec3& center, const Vec3& axisA, const Vec
     }
 }
 
-void PlaygroundApp::debugCapsule(const Vec3& feet, f32 height, f32 radius, const Vec4& color) {
+void PlaygroundApp::debugCapsule(const Vec3& feet, f32 height, f32 radius, const Vec4& color, bool outline) {
     const Vec3 up{0.0f, 1.0f, 0.0f}, x{1.0f, 0.0f, 0.0f}, z{0.0f, 0.0f, 1.0f};
     const Vec3 low  = feet + up * radius;
     const Vec3 high = feet + up * (height - radius);
     debugCircle(low, x, z, radius, color);
+    if (!outline) {
+        return; // first person: the camera is inside it, only the ring at the feet
+    }
     debugCircle(high, x, z, radius, color);
     for (const Vec3& side : {x, z, x * -1.0f, z * -1.0f}) {
         debugLine(low + side * radius, high + side * radius, color);
@@ -819,7 +823,7 @@ void PlaygroundApp::drawDebug(const CharacterCameraTarget& target) {
     const Vec4 capsuleColor = c.events().crushed ? Vec4{1.0f, 0.1f, 0.1f, 1.0f}
                             : (c.isGrounded() ? Vec4{0.2f, 1.0f, 0.3f, 1.0f} : Vec4{1.0f, 0.6f, 0.1f, 1.0f});
     // The capsule where it is drawn (interpolated); contacts where the last tick found them.
-    debugCapsule(target.feetPosition, c.height(), c.radius(), capsuleColor);
+    debugCapsule(target.feetPosition, c.height(), c.radius(), capsuleColor, m_camera.pose().viewBlend > 0.5f);
     if (info.groundHit) {
         debugLine(info.groundPoint, info.groundPoint + info.groundNormal * 0.6f,
                   info.groundEdge ? Vec4{1.0f, 0.9f, 0.1f, 1.0f} : Vec4{0.1f, 0.9f, 1.0f, 1.0f}, 0.02f);

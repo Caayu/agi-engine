@@ -59,7 +59,7 @@ bool DemoOverlay::create(void* ownerHwnd, int width, int height) {
     wc.lpszClassName = kClassName;
     RegisterClassExW(&wc); // fails harmlessly if already registered
 
-    HWND popup = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED, kClassName, L"AGI metrics",
+    HWND popup = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT, kClassName, L"AGI metrics",
                                  WS_POPUP, 0, 0, width, height, static_cast<HWND>(ownerHwnd), nullptr, instance, nullptr);
     if (popup == nullptr) {
         return false;

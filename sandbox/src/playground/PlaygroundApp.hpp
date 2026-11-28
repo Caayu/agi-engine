@@ -47,7 +47,8 @@ private:
     // What the renderer needs of the character at the end of a tick.
     struct CharacterSnapshot {
         math::Vec3 feet{};       // with the step smoothing offset applied
-        math::Vec3 velocity{};
+        math::Vec3 velocity{};    // world
+        math::Vec3 ownVelocity{}; // relative to the ground it stands on
         f32        height{1.8f};
         f32        groundYaw{0.0f}; // rotation the ground has given the character so far
         bool       crouching{false};
@@ -85,7 +86,7 @@ private:
     void debugBegin() noexcept { m_lineCount = 0; }
     void debugLine(const math::Vec3& a, const math::Vec3& b, const math::Vec4& color, f32 thickness = 0.012f);
     void debugCircle(const math::Vec3& center, const math::Vec3& axisA, const math::Vec3& axisB, f32 radius, const math::Vec4& color);
-    void debugCapsule(const math::Vec3& feet, f32 height, f32 radius, const math::Vec4& color);
+    void debugCapsule(const math::Vec3& feet, f32 height, f32 radius, const math::Vec4& color, bool outline);
     void debugEnd();
     void drawDebug(const CharacterCameraTarget& target);
     void updateOverlay(f32 dt);
