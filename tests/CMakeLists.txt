@@ -55,3 +55,11 @@ add_executable(agi_data_foundation_tests DataFoundationTests.cpp)
 target_link_libraries(agi_data_foundation_tests PRIVATE agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_data_foundation_tests)
 add_test(NAME agi_data_foundation_tests COMMAND agi_data_foundation_tests)
+
+# D3D12 Debug Layer + GPU-based validation over the renderer (diagnostic gate;
+# exit 77 = layers unavailable, reported as skipped).
+add_executable(agi_gpu_validation_tests GpuValidationTests.cpp)
+target_link_libraries(agi_gpu_validation_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_gpu_validation_tests)
+add_test(NAME agi_gpu_validation COMMAND agi_gpu_validation_tests)
+set_tests_properties(agi_gpu_validation PROPERTIES SKIP_RETURN_CODE 77)

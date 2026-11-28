@@ -644,11 +644,33 @@ GraphicsDiagnostics GraphicsDevice::diagnostics() const {
             if (FAILED(m_impl->infoQueue->GetMessage(i, nullptr, &bytes))) continue;
             std::vector<u8> storage(bytes);
             auto* msg = reinterpret_cast<D3D12_MESSAGE*>(storage.data());
-            if (SUCCEEDED(m_impl->infoQueue->GetMessage(i, msg, &bytes)) &&
-                msg->Severity <= D3D12_MESSAGE_SEVERITY_ERROR) ++result.errors;
+            if (SUCCEEDED(m_impl->infoQueue->GetMessage(i, msg, &bytes))) {
+                if (msg->Severity <= D3D12_MESSAGE_SEVERITY_ERROR) ++result.errors;
+                else if (msg->Severity == D3D12_MESSAGE_SEVERITY_WARNING) ++result.warnings;
+            }
         }
+        result.discarded = m_impl->infoQueue->GetNumMessagesDiscardedByMessageCountLimit();
     }
     return result;
+}
+
+std::vector<std::string> GraphicsDevice::diagnosticMessages(bool includeWarnings) const {
+    std::vector<std::string> out;
+    if (!m_impl || !m_impl->infoQueue) return out;
+    const u64 count = m_impl->infoQueue->GetNumStoredMessagesAllowedByRetrievalFilter();
+    const D3D12_MESSAGE_SEVERITY limit = includeWarnings ? D3D12_MESSAGE_SEVERITY_WARNING : D3D12_MESSAGE_SEVERITY_ERROR;
+    for (u64 i = 0; i < count; ++i) {
+        SIZE_T bytes = 0;
+        if (FAILED(m_impl->infoQueue->GetMessage(i, nullptr, &bytes))) continue;
+        std::vector<u8> storage(bytes);
+        auto* msg = reinterpret_cast<D3D12_MESSAGE*>(storage.data());
+        if (FAILED(m_impl->infoQueue->GetMessage(i, msg, &bytes)) || msg->Severity > limit) continue;
+        static constexpr const char* kNames[] = {"CORRUPTION", "ERROR", "WARNING", "INFO", "MESSAGE"};
+        const usize sev = static_cast<usize>(msg->Severity);
+        out.push_back(std::string(sev < 5 ? kNames[sev] : "?") + " #" + std::to_string(static_cast<int>(msg->ID)) + ": " +
+                      std::string(msg->pDescription, msg->DescriptionByteLength ? msg->DescriptionByteLength - 1 : 0));
+    }
+    return out;
 }
 
 bool GraphicsDevice::isTearingSupported() const noexcept {

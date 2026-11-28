@@ -24,7 +24,9 @@ struct GraphicsDiagnostics {
     bool debugLayer{false};
     bool gpuValidation{false};
     bool infoQueue{false};
-    u64 errors{0};
+    u64 errors{0};    // CORRUPTION + ERROR messages stored in the InfoQueue
+    u64 warnings{0};  // WARNING messages (reported, not a gate failure by themselves)
+    u64 discarded{0}; // messages dropped by the InfoQueue count limit (hides errors if > 0)
 };
 
 struct GraphicsDeviceDesc {
@@ -158,6 +160,9 @@ public:
     [[nodiscard]] GraphicsBackendState state() const noexcept;
     [[nodiscard]] GraphicsFailure failure() const noexcept;
     [[nodiscard]] GraphicsDiagnostics diagnostics() const;
+    // Diagnostic runs only: "SEVERITY #id: text" for stored messages at or above
+    // WARNING (includeWarnings) or ERROR severity. Empty without an InfoQueue.
+    [[nodiscard]] std::vector<std::string> diagnosticMessages(bool includeWarnings = true) const;
     bool injectFailureOnce(GraphicsFault operation) noexcept;
     [[nodiscard]] u64 submittedFrameNumber() const noexcept;
     // Bounded completed-sample queue; drain every frame and after waitIdle().
