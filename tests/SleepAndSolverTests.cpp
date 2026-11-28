@@ -7,8 +7,8 @@
 // force pulls a body out of its pile.
 //
 // Solver: restitution is read before any warm start (chain crush), a slow
-// kinematic press yields instead of sinking a body into a static, and stacks
-// stand and fall asleep.
+// kinematic press yields instead of sinking a body into a static, and sphere
+// rolling resistance does not depend on the number of velocity iterations.
 //
 // --bench prints a short timing of a resting scene (no assertions).
 #include "agi/Engine.hpp"
@@ -565,6 +565,33 @@ void testSlowLiftCarries() {
     }
 }
 
+// P1-04: how far a ball rolls before stopping must not depend on how many
+// velocity iterations the solver runs.
+f32 rollDistance(u32 iterations) {
+    PhysicsConfig cfg{};
+    cfg.enableSleeping     = false;
+    cfg.velocityIterations = iterations;
+    PhysicsWorld world{cfg};
+    addFloor(world);
+    const BodyHandle ball = world.createBody(BodyType::Dynamic, Collider::makeSphere(0.3f), PhysicsMaterial::wood(), {0.0f, 0.3f, 0.0f});
+    run(world, 30);
+    world.getBodyMut(ball)->linearVelocity = {4.0f, 0.0f, 0.0f};
+    for (int s = 0; s < 3600; ++s) {
+        world.stepFixed(kDt);
+        if (s > 60 && world.getBody(ball)->linearVelocity.length() < 0.02f) break;
+    }
+    return world.getBody(ball)->position.x;
+}
+
+void testRollingResistanceIgnoresIterationCount() {
+    const f32 d8  = rollDistance(8);
+    const f32 d16 = rollDistance(16);
+    const f32 d32 = rollDistance(32);
+    std::cout << "ball roll distance: " << d8 << " m (8 it), " << d16 << " m (16 it), " << d32 << " m (32 it)\n";
+    AGI_EXPECT(d16 > 0.3f); // it does roll
+    AGI_EXPECT(std::fabs(d8 - d16) < 0.15f * d16 && std::fabs(d32 - d16) < 0.15f * d16);
+}
+
 // Stacks settle, stay where they were built and fall asleep; a pyramid too.
 // (With the single-pass pre-step of v0.5.0 a third of the 11-row pyramid never
 // came to rest: its warm-start impulses were cleared every step.)
@@ -762,6 +789,7 @@ int main(int argc, char** argv) {
     testSlowPressYields(0.01f, 2);
     testSlowSidePressYields();
     testSlowLiftCarries();
+    testRollingResistanceIgnoresIterationCount();
 
     if (g_failures != 0) {
         std::cerr << g_failures << " sleep/solver test failure(s)\n";

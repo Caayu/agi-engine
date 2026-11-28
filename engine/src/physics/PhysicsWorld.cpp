@@ -18,6 +18,11 @@ constexpr f32 kSleepLinearThresholdSq  = 0.045f * 0.045f;
 constexpr f32 kSleepAngularThresholdSq = 0.065f * 0.065f;
 constexpr f32 kTimeToSleep             = 0.60f;
 constexpr f32 kCacheMatchDistSq        = 0.045f * 0.045f;
+// Sphere rolling resistance: resisting angular impulse of one velocity pass =
+// kRollingResistancePerPass x dynamic friction x radius x normal impulse, at
+// kRollingReferencePasses passes per step (0.56 per step in total).
+constexpr f32 kRollingResistancePerPass = 0.035f;
+constexpr u32 kRollingReferencePasses   = 16u;
 // Sleepers within this distance of a body that was removed, moved or edited
 // wake: resting contacts overlap by construction, the margin covers rounding.
 constexpr f32 kWakeMargin              = 0.02f;
@@ -1453,6 +1458,13 @@ void PhysicsWorld::preStepConstraints(f32 dt) {
 }
 
 void PhysicsWorld::solveVelocityConstraints() {
+    // v0.5.1: this pass's share of the step's rolling resistance. The
+    // resistance used to be applied whole in every pass, so its strength
+    // followed velocityIterations (8 passes: half, 32: double). The step
+    // total is now fixed and split evenly; at the reference count the share
+    // is exactly the 0.035 of v0.5.0, so default behaviour is unchanged.
+    const f32 rollPerIteration = kRollingResistancePerPass *
+        (static_cast<f32>(kRollingReferencePasses) / static_cast<f32>(std::max(m_config.velocityIterations, 1u)));
     for (ContactManifold& m : m_manifolds) {
         RigidBody& a = m_bodies.atDense(m.indexA);
         RigidBody& b = m_bodies.atDense(m.indexB);
@@ -1553,7 +1565,7 @@ void PhysicsWorld::solveVelocityConstraints() {
                     return;
                 }
                 // Rolling resistance coefficient proportional to surface deformation / dynamic friction
-                const f32 rollCoeff        = 0.035f * m.materialProps.dynamicFriction * sphere.collider.radius;
+                const f32 rollCoeff        = rollPerIteration * m.materialProps.dynamicFriction * sphere.collider.radius;
                 const f32 maxRollTorqueImp = rollCoeff * cp.normalImpulse;
                 const math::Vec3 dw        = sphere.worldInvInertia * (sphere.angularVelocity / wLen * maxRollTorqueImp);
                 if (dw.length() >= wLen) {
