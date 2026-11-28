@@ -34,6 +34,14 @@ public:
     void setTitle(std::string_view title);
     void setResizeCallback(ResizeCallback callback);
 
+    // Captured: the cursor is hidden and confined to the client area and the
+    // InputSystem reports raw mouse motion (InputSystem::lookDelta). Losing
+    // focus always releases the capture; it is not taken back automatically,
+    // so the application decides when (typically on the next click).
+    void setCursorCaptured(bool captured);
+    [[nodiscard]] bool isCursorCaptured() const noexcept;
+    [[nodiscard]] bool hasFocus() const noexcept;
+
     [[nodiscard]] u32 width() const noexcept;
     [[nodiscard]] u32 height() const noexcept;
     [[nodiscard]] f32 aspectRatio() const noexcept;

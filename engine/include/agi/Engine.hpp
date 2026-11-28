@@ -35,10 +35,15 @@ inline constexpr std::string_view kEngineVersion  = "0.4.0";
 #include "agi/math/Vec3.hpp"
 #include "agi/math/Vec4.hpp"
 
+// Input
+#include "agi/input/InputMap.hpp"
+
 // Motion
+#include "agi/motion/CharacterCamera.hpp"
 #include "agi/motion/CharacterController.hpp"
 
 // Platform
+#include "agi/platform/Gamepad.hpp"
 #include "agi/platform/Input.hpp"
 #include "agi/platform/KeyCodes.hpp"
 #include "agi/platform/Window.hpp"

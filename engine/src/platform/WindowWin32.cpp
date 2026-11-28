@@ -37,6 +37,37 @@ struct Window::Impl {
     bool           minimized{false};
     bool           shouldClose{false};
     bool           classRegistered{false};
+    bool           cursorCaptured{false};
+    bool           focused{true};
+
+    void clipCursorToClient() const {
+        RECT rect{};
+        if (hwnd != nullptr && GetClientRect(hwnd, &rect)) {
+            POINT topLeft{rect.left, rect.top};
+            POINT bottomRight{rect.right, rect.bottom};
+            ClientToScreen(hwnd, &topLeft);
+            ClientToScreen(hwnd, &bottomRight);
+            const RECT screen{topLeft.x, topLeft.y, bottomRight.x, bottomRight.y};
+            ClipCursor(&screen);
+        }
+    }
+
+    void setCaptured(bool captured) {
+        if (captured == cursorCaptured) {
+            return;
+        }
+        cursorCaptured = captured;
+        if (captured) {
+            clipCursorToClient();
+            while (ShowCursor(FALSE) >= 0) {} // the display counter is shared: drive it below zero
+        } else {
+            ClipCursor(nullptr);
+            while (ShowCursor(TRUE) < 0) {}
+        }
+        if (input != nullptr) {
+            input->setRelativeMouse(captured);
+        }
+    }
 
     static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         Impl* self = nullptr;
@@ -66,10 +97,39 @@ struct Window::Impl {
                 return 0;
 
             case WM_KILLFOCUS:
+                // Another window is in front: give the cursor back and
+                // release every key so nothing stays held while away.
+                focused = false;
+                setCaptured(false);
                 if (input != nullptr) {
                     input->resetAll();
+                    input->onFocusChanged(false);
                 }
                 return 0;
+
+            case WM_SETFOCUS:
+                focused = true;
+                if (input != nullptr) {
+                    input->onFocusChanged(true);
+                }
+                return 0;
+
+            case WM_INPUT:
+                if (input != nullptr && cursorCaptured) {
+                    RAWINPUT raw{};
+                    UINT size = sizeof(raw);
+                    if (GetRawInputData(reinterpret_cast<HRAWINPUT>(lParam), RID_INPUT, &raw, &size, sizeof(RAWINPUTHEADER)) != static_cast<UINT>(-1) &&
+                        raw.header.dwType == RIM_TYPEMOUSE && (raw.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE) == 0) {
+                        input->onRawMouseMoved(static_cast<f32>(raw.data.mouse.lLastX), static_cast<f32>(raw.data.mouse.lLastY));
+                    }
+                }
+                break; // DefWindowProc releases the input handle
+
+            case WM_MOVE:
+                if (cursorCaptured) {
+                    clipCursorToClient();
+                }
+                break;
 
             case WM_SIZE: {
                 const u32 newWidth  = static_cast<u32>(LOWORD(lParam));
@@ -81,6 +141,9 @@ struct Window::Impl {
                     if (resizeCallback) {
                         resizeCallback(width, height);
                     }
+                }
+                if (cursorCaptured) {
+                    clipCursorToClient();
                 }
                 return 0;
             }
@@ -221,15 +284,43 @@ bool Window::create(const WindowDesc& desc, InputSystem& input) {
         return false;
     }
 
+    // Raw mouse motion for captured-cursor look (WM_INPUT). Without it the
+    // window still works; look falls back to nothing while captured.
+    RAWINPUTDEVICE mouse{};
+    mouse.usUsagePage = 0x01; // generic desktop
+    mouse.usUsage     = 0x02; // mouse
+    mouse.hwndTarget  = m_impl->hwnd;
+    if (!RegisterRawInputDevices(&mouse, 1, sizeof(mouse))) {
+        AGI_LOG_WARN("RegisterRawInputDevices failed (Win32 error {}); captured mouse look is unavailable.", GetLastError());
+    }
+
     ShowWindow(m_impl->hwnd, SW_SHOW);
     UpdateWindow(m_impl->hwnd);
+    m_impl->focused = GetFocus() == m_impl->hwnd;
+    input.onFocusChanged(m_impl->focused);
     return true;
+}
+
+void Window::setCursorCaptured(bool captured) {
+    if (m_impl->hwnd == nullptr || (captured && !m_impl->focused)) {
+        return; // never capture the cursor of a window that is not in front
+    }
+    m_impl->setCaptured(captured);
+}
+
+bool Window::isCursorCaptured() const noexcept {
+    return m_impl->cursorCaptured;
+}
+
+bool Window::hasFocus() const noexcept {
+    return m_impl->focused;
 }
 
 void Window::destroy() {
     if (!m_impl) {
         return;
     }
+    m_impl->setCaptured(false);
     if (m_impl->hwnd != nullptr) {
         DestroyWindow(m_impl->hwnd);
         m_impl->hwnd = nullptr;

@@ -6,17 +6,32 @@ void InputSystem::beginFrame() noexcept {
     m_previousKeys    = m_currentKeys;
     m_previousButtons = m_currentButtons;
     m_mouseDelta      = {0.0f, 0.0f};
+    m_rawMouseDelta   = {0.0f, 0.0f};
     m_scrollDelta     = 0.0f;
 }
 
 void InputSystem::resetAll() noexcept {
+    // The previous state is kept: whatever was held reads as released in
+    // this frame, so actions end instead of staying down or vanishing.
     m_currentKeys.fill(false);
-    m_previousKeys.fill(false);
     m_currentButtons.fill(false);
-    m_previousButtons.fill(false);
     m_mouseDelta       = {0.0f, 0.0f};
+    m_rawMouseDelta    = {0.0f, 0.0f};
     m_scrollDelta      = 0.0f;
     m_firstMouseSample = true;
+}
+
+void InputSystem::onRawMouseMoved(f32 dx, f32 dy) noexcept {
+    if (m_relativeMouse) {
+        m_rawMouseDelta += math::Vec2{dx, dy};
+    }
+}
+
+void InputSystem::setRelativeMouse(bool relative) noexcept {
+    m_relativeMouse    = relative;
+    m_rawMouseDelta    = {0.0f, 0.0f};
+    m_mouseDelta       = {0.0f, 0.0f};
+    m_firstMouseSample = true; // the cursor jumps when it is released or re-clipped
 }
 
 bool InputSystem::isKeyDown(Key key) const noexcept {

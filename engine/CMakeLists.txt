@@ -29,6 +29,8 @@ add_library(agi_engine STATIC
     src/core/MemoryStats.cpp
     src/core/Profiler.cpp
     src/core/Time.cpp
+    src/input/InputMap.cpp
+    src/motion/CharacterCamera.cpp
     src/motion/CharacterController.cpp
     src/physics/DynamicAabbTree.cpp
     src/physics/Narrowphase.cpp
@@ -36,6 +38,7 @@ add_library(agi_engine STATIC
     src/physics/PhysicsWorld.cpp
     src/physics/RigidBody.cpp
     src/physics/SpatialQuery.cpp
+    src/platform/GamepadXInput.cpp
     src/platform/Input.cpp
     src/platform/WindowWin32.cpp
     src/renderer/GraphicsDevice.cpp
@@ -76,6 +79,7 @@ target_link_libraries(agi_engine
         d3dcompiler
         user32
         gdi32
+        xinput
 )
 
 agi_apply_optimization_policy(agi_engine)

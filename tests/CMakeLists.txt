@@ -83,3 +83,9 @@ add_executable(agi_character_tests CharacterControllerTests.cpp)
 target_link_libraries(agi_character_tests PRIVATE agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_character_tests)
 add_test(NAME agi_character_tests COMMAND agi_character_tests)
+
+# v0.5: action mapping, dead zones, look math and the first/third-person camera.
+add_executable(agi_input_camera_tests InputAndCameraTests.cpp)
+target_link_libraries(agi_input_camera_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_input_camera_tests)
+add_test(NAME agi_input_camera_tests COMMAND agi_input_camera_tests)
