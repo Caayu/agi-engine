@@ -18,9 +18,13 @@ using EntityHandle = Handle<EntityTag>;
 
 // Hot/cold analysis (v0.3): every field except `name` is read by the render
 // loop; `name` is only read by findEntityByName. Splitting it out would shrink
-// the iterated record by 32 of 144 bytes (MSVC x64) but the measured dense
-// iteration is ~1 ns/entity versus ~0.45 µs per submitted draw, so the split
-// is not justified by evidence yet (see v0.3.0 closure report).
+// the iterated record from 144 to 112 bytes (MSVC x64). Measured in steady
+// state over 32768 records (v0.3.0 closure, stride probe, 7 pinned runs each):
+// 112 B -> 28.2 us, 144 B -> 28.8 us, 152 B (v0.2) -> 31.0 us, against
+// ~21.9 us for the scalar reduction of the loop itself (64 B stride) and
+// ~140 ns per entity in render submission. A 2% gain on a loop nobody runs
+// alone does not justify a second array to keep in sync, so the record stays
+// whole.
 struct Entity {
     std::string           name;
     Transform             transform{};
