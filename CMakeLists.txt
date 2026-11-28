@@ -1,7 +1,11 @@
 cmake_minimum_required(VERSION 3.20)
 
-# Register custom configurations before project() for multi-config generators
-if(DEFINED CMAKE_CONFIGURATION_TYPES)
+# Register custom configurations before project() for multi-config generators.
+# On a first (clean) configure CMAKE_CONFIGURATION_TYPES is not defined yet, so
+# also ask the generator; otherwise Profiling/Distribution only appear after a
+# second configure pass.
+get_property(_agi_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+if(_agi_multi_config OR DEFINED CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_CONFIGURATION_TYPES "Debug;Release;Profiling;Distribution;RelWithDebInfo;MinSizeRel"
         CACHE STRING "Available AGI Engine build configurations" FORCE)
 endif()
