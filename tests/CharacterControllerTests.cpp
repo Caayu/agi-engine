@@ -974,6 +974,26 @@ void testLifetime() {
     AGI_EXPECT(world.bodyCount() == 4u);      // proxies recreated in the empty world
     AGI_EXPECT(std::isfinite(c.position().y));
 
+    // v0.5.1: the world is reset again and other bodies take the slots the
+    // proxies had. The controller's stale handles must not reach them: they
+    // are neither moved as proxies nor removed when the proxies are rebuilt.
+    world.clear();
+    std::vector<BodyHandle> strangers;
+    for (int i = 0; i < 4; ++i) {
+        strangers.push_back(addBox(world, {0.2f, 0.2f, 0.2f}, {20.0f + static_cast<f32>(i), 0.2f, 20.0f},
+                                   math::Quat::identity(), BodyType::Static));
+    }
+    for (int i = 0; i < 30; ++i) { c.update(moveInput({1.0f, 0.0f, 0.0f}), kDt); world.stepFixed(kDt); }
+    AGI_EXPECT(world.bodyCount() == 8u); // four strangers, four new proxies
+    for (usize i = 0; i < strangers.size(); ++i) {
+        const RigidBody* b = world.getBody(strangers[i]);
+        AGI_EXPECT(b != nullptr && b->type == BodyType::Static && b->position.x == 20.0f + static_cast<f32>(i));
+        AGI_EXPECT(b != nullptr && b->filter.categoryBits != kCharacterCollisionCategory && b->collider.type == ColliderType::Box);
+    }
+    world.clear();
+    for (int i = 0; i < 30; ++i) { c.update(moveInput({1.0f, 0.0f, 0.0f}), kDt); world.stepFixed(kDt); }
+    AGI_EXPECT(world.bodyCount() == 4u);
+
     // Ground removed under the feet, and slots reused by other bodies.
     addFloor(world);
     const BodyHandle crate = addBox(world, {1.0f, 0.5f, 1.0f}, {0.0f, 0.5f, 0.0f}, math::Quat::identity(), BodyType::Dynamic);

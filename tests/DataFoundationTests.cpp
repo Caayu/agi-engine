@@ -219,6 +219,171 @@ void testClearInvalidatesAll() {
     AGI_EXPECT(again.generation == 3u && *map.get(again) == 42);
 }
 
+// v0.5.1 (assessment finding P2-03). clear() releases every live slot the
+// same way erase() does: the generation advances, the slot goes back to the
+// free list, and nothing issued before the clear can resolve again, whatever
+// is created afterwards in the same storage. (The finding described a
+// clear() that dropped the slot table and restarted generations at 1; that
+// is not what this container does, and these tests keep it that way.)
+void testClearNeverAliasesOldHandles() {
+    // Reuse after clear: same slots, later generations.
+    {
+        TestMap<> map;
+        std::vector<TestHandle> old;
+        for (int i = 0; i < 8; ++i) old.push_back(map.insert(i));
+        const usize slotsBefore = map.slotCount();
+        map.clear();
+        AGI_EXPECT(map.freeSlotCount() == 8u && map.slotCount() == slotsBefore && map.validateInvariants());
+        std::vector<TestHandle> fresh;
+        for (int i = 0; i < 8; ++i) fresh.push_back(map.insert(100 + i));
+        AGI_EXPECT(map.slotCount() == slotsBefore); // the storage was reused, not regrown
+        for (const TestHandle f : fresh) {
+            AGI_EXPECT(f.generation == 3u && map.get(f) != nullptr);
+            for (const TestHandle o : old) AGI_EXPECT(f != o);
+        }
+        for (const TestHandle o : old) {
+            AGI_EXPECT(!map.contains(o) && map.get(o) == nullptr && !map.erase(o));
+            AGI_EXPECT(map.denseIndexOf(o) == TestMap<>::kNoSlot);
+        }
+        AGI_EXPECT(map.size() == 8u); // the failed erases removed nothing
+    }
+    // Many resets: a handle from any earlier epoch stays dead in every later one.
+    {
+        TestMap<> map;
+        std::vector<TestHandle> everIssued;
+        std::mt19937_64 rng(0xA61E0501ULL);
+        bool ok = true;
+        for (int epoch = 0; epoch < 64; ++epoch) {
+            std::vector<TestHandle> live;
+            const int count = 1 + static_cast<int>(rng() % 40u);
+            for (int i = 0; i < count; ++i) live.push_back(map.insert(epoch * 1000 + i));
+            // Some erases before the reset, so the free list has both kinds of entry.
+            for (usize i = 0; i < live.size(); i += 3) {
+                ok &= map.erase(live[i]);
+                everIssued.push_back(live[i]);
+                live[i] = TestHandle{};
+            }
+            for (const TestHandle old : everIssued) ok &= map.get(old) == nullptr;
+            for (usize i = 0; i < live.size(); ++i) {
+                if (live[i].isNull()) continue;
+                const int* v = map.get(live[i]);
+                ok &= v != nullptr && *v == epoch * 1000 + static_cast<int>(i);
+                everIssued.push_back(live[i]);
+            }
+            map.clear();
+            map.clear(); // clearing an empty map changes nothing
+            ok &= map.empty() && map.validateInvariants();
+        }
+        AGI_EXPECT(ok);
+        // Fill the storage once more: none of the 64 epochs' handles sees the new values.
+        std::vector<TestHandle> last;
+        const usize refill = map.slotCount() + 5u; // every reused slot and a few new ones
+        for (usize i = 0; i < refill; ++i) last.push_back(map.insert(-1));
+        bool dead = true, distinct = true;
+        std::map<u64, int> issuedBits;
+        for (const TestHandle old : everIssued) {
+            dead &= map.get(old) == nullptr && !map.contains(old);
+            distinct &= issuedBits.emplace(old.bits(), 0).second; // no identity was ever handed out twice
+        }
+        for (const TestHandle l : last) distinct &= issuedBits.emplace(l.bits(), 0).second;
+        AGI_EXPECT(dead && distinct && map.validateInvariants());
+    }
+    // Retirement survives clear(): a slot at its last generation is retired
+    // by the reset instead of wrapping back to a generation it already used.
+    {
+        TestMap<5u> map; // live generations 1, 3, 5
+        std::vector<TestHandle> old;
+        for (int round = 0; round < 3; ++round) {
+            const TestHandle a = map.insert(round);
+            const TestHandle b = map.insert(round + 10);
+            AGI_EXPECT(a.generation == static_cast<u32>(2 * round + 1) && b.generation == a.generation);
+            old.push_back(a);
+            old.push_back(b);
+            map.clear();
+        }
+        AGI_EXPECT(map.retiredSlotCount() == 2u && map.freeSlotCount() == 0u && map.validateInvariants());
+        const TestHandle next = map.insert(99);
+        AGI_EXPECT(next.index == 2u && next.generation == 1u); // a new slot: the retired ones are never reused
+        for (const TestHandle o : old) AGI_EXPECT(map.get(o) == nullptr);
+        AGI_EXPECT(map.get(TestHandle{0u, 0u}) == nullptr && map.get(TestHandle{0u, 6u}) == nullptr); // retired generation
+        map.clear();
+        AGI_EXPECT(map.retiredSlotCount() == 2u && map.freeSlotCount() == 1u && map.validateInvariants());
+    }
+}
+
+// The same guarantee through the containers built on SlotMap: a handle kept
+// across a reset never reaches whatever now lives in its slot.
+void testResetsNeverAliasInSceneAndPhysics() {
+    Scene scene;
+    PhysicsWorld world;
+    std::vector<EntityHandle> oldEntities;
+    std::vector<BodyHandle> oldBodies;
+    for (int cycle = 0; cycle < 4; ++cycle) {
+        const EntityHandle eFloor = scene.createEntity("floor");
+        const EntityHandle eBox   = scene.createEntity("box");
+        const BodyHandle floor = world.createBody(BodyType::Static, Collider::makeBox({10, 0.5f, 10}), PhysicsMaterial::stone(),
+                                                  {0, -0.5f, 0}, math::Quat::identity(), eFloor);
+        const BodyHandle box   = world.createBody(BodyType::Dynamic, Collider::makeBox({0.5f, 0.5f, 0.5f}), PhysicsMaterial::wood(),
+                                                  {0, 0.5f, 0}, math::Quat::identity(), eBox);
+        // The slots are the same in every cycle; the identities are not.
+        AGI_EXPECT(eFloor.index <= 1u && eBox.index <= 1u && floor.index <= 1u && box.index <= 1u);
+        for (const EntityHandle old : oldEntities) {
+            AGI_EXPECT(old != eFloor && old != eBox && scene.get(old) == nullptr && !scene.isAlive(old) && !scene.destroyEntity(old));
+        }
+        for (const BodyHandle old : oldBodies) {
+            AGI_EXPECT(old != floor && old != box);
+            AGI_EXPECT(world.getBody(old) == nullptr && world.getBodyMut(old) == nullptr && !world.isAlive(old));
+            AGI_EXPECT(!world.removeBody(old) && !world.teleportBody(old, {9, 9, 9}, math::Quat::identity()));
+            AGI_EXPECT(!world.setCollisionFilter(old, CollisionFilter{0x2u, 0x0u}) && !world.setLinkedEntity(old, {}) && !world.wakeBody(old));
+            AGI_EXPECT(!world.isGrounded(old));
+            // A stale handle used as "ignore this body" ignores nothing.
+            const RaycastHit hit = world.raycast({0.0f, 10.0f, 0.0f}, {0, -1, 0}, 200.0f, old);
+            AGI_EXPECT(hit.hit && hit.body == box);
+        }
+        AGI_EXPECT(world.bodyCount() == 2u && scene.entityCount() == 2u); // the stale calls changed nothing
+        AGI_EXPECT(world.getBody(box)->position.x == 0.0f && world.getBody(box)->filter == CollisionFilter{});
+
+        // The first step after a reset starts cold: no impulse, no sleep and
+        // no pending edit of the previous world reaches the new bodies.
+        u32 warmAtFirstContact = 99u;
+        for (int s = 0; s < 10 && warmAtFirstContact == 99u; ++s) {
+            world.stepFixed(1.0f / 120.0f);
+            AGI_EXPECT(world.lastStepStats().sleepingBodies == 0u && world.lastStepStats().wokenBodies == 0u);
+            if (world.lastStepStats().manifolds == 1u) warmAtFirstContact = world.lastStepStats().warmStartedManifolds;
+        }
+        AGI_EXPECT(warmAtFirstContact == 0u); // the box met the floor with an empty cache
+        for (int s = 0; s < 400 && !world.getBody(box)->isSleeping; ++s) world.stepFixed(1.0f / 120.0f);
+        AGI_EXPECT(world.getBody(box)->isSleeping); // asleep when the world is cleared
+        world.getBodyMut(floor)->position.y = -0.5f; // an edit left pending across the reset
+        world.syncToScene(scene);
+        AGI_EXPECT(scene.get(eBox)->transform.position.y == world.getBody(box)->position.y);
+
+        oldEntities.push_back(eFloor);
+        oldEntities.push_back(eBox);
+        oldBodies.push_back(floor);
+        oldBodies.push_back(box);
+        if (cycle % 2 == 0) {
+            // Bodies outlive their entities for one sync: the links are stale,
+            // and entities created in those slots are never written through them.
+            scene.clearEntities();
+            const EntityHandle intruder = scene.createEntity("reuses a slot");
+            scene.get(intruder)->transform.position = {7.0f, 7.0f, 7.0f};
+            world.markAllPosesDirty();
+            const PhysicsSyncStats s = world.syncToScene(scene);
+            AGI_EXPECT(s.applied == 0u && s.staleLinks == 2u && scene.get(intruder)->transform.position.x == 7.0f);
+            AGI_EXPECT(world.getBody(box)->linkedEntity.isNull());
+            scene.clearEntities();
+            oldEntities.push_back(intruder);
+        } else {
+            scene.clearEntities();
+        }
+        world.clear();
+        AGI_EXPECT(world.bodyCount() == 0u && world.pendingPoseChanges() == 0u && world.pendingProxyUpdates() == 0u);
+        AGI_EXPECT(world.bodyStore().validateInvariants() && scene.entityStore().validateInvariants());
+        world.stepFixed(1.0f / 120.0f); // an empty world steps without touching stale state
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Scene and PhysicsWorld identity
 // ---------------------------------------------------------------------------
@@ -1093,6 +1258,8 @@ int main() {
     testRandomOperationsAgainstOracle();
     testGenerationRetirement();
     testClearInvalidatesAll();
+    testClearNeverAliasesOldHandles();
+    testResetsNeverAliasInSceneAndPhysics();
     testSceneHandles();
     testPhysicsHandles();
     testWarmStartCacheRejectsReusedSlot();
