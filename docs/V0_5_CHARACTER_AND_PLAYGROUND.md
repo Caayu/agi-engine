@@ -121,6 +121,12 @@ gravidade × 1,5; inclinação máxima 50°; degrau 0,30 m.
   quatro fontes (tecla, botão do mouse, botão do controle, eixo do controle
   além de um limiar; par de teclas, analógico, movimento do mouse, roda).
   Ligações são dados: remapear é `clearAction` + `bindAction`.
+- **Eventos, não amostras** (v0.5.3): `InputSystem` guarda cada mudança de
+  tecla e botão do frame em ordem, e `InputMap` reproduz o frame por ação. Um
+  toque que começa e termina entre dois frames é um press e um release; a
+  taxa de quadros decide quando ele é visto, nunca se
+  ([evidência](releases/evidence/v0.5.3/input-taps.md)). O gamepad continua
+  lido por polling.
 - **Buffer**: `consumePress(ação, janela)` entrega um toque uma vez, dentro
   da janela. O Playground consome o salto no tick fixo, então um toque não
   se perde nem se repete quando há zero ou vários ticks num frame.
