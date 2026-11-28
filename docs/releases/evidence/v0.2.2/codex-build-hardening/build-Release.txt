@@ -1,0 +1,31 @@
+Versão do MSBuild 17.14.40+3e7442088 para .NET Framework
+
+  agi_memory_hooks.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\hardening\engine\agi_memory_hooks.dir\Release\agi_memory_hooks.lib
+  Application.cpp
+  GraphicsDevice.cpp
+  Mesh.cpp
+  Renderer.cpp
+  Shader.cpp
+  ShadowMap.cpp
+  Texture2D.cpp
+  Gerando Código...
+  agi_engine.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\hardening\engine\Release\agi_engine.lib
+  AuditTests.cpp
+  agi_audit_tests.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\hardening\tests\Release\agi_audit_tests.exe
+  main.cpp
+  MathWorkloads.cpp
+  agi_benchmarks.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\hardening\benchmarks\Release\agi_benchmarks.exe
+  Copying HLSL shaders to agi_benchmarks output directory
+  GpuFailureTests.cpp
+  agi_gpu_failure_tests.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\hardening\tests\Release\agi_gpu_failure_tests.exe
+  ProfilerPublicationTests.cpp
+  agi_profiler_publication_tests.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\hardening\tests\Release\agi_profiler_publication_tests.exe
+  CubeSandboxApp.cpp
+  main.cpp
+  Gerando Código...
+  agi_sandbox.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\hardening\sandbox\Release\agi_sandbox.exe
+  Copying HLSL shaders to agi_sandbox output directory
+  EngineTests.cpp
+  agi_tests.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\hardening\tests\Release\agi_tests.exe
+  DistStripTests.cpp
+  agi_tests_dist_strip.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\hardening\tests\Release\agi_tests_dist_strip.exe

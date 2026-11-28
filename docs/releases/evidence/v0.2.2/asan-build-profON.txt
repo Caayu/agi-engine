@@ -1,0 +1,59 @@
+﻿Versão do MSBuild 17.14.40+3e7442088 para .NET Framework
+
+  1>Checking Build System
+  Building Custom Rule C:/Users/kaio-/workspace/ag-engine/engine/CMakeLists.txt
+  MemoryHooks.cpp
+  agi_memory_hooks.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\v022-asan-prof\engine\agi_memory_hooks.dir\Release\agi_memory_hooks.lib
+  Building Custom Rule C:/Users/kaio-/workspace/ag-engine/engine/CMakeLists.txt
+  Application.cpp
+  Log.cpp
+  MemoryStats.cpp
+  Profiler.cpp
+  Time.cpp
+  Narrowphase.cpp
+  PhysicsMaterial.cpp
+  PhysicsWorld.cpp
+  RigidBody.cpp
+  Input.cpp
+  WindowWin32.cpp
+  GraphicsDevice.cpp
+  Mesh.cpp
+  Primitives.cpp
+  Renderer.cpp
+  Shader.cpp
+  ShadowMap.cpp
+  Texture2D.cpp
+  Camera.cpp
+  Scene.cpp
+  Gerando Código...
+  Compilando...
+  Transform.cpp
+  Gerando Código...
+  agi_engine.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\v022-asan-prof\engine\Release\agi_engine.lib
+  Building Custom Rule C:/Users/kaio-/workspace/ag-engine/tests/CMakeLists.txt
+  AuditTests.cpp
+  agi_audit_tests.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\v022-asan-prof\tests\Release\agi_audit_tests.exe
+  Building Custom Rule C:/Users/kaio-/workspace/ag-engine/benchmarks/CMakeLists.txt
+  main.cpp
+  MathWorkloads.cpp
+  agi_benchmarks.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\v022-asan-prof\benchmarks\Release\agi_benchmarks.exe
+  Copying HLSL shaders to agi_benchmarks output directory
+  Building Custom Rule C:/Users/kaio-/workspace/ag-engine/tests/CMakeLists.txt
+  GpuFailureTests.cpp
+  agi_gpu_failure_tests.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\v022-asan-prof\tests\Release\agi_gpu_failure_tests.exe
+  Building Custom Rule C:/Users/kaio-/workspace/ag-engine/tests/CMakeLists.txt
+  ProfilerPublicationTests.cpp
+  agi_profiler_publication_tests.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\v022-asan-prof\tests\Release\agi_profiler_publication_tests.exe
+  Building Custom Rule C:/Users/kaio-/workspace/ag-engine/sandbox/CMakeLists.txt
+  main.cpp
+  CubeSandboxApp.cpp
+  Gerando Código...
+  agi_sandbox.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\v022-asan-prof\sandbox\Release\agi_sandbox.exe
+  Copying HLSL shaders to agi_sandbox output directory
+  Building Custom Rule C:/Users/kaio-/workspace/ag-engine/tests/CMakeLists.txt
+  EngineTests.cpp
+  agi_tests.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\v022-asan-prof\tests\Release\agi_tests.exe
+  Building Custom Rule C:/Users/kaio-/workspace/ag-engine/tests/CMakeLists.txt
+  DistStripTests.cpp
+  agi_tests_dist_strip.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\v022-asan-prof\tests\Release\agi_tests_dist_strip.exe
+  Building Custom Rule C:/Users/kaio-/workspace/ag-engine/CMakeLists.txt

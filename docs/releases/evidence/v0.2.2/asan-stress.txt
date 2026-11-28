@@ -1,0 +1,1 @@
+asan-profON agi_profiler_publication_tests runs=50 failures=0

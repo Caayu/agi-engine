@@ -1,0 +1,4 @@
+﻿start 2026-11-27T22:25:19.7806136-03:00 commit=e7704a80f8a530dc0abf84917249f26556b3f1b9
+asan-profOFF build=0 warnings=0 ctest=0 asanReports=0 2026-11-27T22:26:33.6314772-03:00
+asan-profON build=0 warnings=0 ctest=0 asanReports=0 2026-11-27T22:27:47.4184329-03:00
+done 2026-11-27T22:27:47.4199429-03:00

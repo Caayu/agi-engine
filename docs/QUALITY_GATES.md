@@ -6,17 +6,17 @@ Cada entrega deve registrar commit/diff, comando, ambiente, resultado e caminho
 da evidência. Falha ou teste pulado não equivale a aprovação. Exceção precisa
 de decisão explícita do responsável, justificativa e prazo no relatório.
 
-| Gate obrigatório | Critério verificável | Situação nesta auditoria |
-| --- | --- | --- |
-| Compilação | Configure limpo e build completo Debug/Release/Profiling/Distribution, sem novos warnings, com SDK/compilador registrados | Passou no ambiente auditado |
-| Testes | Todos os testes CTest passam nos quatro perfis; nenhuma condição ignorada silenciosamente | 4/4 em cada perfil |
-| Regressões | Caso que falhava antes, passa após correção e verifica comportamento observável | Força/torque CCD e dt inválido reproduzidos; inversa geral coberta |
-| Memória CPU | ASan em build isolado otimizado com símbolos; zero diagnósticos nos testes e fluxos adversariais relevantes | Suíte 4/4 passou com hooks/profiler desligados; não cobre todas as cargas |
-| Concorrência | Sem races e com invariantes de publicação: contagem, duração, extremos, epoch e lifetime; schedule adversarial reproduzível | Pendente: publicação concorrente atual não é coerente |
-| D3D12 | Debug Layer/InfoQueue confirmados ativos, zero mensagens ERROR/CORRUPTION; validação GPU separada de performance | Não certificado nesta auditoria |
-| Falhas GPU | Reset/Close/Signal/SetEvent/Wait/Present verificados; device removed não libera recursos como se fence tivesse concluído | Pendente; bloqueia aceitação do backend |
-| Benchmark | Trabalho equivalente/observável, registros completos, ≥5 repetições por variante e investigação de regressões | 15 execuções atuais arquivadas; DCE e janela GPU ainda pendentes |
-| Documentação | Links locais válidos, status implementado/proposto explícito, ADRs, hashes históricos e HTML preservados | Ver auditoria e manifestos |
+| Gate obrigatório | Critério verificável | Auditoria 2026-11-27 (v0.2.1) | v0.2.2 (`e7704a8`) |
+| --- | --- | --- | --- |
+| Compilação | Configure limpo e build completo Debug/Release/Profiling/Distribution, sem novos warnings, com SDK/compilador registrados | Passou (diretório reconfigurado; ver v0.2.2) | **Aprovado**: configure limpo corrigido (`30dd20c`), 4 perfis, 0 warnings |
+| Testes | Todos os testes CTest passam nos quatro perfis; nenhuma condição ignorada silenciosamente | 4/4 em cada perfil | 6/6 em cada perfil; `agi_gpu_diagnostics` **pulado** (não é aprovação) |
+| Regressões | Caso que falhava antes, passa após correção e verifica comportamento observável | Força/torque CCD e dt inválido reproduzidos; inversa geral coberta | **Aprovado**: antigos preservados; publish/ack concorrente e geração de backend (mutante detectado) |
+| Memória CPU | ASan em build isolado otimizado com símbolos; zero diagnósticos nos testes e fluxos adversariais relevantes | Suíte 4/4 passou com hooks/profiler desligados; não cobre todas as cargas | **Aprovado no escopo testado**: Release ASan com profiling OFF e ON, 6/6 cada, 0 relatórios; teste do profiler 50× sob ASan. Não prova ausência de races/leaks |
+| Concorrência | Sem races e com invariantes de publicação: contagem, duração, extremos, epoch e lifetime; schedule adversarial reproduzível | Pendente: publicação concorrente não coerente | **Aprovado no escopo testado** ([ADR 0002](adr/0002-profiler-publication.md)); 200× por perfil sem falhas; sem TSan |
+| D3D12 | Debug Layer/InfoQueue confirmados ativos, zero mensagens ERROR/CORRUPTION; validação GPU separada de performance | Não certificado | **Aberto (bloqueado)**: `D3D12SDKLayers.dll` ausente; teste retorna 77 |
+| Falhas GPU | Reset/Close/Signal/SetEvent/Wait/Present verificados; device removed não libera recursos como se fence tivesse concluído | Pendente | **Aprovado por injeção controlada** ([GPU_LIFETIME](GPU_LIFETIME.md)); sem device removal real/DRED |
+| Benchmark | Trabalho equivalente/observável, registros completos, ≥5 repetições por variante e investigação de regressões | 15 execuções arquivadas; DCE e janela GPU pendentes | **Aprovado para medianas/integridade**: 30 processos, amostras brutas, `_v2`, regressão de submissão investigada e corrigida; **cauda inconclusiva** (interferência do ambiente) |
+| Documentação | Links locais válidos, status implementado/proposto explícito, ADRs, hashes históricos e HTML preservados | Ver auditoria e manifestos | **Aprovado**; ver [encerramento v0.2.2](releases/v0.2.2_CLOSURE_REPORT.md) |
 
 ## Build e memória (PowerShell)
 
@@ -30,8 +30,10 @@ foreach ($config in @('Debug', 'Release', 'Profiling', 'Distribution')) {
 }
 
 # Em Developer PowerShell x64, para disponibilizar a DLL runtime do ASan:
+# v0.2.2: /EHsc explícito (CMAKE_CXX_FLAGS substituído); repetir com
+# -DAGI_ENABLE_PROFILING=ON para cobrir profiler e hooks de alocação.
 cmake -S . -B build/audit-asan -G "Visual Studio 17 2022" -A x64 `
-  -DAGI_ENABLE_PROFILING=OFF '-DCMAKE_CXX_FLAGS=/fsanitize=address /Zi' `
+  -DAGI_ENABLE_PROFILING=OFF '-DCMAKE_CXX_FLAGS=/fsanitize=address /Zi /EHsc' `
   '-DCMAKE_EXE_LINKER_FLAGS=/INCREMENTAL:NO /DEBUG'
 cmake --build build/audit-asan --config Release --parallel 1 -- /nr:false
 ctest --test-dir build/audit-asan -C Release --output-on-failure --timeout 90

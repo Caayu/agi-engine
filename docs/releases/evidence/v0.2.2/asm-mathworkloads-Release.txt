@@ -1,0 +1,74 @@
+# MathWorkloads.cpp Release listing (/O2 /Ob2 /GL- /FAs), build/v022, 2026-11-27T22:07:46-03:00
+# sha256 e722e4192c5dd70e7f565c6c0f1798e09516ae7f57994067e5bcab56072b0620
+## bench::multiply
+     36 movaps
+     24 movss
+     16 mulss
+     12 addss
+      4 xorps
+      4 movups
+      1 ret
+      1 jne
+      1 je
+      1 jb
+## bench::inverse
+      8 movups
+      1 ret
+      1 jne
+      1 je
+      1 call
+## bench::quaternion
+     57 movaps
+     32 mulss
+     27 movss
+     27 addss
+     12 subss
+      3 xorps
+      2 jmp
+      1 ucomiss
+      1 sqrtss
+      1 ret
+      1 jne
+      1 je
+      1 jb
+      1 ja
+      1 divss
+      1 comiss
+      1 call
+## bench::transform
+     16 movups
+      3 call
+      1 ret
+      1 jne
+      1 je
+## bench::consume
+      1 ret
+      1 je
+      1 jb
+      1 imul
+## bench::multiply calls and loops
+$LL4@multiply:
+$LL9@multiply:
+	cmp	rcx, 64					; 00000040H
+## bench::inverse calls and loops
+$LL4@inverse:
+	call	?inverse@Mat4@math@agi@@QEBA?AU123@XZ	; agi::math::Mat4::inverse
+## bench::quaternion calls and loops
+$LL4@quaternion:
+	call	sqrtf
+## bench::transform calls and loops
+$LL4@transform:
+	call	?worldMatrix@Transform@agi@@QEBA?AUMat4@math@2@XZ ; agi::Transform::worldMatrix
+	call	?normalMatrix@Transform@agi@@QEBA?AUMat4@math@2@XZ ; agi::Transform::normalMatrix
+	call	__security_check_cookie
+## Interpretation
+- multiply: inner loop (cmp rcx,64 / jb) runs 4 times per matrix (row of 16 B),
+  each with 16 mulss + 12 addss => 64 mul / 48 add per 4x4 product; 4 movups
+  store 64 B per output matrix. No partial result is elided.
+- inverse: calls the out-of-line Mat4::inverse (COMDAT in this TU) and stores
+  the full 64 B result (movups x4 per iteration path).
+- quaternion: rotate + Mat3::fromQuat inlined (normalization: sqrtss/divss,
+  sqrtf fallback call); stores rotated Vec3 and Mat3.
+- transform: calls Transform::worldMatrix and Transform::normalMatrix (engine
+  library) per element and stores both 64 B matrices.
+- consume (FNV over all output bytes) runs after the timed interval.

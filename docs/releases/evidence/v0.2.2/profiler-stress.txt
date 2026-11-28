@@ -1,0 +1,3 @@
+Release runs=200 failures=0
+Profiling runs=200 failures=0
+Debug runs=200 failures=0

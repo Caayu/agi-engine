@@ -1,0 +1,7 @@
+fault=1 layer=0 infoQueue=0 gpuValidation=0
+UNAVAILABLE: D3D12 debug layer/InfoQueue/GPU validation; gate remains open
+exit=77
+---
+D3D12.dll
+D3D12Core.dll
+D3D12SDKLayers.dll: absent (Graphics Tools optional feature not installed)
