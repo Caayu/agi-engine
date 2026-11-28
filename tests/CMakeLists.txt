@@ -77,6 +77,14 @@ target_link_libraries(agi_kinematic_contact_tests PRIVATE agi_engine agi_project
 agi_apply_optimization_policy(agi_kinematic_contact_tests)
 add_test(NAME agi_kinematic_contact_tests COMMAND agi_kinematic_contact_tests)
 
+# v0.5.1: sleeping and wake-up (dormant pairs, support changes, gravity,
+# islands) and solver fixes (restitution before warm start, slow kinematic
+# press, rolling resistance). `--bench` prints a short resting-scene timing.
+add_executable(agi_sleep_solver_tests SleepAndSolverTests.cpp)
+target_link_libraries(agi_sleep_solver_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_sleep_solver_tests)
+add_test(NAME agi_sleep_solver_tests COMMAND agi_sleep_solver_tests)
+
 # v0.5: character controller (walls, slopes, steps, jumps, crouch, moving
 # ground, dynamic bodies, external influences, teleport, lifetime).
 add_executable(agi_character_tests CharacterControllerTests.cpp)

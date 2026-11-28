@@ -348,7 +348,10 @@ void testSyncTypesAndStates() {
     world.syncToScene(scene);
     world.stepFixed(1.0f / 120.0f);
     s = world.syncToScene(scene);
-    AGI_EXPECT(s.applied == 1u); // only the (stopped) kinematic body is still integrated
+    // v0.5.1: a kinematic body at rest keeps its pose, so nothing is integrated
+    // and nothing changes (until v0.5.0 it was integrated and reported every step).
+    AGI_EXPECT(s.applied == 0u && s.inspected == 0u);
+    AGI_EXPECT(world.lastStepStats().awakeBodies == 0u && world.lastStepStats().activePairs == 0u);
 
     // Teleporting a sleeping body is synced (sleeping != unchanged) and wakes it.
     AGI_EXPECT(world.teleportBody(bDyn, {3, 4, 5}, math::Quat::fromAxisAngle({0, 1, 0}, 0.5f)));

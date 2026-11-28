@@ -19,6 +19,26 @@ constexpr f32 kSleepAngularThresholdSq = 0.065f * 0.065f;
 constexpr f32 kTimeToSleep             = 0.60f;
 constexpr f32 kWarmStartFactor         = 0.85f;
 constexpr f32 kCacheMatchDistSq        = 0.045f * 0.045f;
+// Sleepers within this distance of a body that was removed, moved or edited
+// wake: resting contacts overlap by construction, the margin covers rounding.
+constexpr f32 kWakeMargin              = 0.02f;
+
+[[nodiscard]] bool isNonZero(const math::Vec3& v) noexcept {
+    return v.x != 0.0f || v.y != 0.0f || v.z != 0.0f; // NaN counts as motion
+}
+[[nodiscard]] bool isAsleep(const RigidBody& b) noexcept {
+    return b.type == BodyType::Dynamic && b.isSleeping;
+}
+[[nodiscard]] bool isAwakeDynamic(const RigidBody& b) noexcept {
+    return b.type == BodyType::Dynamic && !b.isSleeping;
+}
+[[nodiscard]] bool isMovingKinematic(const RigidBody& b) noexcept {
+    return b.type == BodyType::Kinematic && (isNonZero(b.linearVelocity) || isNonZero(b.angularVelocity));
+}
+[[nodiscard]] bool sameBounds(const AABB& a, const AABB& b) noexcept {
+    return a.min.x == b.min.x && a.min.y == b.min.y && a.min.z == b.min.z &&
+           a.max.x == b.max.x && a.max.y == b.max.y && a.max.z == b.max.z;
+}
 
 [[nodiscard]] f32 computeEffectiveInvMass(
     const RigidBody& a,
@@ -53,7 +73,8 @@ void integrateRotation(math::Quat& q, const math::Vec3& omega, f32 dt) noexcept 
 } // namespace
 
 PhysicsWorld::PhysicsWorld(PhysicsConfig config)
-    : m_config(config) {}
+    : m_config(config)
+    , m_appliedGravity(config.gravity) {}
 
 void PhysicsWorld::clear() {
     m_bodies.clear();
@@ -61,6 +82,10 @@ void PhysicsWorld::clear() {
     m_manifolds.clear();
     m_cacheEntries.clear();
     m_cacheKeys.clear();
+    m_activity.clear();
+    m_watchList.clear();
+    m_sleepingCount = 0u;
+    m_wokenPending  = 0u;
     m_dirtyList.clear();
     std::fill(m_slotDirty.begin(), m_slotDirty.end(), u8{0});
     m_trees[kTreeStatic].clear();
@@ -114,12 +139,24 @@ BodyHandle PhysicsWorld::createBody(
     if (m_queriers.capacity() < slotsAfter) {
         m_queriers.reserve(std::max(slotsAfter, 2u * m_queriers.capacity()));
     }
+    if (m_watchList.capacity() < slotsAfter) {
+        m_watchList.reserve(std::max(slotsAfter, 2u * m_watchList.capacity()));
+    }
+
+    // A static or kinematic body placed where bodies sleep: they wake to
+    // resolve the overlap. (A new dynamic body is awake and wakes what it
+    // touches in the next step.)
+    if (m_sleepingCount != 0u && type != BodyType::Dynamic) {
+        wakeSleepingIn(body.collider.computeWorldAABB(body.position, body.rotation), kWakeMargin);
+    }
 
     const BodyHandle handle = m_bodies.insert(std::move(body));
     ProxyRecord& rec = m_proxies[handle.index];
-    const u8 queued  = rec.queued; // a removed body's queue entry may still be pending
+    const u8 queued  = rec.queued;  // a removed body's queue entry may still be pending
+    const u8 watched = rec.watched; // and so may its watch-list entry (generation mismatch)
     rec              = ProxyRecord{};
     rec.queued       = queued;
+    rec.watched      = watched;
     rec.generation   = handle.generation;
     rec.bodyType     = type;
     queueProxy(handle.index); // inserted into a tree by the next update
@@ -128,9 +165,14 @@ BodyHandle PhysicsWorld::createBody(
 }
 
 bool PhysicsWorld::removeBody(BodyHandle handle) noexcept {
-    if (!m_bodies.erase(handle)) {
+    const RigidBody* body = m_bodies.get(handle);
+    if (body == nullptr) {
         return false;
     }
+    // Whatever sleeps against this body loses its support (or its neighbour).
+    const bool wakeAround = m_sleepingCount != 0u;
+    const AABB bounds     = wakeAround ? body->collider.computeWorldAABB(body->position, body->rotation) : AABB{};
+    m_bodies.erase(handle);
     // Records hold slots, not dense indices: swap-and-pop needs no fix-up.
     ProxyRecord& rec = m_proxies[handle.index];
     if (rec.tree != kTreeNone) {
@@ -144,12 +186,16 @@ bool PhysicsWorld::removeBody(BodyHandle handle) noexcept {
     // The change-list entry (if any) becomes stale and is skipped at sync;
     // clearing the flag lets a future occupant of this slot be tracked.
     m_slotDirty[handle.index] = 0u;
+    if (wakeAround) {
+        wakeSleepingIn(bounds, kWakeMargin); // tree queries and flag writes only: never allocates
+    }
     return true;
 }
 
 RigidBody* PhysicsWorld::getBodyMut(BodyHandle handle) noexcept {
     RigidBody* body = m_bodies.get(handle);
     if (body != nullptr) {
+        watchBody(handle.index, *body); // before the caller writes
         markPoseDirty(handle);
         queueProxy(handle.index); // pose, collider, type or filter may change
     }
@@ -161,6 +207,7 @@ bool PhysicsWorld::teleportBody(BodyHandle handle, const math::Vec3& position, c
     if (body == nullptr) {
         return false;
     }
+    watchBody(handle.index, *body); // what rested on it wakes in the next step
     body->position = position;
     body->rotation = rotation.normalized();
     body->updateWorldInertia();
@@ -175,6 +222,7 @@ bool PhysicsWorld::setCollisionFilter(BodyHandle handle, const CollisionFilter& 
     if (body == nullptr) {
         return false;
     }
+    watchBody(handle.index, *body); // a body that stops colliding supports nothing
     body->filter = filter;
     queueProxy(handle.index);
     return true;
@@ -290,6 +338,10 @@ void PhysicsWorld::stepFixed(f32 dt) {
         return;
     }
 
+    // Edits made since the last step (gravity, supports moved or changed)
+    // reach the sleeping bodies before anything is integrated.
+    applyPendingWakeUps();
+
     // Automatic Continuous Collision Detection (CCD) adaptive substepping:
     // Targets 45% of the smallest half-extent/radius, subject to a 16-step cap
     // and 0.05m floor. This is discrete substepping, not a no-tunnelling guarantee.
@@ -325,29 +377,68 @@ void PhysicsWorld::stepFixed(f32 dt) {
     if (usesTreePairs() || m_config.broadphaseMode == BroadphaseMode::BruteForce) {
         updateBroadphase();
     }
+    m_stepStats.wokenBodies = m_wokenPending;
+    m_wokenPending          = 0u;
 }
 
 void PhysicsWorld::stepSingleInternal(f32 dt) {
     const std::span<RigidBody> bodies = m_bodies.dense();
 
-    // 1. Integrate external forces & gravity into velocities
-    for (RigidBody& body : bodies) {
+    // 1. Integrate external forces & gravity into velocities, and record what
+    // each body is to this substep. Only awake dynamic bodies are integrated;
+    // the world inertia of the others is not read (infinite mass) or is still
+    // the one of their last awake step (asleep).
+    m_activity.resize(bodies.size());
+    u8* const activity = m_activity.data();
+    u32 awake = 0, sleeping = 0, movers = 0;
+    for (usize i = 0; i < bodies.size(); ++i) {
+        RigidBody& body = bodies[i];
+        if (body.type != BodyType::Dynamic) {
+            const bool moving = isMovingKinematic(body);
+            activity[i]       = moving ? kMover : kInert;
+            movers           += moving ? 1u : 0u;
+            continue;
+        }
+        if (body.isSleeping) {
+            activity[i] = kAsleep;
+            ++sleeping;
+            continue;
+        }
+        activity[i] = kAwake;
+        ++awake;
         body.updateWorldInertia();
 
-        if (body.type == BodyType::Dynamic && !body.isSleeping) {
-            const math::Vec3 linearAccel =
-                m_config.gravity * body.gravityScale + body.forceAccumulator * body.invMass;
-            body.linearVelocity += linearAccel * dt;
+        const math::Vec3 linearAccel =
+            m_config.gravity * body.gravityScale + body.forceAccumulator * body.invMass;
+        body.linearVelocity += linearAccel * dt;
 
-            if (!body.lockRotation) {
-                body.angularVelocity += (body.worldInvInertia * body.torqueAccumulator) * dt;
-            }
-
-            // Unconditionally stable implicit drag
-            body.linearVelocity  *= 1.0f / (1.0f + body.material.linearDamping * dt);
-            body.angularVelocity *= 1.0f / (1.0f + body.material.angularDamping * dt);
+        if (!body.lockRotation) {
+            body.angularVelocity += (body.worldInvInertia * body.torqueAccumulator) * dt;
         }
 
+        // Unconditionally stable implicit drag
+        body.linearVelocity  *= 1.0f / (1.0f + body.material.linearDamping * dt);
+        body.angularVelocity *= 1.0f / (1.0f + body.material.angularDamping * dt);
+    }
+    m_sleepingCount            = sleeping;
+    m_stepStats.awakeBodies    = awake;
+    m_stepStats.sleepingBodies = sleeping;
+
+    // Nothing moves by itself: every body keeps its pose, so there is no pair
+    // to find, no contact to solve and nobody to wake or put to sleep.
+    if (awake == 0u && movers == 0u) {
+        m_manifolds.clear();
+        m_broadphasePairs.clear();
+        m_kinematicManifolds             = 0;
+        m_stepStats.manifolds            = 0;
+        m_stepStats.warmStartedManifolds = 0;
+        m_stepStats.kinematicYields      = 0;
+        m_stepStats.activePairs          = 0;
+        m_stepStats.contactPoints        = 0;
+        m_stepStats.velocityIterations   = 0;
+        m_bpStats.candidates             = 0;
+        m_bpStats.pairs                  = 0;
+        return;
     }
 
     // 2. Broadphase + Narrowphase collision detection
@@ -357,10 +448,14 @@ void PhysicsWorld::stepSingleInternal(f32 dt) {
     {
         AGI_PROFILE_SCOPE(ProfileZoneId::PhysicsSolver);
 
-        preStepConstraints(dt);
+        m_stepStats.velocityIterations = 0;
+        if (!m_manifolds.empty()) {
+            preStepConstraints(dt);
 
-        for (u32 iter = 0; iter < m_config.velocityIterations; ++iter) {
-            solveVelocityConstraints();
+            for (u32 iter = 0; iter < m_config.velocityIterations; ++iter) {
+                solveVelocityConstraints();
+            }
+            m_stepStats.velocityIterations = m_config.velocityIterations;
         }
 
         // Update impulse cache for next frame's warm-starting
@@ -390,14 +485,15 @@ void PhysicsWorld::stepSingleInternal(f32 dt) {
     }
 
     // Every pose write inside the step happens here or in the NGS pass below,
-    // and only for non-static awake bodies; both mark the pose changed. Sleep
-    // is evaluated after integration, so a body that moved and then fell asleep
-    // in this step is still reported (sleeping != unchanged).
+    // and only for awake dynamic bodies and kinematic bodies in motion; both
+    // mark the pose changed. Sleep is evaluated after integration, so a body
+    // that moved and then fell asleep in this step is still reported
+    // (sleeping != unchanged).
     for (usize i = 0; i < bodies.size(); ++i) {
-        RigidBody& body = bodies[i];
-        if (body.type == BodyType::Static || body.isSleeping) {
-            continue;
+        if ((activity[i] & 1u) == 0u) {
+            continue; // static, kinematic at rest or asleep: the pose stays
         }
+        RigidBody& body = bodies[i];
         markPoseDirtyAt(i);
         queueProxyAt(i); // the broadphase refreshes only bodies that moved
         body.position += body.linearVelocity * dt;
@@ -485,26 +581,245 @@ void PhysicsWorld::stepSingleInternal(f32 dt) {
         }
     }
 
-    // 7. Sleep evaluation for settled bodies
+    // 7. Sleep evaluation for settled islands
     if (m_config.enableSleeping) {
-        for (RigidBody& body : bodies) {
-            if (body.type != BodyType::Dynamic || !body.canSleep || body.isSleeping) {
+        updateSleeping(dt);
+    }
+    m_stepStats.sleepingBodies = m_sleepingCount;
+    m_stepStats.awakeBodies    = awake + sleeping - m_sleepingCount; // dynamic bodies not asleep
+}
+
+// ---------------------------------------------------------------------------
+// Sleeping (v0.5.1)
+// ---------------------------------------------------------------------------
+
+// A body falls asleep only with its whole island: the dynamic bodies it
+// reaches through overlapping pairs. One body still moving, one that may not
+// sleep, or a kinematic body in motion next to any of them keeps all awake.
+// That is what lets a sleeping body be skipped entirely: nothing awake ever
+// rests on it, and nothing asleep rests on something awake.
+void PhysicsWorld::updateSleeping(f32 dt) {
+    const std::span<RigidBody> bodies = m_bodies.dense();
+    const usize count                 = bodies.size();
+    u8* const activity                = m_activity.data();
+
+    bool candidate = false;
+    for (usize i = 0; i < count; ++i) {
+        if (activity[i] != kAwake) {
+            continue;
+        }
+        RigidBody& body = bodies[i];
+        const f32 linSq = body.linearVelocity.lengthSquared();
+        const f32 angSq = body.angularVelocity.lengthSquared();
+        if (body.canSleep && linSq < kSleepLinearThresholdSq && angSq < kSleepAngularThresholdSq) {
+            body.sleepTimer += dt;
+            candidate |= body.sleepTimer >= kTimeToSleep;
+        } else {
+            body.sleepTimer = 0.0f;
+        }
+    }
+    if (!candidate) {
+        return; // the usual case while things move: no island work
+    }
+
+    // Islands: union-find over this substep's pairs of awake dynamic bodies.
+    // The smaller dense index becomes the root, so the result does not depend
+    // on how the pairs were found.
+    m_islandParent.resize(count);
+    u32* const parent = m_islandParent.data();
+    for (usize i = 0; i < count; ++i) {
+        parent[i] = static_cast<u32>(i);
+    }
+    auto find = [parent](u32 x) noexcept {
+        while (parent[x] != x) {
+            parent[x] = parent[parent[x]];
+            x         = parent[x];
+        }
+        return x;
+    };
+    for (const BroadphasePair& pair : m_broadphasePairs) {
+        const u8 a = activity[pair.indexA];
+        const u8 b = activity[pair.indexB];
+        if (a == kAwake && b == kAwake) {
+            const u32 ra = find(pair.indexA);
+            const u32 rb = find(pair.indexB);
+            if (ra != rb) {
+                parent[std::max(ra, rb)] = std::min(ra, rb);
+            }
+        } else if (a == kAwake && b == kMover) {
+            bodies[pair.indexA].sleepTimer = 0.0f; // it would be woken in the next step
+        } else if (b == kAwake && a == kMover) {
+            bodies[pair.indexB].sleepTimer = 0.0f;
+        }
+    }
+    m_islandTimer.resize(count);
+    f32* const lowest = m_islandTimer.data();
+    for (usize i = 0; i < count; ++i) {
+        lowest[i] = std::numeric_limits<f32>::infinity();
+    }
+    for (usize i = 0; i < count; ++i) {
+        if (activity[i] == kAwake) {
+            const u32 root = find(static_cast<u32>(i));
+            lowest[root]   = std::min(lowest[root], bodies[i].sleepTimer);
+        }
+    }
+    for (usize i = 0; i < count; ++i) {
+        if (activity[i] == kAwake && lowest[find(static_cast<u32>(i))] >= kTimeToSleep) {
+            RigidBody& body      = bodies[i];
+            body.isSleeping      = true;
+            body.linearVelocity  = math::Vec3::zero();
+            body.angularVelocity = math::Vec3::zero();
+            activity[i]          = kAsleep;
+            ++m_sleepingCount;
+        }
+    }
+}
+
+// Carries wake-ups through this substep's pairs until nothing changes: a
+// sleeping body overlapped by an awake dynamic body or by a kinematic body in
+// motion wakes, and then wakes the sleepers it overlaps. Passes alternate
+// direction so a chain is crossed in a couple of passes whichever way the
+// indices run; without anything to wake it is a single pass over the pairs.
+void PhysicsWorld::propagateWakeUps() noexcept {
+    const std::span<RigidBody> bodies = m_bodies.dense();
+    u8* const activity                = m_activity.data();
+    const BroadphasePair* const pairs = m_broadphasePairs.data();
+    const usize count                 = m_broadphasePairs.size();
+    bool forward = true;
+    for (;;) {
+        bool woke = false;
+        for (usize k = 0; k < count; ++k) {
+            const BroadphasePair& pair = pairs[forward ? k : count - 1u - k];
+            const u8 a = activity[pair.indexA];
+            const u8 b = activity[pair.indexB];
+            u32 sleeper = 0;
+            if (a == kAsleep && (b & 1u) != 0u) {
+                sleeper = pair.indexA;
+            } else if (b == kAsleep && (a & 1u) != 0u) {
+                sleeper = pair.indexB;
+            } else {
                 continue;
             }
-            const f32 linSq = body.linearVelocity.lengthSquared();
-            const f32 angSq = body.angularVelocity.lengthSquared();
-            if (linSq < kSleepLinearThresholdSq && angSq < kSleepAngularThresholdSq) {
-                body.sleepTimer += dt;
-                if (body.sleepTimer >= kTimeToSleep) {
-                    body.isSleeping      = true;
-                    body.linearVelocity  = math::Vec3::zero();
-                    body.angularVelocity = math::Vec3::zero();
+            RigidBody& body = bodies[sleeper];
+            body.wakeUp();
+            body.updateWorldInertia();
+            activity[sleeper] = kAwake;
+            --m_sleepingCount;
+            ++m_wokenPending;
+            woke = true;
+        }
+        if (!woke) {
+            break;
+        }
+        forward = !forward;
+    }
+}
+
+void PhysicsWorld::watchBody(u32 slot, const RigidBody& body) noexcept {
+    if (m_sleepingCount == 0u) {
+        return; // nobody to wake: an edit cannot leave a sleeper behind
+    }
+    ProxyRecord& rec = m_proxies[slot];
+    if (rec.watched != 0u || isAwakeDynamic(body)) {
+        return; // already recorded, or followed by the wake-up propagation of the step
+    }
+    rec.watched = 1u;
+    WatchedBody watched{};
+    watched.bounds       = body.collider.computeWorldAABB(body.position, body.rotation);
+    watched.filter       = body.filter;
+    watched.slot         = slot;
+    watched.generation   = rec.generation;
+    watched.gravityScale = body.gravityScale;
+    watched.type         = body.type;
+    m_watchList.push_back(watched); // capacity >= slot count (createBody)
+}
+
+void PhysicsWorld::applyPendingWakeUps() noexcept {
+    const math::Vec3& g = m_config.gravity;
+    if (!(g.x == m_appliedGravity.x && g.y == m_appliedGravity.y && g.z == m_appliedGravity.z)) {
+        m_appliedGravity = g;
+        if (m_sleepingCount != 0u) {
+            for (RigidBody& body : m_bodies.dense()) {
+                if (isAsleep(body) && body.gravityScale != 0.0f) {
+                    body.wakeUp(); // what was a resting pose may no longer be one
+                    ++m_wokenPending;
                 }
-            } else {
-                body.sleepTimer = 0.0f;
             }
         }
     }
+    for (const WatchedBody& watched : m_watchList) {
+        ProxyRecord& rec = m_proxies[watched.slot];
+        rec.watched = 0u;
+        if (rec.generation == 0u || m_sleepingCount == 0u) {
+            continue; // removed (removeBody woke its surroundings), or nobody asleep
+        }
+        RigidBody& body = m_bodies.atDense(denseOf(watched.slot));
+        const AABB now  = body.collider.computeWorldAABB(body.position, body.rotation);
+        // A different generation is another body created in the slot after
+        // the record was taken: treated as moved, around where it is now.
+        const bool sameBody = rec.generation == watched.generation;
+        if (!sameBody || body.type != watched.type || !(body.filter == watched.filter) ||
+            !sameBounds(now, watched.bounds)) {
+            if (sameBody) {
+                wakeSleepingIn(watched.bounds, kWakeMargin); // what it held
+            }
+            wakeSleepingIn(now, kWakeMargin);                // what it now overlaps, itself included
+        }
+        if (isAsleep(body) && (isNonZero(body.linearVelocity) || isNonZero(body.angularVelocity) ||
+                               !body.canSleep || (sameBody && body.gravityScale != watched.gravityScale))) {
+            body.wakeUp();
+            ++m_wokenPending;
+        }
+    }
+    m_watchList.clear();
+}
+
+// Wakes the sleeping bodies whose bounds overlap `region` grown by `margin`.
+// Same view of the world as the spatial queries: tree leaves for bodies whose
+// proxy is current, the queue for the rest. Never allocates.
+u32 PhysicsWorld::wakeSleepingIn(const AABB& region, f32 margin) noexcept {
+    if (m_sleepingCount == 0u || std::isnan(region.min.x) || std::isnan(region.min.y) || std::isnan(region.min.z) ||
+        std::isnan(region.max.x) || std::isnan(region.max.y) || std::isnan(region.max.z)) {
+        return 0u;
+    }
+    const AABB box = region.expanded(margin);
+    u32 woken = 0;
+    m_trees[kTreeMovable].query(box, [&](u32 slot) noexcept {
+        const ProxyRecord& rec = m_proxies[slot];
+        if (rec.queued == 0u && rec.tight.overlaps(box)) {
+            RigidBody& body = m_bodies.atDense(denseOf(slot));
+            if (isAsleep(body)) {
+                body.wakeUp();
+                ++woken;
+            }
+        }
+        return true;
+    });
+    for (const u32 slot : m_proxyQueue) {
+        if (m_proxies[slot].generation == 0u) {
+            continue;
+        }
+        RigidBody& body = m_bodies.atDense(denseOf(slot));
+        if (isAsleep(body) && body.collider.computeWorldAABB(body.position, body.rotation).overlaps(box)) {
+            body.wakeUp();
+            ++woken;
+        }
+    }
+    m_wokenPending += woken;
+    return woken;
+}
+
+bool PhysicsWorld::wakeBody(BodyHandle handle) noexcept {
+    RigidBody* body = m_bodies.get(handle);
+    if (body == nullptr || body->type != BodyType::Dynamic) {
+        return false;
+    }
+    body->wakeUp(); // the next step wakes what touches it
+    return true;
+}
+
+usize PhysicsWorld::wakeBodiesInAabb(const AABB& box) noexcept {
+    return wakeSleepingIn(box, 0.0f);
 }
 
 // ---------------------------------------------------------------------------
@@ -706,6 +1021,94 @@ void PhysicsWorld::computeBroadphasePairs(std::vector<BroadphasePair>& outPairs)
     m_bpStats.pairs      = static_cast<u32>(outPairs.size());
 }
 
+// Pairs of one substep when most of the world is at rest (v0.5.1): instead of
+// descending both trees for every overlapping pair, each active body (awake
+// dynamic or kinematic in motion) queries the trees with its own box. A
+// sleeper it finds wakes and joins the list, so the wake-up reaches the whole
+// island here. The result holds every pair with at least one active body, in
+// canonical order: exactly the pairs of computeBroadphasePairs() that the
+// narrowphase and the sleep islands use, since a pair of two bodies that do
+// not move is never solved. Returns false (and does nothing) when the full
+// pair list is the cheaper or the only way (few bodies, most of them active).
+bool PhysicsWorld::computeActivePairs() {
+    if (!usesTreePairs()) {
+        return false;
+    }
+    const usize bodyCount = m_bodies.size();
+    u8* const activity    = m_activity.data();
+    m_activeScratch.clear();
+    for (usize i = 0; i < bodyCount; ++i) {
+        if ((activity[i] & 1u) != 0u) {
+            m_activeScratch.push_back(static_cast<u32>(i));
+        }
+    }
+    // One query per body costs more than that body's share of a simultaneous
+    // descent (about 1.4x, v0.4 measurements): worth it below a quarter.
+    if (m_activeScratch.size() * 4u > m_trees[kTreeMovable].proxyCount()) {
+        return false;
+    }
+
+    AGI_PROFILE_SCOPE(ProfileZoneId::PhysicsBroadphase);
+    m_bpStats.proxiesRefreshed  = 0;
+    m_bpStats.proxiesReinserted = 0;
+    m_bpStats.treeTransfers     = 0;
+    updateBroadphase();
+    m_bpStats.treePairs = true;
+
+    m_pairKeys.clear();
+    m_activeScratch.reserve(bodyCount); // sleepers that wake are appended below
+    u32 candidates = 0;
+    const ProxyRecord* const proxies = m_proxies.data();
+    for (usize k = 0; k < m_activeScratch.size(); ++k) {
+        const u32 dense         = m_activeScratch[k];
+        const u32 slot          = m_bodies.slotIndexAt(dense);
+        const ProxyRecord& self = proxies[slot];
+        if (self.tree == kTreeNone) {
+            continue; // NaN bounds: overlaps nothing
+        }
+        const bool selfFinite = self.querierIndex != kNoQuerier;
+        auto consider = [&](u32 otherSlot) {
+            if (otherSlot == slot) {
+                return true;
+            }
+            ++candidates;
+            const ProxyRecord& other = proxies[otherSlot];
+            if ((selfFinite || other.querierIndex != kNoQuerier) && self.tight.overlaps(other.tight) &&
+                CollisionFilter::shouldCollide(self.filter, other.filter)) {
+                const u32 otherDense = denseOf(otherSlot);
+                if (activity[otherDense] == kAsleep) {
+                    RigidBody& sleeper = m_bodies.atDense(otherDense);
+                    sleeper.wakeUp();
+                    sleeper.updateWorldInertia();
+                    activity[otherDense] = kAwake;
+                    --m_sleepingCount;
+                    ++m_wokenPending;
+                    m_activeScratch.push_back(otherDense); // capacity reserved above
+                }
+                // Two active bodies find each other from both sides: keep one.
+                if ((activity[otherDense] & 1u) == 0u || dense < otherDense) {
+                    m_pairKeys.push_back(pairKey(dense, otherDense));
+                }
+            }
+            return true;
+        };
+        m_trees[kTreeMovable].query(self.tight, consider);
+        if (selfFinite) { // no pair forms between a kinematic and a static body
+            m_trees[kTreeStatic].query(self.tight, consider);
+        }
+    }
+
+    std::sort(m_pairKeys.begin(), m_pairKeys.end());
+    m_broadphasePairs.resize(m_pairKeys.size());
+    for (usize k = 0; k < m_pairKeys.size(); ++k) {
+        m_broadphasePairs[k] = BroadphasePair{static_cast<u32>(m_pairKeys[k] >> 32u), static_cast<u32>(m_pairKeys[k])};
+    }
+    m_bpStats.queriers   = static_cast<u32>(m_queriers.size());
+    m_bpStats.candidates = candidates;
+    m_bpStats.pairs      = static_cast<u32>(m_broadphasePairs.size());
+    return true;
+}
+
 void PhysicsWorld::computeBroadphasePairsReference(std::vector<BroadphasePair>& outPairs) {
     outPairs.clear();
     const std::span<const RigidBody> bodies = m_bodies.dense();
@@ -769,7 +1172,19 @@ void PhysicsWorld::detectCollisions() {
     m_kinematicManifolds             = 0;
     m_stepStats.manifolds            = 0;
     m_stepStats.warmStartedManifolds = 0;
-    computeBroadphasePairs(m_broadphasePairs);
+    m_stepStats.activePairs          = 0;
+    m_stepStats.contactPoints        = 0;
+    // Sleepers reached by something active wake before any contact is built,
+    // so they enter this substep with all their contacts, supports included.
+    // With few active bodies the pairs come from one tree query per active
+    // body, which wakes sleepers as it finds them; otherwise from the full
+    // pair list followed by the propagation pass.
+    if (!computeActivePairs()) {
+        computeBroadphasePairs(m_broadphasePairs);
+        if (!m_broadphasePairs.empty() && m_sleepingCount != 0u) {
+            propagateWakeUps();
+        }
+    }
     if (m_broadphasePairs.empty()) {
         return;
     }
@@ -777,13 +1192,19 @@ void PhysicsWorld::detectCollisions() {
     AGI_PROFILE_SCOPE(ProfileZoneId::PhysicsNarrowphase);
 
     const std::span<RigidBody> bodies = m_bodies.dense();
+    const u8* const activity          = m_activity.data();
+    u32 activePairs = 0, contactPoints = 0;
     for (const BroadphasePair& pair : m_broadphasePairs) {
-        RigidBody& a = bodies[pair.indexA];
-        RigidBody& b = bodies[pair.indexB];
-
-        if (a.isSleeping && b.isSleeping) {
+        // A pair without an awake dynamic body has nothing to solve: both
+        // sides keep their pose (asleep, static, kinematic). After the
+        // propagation above no sleeping body is paired with an active one,
+        // so no manifold ever holds a sleeping body.
+        if (activity[pair.indexA] != kAwake && activity[pair.indexB] != kAwake) {
             continue;
         }
+        ++activePairs;
+        RigidBody& a = bodies[pair.indexA];
+        RigidBody& b = bodies[pair.indexB];
 
         ContactManifold manifold{};
         if (!Narrowphase::collide(a, b, manifold)) {
@@ -794,22 +1215,12 @@ void PhysicsWorld::detectCollisions() {
         manifold.indexB = pair.indexB;
         manifold.bodyA  = m_bodies.handleAt(pair.indexA);
         manifold.bodyB  = m_bodies.handleAt(pair.indexB);
+        contactPoints  += manifold.pointCount;
         // Exactly one kinematic body means kinematic against dynamic (no pair
         // forms without a finite mass). Marked for limitKinematicPush().
         if ((a.type == BodyType::Kinematic) != (b.type == BodyType::Kinematic)) {
             manifold.normalImpulseLimit = -1.0f;
             ++m_kinematicManifolds;
-        }
-
-        // Wake sleeping body when struck by a moving body
-        if (a.isSleeping && !b.isSleeping) {
-            if (b.linearVelocity.lengthSquared() > 0.02f || b.angularVelocity.lengthSquared() > 0.02f) {
-                a.wakeUp();
-            }
-        } else if (b.isSleeping && !a.isSleeping) {
-            if (a.linearVelocity.lengthSquared() > 0.02f || a.angularVelocity.lengthSquared() > 0.02f) {
-                b.wakeUp();
-            }
         }
 
         // Match cached impulses for Warm-Starting
@@ -833,7 +1244,9 @@ void PhysicsWorld::detectCollisions() {
 
         m_manifolds.push_back(manifold);
     }
-    m_stepStats.manifolds = static_cast<u32>(m_manifolds.size());
+    m_stepStats.manifolds     = static_cast<u32>(m_manifolds.size());
+    m_stepStats.activePairs   = activePairs;
+    m_stepStats.contactPoints = contactPoints;
 }
 
 void PhysicsWorld::rebuildManifoldCache() {

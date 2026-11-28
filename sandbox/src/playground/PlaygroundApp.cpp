@@ -675,15 +675,9 @@ void PlaygroundApp::spawnAtAim(int kind) {
 // bodies and character follow whatever it is set to.
 void PlaygroundApp::cycleGravity() {
     m_gravityMode              = (m_gravityMode + 1u) % 3u;
+    // Resting bodies feel the change: the world wakes them when its gravity
+    // changes (v0.5.1), no manual wake-up needed.
     m_physics.config().gravity = {0.0f, kGravityModes[m_gravityMode].gravity, 0.0f};
-    const std::span<const RigidBody> bodies = m_physics.bodies();
-    for (usize i = 0; i < bodies.size(); ++i) {
-        if (bodies[i].type == BodyType::Dynamic && bodies[i].isSleeping) {
-            if (RigidBody* b = m_physics.getBodyMut(m_physics.bodyHandleAt(i))) {
-                b->wakeUp(); // resting bodies must feel the change
-            }
-        }
-    }
     m_status      = std::format("gravidade: {}", kGravityModes[m_gravityMode].name);
     m_statusTimer = 3.5f;
 }

@@ -72,7 +72,10 @@ struct BroadphaseStats {
     u32 queriers{0};          // finite-mass bodies in the trees
     bool treePairs{false};    // pairs came from the trees (false: quadratic loop)
     u32 candidates{0};        // leaves visited by pair queries (fat-box overlaps)
-    u32 pairs{0};             // pairs after the exact AABB, mass and filter tests
+    // Pairs after the exact AABB, mass and filter tests. Inside stepFixed()
+    // (v0.5.1) a mostly resting world lists only the pairs that hold an active
+    // body, and a world with nothing active lists none.
+    u32 pairs{0};
     u32 staticProxies{0};
     u32 movableProxies{0};
     u32 parkedProxies{0};     // bodies with NaN bounds: kept out of the trees
@@ -93,6 +96,19 @@ struct PhysicsStepStats {
     u32 manifolds{0};          // manifolds of the last substep
     u32 warmStartedManifolds{0}; // manifolds of the last substep that matched the cache
     u32 kinematicYields{0};      // kinematic-dynamic manifolds of the last substep that hit their impulse limit
+    // v0.5.1: what the last substep had to simulate. A sleeping body costs
+    // none of it; a world with nothing awake and no kinematic body in motion
+    // runs no broadphase, narrowphase or solver at all.
+    u32 awakeBodies{0};        // dynamic bodies awake at the end of the substep
+    u32 sleepingBodies{0};     // dynamic bodies asleep at the end of the substep
+    u32 activePairs{0};        // broadphase pairs handed to the narrowphase
+    u32 contactPoints{0};      // contact points handed to the solver
+    u32 velocityIterations{0}; // solver passes run (0 when there was no contact)
+    // Bodies woken by the world since the previous stepFixed() returned:
+    // wake-up propagation inside the step plus support changes before it
+    // (removal, teleport, filter, gravity). Explicit RigidBody::wakeUp() calls
+    // are not counted.
+    u32 wokenBodies{0};
 };
 
 class PhysicsWorld {
@@ -121,11 +137,15 @@ public:
     // Mutable access marks the body pose as changed (conservatively), so any
     // pose write through the returned pointer reaches the Scene on the next
     // syncToScene(). Writes made after that sync need a new acquisition.
+    // It is also what lets the next step notice an edit that sleeping bodies
+    // depend on (see "Sleeping" below): write through a fresh acquisition,
+    // not through a pointer kept from an earlier tick.
     [[nodiscard]] RigidBody* getBodyMut(BodyHandle handle) noexcept;
     [[nodiscard]] bool isAlive(BodyHandle handle) const noexcept { return m_bodies.contains(handle); }
 
     // External pose change (teleport): normalizes rotation, wakes a dynamic
-    // body and marks the pose changed. Velocities are preserved.
+    // body and marks the pose changed. Velocities are preserved. Sleeping
+    // bodies around the old and the new pose wake in the next step.
     bool teleportBody(BodyHandle handle, const math::Vec3& position, const math::Quat& rotation) noexcept;
     // Links/unlinks (null entity) a body; marks the pose changed so a new link
     // receives the current pose. Returns false for a stale body handle.
@@ -178,8 +198,36 @@ public:
     void markAllPosesDirty();
     [[nodiscard]] usize pendingPoseChanges() const noexcept { return m_dirtyList.size(); }
 
-    // Checks active manifolds to determine if a body is resting on a walkable surface
+    // Checks active manifolds to determine if a body is resting on a walkable
+    // surface. "Up" is world +Y here (see docs/ARCANA_READINESS.md). A sleeping
+    // body has no manifolds and reports false.
     [[nodiscard]] bool isGrounded(BodyHandle handle, f32 minUpDot = 0.60f) const noexcept;
+
+    // ---- Sleeping (v0.5.1) ---------------------------------------------------
+    // Dynamic bodies that touch (overlapping world AABBs, filters permitting)
+    // form an island. An island falls asleep as a whole once every body in it
+    // has been slow for kTimeToSleep and none overlaps a kinematic body in
+    // motion. A sleeping body is frozen: no integration, no narrowphase, no
+    // solver, no manifolds; spatial queries still report it.
+    //
+    // It wakes, together with everything that touches it directly or through
+    // other sleeping bodies, when:
+    //   - RigidBody::wakeUp/applyForce*/applyImpulse* is called on it;
+    //   - an awake dynamic body or a kinematic body in motion overlaps it;
+    //   - a body it may rest on is removed, teleported, created, or changed
+    //     through getBodyMut()/setCollisionFilter() (pose, collider, type or
+    //     filter), or the body itself is edited that way (pose, velocity,
+    //     gravityScale, canSleep);
+    //   - config().gravity changes (bodies with gravityScale != 0).
+    // Removal and wakeBody()/wakeBodiesInAabb() take effect at once; the other
+    // edits are noticed by the next stepFixed(), which also carries every
+    // wake-up through the island. Do not set RigidBody::isSleeping by hand.
+    //
+    // Returns false for a stale handle or a body that is not dynamic.
+    bool wakeBody(BodyHandle handle) noexcept;
+    // Wakes every sleeping body whose world AABB overlaps `box` (area effects:
+    // blasts, gravity or telekinesis volumes). Returns how many were asleep.
+    usize wakeBodiesInAabb(const AABB& box) noexcept;
 
     // ---- Spatial queries (v0.4) --------------------------------------------
     // All queries are const, main thread only, and see every body as of the
@@ -230,6 +278,8 @@ public:
     [[nodiscard]] usize bodyStorageBytes() const noexcept { return m_bodies.capacityBytes(); }
     [[nodiscard]] const SlotMap<RigidBody, BodyTag>& bodyStore() const noexcept { return m_bodies; }
 
+    // Contacts solved by the last substep. Every manifold holds at least one
+    // awake dynamic body; contacts of sleeping bodies are not kept (v0.5.1).
     [[nodiscard]] const std::vector<ContactManifold>& activeManifolds() const noexcept { return m_manifolds; }
     [[nodiscard]] const PhysicsStepStats& lastStepStats() const noexcept { return m_stepStats; }
 
@@ -277,8 +327,36 @@ private:
         BodyType        bodyType{BodyType::Static};
         u8              tree{kTreeNone};
         u8              queued{0};                        // present in m_proxyQueue
-        u8              pad{0};
+        u8              watched{0};                       // present in m_watchList
     };
+
+    // ---- Sleeping (v0.5.1) ---------------------------------------------------
+    // What a body is to one substep. Bit 0 set = it moves by itself this
+    // substep, so anything asleep that it overlaps must wake.
+    enum Activity : u8 {
+        kInert  = 0, // static, or kinematic at rest
+        kMover  = 1, // kinematic with a non-zero velocity
+        kAsleep = 2, // dynamic, sleeping
+        kAwake  = 3  // dynamic, simulated
+    };
+    // State of a body that is not being simulated (static, kinematic or
+    // asleep) when it was handed out for writing. The next stepFixed()
+    // compares it with the body: if what could hold a sleeping body changed,
+    // the sleepers around the old and the new bounds wake.
+    struct WatchedBody {
+        AABB            bounds{};
+        CollisionFilter filter{};
+        u32             slot{0};
+        u32             generation{0};
+        f32             gravityScale{1.0f};
+        BodyType        type{BodyType::Static};
+    };
+    void watchBody(u32 slot, const RigidBody& body) noexcept;
+    void applyPendingWakeUps() noexcept;
+    u32  wakeSleepingIn(const AABB& region, f32 margin) noexcept;
+    void propagateWakeUps() noexcept;
+    bool computeActivePairs();
+    void updateSleeping(f32 dt);
 
     void queueProxy(u32 slot) noexcept {
         ProxyRecord& rec = m_proxies[slot];
@@ -356,6 +434,20 @@ private:
     // Per-step scratch (reused capacity).
     std::vector<AABB>              m_boundsScratch;
     std::vector<LocalSurfaceAnchor> m_anchorScratch;
+
+    // Sleeping (v0.5.1). m_activity is indexed by dense index and valid only
+    // inside a substep; the watch list holds each slot at most once (flag in
+    // ProxyRecord), so slot-count capacity keeps its noexcept pushes safe.
+    std::vector<u8>                m_activity;
+    std::vector<u32>               m_activeScratch; // dense indices of the active bodies of a substep
+    std::vector<u32>               m_islandParent;  // union-find over dense indices
+    std::vector<f32>               m_islandTimer;  // lowest sleep timer of each island, by root
+    std::vector<WatchedBody>       m_watchList;
+    math::Vec3                     m_appliedGravity{}; // config gravity the sleeping bodies last saw
+    // Bodies the world put to sleep that may still be asleep (never below the
+    // real count: bodies only fall asleep inside a step, which recounts).
+    u32                            m_sleepingCount{0};
+    u32                            m_wokenPending{0};  // reported by the next stepFixed()
 
     // Pose change tracking (ADR 0004): one flag per slot deduplicates, the
     // list holds handles so removed/reused slots are detected at sync time.
