@@ -1,0 +1,327 @@
+#pragma once
+
+#include "agi/core/NonCopyable.hpp"
+#include "agi/core/Types.hpp"
+#include "agi/math/Math.hpp"
+#include "agi/math/Vec3.hpp"
+#include "agi/physics/PhysicsWorld.hpp"
+#include <array>
+#include <string_view>
+#include <vector>
+
+namespace agi {
+
+// Collision category of the bodies a CharacterController places in the
+// PhysicsWorld to stand in for itself. Character queries never see it.
+inline constexpr u32 kCharacterCollisionCategory = 0x80000000u;
+
+// Tuning of one character. Distances in metres, speeds in m/s, times in
+// seconds. Every value may be changed between updates.
+struct CharacterConfig {
+    // Capsule, measured from the feet: total height includes both caps.
+    f32 radius{0.35f};
+    f32 standingHeight{1.80f};
+    f32 crouchingHeight{1.10f};
+    f32 mass{80.0f};
+
+    // Ground movement. Input magnitude scales the target speed.
+    f32 walkSpeed{4.6f};
+    f32 sprintSpeed{7.6f};
+    f32 crouchSpeed{2.2f};
+    f32 groundAcceleration{42.0f};
+    f32 groundDeceleration{38.0f}; // braking without input, and reversing
+
+    // Air movement: steering without input never brakes, and air control
+    // never raises the horizontal speed above what the character already has
+    // (or the ground speed limit, whichever is higher).
+    f32 airAcceleration{14.0f};
+    f32 terminalSpeed{60.0f};
+
+    // Jump. The take-off speed is sqrt(2 * g * jumpHeight) for the reference
+    // gravity (world gravity * gravityScale), so a weaker gravity field makes
+    // the same jump go higher.
+    f32 jumpHeight{1.15f};
+    f32 jumpBufferTime{0.12f};     // a press this long before landing still jumps
+    f32 coyoteTime{0.10f};         // a press this long after leaving the ground still jumps
+    f32 jumpCutGravityScale{2.2f}; // extra gravity while rising with jump released
+
+    // Gravity applied to the character: world gravity (or the override)
+    // times this scale. 1.5 gives jumps that read well at human scale.
+    f32 gravityScale{1.5f};
+
+    // Ground rules.
+    f32 maxSlopeAngle{math::radians(50.0f)}; // steeper surfaces are not ground
+    f32 stepHeight{0.30f};                   // obstacles up to this height are climbed
+    f32 groundSnapDistance{0.30f};           // stays on ground that drops less than this per tick
+
+    // Interaction with dynamic bodies.
+    f32  pushForce{1200.0f};       // N, largest force the character puts on a body it walks into
+    bool applyWeight{true};        // press on the dynamic body under the feet
+    bool collisionProxy{true};     // kinematic spheres so dynamic bodies collide with the character
+    u32  collisionMask{0x7FFFFFFFu}; // categories the character collides with
+
+    // Smoothing of the visual position over steps (1/s); 0 disables.
+    f32 stepSmoothingRate{16.0f};
+};
+
+// What the character is asked to do in one fixed tick. The controller knows
+// nothing about devices or cameras: `move` is already in world space.
+struct CharacterInput {
+    math::Vec3 move{0.0f, 0.0f, 0.0f}; // desired direction, length in [0, 1]; the part along up is ignored
+    bool       sprint{false};
+    bool       crouch{false};
+    bool       jumpPressed{false};     // jump requested in this tick (buffered by the controller)
+    bool       jumpHeld{false};        // keeps the full jump height while rising
+};
+
+enum class CharacterMoveState : u8 {
+    Idle,
+    Walking,
+    Sprinting,
+    Crouching,
+    CrouchWalking,
+    Jumping, // rising after a jump
+    Falling, // airborne otherwise
+    Sliding  // airborne in contact with a slope too steep to stand on
+};
+
+[[nodiscard]] constexpr std::string_view characterMoveStateName(CharacterMoveState state) noexcept {
+    switch (state) {
+        case CharacterMoveState::Idle:          return "parado";
+        case CharacterMoveState::Walking:       return "andando";
+        case CharacterMoveState::Sprinting:     return "correndo";
+        case CharacterMoveState::Crouching:     return "agachado";
+        case CharacterMoveState::CrouchWalking: return "agachado andando";
+        case CharacterMoveState::Jumping:       return "saltando";
+        case CharacterMoveState::Falling:       return "caindo";
+        case CharacterMoveState::Sliding:       return "deslizando";
+    }
+    return "?";
+}
+
+// Things that happened in the last update(), for cameras, audio and tools.
+struct CharacterEvents {
+    bool jumped{false};
+    bool landed{false};
+    f32  landingSpeed{0.0f}; // speed into the ground at landing, m/s
+    bool steppedUp{false};
+    bool leftGround{false};  // walked or was thrown off (not a jump)
+    bool crushed{false};     // penetration that depenetration could not resolve
+    bool teleported{false};  // teleport() since the previous update
+};
+
+// Result of a capsule sweep or ground probe of the character.
+struct CharacterContact {
+    enum class Kind : u8 { Wall, Ground, Steep, Ceiling, Dynamic, Step };
+    math::Vec3 point{};
+    math::Vec3 normal{0.0f, 1.0f, 0.0f};
+    Kind       kind{Kind::Wall};
+};
+
+// Queries and contacts of the last update(), for debug drawing.
+struct CharacterDebugInfo {
+    static constexpr usize kMaxContacts = 16;
+    std::array<CharacterContact, kMaxContacts> contacts{};
+    u32        contactCount{0};
+    bool       groundHit{false};
+    bool       groundEdge{false};       // standing on the rim of a surface
+    math::Vec3 groundPoint{};
+    math::Vec3 groundNormal{0.0f, 1.0f, 0.0f};
+    f32        groundDistance{0.0f};
+    u32        sweeps{0};               // shape casts issued
+    u32        depenetrationIterations{0};
+    f32        penetration{0.0f};       // deepest overlap found before depenetration
+};
+
+// Kinematic capsule character moved by shape casts (v0.5).
+//
+// The controller owns no rigid body that the solver moves. Each update() it
+// reads the world through spatial queries, resolves its own motion (collide
+// and slide, steps, ground adhesion, moving ground) and acts on dynamic
+// bodies only through explicit, bounded impulses and forces. Dynamic bodies
+// act on the character through kinematic proxy spheres placed inside the
+// capsule, which the solver treats like any kinematic body.
+//
+// Call order per fixed tick: move kinematic bodies (set their velocities),
+// update() every character, then PhysicsWorld::stepFixed(dt). The character
+// moves with the ground it stands on by the displacement that ground will
+// have in the step, so both arrive together.
+//
+// Nothing here assumes gravity is vertical or constant: the capsule axis is
+// `up()` and gravity is any vector (world gravity scaled, or an override).
+// The world must outlive the controller. Main thread only.
+class CharacterController final : public NonCopyable {
+public:
+    explicit CharacterController(PhysicsWorld& world, const CharacterConfig& config = {});
+    ~CharacterController();
+
+    // Advances the character by one fixed tick. Non-finite or non-positive dt is ignored.
+    void update(const CharacterInput& input, f32 dt);
+
+    // Places the feet at `feetPosition`. The next update depenetrates if the
+    // spot is occupied and reports events().teleported.
+    void teleport(const math::Vec3& feetPosition, bool resetVelocity = true);
+
+    // ---- External influences (spells, explosions, wind, fields) -------------
+    // All take effect in the next update(). A velocity change away from the
+    // ground lifts the character off it.
+    void addForce(const math::Vec3& force) noexcept { m_pendingForce += force; }       // N, for one tick
+    void addImpulse(const math::Vec3& impulse) noexcept;                               // N*s
+    void addVelocity(const math::Vec3& deltaVelocity) noexcept { m_pendingVelocity += deltaVelocity; }
+    void setVelocity(const math::Vec3& velocity) noexcept;                             // replaces the world velocity
+    // Gravity acting on this character instead of the world's (still scaled
+    // by config().gravityScale). Zero suspends it.
+    void setGravityOverride(const math::Vec3& gravity) noexcept { m_gravityOverride = gravity; m_hasGravityOverride = true; }
+    void clearGravityOverride() noexcept { m_hasGravityOverride = false; }
+    [[nodiscard]] math::Vec3 gravity() const noexcept;
+    // Capsule axis and the direction slopes are measured against. The capsule
+    // pivots about its centre; the next update depenetrates.
+    void setUpDirection(const math::Vec3& up) noexcept;
+
+    // ---- State ----------------------------------------------------------------
+    [[nodiscard]] const math::Vec3& position() const noexcept { return m_position; }   // feet
+    [[nodiscard]] math::Vec3 center() const noexcept { return m_position + m_up * (0.5f * m_height); }
+    [[nodiscard]] const math::Vec3& up() const noexcept { return m_up; }
+    [[nodiscard]] f32 height() const noexcept { return m_height; }
+    [[nodiscard]] f32 radius() const noexcept { return m_config.radius; }
+    // World velocity: own motion plus the ground the character stands on.
+    [[nodiscard]] math::Vec3 velocity() const noexcept { return m_velocity + m_baseVelocity; }
+    // Velocity relative to the ground while grounded; world velocity in the air.
+    [[nodiscard]] const math::Vec3& relativeVelocity() const noexcept { return m_velocity; }
+    [[nodiscard]] const math::Vec3& groundVelocity() const noexcept { return m_baseVelocity; }
+    [[nodiscard]] bool isGrounded() const noexcept { return m_grounded; }
+    [[nodiscard]] bool isCrouching() const noexcept { return m_crouching; }
+    [[nodiscard]] const math::Vec3& groundNormal() const noexcept { return m_groundNormal; }
+    [[nodiscard]] BodyHandle groundBody() const noexcept { return m_groundBody; }
+    [[nodiscard]] CharacterMoveState moveState() const noexcept { return m_moveState; }
+    [[nodiscard]] const CharacterEvents& events() const noexcept { return m_events; }
+    [[nodiscard]] const CharacterDebugInfo& debugInfo() const noexcept { return m_debug; }
+    // Rotation about up() the ground applied in the last update (radians):
+    // add it to the view yaw to turn with a rotating platform.
+    [[nodiscard]] f32 groundYawDelta() const noexcept { return m_groundYawDelta; }
+    // Offset along up() to add to position() for drawing and cameras: steps
+    // move the feet at once, this eases the visible height over a few frames.
+    [[nodiscard]] f32 stepSmoothingOffset() const noexcept { return m_stepOffset; }
+    [[nodiscard]] Capsule capsule() const noexcept { return capsuleAt(m_position, m_height); }
+
+    [[nodiscard]] CharacterConfig& config() noexcept { return m_config; }
+    [[nodiscard]] const CharacterConfig& config() const noexcept { return m_config; }
+    [[nodiscard]] PhysicsWorld& world() noexcept { return *m_world; }
+    // Filter of the character's own queries (everything in collisionMask but characters).
+    [[nodiscard]] QueryFilter queryFilter(u8 bodyTypes = kQueryAllBodies) const noexcept;
+
+    // True if a capsule of `height` fits with its feet at `feetPosition`
+    // without overlapping static or kinematic bodies.
+    [[nodiscard]] bool fits(const math::Vec3& feetPosition, f32 height) const;
+
+private:
+    struct SweepHit {
+        bool       hit{false};
+        f32        distance{0.0f};
+        math::Vec3 point{};
+        math::Vec3 normal{0.0f, 1.0f, 0.0f};
+        BodyHandle body{};
+        BodyType   bodyType{BodyType::Static};
+    };
+    struct GroundProbe {
+        bool       hit{false};
+        bool       walkable{false};
+        bool       edge{false};
+        f32        distance{0.0f};          // drop until the capsule rests on it (negative: inside)
+        math::Vec3 point{};
+        math::Vec3 normal{0.0f, 1.0f, 0.0f}; // surface normal used for movement
+        BodyHandle body{};
+        BodyType   bodyType{BodyType::Static};
+    };
+    static constexpr usize kProxyCount = 4;
+    static constexpr usize kMaxPlanes  = 5;
+    struct SlideResult {
+        math::Vec3 velocity{};
+        bool       blocked{false};  // stopped or deflected by something it cannot walk on
+        bool       landed{false};   // air move reached walkable ground
+        f32        landingSpeed{0.0f};
+        math::Vec3 steepNormal{};   // last steep surface touched (zero if none)
+        std::array<math::Vec3, kMaxPlanes> planes{}; // surfaces an air move slid along
+        usize      planeCount{0};
+    };
+
+    [[nodiscard]] Capsule capsuleAt(const math::Vec3& feet, f32 height) const noexcept;
+    [[nodiscard]] math::Vec3 horizontal(const math::Vec3& v) const noexcept { return v - m_up * math::Vec3::dot(v, m_up); }
+    [[nodiscard]] bool isWalkableNormal(const math::Vec3& normal) const noexcept;
+
+    bool sweep(const Capsule& capsule, const math::Vec3& direction, f32 maxDistance, SweepHit& out,
+               BodyHandle ignore = {}, u8 bodyTypes = kQueryAllBodies) const;
+    f32 sweepMove(math::Vec3& feet, const math::Vec3& direction, f32 distance, SweepHit& hit, BodyHandle ignore = {}) const;
+    [[nodiscard]] GroundProbe probeGround(const math::Vec3& feet, f32 maxDrop, f32 predictDt) const;
+    struct Surface {
+        bool       walkable{false};
+        bool       edge{false};                 // the rim of a surface, not a face
+        math::Vec3 normal{0.0f, 1.0f, 0.0f};    // normal to walk along
+    };
+    [[nodiscard]] Surface classifySurface(const SweepHit& hit) const;
+
+    void updateShape(bool wantCrouch);
+    void depenetrate();
+    void rideGround(const GroundProbe& ground, f32 dt);
+    void leaveGround(bool jumped);
+    void land(const GroundProbe& ground, f32 impactSpeed);
+    void jump();
+    void applyExternalVelocity(f32 dt);
+    void updateGroundVelocity(const CharacterInput& input, f32 dt);
+    [[nodiscard]] math::Vec3 updateAirVelocity(const CharacterInput& input, f32 dt);
+    SlideResult slideGround(math::Vec3& feet, const math::Vec3& velocity, const math::Vec3& groundNormal, f32 dt, bool push);
+    SlideResult slideAir(math::Vec3& feet, const math::Vec3& velocity, f32 dt);
+    bool tryStepUp(const math::Vec3& startFeet, const math::Vec3& plainFeet, const math::Vec3& velocity, f32 dt,
+                   math::Vec3& outFeet, math::Vec3& outVelocity);
+    bool pushDynamicBody(const SweepHit& hit, const math::Vec3& worldVelocity, f32 dt);
+    [[nodiscard]] static math::Vec3 clipVelocity(const math::Vec3& velocity, const math::Vec3* planes, usize planeCount) noexcept;
+    void applyGroundLoad();
+    [[nodiscard]] math::Vec3 proxyPoint(usize index, const math::Vec3& feet, f32 height) const noexcept;
+    void syncProxies(const math::Vec3& startFeet, f32 startHeight, f32 dt);
+    void ensureProxies();
+    void removeProxies() noexcept;
+    void updateMoveState(const CharacterInput& input);
+    void recordContact(const math::Vec3& point, const math::Vec3& normal, CharacterContact::Kind kind) noexcept;
+
+    PhysicsWorld*   m_world;
+    CharacterConfig m_config;
+
+    math::Vec3 m_position{0.0f, 0.0f, 0.0f}; // feet
+    math::Vec3 m_up{0.0f, 1.0f, 0.0f};
+    math::Vec3 m_velocity{};      // relative to the ground while grounded, world otherwise
+    math::Vec3 m_baseVelocity{};  // velocity of the ground under the feet
+    f32        m_height{1.80f};
+    bool       m_crouching{false};
+
+    bool       m_grounded{false};
+    math::Vec3 m_groundNormal{0.0f, 1.0f, 0.0f};
+    math::Vec3 m_groundPoint{};
+    BodyHandle m_groundBody{};
+    BodyType   m_groundBodyType{BodyType::Static};
+    f32        m_groundYawDelta{0.0f};
+    math::Vec3 m_steepNormal{}; // steep surface touched in the last air move
+
+    f32  m_jumpBufferTimer{0.0f};
+    f32  m_coyoteTimer{0.0f};
+    f32  m_stuckTimer{0.0f};
+    bool m_jumping{false};      // rising from a jump (jump cut applies)
+    f32  m_stepOffset{0.0f};
+
+    math::Vec3 m_pendingForce{};
+    math::Vec3 m_pendingVelocity{};
+    bool       m_hasVelocityOverride{false};
+    math::Vec3 m_velocityOverride{};
+    bool       m_hasGravityOverride{false};
+    math::Vec3 m_gravityOverride{};
+    bool       m_teleported{true}; // first update places the proxies without sweeping them
+
+    CharacterMoveState m_moveState{CharacterMoveState::Falling};
+    CharacterEvents    m_events{};
+    CharacterDebugInfo m_debug{};
+
+    std::array<BodyHandle, kProxyCount> m_proxies{};
+    mutable std::vector<BodyHandle>     m_scratch; // query results, reused
+    mutable u32                         m_sweepCount{0};
+};
+
+} // namespace agi

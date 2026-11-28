@@ -1,0 +1,1120 @@
+#include "agi/motion/CharacterController.hpp"
+#include "agi/math/Mat3.hpp"
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+namespace agi {
+
+using math::Vec3;
+
+namespace {
+
+constexpr f32 kGroundTolerance        = 0.012f; // walkable ground this close under the feet is stood on
+constexpr f32 kProbeLift               = 0.10f;  // the ground probe starts this far up inside the capsule
+constexpr f32 kDepenetrationSlop       = 0.001f;
+constexpr int kDepenetrationIterations = 4;
+constexpr f32 kCrushDepth              = 0.03f;  // overlap left after depenetration that counts as crushed
+constexpr int kMaxBumps                = 5;
+constexpr f32 kMinMove                 = 1.0e-6f;
+constexpr f32 kProxyInset              = 0.04f;  // proxy spheres are this much smaller than the capsule
+constexpr f32 kMaxProxySpeed           = 50.0f;  // faster than this the proxies are placed, not swept
+constexpr f32 kSmoothedSnap            = 0.02f;  // ground snaps larger than this are eased visually
+constexpr f32 kMaxStepOffset           = 0.60f;
+constexpr f32 kStuckJumpTime           = 0.25f;  // wedged in the air this long: a jump is allowed
+constexpr f32 kMinEdgeUp               = 0.02f;  // contact normals flatter than this are not under the feet
+
+[[nodiscard]] bool isFinite(const Vec3& v) noexcept {
+    return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+}
+
+[[nodiscard]] Vec3 moveTowards(const Vec3& from, const Vec3& to, f32 maxDelta) noexcept {
+    const Vec3 delta = to - from;
+    const f32 dist   = delta.length();
+    if (dist <= maxDelta || dist < 1.0e-9f) {
+        return to;
+    }
+    return from + delta * (maxDelta / dist);
+}
+
+// Rodrigues rotation of v about a unit axis.
+[[nodiscard]] Vec3 rotateAbout(const Vec3& v, const Vec3& axis, f32 angle) noexcept {
+    const f32 c = std::cos(angle);
+    const f32 s = std::sin(angle);
+    return v * c + Vec3::cross(axis, v) * s + axis * (Vec3::dot(axis, v) * (1.0f - c));
+}
+
+// Direction and distance that take a capsule whose axis passes through the
+// body out of it (the closest-point normal does not exist in that case).
+void deepSeparation(const RigidBody& body, const Capsule& capsule, const Vec3& up, Vec3& outDir, f32& outDistance) noexcept {
+    const Vec3 center    = (capsule.pointA + capsule.pointB) * 0.5f;
+    const f32 halfLength = 0.5f * (capsule.pointB - capsule.pointA).length();
+    if (body.collider.type == ColliderType::Sphere) {
+        const Vec3 off = center - body.position;
+        const f32 len  = off.length();
+        outDir         = (len > 1.0e-5f) ? off / len : up;
+        outDistance    = body.collider.radius + capsule.radius + halfLength - len;
+        return;
+    }
+    const math::Mat3 rot = math::Mat3::fromQuat(body.rotation);
+    const Vec3 local     = rot.transpose() * (center - body.position);
+    const f32 l[3]       = {local.x, local.y, local.z};
+    const f32 e[3]       = {body.collider.halfExtents.x, body.collider.halfExtents.y, body.collider.halfExtents.z};
+    int best      = 0;
+    f32 bestDepth = std::numeric_limits<f32>::infinity();
+    for (int i = 0; i < 3; ++i) {
+        const f32 depth = e[i] - std::fabs(l[i]); // to the nearest face along this axis
+        if (depth < bestDepth) {
+            bestDepth = depth;
+            best      = i;
+        }
+    }
+    const Vec3 axis = rot.column(static_cast<usize>(best)) * (l[best] < 0.0f ? -1.0f : 1.0f);
+    outDir          = axis;
+    outDistance     = bestDepth + capsule.radius + halfLength * std::fabs(Vec3::dot(axis, up));
+}
+
+} // namespace
+
+CharacterController::CharacterController(PhysicsWorld& world, const CharacterConfig& config)
+    : m_world(&world), m_config(config), m_height(std::max(config.standingHeight, 2.0f * config.radius)) {}
+
+CharacterController::~CharacterController() {
+    removeProxies();
+}
+
+// ---------------------------------------------------------------------------
+// External interface
+// ---------------------------------------------------------------------------
+void CharacterController::teleport(const Vec3& feetPosition, bool resetVelocity) {
+    if (!isFinite(feetPosition)) {
+        return;
+    }
+    m_position = feetPosition;
+    if (resetVelocity) {
+        m_velocity            = Vec3::zero();
+        m_pendingForce        = Vec3::zero();
+        m_pendingVelocity     = Vec3::zero();
+        m_hasVelocityOverride = false;
+    } else if (m_grounded) {
+        m_velocity += m_baseVelocity; // keep the world velocity
+    }
+    m_baseVelocity    = Vec3::zero();
+    m_grounded        = false;
+    m_groundBody      = {};
+    m_jumping         = false;
+    m_coyoteTimer     = 0.0f;
+    m_jumpBufferTimer = 0.0f;
+    m_stuckTimer      = 0.0f;
+    m_stepOffset      = 0.0f;
+    m_steepNormal     = Vec3::zero();
+    m_teleported      = true;
+}
+
+void CharacterController::addImpulse(const Vec3& impulse) noexcept {
+    if (m_config.mass > 1.0e-4f) {
+        m_pendingVelocity += impulse / m_config.mass;
+    }
+}
+
+void CharacterController::setVelocity(const Vec3& velocity) noexcept {
+    m_velocityOverride    = velocity;
+    m_hasVelocityOverride = true;
+    m_pendingVelocity     = Vec3::zero();
+}
+
+Vec3 CharacterController::gravity() const noexcept {
+    return (m_hasGravityOverride ? m_gravityOverride : m_world->config().gravity) * m_config.gravityScale;
+}
+
+void CharacterController::setUpDirection(const Vec3& up) noexcept {
+    const Vec3 n = up.normalized();
+    if (n.lengthSquared() < 0.5f || !isFinite(n)) {
+        return;
+    }
+    const Vec3 pivot = center();
+    m_up             = n;
+    m_position       = pivot - m_up * (0.5f * m_height);
+    if (m_grounded) {
+        m_velocity += m_baseVelocity;
+    }
+    m_baseVelocity = Vec3::zero();
+    m_grounded     = false;
+    m_groundBody   = {};
+    m_groundNormal = m_up;
+}
+
+QueryFilter CharacterController::queryFilter(u8 bodyTypes) const noexcept {
+    QueryFilter filter{};
+    filter.categoryBits = kCharacterCollisionCategory;
+    filter.maskBits     = m_config.collisionMask & ~kCharacterCollisionCategory;
+    filter.bodyTypes    = bodyTypes;
+    return filter;
+}
+
+Capsule CharacterController::capsuleAt(const Vec3& feet, f32 height) const noexcept {
+    const f32 r = m_config.radius;
+    const f32 h = std::max(height, 2.0f * r);
+    return {feet + m_up * r, feet + m_up * (h - r), r};
+}
+
+bool CharacterController::isWalkableNormal(const Vec3& normal) const noexcept {
+    return Vec3::dot(normal, m_up) >= std::cos(m_config.maxSlopeAngle) - 1.0e-4f;
+}
+
+bool CharacterController::fits(const Vec3& feetPosition, f32 height) const {
+    // Slightly thinner and not touching the floor, so the surfaces the
+    // capsule rests against do not count; the top reaches the full height.
+    constexpr f32 kMargin = 0.02f;
+    const f32 r = m_config.radius;
+    const f32 h = std::max(height, 2.0f * r);
+    const Capsule probe{feetPosition + m_up * r, feetPosition + m_up * (h - r + kMargin), std::max(r - kMargin, 0.01f)};
+    return m_world->overlapCapsule(probe, m_scratch, queryFilter(kQueryStatic | kQueryKinematic)) == 0u;
+}
+
+void CharacterController::recordContact(const Vec3& point, const Vec3& normal, CharacterContact::Kind kind) noexcept {
+    if (m_debug.contactCount < CharacterDebugInfo::kMaxContacts) {
+        m_debug.contacts[m_debug.contactCount++] = CharacterContact{point, normal, kind};
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Queries
+// ---------------------------------------------------------------------------
+// First body the capsule meets along `direction`. Built on the v0.4 queries
+// (broadphase overlapAabb + the exact SpatialQuery::castCapsule predicate)
+// rather than PhysicsWorld::capsuleCast because a character rests against
+// surfaces all the time: a body it already touches must block motion into it
+// and be ignored for motion along or away from it, per body.
+bool CharacterController::sweep(const Capsule& capsule, const Vec3& direction, f32 maxDistance, SweepHit& out,
+                                BodyHandle ignore, u8 bodyTypes) const {
+    out = SweepHit{};
+    ++m_sweepCount;
+    if (!(maxDistance >= 0.0f) || !std::isfinite(maxDistance) || !isFinite(direction) || !isFinite(capsule.pointA)) {
+        return false;
+    }
+    AABB box          = capsule.bounds();
+    const Vec3 travel = direction * maxDistance;
+    box.min.x += std::min(travel.x, 0.0f);
+    box.min.y += std::min(travel.y, 0.0f);
+    box.min.z += std::min(travel.z, 0.0f);
+    box.max.x += std::max(travel.x, 0.0f);
+    box.max.y += std::max(travel.y, 0.0f);
+    box.max.z += std::max(travel.z, 0.0f);
+    box = box.expanded(0.01f);
+
+    QueryFilter filter = queryFilter(bodyTypes);
+    filter.ignoreBody  = ignore;
+    m_world->overlapAabb(box, m_scratch, filter);
+
+    f32 best     = maxDistance;
+    f32 bestInto = 0.0f;
+    for (const BodyHandle handle : m_scratch) {
+        const RigidBody* body = m_world->getBody(handle);
+        if (body == nullptr) {
+            continue;
+        }
+        ShapeCastHit cast{};
+        if (!SpatialQuery::castCapsule(*body, capsule, direction, best, cast)) {
+            continue;
+        }
+        const f32 into = -Vec3::dot(direction, cast.normal);
+        if (cast.distance <= 0.0f) {
+            // Touching or overlapping before moving. The body is convex, so
+            // moving along or away from the contact normal cannot hit it.
+            const SpatialQuery::ClosestPoints cp = SpatialQuery::closestSegmentBody(*body, capsule.pointA, capsule.pointB);
+            if (!cp.normalValid) {
+                continue; // the axis is inside the body: depenetrate() deals with it, never trap the character
+            }
+            if (into <= 1.0e-3f) {
+                continue;
+            }
+        }
+        if (!out.hit || cast.distance < out.distance || (cast.distance == out.distance && into > bestInto)) {
+            out.hit      = true;
+            out.distance = cast.distance;
+            out.point    = cast.point;
+            out.normal   = cast.normal;
+            out.body     = handle;
+            out.bodyType = body->type;
+            best         = cast.distance;
+            bestInto     = into;
+        }
+    }
+    return out.hit;
+}
+
+f32 CharacterController::sweepMove(Vec3& feet, const Vec3& direction, f32 distance, SweepHit& hit, BodyHandle ignore) const {
+    hit = SweepHit{};
+    if (!(distance > kMinMove)) {
+        return 0.0f;
+    }
+    if (!sweep(capsuleAt(feet, m_height), direction, distance, hit, ignore)) {
+        feet += direction * distance;
+        return distance;
+    }
+    const f32 travel = std::clamp(hit.distance, 0.0f, distance);
+    feet += direction * travel;
+    return travel;
+}
+
+// Decides whether what the lower cap touches can be stood on.
+//
+// On a face (floor, ramp) the contact normal is the surface normal and the
+// slope limit decides. On the rim of a surface (a stair nosing, a ledge, the
+// top edge of a crate) the cap touches with its side: the contact normal
+// leans although the surface is flat, and may lean little enough to pass
+// the slope limit while the capsule is in fact rolling off. A rim therefore
+// counts as ground only when the surface beside the contact is walkable and
+// something walkable lies under the capsule axis within a step (stairs, a
+// curb). Over a real drop the capsule merely hangs on the rim: it is not
+// ground, and the character slides off it and falls.
+CharacterController::Surface CharacterController::classifySurface(const SweepHit& hit) const {
+    Surface result{};
+    result.normal   = hit.normal;
+    const f32 upDot = Vec3::dot(hit.normal, m_up);
+    if (upDot < kMinEdgeUp) {
+        return result; // touched from the side or from above
+    }
+    const Vec3 toContact = horizontal(hit.normal * -1.0f);
+    const f32 reach      = toContact.length();
+    if (reach < 0.02f) {
+        result.walkable = true; // straight under the axis: a level face
+        return result;
+    }
+    const QueryFilter filter = queryFilter();
+    const Vec3 origin        = hit.point + m_up * 0.05f + toContact * (0.02f / reach);
+    const RaycastHit surface = m_world->raycast(origin, m_up * -1.0f, 0.12f, filter);
+    if (!surface.hit || Vec3::dot(surface.normal, hit.normal) > 0.9995f) {
+        result.walkable = isWalkableNormal(hit.normal); // a face (or nothing to compare with): the slope decides
+        return result;
+    }
+    result.edge = true;
+    if (!isWalkableNormal(surface.normal)) {
+        return result;
+    }
+    const f32 r           = m_config.radius;
+    const Vec3 axisBottom = hit.point + hit.normal * r - m_up * r;
+    const RaycastHit under =
+        m_world->raycast(axisBottom + m_up * 0.05f, m_up * -1.0f, 0.10f + std::max(m_config.stepHeight, 0.0f), filter);
+    if (under.hit && isWalkableNormal(under.normal)) {
+        result.walkable = true;
+        result.normal   = surface.normal;
+    }
+    return result;
+}
+
+// Sphere cast of the lower cap, started a little up inside the capsule so a
+// small overlap with the ground is measured instead of missed. With
+// predictDt > 0 the distance is to where a moving ground body will be after
+// that time (the physics step that follows the character update).
+CharacterController::GroundProbe CharacterController::probeGround(const Vec3& feet, f32 maxDrop, f32 predictDt) const {
+    GroundProbe ground{};
+    const f32 r    = m_config.radius;
+    const f32 lift = std::min(kProbeLift, std::max(m_height - 2.0f * r, 0.0f));
+    SweepHit hit{};
+    if (!sweep(Capsule::sphere(feet + m_up * (r + lift), r), m_up * -1.0f, lift + std::max(maxDrop, 0.0f) + 0.005f, hit)) {
+        return ground;
+    }
+    ground.hit      = true;
+    ground.point    = hit.point;
+    ground.normal   = hit.normal;
+    ground.body     = hit.body;
+    ground.bodyType = hit.bodyType;
+    ground.distance = hit.distance - lift;
+    const Surface surface = classifySurface(hit);
+    ground.walkable       = surface.walkable;
+    ground.edge           = surface.edge;
+    ground.normal         = surface.normal;
+    if (predictDt > 0.0f && hit.bodyType != BodyType::Static) {
+        if (const RigidBody* body = m_world->getBody(hit.body)) {
+            const f32 rise = Vec3::dot(body->velocityAtPoint(hit.point), m_up) * predictDt;
+            if (std::isfinite(rise)) {
+                ground.distance -= rise;
+            }
+        }
+    }
+    return ground;
+}
+
+// ---------------------------------------------------------------------------
+// Shape and overlap
+// ---------------------------------------------------------------------------
+void CharacterController::updateShape(bool wantCrouch) {
+    const f32 minHeight = 2.0f * m_config.radius;
+    const f32 standing  = std::max(m_config.standingHeight, minHeight);
+    const f32 crouching = std::clamp(m_config.crouchingHeight, minHeight, standing);
+    if (wantCrouch) {
+        m_crouching = true;
+    } else if (m_crouching && fits(m_position, standing)) {
+        m_crouching = false; // otherwise something is overhead: stay down
+    }
+    m_height = m_crouching ? crouching : standing;
+}
+
+// Moves the capsule out of static and kinematic bodies that overlap it: a
+// kinematic body that moved into the character, a shape or teleport change.
+// Dynamic bodies are not pushed against here; the proxies keep them out.
+void CharacterController::depenetrate() {
+    const QueryFilter filter = queryFilter(kQueryStatic | kQueryKinematic);
+    f32 residual             = 0.0f;
+    for (int iter = 0; iter <= kDepenetrationIterations; ++iter) {
+        if (m_world->overlapCapsule(capsuleAt(m_position, m_height), m_scratch, filter) == 0u) {
+            residual = 0.0f;
+            break;
+        }
+        const bool lastPass = iter == kDepenetrationIterations; // measures what is left
+        residual            = 0.0f;
+        for (const BodyHandle handle : m_scratch) {
+            const RigidBody* body = m_world->getBody(handle);
+            if (body == nullptr) {
+                continue;
+            }
+            const Capsule capsule                = capsuleAt(m_position, m_height);
+            const SpatialQuery::ClosestPoints cp = SpatialQuery::closestSegmentBody(*body, capsule.pointA, capsule.pointB);
+            Vec3 direction                       = cp.normal;
+            f32 depth                            = capsule.radius - cp.distance;
+            if (!cp.normalValid) {
+                deepSeparation(*body, capsule, m_up, direction, depth);
+            }
+            if (depth <= kDepenetrationSlop || !std::isfinite(depth) || !isFinite(direction)) {
+                continue;
+            }
+            residual = std::max(residual, depth);
+            if (iter == 0) {
+                m_debug.penetration = std::max(m_debug.penetration, depth);
+            }
+            if (!lastPass) {
+                m_position += direction * depth;
+            }
+        }
+        if (residual == 0.0f) {
+            break;
+        }
+        if (!lastPass) {
+            ++m_debug.depenetrationIterations;
+        }
+    }
+    m_events.crushed = residual > kCrushDepth;
+}
+
+// ---------------------------------------------------------------------------
+// Ground
+// ---------------------------------------------------------------------------
+// Moves with the body under the feet by the displacement that body will have
+// in the coming physics step (exact for a rotating body: the contact point is
+// rotated, not advanced along its tangent).
+void CharacterController::rideGround(const GroundProbe& ground, f32 dt) {
+    m_baseVelocity   = Vec3::zero();
+    m_groundYawDelta = 0.0f;
+    if (ground.bodyType == BodyType::Static) {
+        return;
+    }
+    const RigidBody* body = m_world->getBody(ground.body);
+    if (body == nullptr) {
+        return;
+    }
+    Vec3 displacement = body->linearVelocity * dt;
+    const f32 spin    = body->angularVelocity.length();
+    if (spin > 1.0e-6f && !body->lockRotation) {
+        const Vec3 arm = ground.point - body->position;
+        displacement += rotateAbout(arm, body->angularVelocity / spin, spin * dt) - arm;
+        m_groundYawDelta = Vec3::dot(body->angularVelocity, m_up) * dt;
+    }
+    const f32 distance = displacement.length();
+    if (!std::isfinite(distance)) {
+        m_groundYawDelta = 0.0f;
+        return;
+    }
+    m_baseVelocity = displacement / dt;
+    if (distance > kMinMove) {
+        SweepHit hit{};
+        sweepMove(m_position, displacement / distance, distance, hit, ground.body); // carried, unless a wall is in the way
+    }
+}
+
+void CharacterController::leaveGround(bool jumped) {
+    if (m_grounded) {
+        m_velocity += m_baseVelocity; // keep the momentum of the ground
+    }
+    m_baseVelocity = Vec3::zero();
+    m_grounded     = false;
+    m_groundBody   = {};
+    if (!jumped) {
+        m_coyoteTimer       = m_config.coyoteTime;
+        m_events.leftGround = true;
+    }
+}
+
+void CharacterController::land(const GroundProbe& ground, f32 impactSpeed) {
+    Vec3 groundVelocity{};
+    if (ground.bodyType != BodyType::Static) {
+        if (const RigidBody* body = m_world->getBody(ground.body)) {
+            groundVelocity = body->velocityAtPoint(ground.point);
+        }
+    }
+    const Vec3 relative   = m_velocity - groundVelocity;
+    const f32 speed       = std::max(impactSpeed, -Vec3::dot(relative, m_up));
+    m_events.landed       = true;
+    m_events.landingSpeed = std::max(speed, 0.0f);
+    m_velocity            = horizontal(relative);
+    m_grounded            = true;
+    m_jumping             = false;
+    m_coyoteTimer         = 0.0f;
+    m_steepNormal         = Vec3::zero();
+
+    // Landing on a dynamic body: an inelastic hit with the reduced mass of
+    // the pair, bounded so a light body is not fired into the floor.
+    if (m_config.applyWeight && ground.bodyType == BodyType::Dynamic && speed > 0.5f) {
+        if (RigidBody* body = m_world->getBodyMut(ground.body); body != nullptr && body->hasFiniteMass()) {
+            const f32 reduced = (m_config.mass * body->mass) / (m_config.mass + body->mass);
+            const f32 impulse = std::min(reduced * speed, body->mass * 3.0f);
+            body->applyImpulseAtPoint(m_up * -impulse, ground.point);
+        }
+    }
+}
+
+void CharacterController::jump() {
+    const f32 referenceGravity = m_world->config().gravity.length() * m_config.gravityScale;
+    const f32 speed            = std::sqrt(2.0f * std::max(referenceGravity, 0.1f) * std::max(m_config.jumpHeight, 0.0f));
+    if (m_grounded && m_config.applyWeight && m_groundBodyType == BodyType::Dynamic) {
+        if (RigidBody* body = m_world->getBodyMut(m_groundBody); body != nullptr && body->hasFiniteMass()) {
+            const f32 reduced = (m_config.mass * body->mass) / (m_config.mass + body->mass);
+            body->applyImpulseAtPoint(m_up * -std::min(reduced * speed, body->mass * 3.0f), m_groundPoint); // push-off
+        }
+    }
+    const Vec3 world = m_grounded ? m_velocity + m_baseVelocity : m_velocity;
+    // On the ground the jump adds to the ground's own vertical motion; in the
+    // air (coyote time) it replaces whatever fall has started.
+    const f32 carried = m_grounded ? Vec3::dot(world, m_up) : 0.0f;
+    m_velocity        = horizontal(world) + m_up * (carried + speed);
+    m_baseVelocity    = Vec3::zero();
+    m_grounded        = false;
+    m_groundBody      = {};
+    m_jumping         = true;
+    m_jumpBufferTimer = 0.0f;
+    m_coyoteTimer     = 0.0f;
+    m_stuckTimer      = 0.0f;
+    m_events.jumped   = true;
+}
+
+// ---------------------------------------------------------------------------
+// Velocity
+// ---------------------------------------------------------------------------
+void CharacterController::applyExternalVelocity(f32 dt) {
+    const Vec3 delta = m_pendingVelocity + m_pendingForce * (dt / std::max(m_config.mass, 1.0e-4f));
+    const bool any   = m_hasVelocityOverride || delta.lengthSquared() > 0.0f;
+    if (any && isFinite(delta) && (!m_hasVelocityOverride || isFinite(m_velocityOverride))) {
+        const Vec3 world  = (m_hasVelocityOverride ? m_velocityOverride : velocity()) + delta;
+        const Vec3 change = world - velocity();
+        if (!m_grounded) {
+            m_velocity = world;
+        } else if (Vec3::dot(change + gravity() * dt, m_up) > 1.0e-5f) {
+            // More lift than gravity takes back in this tick: off the ground.
+            leaveGround(false);
+            m_velocity = world;
+        } else {
+            m_velocity = horizontal(world - m_baseVelocity);
+        }
+    }
+    m_pendingForce        = Vec3::zero();
+    m_pendingVelocity     = Vec3::zero();
+    m_hasVelocityOverride = false;
+}
+
+void CharacterController::updateGroundVelocity(const CharacterInput& input, f32 dt) {
+    Vec3 wish      = horizontal(input.move);
+    const f32 push = wish.length();
+    if (push > 1.0f) {
+        wish = wish / push;
+    } else if (push < 1.0e-4f || !isFinite(wish)) {
+        wish = Vec3::zero();
+    }
+    const bool moving  = wish.lengthSquared() > 0.0f;
+    const f32 maxSpeed = m_crouching ? m_config.crouchSpeed : ((input.sprint && moving) ? m_config.sprintSpeed : m_config.walkSpeed);
+    const Vec3 target  = wish * maxSpeed;
+    const Vec3 current = horizontal(m_velocity);
+    f32 rate           = moving ? m_config.groundAcceleration : m_config.groundDeceleration;
+    if (moving && Vec3::dot(current, target) < 0.0f) {
+        rate = std::max(rate, m_config.groundDeceleration); // reversing brakes at least as hard as stopping
+    }
+    m_velocity = moveTowards(current, target, std::max(rate, 0.0f) * dt);
+}
+
+// Gravity and air control. Returns the velocity to move with in this tick
+// (the average of the tick, so heights do not depend on the step length).
+Vec3 CharacterController::updateAirVelocity(const CharacterInput& input, f32 dt) {
+    const Vec3 before = m_velocity;
+    Vec3 acceleration = gravity();
+    if (m_jumping) {
+        if (Vec3::dot(before, m_up) <= 0.0f) {
+            m_jumping = false;
+        } else if (!input.jumpHeld) {
+            acceleration = acceleration * std::max(m_config.jumpCutGravityScale, 1.0f); // released early: shorter jump
+        }
+    }
+    Vec3 after = before + acceleration * dt;
+
+    Vec3 wish      = horizontal(input.move);
+    const f32 push = wish.length();
+    if (push > 1.0f) {
+        wish = wish / push;
+    }
+    if (m_steepNormal.lengthSquared() > 0.0f) {
+        // No steering up a slope that is too steep to stand on.
+        const Vec3 away = horizontal(m_steepNormal).normalized();
+        const f32 into  = Vec3::dot(wish, away);
+        if (into < 0.0f) {
+            wish -= away * into;
+        }
+    }
+    if (wish.lengthSquared() > 1.0e-8f && isFinite(wish)) {
+        const Vec3 planar   = horizontal(after);
+        const f32 vertical  = Vec3::dot(after, m_up);
+        const f32 speed     = planar.length();
+        const f32 maxSpeed  = m_crouching ? m_config.crouchSpeed : (input.sprint ? m_config.sprintSpeed : m_config.walkSpeed);
+        Vec3 steered        = planar + wish * (m_config.airAcceleration * dt);
+        const f32 limit     = std::max(speed, maxSpeed);
+        const f32 newSpeed  = steered.length();
+        if (newSpeed > limit) {
+            steered = steered * (limit / newSpeed);
+        }
+        after = steered + m_up * vertical;
+    }
+    const f32 total = after.length();
+    if (total > m_config.terminalSpeed && m_config.terminalSpeed > 0.0f) {
+        after = after * (m_config.terminalSpeed / total);
+    }
+    m_velocity = after;
+    return (before + after) * 0.5f;
+}
+
+// ---------------------------------------------------------------------------
+// Movement
+// ---------------------------------------------------------------------------
+// Removes from `velocity` what moves into the planes touched so far: along
+// one plane, along the crease of two, or nothing in a corner of three.
+Vec3 CharacterController::clipVelocity(const Vec3& velocity, const Vec3* planes, usize planeCount) noexcept {
+    constexpr f32 kOverclip = 1.001f; // leaves the plane slightly instead of grazing it again
+    for (usize i = 0; i < planeCount; ++i) {
+        const f32 into = Vec3::dot(velocity, planes[i]);
+        if (into >= 0.0f) {
+            continue;
+        }
+        Vec3 clipped = velocity - planes[i] * (into * kOverclip);
+        for (usize j = 0; j < planeCount; ++j) {
+            if (j == i) {
+                continue;
+            }
+            const f32 intoJ = Vec3::dot(clipped, planes[j]);
+            if (intoJ >= 0.0f) {
+                continue;
+            }
+            clipped = clipped - planes[j] * (intoJ * kOverclip);
+            if (Vec3::dot(clipped, planes[i]) >= 0.0f) {
+                continue;
+            }
+            Vec3 crease   = Vec3::cross(planes[i], planes[j]);
+            const f32 len = crease.length();
+            if (len < 1.0e-4f) {
+                return Vec3::zero();
+            }
+            crease  = crease / len;
+            clipped = crease * Vec3::dot(crease, velocity);
+            for (usize k = 0; k < planeCount; ++k) {
+                if (k != i && k != j && Vec3::dot(clipped, planes[k]) < 0.0f) {
+                    return Vec3::zero();
+                }
+            }
+        }
+        return clipped;
+    }
+    return velocity;
+}
+
+// A dynamic body in the way gets an impulse along the push direction: the
+// momentum of the first hit (reduced mass of the pair) plus pushForce for the
+// tick. Returns true when that brings it up to the character's speed, so it
+// is not an obstacle; a body too heavy for the push blocks like a wall and
+// gains speed over the following ticks.
+bool CharacterController::pushDynamicBody(const SweepHit& hit, const Vec3& worldVelocity, f32 dt) {
+    RigidBody* body = m_world->getBodyMut(hit.body);
+    if (body == nullptr || !body->hasFiniteMass()) {
+        return false;
+    }
+    const Vec3 direction = hit.normal * -1.0f;
+    if (Vec3::dot(direction, m_up) < -0.7f) {
+        return false; // pressing down on it is the weight's job (applyGroundLoad)
+    }
+    const f32 closing = Vec3::dot(worldVelocity - body->velocityAtPoint(hit.point), direction);
+    if (closing <= 1.0e-3f) {
+        return true; // already moving away
+    }
+    // Pushed near the height of its centre so a shove does not tip it over.
+    const Vec3 point = hit.point + m_up * (0.75f * Vec3::dot(body->position - hit.point, m_up));
+    const Vec3 arm   = Vec3::cross(point - body->position, direction);
+    const f32 invEff = body->invMass + (body->lockRotation ? 0.0f : Vec3::dot(arm, body->worldInvInertia * arm));
+    if (!(invEff > 1.0e-8f)) {
+        return false;
+    }
+    const f32 wanted = closing / invEff;
+    // Each tick the walk acceleration presses the character against the body
+    // again; only the closing speed beyond that is a hit carrying momentum.
+    const f32 sustained = 2.0f * m_config.groundAcceleration * dt;
+    const f32 reduced   = (m_config.mass * body->mass) / (m_config.mass + body->mass);
+    const f32 limit     = std::max(m_config.pushForce, 0.0f) * dt + reduced * std::max(closing - sustained, 0.0f);
+    const f32 impulse   = std::min(wanted, limit);
+    if (impulse > 0.0f && std::isfinite(impulse)) {
+        body->applyImpulseAtPoint(direction * impulse, point);
+    }
+    return impulse >= 0.9f * wanted;
+}
+
+// Walks along the ground plane with the horizontal velocity kept: slopes
+// change the height, not the speed over the ground. Anything that is not
+// walkable is a wall whose normal is flattened, so nothing steep is climbed.
+CharacterController::SlideResult CharacterController::slideGround(Vec3& feet, const Vec3& velocity, const Vec3& groundNormal,
+                                                                  f32 dt, bool push) {
+    SlideResult result{};
+    const Vec3 original = velocity;
+    Vec3 v              = velocity;
+    Vec3 normal         = isWalkableNormal(groundNormal) ? groundNormal : m_up;
+    Vec3 planes[kMaxPlanes];
+    usize planeCount = 0;
+    f32 timeLeft     = dt;
+    for (int bump = 0; bump < kMaxBumps && timeLeft > 1.0e-6f; ++bump) {
+        if (v.lengthSquared() < 1.0e-8f) {
+            break;
+        }
+        const Vec3 along = v - m_up * (Vec3::dot(v, normal) / std::max(Vec3::dot(normal, m_up), 0.2f));
+        const Vec3 delta = along * timeLeft;
+        const f32 dist   = delta.length();
+        if (dist < kMinMove) {
+            break;
+        }
+        SweepHit hit{};
+        const f32 moved = sweepMove(feet, delta / dist, dist, hit);
+        timeLeft *= 1.0f - moved / dist;
+        if (!hit.hit) {
+            break;
+        }
+        const bool dynamic = hit.bodyType == BodyType::Dynamic;
+        if (!dynamic && isWalkableNormal(hit.normal)) {
+            normal = hit.normal; // a ramp begins or ends: keep walking on the new plane
+            recordContact(hit.point, hit.normal, CharacterContact::Kind::Ground);
+            continue;
+        }
+        if (dynamic) {
+            recordContact(hit.point, hit.normal, CharacterContact::Kind::Dynamic);
+            if (push && pushDynamicBody(hit, v + m_baseVelocity, dt)) {
+                break; // it gives way: nothing lost but the rest of this tick
+            }
+        }
+        result.blocked = true;
+        const f32 upDot = Vec3::dot(hit.normal, m_up);
+        Vec3 wall       = horizontal(hit.normal);
+        const f32 flat  = wall.length();
+        if (flat < 1.0e-3f) {
+            if (!dynamic) {
+                recordContact(hit.point, hit.normal, CharacterContact::Kind::Ceiling);
+            }
+            v = Vec3::zero(); // the head meets the ceiling on the way up a ramp
+            break;
+        }
+        if (!dynamic) {
+            recordContact(hit.point, hit.normal, upDot > kMinEdgeUp ? CharacterContact::Kind::Steep : CharacterContact::Kind::Wall);
+        }
+        if (planeCount < kMaxPlanes) {
+            planes[planeCount++] = wall / flat;
+        }
+        v = clipVelocity(v, planes, planeCount);
+        if (Vec3::dot(v, original) <= 0.0f) {
+            v = Vec3::zero(); // deflected backwards: stop instead of oscillating in a corner
+            break;
+        }
+    }
+    result.velocity = v;
+    return result;
+}
+
+// Free flight: slides along whatever is hit with its real normal. Reaching
+// walkable ground while descending ends the flight and the rest of the tick
+// is walked.
+CharacterController::SlideResult CharacterController::slideAir(Vec3& feet, const Vec3& velocity, f32 dt) {
+    SlideResult result{};
+    const Vec3 original = velocity;
+    Vec3 v              = velocity;
+    usize planeCount    = 0;
+    f32 timeLeft        = dt;
+    for (int bump = 0; bump < kMaxBumps && timeLeft > 1.0e-6f; ++bump) {
+        const f32 speed = v.length();
+        const f32 dist  = speed * timeLeft;
+        if (dist < kMinMove) {
+            break;
+        }
+        SweepHit hit{};
+        const f32 moved = sweepMove(feet, v / speed, dist, hit);
+        timeLeft *= 1.0f - moved / dist;
+        if (!hit.hit) {
+            break;
+        }
+        const bool dynamic = hit.bodyType == BodyType::Dynamic;
+        const f32 upDot    = Vec3::dot(hit.normal, m_up);
+        if (dynamic) {
+            recordContact(hit.point, hit.normal, CharacterContact::Kind::Dynamic);
+            if (pushDynamicBody(hit, v, dt)) {
+                break;
+            }
+        }
+        if (Vec3::dot(v, m_up) <= 0.0f && upDot > kMinEdgeUp) {
+            const Surface surface = classifySurface(hit);
+            if (surface.walkable) {
+                recordContact(hit.point, hit.normal, CharacterContact::Kind::Ground);
+                const f32 impact         = -Vec3::dot(v, m_up);
+                const SlideResult walked = slideGround(feet, horizontal(v), surface.normal, timeLeft, true);
+                result.velocity          = walked.velocity;
+                result.blocked           = walked.blocked;
+                result.landed            = true;
+                result.landingSpeed      = impact;
+                return result;
+            }
+        }
+        if (!dynamic) {
+            recordContact(hit.point, hit.normal,
+                          upDot < -kMinEdgeUp ? CharacterContact::Kind::Ceiling
+                                              : (upDot > kMinEdgeUp ? CharacterContact::Kind::Steep : CharacterContact::Kind::Wall));
+            if (upDot > kMinEdgeUp) {
+                result.steepNormal = hit.normal;
+            }
+        }
+        result.blocked = true;
+        if (planeCount < kMaxPlanes) {
+            result.planes[planeCount++] = hit.normal;
+        }
+        v = clipVelocity(v, result.planes.data(), planeCount);
+        if (Vec3::dot(v, original) <= 0.0f) {
+            v = Vec3::zero();
+            break;
+        }
+    }
+    result.planeCount = planeCount;
+    result.velocity   = v;
+    return result;
+}
+
+// The plain move was blocked: try the same move from one step higher and come
+// back down. Accepted when it ends on walkable ground that is not a dynamic
+// body, higher than the start and further along than the plain move.
+bool CharacterController::tryStepUp(const Vec3& startFeet, const Vec3& plainFeet, const Vec3& velocity, f32 dt,
+                                    Vec3& outFeet, Vec3& outVelocity) {
+    const f32 stepHeight = m_config.stepHeight;
+    Vec3 feet            = startFeet;
+    SweepHit hit{};
+    const f32 raised = sweepMove(feet, m_up, stepHeight, hit);
+    if (raised < 0.02f) {
+        return false; // no head room
+    }
+    const SlideResult over = slideGround(feet, velocity, m_up, dt, false);
+    sweepMove(feet, m_up * -1.0f, raised, hit);
+    if (!hit.hit || hit.bodyType == BodyType::Dynamic) {
+        return false; // nothing under the raised position: it was not a step
+    }
+    if (!classifySurface(hit).walkable) {
+        return false;
+    }
+    // The surface itself must be within a step of where the feet started. On
+    // the rim of a taller obstacle the feet end lower than its top, and
+    // accepting that would climb it in two goes.
+    if (Vec3::dot(hit.point - startFeet, m_up) > stepHeight + 0.01f) {
+        return false;
+    }
+    const f32 rise = Vec3::dot(feet - startFeet, m_up);
+    if (rise < 1.0e-3f || rise > stepHeight + 1.0e-3f) {
+        return false;
+    }
+    if (horizontal(feet - startFeet).lengthSquared() <= horizontal(plainFeet - startFeet).lengthSquared() + 1.0e-8f) {
+        return false;
+    }
+    recordContact(hit.point, hit.normal, CharacterContact::Kind::Step);
+    outFeet     = feet;
+    outVelocity = over.velocity;
+    return true;
+}
+
+// ---------------------------------------------------------------------------
+// Dynamic bodies
+// ---------------------------------------------------------------------------
+void CharacterController::applyGroundLoad() {
+    if (!m_grounded || !m_config.applyWeight || m_groundBodyType != BodyType::Dynamic) {
+        return;
+    }
+    RigidBody* body = m_world->getBodyMut(m_groundBody);
+    if (body == nullptr || !body->hasFiniteMass()) {
+        return;
+    }
+    // The real weight (unscaled gravity), consumed by the next physics step.
+    const Vec3 weight = (m_hasGravityOverride ? m_gravityOverride : m_world->config().gravity) * m_config.mass;
+    if (isFinite(weight)) {
+        body->applyForceAtPoint(weight, m_groundPoint);
+    }
+}
+
+Vec3 CharacterController::proxyPoint(usize index, const Vec3& feet, f32 height) const noexcept {
+    const Capsule capsule = capsuleAt(feet, height);
+    const f32 t           = static_cast<f32>(index) / static_cast<f32>(kProxyCount - 1u);
+    return capsule.pointA + (capsule.pointB - capsule.pointA) * t;
+}
+
+void CharacterController::removeProxies() noexcept {
+    for (BodyHandle& handle : m_proxies) {
+        if (!handle.isNull()) {
+            m_world->removeBody(handle); // false for a handle the world already dropped
+            handle = {};
+        }
+    }
+}
+
+// The solver does not know the capsule, so kinematic spheres along its axis
+// stand in for it: dynamic bodies bounce off and rest on the character, and
+// the bounded kinematic push (v0.5) keeps a body squeezed between the
+// character and a wall from being fired away. They are smaller than the
+// capsule: what the character merely touches or walks into is handled by the
+// controller's own explicit pushes, not by the proxies.
+void CharacterController::ensureProxies() {
+    if (!m_config.collisionProxy) {
+        removeProxies();
+        return;
+    }
+    bool alive = true;
+    for (const BodyHandle handle : m_proxies) {
+        alive &= m_world->isAlive(handle);
+    }
+    if (alive) {
+        return;
+    }
+    removeProxies();
+    PhysicsMaterial material{};
+    material.name               = "Character";
+    material.staticFriction     = 0.5f;
+    material.dynamicFriction    = 0.4f;
+    material.restitution        = 0.0f;
+    material.restitutionCombine = CombineMode::Minimum;
+    const f32 radius            = std::max(m_config.radius - kProxyInset, 0.05f);
+    const CollisionFilter filter{kCharacterCollisionCategory, m_config.collisionMask & ~kCharacterCollisionCategory};
+    for (usize i = 0; i < kProxyCount; ++i) {
+        m_proxies[i] = m_world->createBody(BodyType::Kinematic, Collider::makeSphere(radius), material,
+                                           proxyPoint(i, m_position, m_height));
+        m_world->setCollisionFilter(m_proxies[i], filter);
+    }
+    m_teleported = true; // placed where the character is, not swept there
+}
+
+// The proxies start the physics step where the character was and carry the
+// velocity that takes them to where it is now, so the solver sees the motion.
+void CharacterController::syncProxies(const Vec3& startFeet, f32 startHeight, f32 dt) {
+    if (!m_config.collisionProxy) {
+        return;
+    }
+    const f32 radius = std::max(m_config.radius - kProxyInset, 0.05f);
+    for (usize i = 0; i < kProxyCount; ++i) {
+        RigidBody* body = m_world->getBodyMut(m_proxies[i]);
+        if (body == nullptr) {
+            continue;
+        }
+        const Vec3 from     = proxyPoint(i, startFeet, startHeight);
+        const Vec3 to       = proxyPoint(i, m_position, m_height);
+        const Vec3 velocity = (to - from) / dt;
+        if (m_teleported || !isFinite(velocity) || velocity.lengthSquared() > kMaxProxySpeed * kMaxProxySpeed) {
+            body->position       = to;
+            body->linearVelocity = Vec3::zero();
+        } else {
+            body->position       = from;
+            body->linearVelocity = velocity;
+        }
+        body->collider.radius = radius;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Update
+// ---------------------------------------------------------------------------
+void CharacterController::update(const CharacterInput& input, f32 dt) {
+    if (!std::isfinite(dt) || dt <= 0.0f) {
+        return;
+    }
+    m_events            = CharacterEvents{};
+    m_events.teleported = m_teleported;
+    m_debug             = CharacterDebugInfo{};
+    m_sweepCount        = 0;
+    m_groundYawDelta    = 0.0f;
+    m_config.radius     = std::max(m_config.radius, 0.05f);
+    ensureProxies();
+
+    const Vec3 startFeet  = m_position;
+    const f32 startHeight = m_height;
+
+    m_jumpBufferTimer = input.jumpPressed ? m_config.jumpBufferTime : std::max(m_jumpBufferTimer - dt, 0.0f);
+    m_coyoteTimer     = std::max(m_coyoteTimer - dt, 0.0f);
+
+    updateShape(input.crouch);
+    depenetrate();
+
+    // Ground as the physics step left it. Gravity pointing away from the
+    // ground (or along up) cannot hold the character on it.
+    const Vec3 g            = gravity();
+    const bool gravityHolds = Vec3::dot(g, m_up) <= 1.0e-5f;
+    const f32 snapDistance  = std::max(m_config.groundSnapDistance, kGroundTolerance);
+    {
+        const bool wasGrounded   = m_grounded;
+        const GroundProbe ground = probeGround(m_position, wasGrounded ? snapDistance : kGroundTolerance, 0.0f);
+        bool grounded = ground.hit && ground.walkable && gravityHolds &&
+                        ground.distance <= (wasGrounded ? snapDistance : kGroundTolerance);
+        if (grounded && !wasGrounded) {
+            Vec3 groundVelocity{};
+            if (const RigidBody* body = m_world->getBody(ground.body)) {
+                groundVelocity = body->velocityAtPoint(ground.point);
+            }
+            grounded = Vec3::dot(m_velocity - groundVelocity, m_up) <= 0.01f; // not on the way up
+        }
+        if (grounded) {
+            if (!wasGrounded) {
+                land(ground, 0.0f);
+            }
+            if (wasGrounded && ground.distance > kSmoothedSnap) {
+                m_stepOffset += ground.distance; // the ground dropped away under the feet
+            }
+            m_position -= m_up * ground.distance;
+            m_groundNormal   = ground.normal;
+            m_groundPoint    = ground.point;
+            m_groundBody     = ground.body;
+            m_groundBodyType = ground.bodyType;
+            rideGround(ground, dt);
+        } else if (wasGrounded) {
+            leaveGround(false);
+        }
+    }
+
+    applyExternalVelocity(dt);
+
+    if (m_jumpBufferTimer > 0.0f && (m_grounded || m_coyoteTimer > 0.0f || m_stuckTimer > kStuckJumpTime)) {
+        jump();
+    }
+
+    f32 airLandingSpeed = 0.0f;
+    bool airLanded      = false;
+    m_steepNormal       = m_grounded ? Vec3::zero() : m_steepNormal;
+    if (m_grounded) {
+        updateGroundVelocity(input, dt);
+        const Vec3 intended = m_velocity;
+        Vec3 feet           = m_position;
+        SlideResult walked  = slideGround(feet, intended, m_groundNormal, dt, true);
+        if (walked.blocked && m_config.stepHeight > 0.0f) {
+            Vec3 stepFeet{};
+            Vec3 stepVelocity{};
+            if (tryStepUp(m_position, feet, intended, dt, stepFeet, stepVelocity)) {
+                m_stepOffset -= Vec3::dot(stepFeet - m_position, m_up); // the view catches up over a few frames
+                feet               = stepFeet;
+                walked.velocity    = stepVelocity;
+                m_events.steppedUp = true;
+            }
+        }
+        m_position = feet;
+        m_velocity = horizontal(walked.velocity);
+    } else {
+        const Vec3 moveVelocity = updateAirVelocity(input, dt); // m_velocity is now the end-of-tick velocity
+        const Vec3 endVelocity  = m_velocity;
+        const SlideResult flown = slideAir(m_position, moveVelocity, dt);
+        if (flown.landed) {
+            airLanded       = true;
+            airLandingSpeed = flown.landingSpeed;
+            m_velocity      = flown.velocity;
+        } else if (flown.blocked) {
+            // The move used the tick's average velocity; what the tick added
+            // on top must not point back into the surfaces just hit.
+            m_velocity = clipVelocity(flown.velocity + (endVelocity - moveVelocity), flown.planes.data(), flown.planeCount);
+        }
+        m_steepNormal = flown.steepNormal;
+    }
+
+    // Ground where it will be after the physics step that follows.
+    {
+        const GroundProbe ground = probeGround(m_position, m_grounded ? snapDistance : kGroundTolerance, dt);
+        bool grounded = ground.hit && ground.walkable && gravityHolds &&
+                        ground.distance <= (m_grounded ? snapDistance : kGroundTolerance);
+        if (grounded && !m_grounded && !airLanded) {
+            Vec3 groundVelocity{};
+            if (const RigidBody* body = m_world->getBody(ground.body)) {
+                groundVelocity = body->velocityAtPoint(ground.point);
+            }
+            grounded = Vec3::dot(m_velocity - groundVelocity, m_up) <= 0.01f;
+        }
+        m_debug.groundHit      = ground.hit;
+        m_debug.groundEdge     = ground.edge;
+        m_debug.groundPoint    = ground.point;
+        m_debug.groundNormal   = ground.normal;
+        m_debug.groundDistance = ground.distance;
+        if (grounded) {
+            if (!m_grounded) {
+                land(ground, airLandingSpeed);
+            } else if (ground.edge || ground.distance > kSmoothedSnap) {
+                m_stepOffset += ground.distance; // going down a step: ease the view down
+            }
+            m_position -= m_up * ground.distance;
+            m_groundNormal   = ground.normal;
+            m_groundPoint    = ground.point;
+            m_groundBody     = ground.body;
+            m_groundBodyType = ground.bodyType;
+        } else if (m_grounded) {
+            leaveGround(false);
+        }
+    }
+
+    applyGroundLoad();
+    syncProxies(startFeet, startHeight, dt);
+
+    // A character wedged where it can neither stand nor fall may jump out.
+    if (!m_grounded && (m_position - startFeet).lengthSquared() < 1.0e-8f) {
+        m_stuckTimer += dt;
+    } else {
+        m_stuckTimer = 0.0f;
+    }
+
+    if (m_config.stepSmoothingRate > 0.0f) {
+        m_stepOffset = std::clamp(m_stepOffset * std::exp(-m_config.stepSmoothingRate * dt), -kMaxStepOffset, kMaxStepOffset);
+        if (std::fabs(m_stepOffset) < 1.0e-4f) {
+            m_stepOffset = 0.0f;
+        }
+    } else {
+        m_stepOffset = 0.0f;
+    }
+    if (!isFinite(m_position) || !isFinite(m_velocity)) {
+        // Never propagate a non-finite state: stay where the tick started.
+        m_position = isFinite(startFeet) ? startFeet : Vec3::zero();
+        m_velocity = Vec3::zero();
+    }
+
+    m_debug.sweeps = m_sweepCount;
+    updateMoveState(input);
+    m_teleported = false;
+}
+
+void CharacterController::updateMoveState(const CharacterInput& input) {
+    if (!m_grounded) {
+        if (m_steepNormal.lengthSquared() > 0.0f) {
+            m_moveState = CharacterMoveState::Sliding;
+        } else {
+            m_moveState = (m_jumping && Vec3::dot(m_velocity, m_up) > 0.0f) ? CharacterMoveState::Jumping : CharacterMoveState::Falling;
+        }
+        return;
+    }
+    const f32 speed = m_velocity.length();
+    if (m_crouching) {
+        m_moveState = speed > 0.1f ? CharacterMoveState::CrouchWalking : CharacterMoveState::Crouching;
+    } else if (speed <= 0.1f) {
+        m_moveState = CharacterMoveState::Idle;
+    } else {
+        m_moveState = (input.sprint && speed > m_config.walkSpeed * 1.05f) ? CharacterMoveState::Sprinting : CharacterMoveState::Walking;
+    }
+}
+
+} // namespace agi

@@ -76,3 +76,10 @@ add_executable(agi_kinematic_contact_tests KinematicContactTests.cpp)
 target_link_libraries(agi_kinematic_contact_tests PRIVATE agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_kinematic_contact_tests)
 add_test(NAME agi_kinematic_contact_tests COMMAND agi_kinematic_contact_tests)
+
+# v0.5: character controller (walls, slopes, steps, jumps, crouch, moving
+# ground, dynamic bodies, external influences, teleport, lifetime).
+add_executable(agi_character_tests CharacterControllerTests.cpp)
+target_link_libraries(agi_character_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_character_tests)
+add_test(NAME agi_character_tests COMMAND agi_character_tests)

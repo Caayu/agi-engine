@@ -29,6 +29,7 @@ add_library(agi_engine STATIC
     src/core/MemoryStats.cpp
     src/core/Profiler.cpp
     src/core/Time.cpp
+    src/motion/CharacterController.cpp
     src/physics/DynamicAabbTree.cpp
     src/physics/Narrowphase.cpp
     src/physics/PhysicsMaterial.cpp
