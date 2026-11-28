@@ -161,3 +161,16 @@ add_executable(agi_sword_combat_tests SwordCombatTests.cpp)
 target_link_libraries(agi_sword_combat_tests PRIVATE agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_sword_combat_tests)
 add_test(NAME agi_sword_combat_tests COMMAND agi_sword_combat_tests)
+
+# v0.6: Arcana and sword combat played in the real village without a window,
+# through the game logic the executable runs (sandbox/src/arcana/ArcanaGame.cpp),
+# plus a Playground rebuild. `--report` prints the measurements.
+add_executable(agi_arcana_village_tests
+    ArcanaVillageTests.cpp
+    ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/ArcanaGame.cpp
+    ${PROJECT_SOURCE_DIR}/sandbox/src/playground/PlaygroundLevel.cpp
+    ${PROJECT_SOURCE_DIR}/sandbox/src/village/VillageAssetBuilder.cpp
+)
+target_link_libraries(agi_arcana_village_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_arcana_village_tests)
+add_test(NAME agi_arcana_village_tests COMMAND agi_arcana_village_tests)
