@@ -127,6 +127,14 @@ Vec3 CharacterController::gravity() const noexcept {
     return (m_hasGravityOverride ? m_gravityOverride : m_world->config().gravity) * m_config.gravityScale;
 }
 
+void CharacterController::setModifiers(const CharacterModifiers& modifiers) noexcept {
+    auto sane = [](f32 scale) noexcept {
+        return (std::isfinite(scale) && scale >= 0.0f) ? std::min(scale, CharacterModifiers::kMaxScale) : 1.0f;
+    };
+    m_modifiers.speedScale      = sane(modifiers.speedScale);
+    m_modifiers.jumpHeightScale = sane(modifiers.jumpHeightScale);
+}
+
 void CharacterController::setUpDirection(const Vec3& up) noexcept {
     const Vec3 n = up.normalized();
     if (n.lengthSquared() < 0.5f || !isFinite(n)) {
@@ -529,7 +537,8 @@ void CharacterController::land(const GroundProbe& ground, f32 impactSpeed) {
 
 void CharacterController::jump() {
     const f32 referenceGravity = m_world->config().gravity.length() * m_config.gravityScale;
-    const f32 speed            = std::sqrt(2.0f * std::max(referenceGravity, 0.1f) * std::max(m_config.jumpHeight, 0.0f));
+    const f32 jumpHeight       = std::max(m_config.jumpHeight, 0.0f) * m_modifiers.jumpHeightScale;
+    const f32 speed            = std::sqrt(2.0f * std::max(referenceGravity, 0.1f) * jumpHeight);
     if (m_grounded && m_config.applyWeight && m_groundBodyType == BodyType::Dynamic) {
         if (RigidBody* body = m_world->getBodyMut(m_groundBody); body != nullptr && body->hasFiniteMass()) {
             const f32 reduced = (m_config.mass * body->mass) / (m_config.mass + body->mass);
@@ -584,7 +593,8 @@ void CharacterController::updateGroundVelocity(const CharacterInput& input, f32 
         wish = Vec3::zero();
     }
     const bool moving  = wish.lengthSquared() > 0.0f;
-    const f32 maxSpeed = m_crouching ? m_config.crouchSpeed : ((input.sprint && moving) ? m_config.sprintSpeed : m_config.walkSpeed);
+    const f32 maxSpeed = m_modifiers.speedScale *
+                         (m_crouching ? m_config.crouchSpeed : ((input.sprint && moving) ? m_config.sprintSpeed : m_config.walkSpeed));
     const Vec3 target  = wish * maxSpeed;
     const Vec3 current = horizontal(m_velocity);
     f32 rate           = moving ? m_config.groundAcceleration : m_config.groundDeceleration;
@@ -625,7 +635,8 @@ Vec3 CharacterController::updateAirVelocity(const CharacterInput& input, f32 dt)
         const Vec3 planar   = horizontal(after);
         const f32 vertical  = Vec3::dot(after, m_up);
         const f32 speed     = planar.length();
-        const f32 maxSpeed  = m_crouching ? m_config.crouchSpeed : (input.sprint ? m_config.sprintSpeed : m_config.walkSpeed);
+        const f32 maxSpeed  = m_modifiers.speedScale *
+                              (m_crouching ? m_config.crouchSpeed : (input.sprint ? m_config.sprintSpeed : m_config.walkSpeed));
         Vec3 steered        = planar + wish * (m_config.airAcceleration * dt);
         const f32 limit     = std::max(speed, maxSpeed);
         const f32 newSpeed  = steered.length();
@@ -1182,7 +1193,8 @@ void CharacterController::updateMoveState(const CharacterInput& input) {
     } else if (speed <= 0.1f) {
         m_moveState = CharacterMoveState::Idle;
     } else {
-        m_moveState = (input.sprint && speed > m_config.walkSpeed * 1.05f) ? CharacterMoveState::Sprinting : CharacterMoveState::Walking;
+        m_moveState = (input.sprint && speed > m_config.walkSpeed * m_modifiers.speedScale * 1.05f)
+            ? CharacterMoveState::Sprinting : CharacterMoveState::Walking;
     }
 }
 

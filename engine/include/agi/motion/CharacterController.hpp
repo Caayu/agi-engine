@@ -65,6 +65,19 @@ struct CharacterConfig {
     f32 stepSmoothingRate{16.0f};
 };
 
+// Temporary scaling of what the character can do (v0.6): the handle effects
+// such as an Arcana enhancement turn. It is kept apart from CharacterConfig on
+// purpose: an effect never multiplies the tuning, so ending it is writing the
+// identity back and nothing stale can be "restored". Values are sanitized
+// (non-finite or negative reads as 1, at most kMaxScale).
+struct CharacterModifiers {
+    static constexpr f32 kMaxScale = 8.0f;
+    f32 speedScale{1.0f};      // walk, sprint and crouch speeds
+    f32 jumpHeightScale{1.0f}; // jump height
+
+    friend constexpr bool operator==(const CharacterModifiers&, const CharacterModifiers&) noexcept = default;
+};
+
 // What the character is asked to do in one fixed tick. The controller knows
 // nothing about devices or cameras: `move` is already in world space.
 struct CharacterInput {
@@ -179,6 +192,12 @@ public:
     // Capsule axis and the direction slopes are measured against. The capsule
     // pivots about its centre; the next update depenetrates.
     void setUpDirection(const math::Vec3& up) noexcept;
+    // Scales speeds and jump height until replaced (v0.6). The default
+    // CharacterModifiers{} is the identity. The jump still takes off with the
+    // speed that reaches the (scaled) height under the world's gravity, so a
+    // local gravity field changes how high the same jump goes.
+    void setModifiers(const CharacterModifiers& modifiers) noexcept;
+    [[nodiscard]] const CharacterModifiers& modifiers() const noexcept { return m_modifiers; }
 
     // ---- State ----------------------------------------------------------------
     [[nodiscard]] const math::Vec3& position() const noexcept { return m_position; }   // feet
@@ -318,6 +337,7 @@ private:
     math::Vec3 m_velocityOverride{};
     bool       m_hasGravityOverride{false};
     math::Vec3 m_gravityOverride{};
+    CharacterModifiers m_modifiers{};
     bool       m_teleported{true}; // first update places the proxies without sweeping them
 
     CharacterMoveState m_moveState{CharacterMoveState::Falling};
