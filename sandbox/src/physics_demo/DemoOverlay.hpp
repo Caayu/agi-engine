@@ -17,6 +17,8 @@ public:
 
     bool create(void* ownerHwnd, int width = 600, int height = 360);
     void destroy() noexcept;
+    // Changes the size of the panel (it keeps its place).
+    void resize(int width, int height) noexcept;
     // Moves the popup to the owner's client top-left and replaces the text (UTF-8).
     void update(std::string_view utf8Text);
     void setVisible(bool visible) noexcept;

@@ -126,11 +126,13 @@ private:
     std::shared_ptr<Mesh> m_capsuleMesh;
     EntityHandle m_bodyEntity{};
     EntityHandle m_visorEntity{};
+    EntityHandle m_reticleEntity{};
     f32          m_visualHeight{1.8f};
     std::vector<EntityHandle> m_lines;
     usize        m_lineCount{0};
     usize        m_linesShown{0};
     bool         m_debugDraw{false};
+    u32          m_overlayMode{0};  // 0 compact metrics, 1 metrics + controls, 2 hidden
     math::Vec3   m_pushFrom{};
     math::Vec3   m_pushTo{};
     f32          m_pushTimer{0.0f};
@@ -152,6 +154,9 @@ private:
     f64  m_gpuUs{-1.0};
     f32  m_overlayTimer{0.0f};
     f32  m_maxSpeedSeen{0.0f};
+    f64  m_totalPhysicsUs{0.0};   // whole run, for the smoke summary
+    f64  m_totalCharacterUs{0.0};
+    u64  m_totalTicks{0};
     std::string m_status{"clique na janela para capturar o mouse"};
     f32  m_statusTimer{6.0f};
 };

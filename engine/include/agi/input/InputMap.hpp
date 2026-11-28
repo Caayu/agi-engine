@@ -113,7 +113,7 @@ private:
 
 // Turning a camera from mouse counts and a stick.
 struct LookSettings {
-    f32  mouseSensitivity{0.0022f}; // radians per mouse count
+    f32  mouseSensitivity{0.0011f}; // radians per mouse count (a full turn in 18 cm at 800 DPI)
     bool invertMouseY{false};
     f32  padYawSpeed{3.4f};         // radians per second at full deflection
     f32  padPitchSpeed{2.2f};

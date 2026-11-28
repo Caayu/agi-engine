@@ -16,7 +16,7 @@ struct CharacterCameraConfig {
     f32 maxPitch{math::radians(85.0f)};
 
     // First person.
-    f32  firstPersonFov{math::radians(72.0f)}; // vertical
+    f32  firstPersonFov{math::radians(66.0f)}; // vertical (about 98 degrees across at 16:9)
     f32  standingEyeHeight{1.64f};             // above the feet
     f32  crouchingEyeHeight{0.98f};
     f32  eyeHeightRate{12.0f};                 // 1/s: how fast the eyes follow a posture change
@@ -27,7 +27,7 @@ struct CharacterCameraConfig {
 
     // Third person: the camera orbits a pivot at head height, set off to one
     // shoulder, and stays out of walls.
-    f32 thirdPersonFov{math::radians(60.0f)};
+    f32 thirdPersonFov{math::radians(56.0f)};
     f32 distance{3.6f};
     f32 minDistance{1.2f};
     f32 maxDistance{9.0f};
@@ -60,7 +60,7 @@ struct CharacterCameraPose {
     math::Vec3 position{};
     f32        yaw{0.0f};
     f32        pitch{0.0f};
-    f32        fovY{math::radians(72.0f)};
+    f32        fovY{math::radians(66.0f)};
     f32        bodyYaw{0.0f};          // facing of the character's body
     f32        boomDistance{0.0f};     // distance actually used behind the pivot
     f32        viewBlend{0.0f};        // 0 first person, 1 third person

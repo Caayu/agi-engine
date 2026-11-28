@@ -91,6 +91,16 @@ void DemoOverlay::destroy() noexcept {
     }
 }
 
+void DemoOverlay::resize(int width, int height) noexcept {
+    if (m_popup == nullptr) {
+        return;
+    }
+    SetWindowPos(static_cast<HWND>(m_popup), nullptr, 0, 0, width, height, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    if (m_label != nullptr) {
+        SetWindowPos(static_cast<HWND>(m_label), nullptr, 8, 6, width - 16, height - 12, SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+}
+
 void DemoOverlay::update(std::string_view utf8Text) {
     if (m_popup == nullptr) {
         return;

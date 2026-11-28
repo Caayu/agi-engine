@@ -145,6 +145,15 @@ void PlaygroundApp::setupScene() {
         e->material.specularStrength = 0.25f;
         e->visible                   = false;
     }
+    // Aiming dot: a tiny cube just in front of the camera (there is no 2D path yet).
+    m_reticleEntity = m_scene.createEntity("reticle");
+    if (Entity* e = m_scene.get(m_reticleEntity)) {
+        e->mesh                      = m_cubeMesh;
+        e->material.baseColor        = {1.0f, 1.0f, 1.0f, 1.0f};
+        e->material.specularStrength = 0.0f;
+        e->castsShadow               = false;
+        e->visible                   = false;
+    }
     m_visorEntity = m_scene.createEntity("player-visor");
     if (Entity* e = m_scene.get(m_visorEntity)) {
         e->mesh                      = m_cubeMesh;
@@ -180,7 +189,7 @@ bool PlaygroundApp::onInit() {
     }
 
     if (m_options.smokeFrames == 0u) {
-        if (!m_overlay.create(window().nativeHandle(), 860, 330)) {
+        if (!m_overlay.create(window().nativeHandle(), 880, 134)) {
             AGI_LOG_WARN("Overlay unavailable; metrics go to the window title only.");
         }
         window().setCursorCaptured(true); // no effect unless the window is in front
@@ -312,6 +321,11 @@ void PlaygroundApp::onUpdate(f32 dt) {
         m_camera.update(target, m_physics, m_character->queryFilter(kQueryStatic | kQueryKinematic), dt);
     m_camera.apply(m_scene.camera());
     updateCharacterVisual(target, pose, dt);
+    if (Entity* e = m_scene.get(m_reticleEntity)) {
+        e->visible            = window().isCursorCaptured() || m_options.smokeFrames > 0u;
+        e->transform.position = pose.position + m_camera.lookDirection() * 0.5f;
+        e->transform.scale    = math::Vec3{0.0035f};
+    }
 
     debugBegin();
     if (m_debugDraw) {
@@ -337,9 +351,12 @@ void PlaygroundApp::onRender() {
     if (m_options.smokeFrames > 0u && m_frameCounter >= m_options.smokeFrames) {
         const bool shot = m_options.screenshotPath.empty() || writeScreenshot();
         const Vec3 p    = m_character->position();
+        const f64 ticks = static_cast<f64>(std::max<u64>(m_totalTicks, 1u));
         AGI_LOG_INFO("SMOKE {}: {} frames, {:.2f} s simulated, player at ({:.2f}, {:.2f}, {:.2f}) {}, {} bodies, top speed {:.2f} m/s",
                      shot ? "OK" : "SCREENSHOT FAILED", m_frameCounter, m_simTime, p.x, p.y, p.z,
                      m_character->isGrounded() ? "grounded" : "airborne", m_physics.bodyCount(), m_maxSpeedSeen);
+        AGI_LOG_INFO("SMOKE timings: physics step {:.1f} us, character update {:.1f} us (mean of {} ticks)", m_totalPhysicsUs / ticks,
+                     m_totalCharacterUs / ticks, m_totalTicks);
         window().requestClose();
     }
 }
@@ -385,7 +402,13 @@ void PlaygroundApp::handleFrameActions(f32 dt) {
     if (m_input.wasPressed(CrouchToggle)) m_crouchToggled = !m_crouchToggled;
     if (m_input.wasPressed(SprintToggle)) m_sprintToggled = !m_sprintToggled;
     if (m_input.wasPressed(Jump)) m_crouchToggled = false;
-    if (m_input.wasPressed(ToggleOverlay)) m_overlay.setVisible(!m_overlay.visible());
+    if (m_input.wasPressed(ToggleOverlay)) {
+        // Compact metrics, metrics with the control list, hidden.
+        m_overlayMode = (m_overlayMode + 1u) % 3u;
+        m_overlay.setVisible(m_overlayMode != 2u);
+        m_overlay.resize(880, m_overlayMode == 1u ? 244 : 134);
+        m_overlayTimer = 1.0f; // refresh at once
+    }
     if (m_input.wasPressed(ToggleDebug)) m_debugDraw = !m_debugDraw;
 
     CharacterCameraConfig& cam = m_camera.config();
@@ -472,15 +495,20 @@ void PlaygroundApp::tick(f32 dt) {
     const CharacterInput in = gatherCharacterInput();
     const auto t0           = Clock::now();
     m_character->update(in, dt);
-    m_characterUsAccum += elapsedUs(t0);
+    const f64 characterUs = elapsedUs(t0);
+    m_characterUsAccum += characterUs;
+    m_totalCharacterUs += characterUs;
     m_groundYaw += m_character->groundYawDelta();
     const bool teleported = m_character->events().teleported;
 
     const auto t1 = Clock::now();
     m_physics.stepFixed(dt);
-    m_physicsUsAccum += elapsedUs(t1);
+    const f64 physicsUs = elapsedUs(t1);
+    m_physicsUsAccum += physicsUs;
+    m_totalPhysicsUs += physicsUs;
     m_simTime += dt;
     ++m_ticksAccum;
+    ++m_totalTicks;
 
     m_current = snapshot();
     m_maxSpeedSeen = std::max(m_maxSpeedSeen, m_current.velocity.length());
@@ -862,31 +890,35 @@ void PlaygroundApp::updateOverlay(f32 dt) {
     const std::string cap = m_frameCap == 0u ? std::string("livre") : std::to_string(m_frameCap);
     const Vec3 p = c.position();
 
-    const std::string text = std::format(
+    const std::string status = m_statusTimer > 0.0f ? "> " + m_status
+                             : (m_overlayMode == 0u ? std::string("F1: lista de controles · F2: debug do personagem") : std::string{});
+    std::string text = std::format(
         "AGI v{} Playground   {:.0f} FPS   frame {:.2f} ms   CPU {:.2f} + {:.2f} ms (update + render)   GPU {}\n"
         "Física: passo {:.3f} ms x {:.2f}/frame | personagem {:.1f} µs | corpos {} ({} de {} acordados) | pares {} | contatos {}\n"
         "Personagem: {:.2f} m/s (horizontal {:.2f}, vertical {:+.2f}) | no chão: {} | estado: {}\n"
         "  posição ({:.1f}, {:.2f}, {:.1f}) | chão a {:.0f}° | consultas {}/tick | pico {:.1f} m/s{}\n"
         "Câmera: {} | FOV {:.0f}° | sensibilidade {:.2f}x | eixo Y {} | head bob {} | distância {:.2f} m{}\n"
         "Mundo: gravidade {} | tempo {:.2f}x{} | VSync {} | limite de FPS {} | corpos de teste {}/{}\n"
-        "{}\n"
-        "\n"
-        "WASD mover · Mouse olhar · Espaço pular · Shift correr · Ctrl/C agachar · V 1ª/3ª pessoa · Q ombro\n"
-        "LMB/E empurrar · RMB arremessar · 1 caixa · 2 esfera · 3 pilha · 4 caixa pesada · Scroll distância\n"
-        "R respawn · Backspace reiniciar ambiente · G gravidade · F impulso externo · T câmera lenta · P pausa\n"
-        "F1 painel · F2 debug · F3 limite FPS · F4 VSync · PgUp/PgDn FOV · +/- sensibilidade · Y inverter · B bob\n"
-        "Esc libera o mouse (Esc de novo sai) · Controle: LS mover, RS olhar, A pular, B agachar, LS correr, Y câmera",
+        "{}",
         kEngineVersion, 1000.0 / std::max(frameMs, 1.0e-3), frameMs, updateMs, renderMs, gpu,
         physicsMs, ticksPerFrame, charUs, m_physics.bodyCount(), awake, dynamic, m_physics.lastBroadphaseStats().pairs,
         m_physics.activeManifolds().size(),
         v.length(), planar, vertical, ground, characterMoveStateName(c.moveState()),
         p.x, p.y, p.z, slope, c.debugInfo().sweeps, m_maxSpeedSeen, c.events().crushed ? " | ESMAGADO" : "",
         m_camera.view() == CameraView::FirstPerson ? "1ª pessoa" : "3ª pessoa", math::degrees(pose.fovY),
-        m_look.mouseSensitivity / 0.0022f, m_look.invertMouseY ? "invertido" : "normal",
+        m_look.mouseSensitivity / LookSettings{}.mouseSensitivity, m_look.invertMouseY ? "invertido" : "normal",
         m_camera.config().headBob ? "ligado" : "desligado", pose.boomDistance, pose.obstructed ? " (obstruída)" : "",
         kGravityModes[m_gravityMode].name, m_timeScale, m_paused ? " [PAUSADO]" : "",
-        device().isVSyncEnabled() ? "ligado" : "desligado", cap, m_level.spawnedCount(), PlaygroundLevel::kMaxSpawned,
-        m_statusTimer > 0.0f ? "> " + m_status : std::string{});
+        device().isVSyncEnabled() ? "ligado" : "desligado", cap, m_level.spawnedCount(), PlaygroundLevel::kMaxSpawned, status);
+    if (m_overlayMode == 1u) {
+        text +=
+            "\n\n"
+            "WASD mover · Mouse olhar · Espaço pular · Shift correr · Ctrl/C agachar · V 1ª/3ª pessoa · Q ombro\n"
+            "LMB/E empurrar · RMB arremessar · 1 caixa · 2 esfera · 3 pilha · 4 caixa pesada · Scroll distância\n"
+            "R respawn · Backspace reiniciar ambiente · G gravidade · F impulso externo · T câmera lenta · P pausa\n"
+            "F1 painel · F2 debug · F3 limite FPS · F4 VSync · PgUp/PgDn FOV · +/- sensibilidade · Y inverter · B bob\n"
+            "Esc libera o mouse (Esc de novo sai) · Controle: LS mover, RS olhar, A pular, B agachar, LS correr, Y câmera";
+    }
     m_overlay.update(text);
     window().setTitle(std::format("AGI v{} Playground | {:.0f} FPS | {} | {:.1f} m/s | {}", kEngineVersion,
                                   1000.0 / std::max(frameMs, 1.0e-3), characterMoveStateName(c.moveState()), v.length(),
