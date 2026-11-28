@@ -907,6 +907,10 @@ void registerStorageBenchmarks(std::vector<BenchmarkResult>& results, const Benc
     constexpr Scale kScales[] = {
         {128, 20, 200}, {512, 20, 200}, {2048, 10, 100},
         {8192, 5, 50}, {32768, 3, 20}, {131072, 2, 10},
+        // v0.3-only scale: 524288 x 144 B entities (75 MB) and 240 B bodies
+        // exceed the 32 MB L3 of the reference CPU. No v0.2.2 counterpart (the
+        // linear scan would take ~1 s per sample).
+        {524288, 2, 10},
     };
 
     for (const Scale& sc : kScales) {
@@ -1034,6 +1038,58 @@ void registerStorageBenchmarks(std::vector<BenchmarkResult>& results, const Benc
                     doNotOptimize(sum);
                 });
             res.storageBytes = storage_api::worldStorageBytes(world);
+            results.push_back(std::move(res));
+        }
+
+        // v0.3-only (v0.2.2 Scene had no destruction): destroy every entity in
+        // a seeded random order, and Scene churn mirroring physics.body_churn.
+        if (const std::string benchName = std::format("scene.destroy_{}_v1", n); shouldRunBenchmark(benchName, cli)) {
+            Scene scene{};
+            std::vector<EntityHandle> order;
+            std::mt19937_64 rng(cli.seed ^ 0x215ULL ^ n);
+            BenchmarkResult res = runCpuBenchmark(
+                benchName, "storage", cli.seed, sc.warmup, sc.samples, n, "destroys", cli,
+                [] {},
+                [&] {
+                    for (const EntityHandle h : order) {
+                        scene.destroyEntity(h);
+                    }
+                },
+                [&] { doNotOptimize(scene.entityCount()); },
+                [&] {
+                    scene.clearEntities(); // keeps capacity: populate below is untimed
+                    order.clear();
+                    for (usize i = 0; i < n; ++i) order.push_back(scene.createEntity());
+                    std::shuffle(order.begin(), order.end(), rng);
+                });
+            res.storageBytes = storage_api::sceneStorageBytes(scene);
+            results.push_back(std::move(res));
+        }
+
+        if (const std::string benchName = std::format("scene.churn_{}_v1", n); shouldRunBenchmark(benchName, cli)) {
+            Scene scene{};
+            std::vector<EntityHandle> live;
+            std::mt19937_64 rng(cli.seed ^ 0x216ULL ^ n);
+            BenchmarkResult res = runCpuBenchmark(
+                benchName, "storage", cli.seed, sc.warmup, sc.samples, kChurn * 2u, "destroys_and_creates", cli,
+                [&] {
+                    live.reserve(n);
+                    for (usize i = 0; i < n; ++i) live.push_back(scene.createEntity());
+                },
+                [&] {
+                    for (usize c = 0; c < kChurn; ++c) {
+                        std::uniform_int_distribution<usize> pick(0, live.size() - 1);
+                        const usize at = pick(rng);
+                        scene.destroyEntity(live[at]);
+                        live[at] = live.back();
+                        live.pop_back();
+                    }
+                    for (usize c = 0; c < kChurn; ++c) {
+                        live.push_back(scene.createEntity());
+                    }
+                },
+                [&] { doNotOptimize(scene.entityCount()); });
+            res.storageBytes = storage_api::sceneStorageBytes(scene);
             results.push_back(std::move(res));
         }
 
