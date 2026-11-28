@@ -153,6 +153,13 @@ public:
         return contains(handle) ? m_slots[handle.index].dense : kNoSlot;
     }
 
+    // Dense index of the live slot `slotIndex` (unchecked: the caller knows
+    // the slot is alive, e.g. it holds its current generation).
+    [[nodiscard]] u32 denseIndexOfSlot(u32 slotIndex) const noexcept {
+        assert(slotIndex < m_slots.size() && (m_slots[slotIndex].generation & 1u) != 0u);
+        return m_slots[slotIndex].dense;
+    }
+
     [[nodiscard]] HandleType handleAt(usize denseIndex) const noexcept {
         assert(denseIndex < m_denseToSlot.size());
         const u32 slotIndex = m_denseToSlot[denseIndex];

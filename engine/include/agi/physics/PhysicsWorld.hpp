@@ -260,7 +260,6 @@ private:
         AABB            tight{};                          // bounds at the last refresh
         CollisionFilter filter{};
         u32             node{DynamicAabbTree::kNullNode}; // leaf in m_trees[tree]
-        u32             dense{0};                         // current dense index
         u32             generation{0};                    // 0 = slot not alive
         u32             querierIndex{kNoQuerier};         // position in m_queriers
         BodyType        bodyType{BodyType::Static};
@@ -281,6 +280,13 @@ private:
     void removeQuerier(ProxyRecord& rec) noexcept;
     [[nodiscard]] AABB fatBounds(u8 tree, const AABB& tight, const RigidBody& body) const noexcept;
     [[nodiscard]] BodyHandle handleOfSlot(u32 slot) const noexcept { return BodyHandle{slot, m_proxies[slot].generation}; }
+    // Dense index of a live slot, from the SlotMap slot table (8 B per slot);
+    // records do not mirror it, so swap-and-pop removal touches one record.
+    [[nodiscard]] u32 denseOf(u32 slot) const noexcept { return m_bodies.denseIndexOfSlot(slot); }
+    [[nodiscard]] bool usesTreePairs() const noexcept {
+        return m_config.broadphaseMode == BroadphaseMode::DynamicTree ||
+               (m_config.broadphaseMode == BroadphaseMode::Auto && m_bodies.size() >= kAutoTreeMinBodies);
+    }
 
     template <typename Exact>
     usize overlapQuery(const AABB& bounds, const QueryFilter& filter, std::vector<BodyHandle>& out, Exact&& exact) const;

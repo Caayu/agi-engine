@@ -121,7 +121,6 @@ BodyHandle PhysicsWorld::createBody(
     rec              = ProxyRecord{};
     rec.queued       = queued;
     rec.generation   = handle.generation;
-    rec.dense        = static_cast<u32>(m_bodies.size() - 1u);
     rec.bodyType     = type;
     queueProxy(handle.index); // inserted into a tree by the next update
     markPoseDirty(handle);    // a new body must publish its initial pose
@@ -129,18 +128,10 @@ BodyHandle PhysicsWorld::createBody(
 }
 
 bool PhysicsWorld::removeBody(BodyHandle handle) noexcept {
-    const u32 hole = m_bodies.denseIndexOf(handle);
-    if (hole == SlotMap<RigidBody, BodyTag>::kNoSlot) {
+    if (!m_bodies.erase(handle)) {
         return false;
     }
-    // Swap-and-pop moves the last body into the hole: keep its record's dense
-    // index current so tree leaves keep resolving to the right body.
-    const usize last    = m_bodies.size() - 1u;
-    const u32 lastSlot  = m_bodies.slotIndexAt(last);
-    m_bodies.erase(handle);
-    if (hole != last) {
-        m_proxies[lastSlot].dense = hole;
-    }
+    // Records hold slots, not dense indices: swap-and-pop needs no fix-up.
     ProxyRecord& rec = m_proxies[handle.index];
     if (rec.tree != kTreeNone) {
         ++m_treeChanges[rec.tree];
@@ -329,8 +320,11 @@ void PhysicsWorld::stepFixed(f32 dt) {
         body.torqueAccumulator = math::Vec3::zero();
     }
     // Bodies moved by the last substep are queued; refresh them now so
-    // queries issued between steps take the tree path.
-    updateBroadphase();
+    // queries issued between steps take the tree path (lazy for Auto on a
+    // small world, see computeBroadphasePairs).
+    if (usesTreePairs() || m_config.broadphaseMode == BroadphaseMode::BruteForce) {
+        updateBroadphase();
+    }
 }
 
 void PhysicsWorld::stepSingleInternal(f32 dt) {
@@ -571,7 +565,7 @@ void PhysicsWorld::refreshProxy(u32 slot) {
         return; // removed after being queued; its leaf was destroyed then
     }
     ++m_bpStats.proxiesRefreshed;
-    const RigidBody& body = m_bodies.atDense(rec.dense);
+    const RigidBody& body = m_bodies.atDense(denseOf(slot));
     const AABB tight      = body.collider.computeWorldAABB(body.position, body.rotation);
     rec.tight    = tight;
     rec.filter   = body.filter;
@@ -651,10 +645,12 @@ void PhysicsWorld::computeBroadphasePairs(std::vector<BroadphasePair>& outPairs)
     m_bpStats.proxiesReinserted = 0;
     m_bpStats.treeTransfers     = 0;
     m_bpStats.candidates        = 0;
-    updateBroadphase(); // trees stay current in both modes (queries use them)
-
-    const bool useTree = m_config.broadphaseMode == BroadphaseMode::DynamicTree ||
-        (m_config.broadphaseMode == BroadphaseMode::Auto && m_bodies.size() >= kAutoTreeMinBodies);
+    const bool useTree = usesTreePairs();
+    // Auto on a small world keeps the trees lazy: nothing reads them but
+    // queries, which test queued bodies directly (at most ~256 here).
+    if (useTree || m_config.broadphaseMode == BroadphaseMode::BruteForce) {
+        updateBroadphase();
+    }
     m_bpStats.treePairs = useTree;
     if (!useTree) {
         computeBroadphasePairsReference(outPairs);
@@ -672,17 +668,17 @@ void PhysicsWorld::computeBroadphasePairs(std::vector<BroadphasePair>& outPairs)
     m_pairKeys.clear();
     u32 candidates = 0;
     const ProxyRecord* const proxies = m_proxies.data();
-    auto consider = [&](const ProxyRecord& a, const ProxyRecord& b) {
+    auto consider = [&](u32 slotA, u32 slotB) {
         ++candidates;
+        const ProxyRecord& a = proxies[slotA];
+        const ProxyRecord& b = proxies[slotB];
         if ((a.querierIndex != kNoQuerier || b.querierIndex != kNoQuerier) && a.tight.overlaps(b.tight) &&
             CollisionFilter::shouldCollide(a.filter, b.filter)) {
-            m_pairKeys.push_back(pairKey(a.dense, b.dense));
+            m_pairKeys.push_back(pairKey(denseOf(slotA), denseOf(slotB)));
         }
     };
-    m_trees[kTreeMovable].queryPairs([&](u32 slotA, u32 slotB) { consider(proxies[slotA], proxies[slotB]); });
-    m_trees[kTreeMovable].queryPairs(m_trees[kTreeStatic], [&](u32 slotMovable, u32 slotStatic) {
-        consider(proxies[slotMovable], proxies[slotStatic]);
-    });
+    m_trees[kTreeMovable].queryPairs(consider);
+    m_trees[kTreeMovable].queryPairs(m_trees[kTreeStatic], consider);
 
     // Canonical order: (indexA, indexB) ascending, as the quadratic loop.
     std::sort(m_pairKeys.begin(), m_pairKeys.end());
@@ -1111,7 +1107,7 @@ RaycastHit PhysicsWorld::raycast(
             const ProxyRecord& rec  = m_proxies[slot];
             const BodyHandle handle = handleOfSlot(slot);
             if (rec.queued == 0u && handle != filter.ignoreBody && filter.acceptsFilter(rec.bodyType, rec.filter)) {
-                consider(m_bodies.atDense(rec.dense), rec.dense, handle);
+                { const u32 dense = denseOf(slot); consider(m_bodies.atDense(dense), dense, handle); }
             }
             return closest.distance;
         });
@@ -1119,10 +1115,10 @@ RaycastHit PhysicsWorld::raycast(
     for (const u32 slot : m_proxyQueue) {
         const ProxyRecord& rec = m_proxies[slot];
         if (rec.generation == 0u) continue;
-        const RigidBody& body   = m_bodies.atDense(rec.dense);
+        const RigidBody& body   = m_bodies.atDense(denseOf(slot));
         const BodyHandle handle = handleOfSlot(slot);
         if (handle != filter.ignoreBody && filter.acceptsFilter(body.type, body.filter)) {
-            consider(body, rec.dense, handle);
+            consider(body, denseOf(slot), handle);
         }
     }
     return closest;
@@ -1140,7 +1136,7 @@ usize PhysicsWorld::overlapQuery(const AABB& bounds, const QueryFilter& filter, 
             const ProxyRecord& rec  = m_proxies[slot];
             const BodyHandle handle = handleOfSlot(slot);
             if (rec.queued == 0u && handle != filter.ignoreBody && filter.acceptsFilter(rec.bodyType, rec.filter) &&
-                exact(m_bodies.atDense(rec.dense), rec.tight)) {
+                exact(m_bodies.atDense(denseOf(slot)), rec.tight)) {
                 out.push_back(handle);
             }
             return true;
@@ -1149,7 +1145,7 @@ usize PhysicsWorld::overlapQuery(const AABB& bounds, const QueryFilter& filter, 
     for (const u32 slot : m_proxyQueue) {
         const ProxyRecord& rec = m_proxies[slot];
         if (rec.generation == 0u) continue;
-        const RigidBody& body   = m_bodies.atDense(rec.dense);
+        const RigidBody& body   = m_bodies.atDense(denseOf(slot));
         const BodyHandle handle = handleOfSlot(slot);
         if (handle != filter.ignoreBody && filter.acceptsFilter(body.type, body.filter) &&
             exact(body, body.collider.computeWorldAABB(body.position, body.rotation))) {
@@ -1241,7 +1237,7 @@ ShapeCastHit PhysicsWorld::capsuleCast(const Capsule& capsule, const math::Vec3&
             const ProxyRecord& rec  = m_proxies[slot];
             const BodyHandle handle = handleOfSlot(slot);
             if (rec.queued == 0u && handle != filter.ignoreBody && filter.acceptsFilter(rec.bodyType, rec.filter)) {
-                consider(m_bodies.atDense(rec.dense), rec.dense, handle);
+                { const u32 dense = denseOf(slot); consider(m_bodies.atDense(dense), dense, handle); }
             }
             return best;
         });
@@ -1249,10 +1245,10 @@ ShapeCastHit PhysicsWorld::capsuleCast(const Capsule& capsule, const math::Vec3&
     for (const u32 slot : m_proxyQueue) {
         const ProxyRecord& rec = m_proxies[slot];
         if (rec.generation == 0u) continue;
-        const RigidBody& body   = m_bodies.atDense(rec.dense);
+        const RigidBody& body   = m_bodies.atDense(denseOf(slot));
         const BodyHandle handle = handleOfSlot(slot);
         if (handle != filter.ignoreBody && filter.acceptsFilter(body.type, body.filter)) {
-            consider(body, rec.dense, handle);
+            consider(body, denseOf(slot), handle);
         }
     }
     return closest;
