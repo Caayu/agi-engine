@@ -6,11 +6,14 @@
 #include "agi/math/Vec3.hpp"
 #include "agi/physics/Collider.hpp"
 #include "agi/physics/PhysicsMaterial.hpp"
+#include "agi/core/SlotMap.hpp"
 #include "agi/scene/Entity.hpp"
 
 namespace agi {
 
-using BodyId = u32;
+struct BodyTag;
+// Generational runtime identity of a PhysicsWorld body (ADR 0003).
+using BodyHandle = Handle<BodyTag>;
 
 enum class BodyType : u8 {
     Static    = 0,
@@ -18,9 +21,11 @@ enum class BodyType : u8 {
     Dynamic   = 2
 };
 
+// Pose written from outside PhysicsWorld must go through PhysicsWorld::teleportBody
+// or a fresh PhysicsWorld::getBodyMut() acquisition, so the change reaches the
+// Scene (see PhysicsWorld sync contract and ADR 0004).
 struct RigidBody {
-    BodyId          id{0};
-    EntityId        linkedEntityId{0}; // 0 if not linked to a Scene Entity
+    EntityHandle    linkedEntity{};    // null if not linked to a Scene Entity
     BodyType        type{BodyType::Dynamic};
     Collider        collider{};
     PhysicsMaterial material{};

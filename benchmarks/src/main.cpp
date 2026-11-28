@@ -645,59 +645,76 @@ void registerMathBenchmarks(std::vector<BenchmarkResult>& results, const Benchma
 // before/after measurements share seed, counts, order and observation.
 // ============================================================================
 namespace storage_api {
-using EntityKey = EntityId;
-using BodyKey   = BodyId;
+using EntityKey = EntityHandle;
+using BodyKey   = BodyHandle;
 
 inline EntityKey createEntity(Scene& scene) {
-    return scene.createEntity(std::string{}).id;
+    return scene.createEntity(std::string{});
 }
 [[nodiscard]] inline const Entity* findEntity(const Scene& scene, EntityKey key) {
-    return scene.findEntity(key);
+    return scene.get(key);
 }
 [[nodiscard]] inline Entity* findEntityMut(Scene& scene, EntityKey key) {
-    return scene.findEntity(key);
+    return scene.get(key);
 }
-// Identities that are not alive. v0.2.2 ids are monotonic u32 that were never
-// issued; there is no destruction API, so every miss scans the whole vector.
-[[nodiscard]] inline std::vector<EntityKey> makeMissingEntityKeys(Scene& /*scene*/, usize count) {
+// Identities that are not alive. v0.3: alternating stale generations (an
+// entity destroyed and its slot reused by a new one; live count unchanged)
+// and out-of-range indices. v0.2.2 used never-issued monotonic ids.
+[[nodiscard]] inline std::vector<EntityKey> makeMissingEntityKeys(Scene& scene, usize count) {
+    const usize live = scene.entityCount();
+    const usize staleCount = std::min(count - count / 2u, live);
+    std::vector<EntityKey> stale;
+    stale.reserve(staleCount);
+    for (usize i = 0; i < staleCount; ++i) {
+        stale.push_back(scene.handleAt((i * live) / staleCount));
+    }
+    for (const EntityKey victim : stale) {
+        scene.destroyEntity(victim);
+        scene.createEntity(std::string{}); // LIFO reuse: same index, newer generation
+    }
     std::vector<EntityKey> keys;
     keys.reserve(count);
+    const u32 slots = static_cast<u32>(scene.entityStore().slotCount());
     for (usize i = 0; i < count; ++i) {
-        keys.push_back(static_cast<EntityId>(0x80000000u + i));
+        if (i % 2u == 0u && i / 2u < stale.size()) {
+            keys.push_back(stale[i / 2u]);
+        } else {
+            keys.push_back(EntityKey{slots + static_cast<u32>(i), 1u});
+        }
     }
     return keys;
 }
 [[nodiscard]] inline u64 sceneStorageBytes(const Scene& scene) {
-    return static_cast<u64>(scene.entities().capacity()) * sizeof(Entity);
+    return static_cast<u64>(scene.entityStorageBytes());
 }
 
 inline BodyKey createBody(PhysicsWorld& world, const math::Vec3& pos, EntityKey link) {
     return world.createBody(
         BodyType::Dynamic, Collider::makeBox({0.5f, 0.5f, 0.5f}), PhysicsMaterial::wood(),
-        pos, math::Quat::identity(), link).id;
+        pos, math::Quat::identity(), link);
 }
 [[nodiscard]] inline const RigidBody* findBody(const PhysicsWorld& world, BodyKey key) {
-    return world.findBody(key);
+    return world.getBody(key);
 }
 inline void removeBody(PhysicsWorld& world, BodyKey key) {
     world.removeBody(key);
 }
-// External pose edit. v0.2.2 has no pose API: the body is written in place.
+// External pose edit through the teleport API (marks the pose changed).
 inline void moveBody(PhysicsWorld& world, BodyKey key, const math::Vec3& delta) {
-    if (RigidBody* body = world.findBody(key)) {
-        body->position += delta;
+    if (const RigidBody* body = world.getBody(key)) {
+        world.teleportBody(key, body->position + delta, body->rotation);
     }
 }
 // Copies every linked pose (the semantics of scene.physics_sync_1024).
 inline void syncAll(PhysicsWorld& world, Scene& scene) {
-    world.syncToScene(scene);
+    world.syncToSceneFull(scene);
 }
-// Copies the poses that changed. v0.2.2 has no change tracking: full sync.
+// Copies the poses that changed since the last sync (ADR 0004).
 inline void syncChanged(PhysicsWorld& world, Scene& scene) {
     world.syncToScene(scene);
 }
 [[nodiscard]] inline u64 worldStorageBytes(const PhysicsWorld& world) {
-    return static_cast<u64>(world.bodies().capacity()) * sizeof(RigidBody);
+    return static_cast<u64>(world.bodyStorageBytes());
 }
 } // namespace storage_api
 
@@ -710,7 +727,7 @@ void registerSceneBenchmarks(std::vector<BenchmarkResult>& results, const Benchm
             return;
         }
         Scene scene{};
-        std::vector<EntityId> lookupOrder;
+        std::vector<EntityHandle> lookupOrder;
 
         results.push_back(runCpuBenchmark(
             benchName, "scene", cli.seed, warmup, samples, entityCount, "id_lookups", cli,
@@ -719,17 +736,17 @@ void registerSceneBenchmarks(std::vector<BenchmarkResult>& results, const Benchm
                 lookupOrder.clear();
                 lookupOrder.reserve(entityCount);
                 for (usize i = 0; i < entityCount; ++i) {
-                    Entity& e            = scene.createEntity(std::format("Entity_{}", i));
-                    e.transform.position = {static_cast<f32>(i), 1.0f, -static_cast<f32>(i)};
-                    lookupOrder.push_back(e.id);
+                    const EntityHandle h = scene.createEntity(std::format("Entity_{}", i));
+                    scene.get(h)->transform.position = {static_cast<f32>(i), 1.0f, -static_cast<f32>(i)};
+                    lookupOrder.push_back(h);
                 }
                 std::mt19937_64 rng(cli.seed ^ salt);
                 std::shuffle(lookupOrder.begin(), lookupOrder.end(), rng);
             },
             [&] {
                 f32 sumX = 0.0f;
-                for (EntityId id : lookupOrder) {
-                    if (const Entity* e = scene.findEntity(id)) {
+                for (const EntityHandle id : lookupOrder) {
+                    if (const Entity* e = scene.get(id)) {
                         sumX += e->transform.position.x;
                     }
                 }
@@ -754,7 +771,7 @@ void registerSceneBenchmarks(std::vector<BenchmarkResult>& results, const Benchm
                 queryNames.reserve(kCount);
                 for (usize i = 0; i < kCount; ++i) {
                     std::string name = std::format("SceneObject_Node_{:04}", i);
-                    Entity& e        = scene.createEntity(name);
+                    Entity& e        = *scene.get(scene.createEntity(name));
                     e.transform.position.y = static_cast<f32>(i) * 0.5f;
                     queryNames.push_back(std::move(name));
                 }
@@ -783,11 +800,10 @@ void registerSceneBenchmarks(std::vector<BenchmarkResult>& results, const Benchm
             [&] {
                 scene = Scene{};
                 world.clear();
-                std::vector<EntityId> entityIds;
+                std::vector<EntityHandle> entityIds;
                 entityIds.reserve(kBodyCount);
                 for (usize i = 0; i < kBodyCount; ++i) {
-                    Entity& e = scene.createEntity(std::format("LinkedEnt_{}", i));
-                    entityIds.push_back(e.id);
+                    entityIds.push_back(scene.createEntity(std::format("LinkedEnt_{}", i)));
                 }
                 // Deterministic shuffled linkage representing dynamic spawn/despawn order
                 std::mt19937_64 rng(cli.seed ^ 0x204ULL);
@@ -804,7 +820,7 @@ void registerSceneBenchmarks(std::vector<BenchmarkResult>& results, const Benchm
                 }
             },
             [&] {
-                world.syncToScene(scene);
+                storage_api::syncAll(world, scene); // copies all 1024 linked poses, as in v0.2
                 doNotOptimize(scene.entities().back().transform.position.x);
             }
         ));
@@ -1125,13 +1141,11 @@ void registerNarrowphaseBenchmarks(std::vector<BenchmarkResult>& results, const 
                 std::mt19937_64 rng(cli.seed ^ 0x401ULL);
                 std::uniform_real_distribution<f32> offsetDist(-0.82f, 0.82f);
                 for (usize i = 0; i < kPairCount; ++i) {
-                    pairs[i].a.id       = static_cast<BodyId>(i * 2u + 1u);
                     pairs[i].a.type     = BodyType::Dynamic;
                     pairs[i].a.collider = Collider::makeSphere(0.55f);
                     pairs[i].a.material = PhysicsMaterial::rubber();
                     pairs[i].a.position = {0.0f, 0.0f, 0.0f};
 
-                    pairs[i].b.id       = static_cast<BodyId>(i * 2u + 2u);
                     pairs[i].b.type     = BodyType::Dynamic;
                     pairs[i].b.collider = Collider::makeSphere(0.55f);
                     pairs[i].b.material = PhysicsMaterial::metal();
@@ -1161,13 +1175,11 @@ void registerNarrowphaseBenchmarks(std::vector<BenchmarkResult>& results, const 
                 std::uniform_real_distribution<f32> offsetDist(-0.75f, 0.75f);
                 std::uniform_real_distribution<f32> angDist(-math::kPi, math::kPi);
                 for (usize i = 0; i < kPairCount; ++i) {
-                    pairs[i].a.id       = static_cast<BodyId>(i * 2u + 1u);
                     pairs[i].a.type     = BodyType::Dynamic;
                     pairs[i].a.collider = Collider::makeSphere(0.45f);
                     pairs[i].a.material = PhysicsMaterial::rubber();
                     pairs[i].a.position = {offsetDist(rng), offsetDist(rng), offsetDist(rng)};
 
-                    pairs[i].b.id       = static_cast<BodyId>(i * 2u + 2u);
                     pairs[i].b.type     = BodyType::Dynamic;
                     pairs[i].b.collider = Collider::makeBox({0.6f, 0.45f, 0.5f});
                     pairs[i].b.material = PhysicsMaterial::stone();
@@ -1198,14 +1210,12 @@ void registerNarrowphaseBenchmarks(std::vector<BenchmarkResult>& results, const 
                 std::uniform_real_distribution<f32> offsetDist(-0.65f, 0.65f);
                 std::uniform_real_distribution<f32> angDist(-0.35f, 0.35f);
                 for (usize i = 0; i < kPairCount; ++i) {
-                    pairs[i].a.id       = static_cast<BodyId>(i * 2u + 1u);
                     pairs[i].a.type     = BodyType::Dynamic;
                     pairs[i].a.collider = Collider::makeBox({0.5f, 0.5f, 0.5f});
                     pairs[i].a.material = PhysicsMaterial::wood();
                     pairs[i].a.position = {0.0f, 0.0f, 0.0f};
                     pairs[i].a.rotation = math::Quat::fromEuler(angDist(rng), angDist(rng), angDist(rng));
 
-                    pairs[i].b.id       = static_cast<BodyId>(i * 2u + 2u);
                     pairs[i].b.type     = BodyType::Dynamic;
                     pairs[i].b.collider = Collider::makeBox({0.5f, 0.5f, 0.5f});
                     pairs[i].b.material = PhysicsMaterial::wood();
@@ -1354,13 +1364,13 @@ void registerFullPhysicsBenchmarks(std::vector<BenchmarkResult>& results, const 
                 ? Collider::makeBox({0.45f, 0.45f, 0.45f})
                 : Collider::makeSphere(0.45f);
             const f32 y = 0.6f + static_cast<f32>(i / 20u) * 1.05f;
-            RigidBody& b = world.createBody(
+            const BodyHandle bh = world.createBody(
                 BodyType::Dynamic,
                 col,
                 PhysicsMaterial::fromPreset(kPresets[i % 4u]),
                 {xzDist(rng), y, xzDist(rng)}
             );
-            b.linearVelocity = {velDist(rng), 0.0f, velDist(rng)};
+            world.getBodyMut(bh)->linearVelocity = {velDist(rng), 0.0f, velDist(rng)};
         }
     });
 
@@ -1381,7 +1391,7 @@ void registerFullPhysicsBenchmarks(std::vector<BenchmarkResult>& results, const 
         std::uniform_real_distribution<f32> angDist(-math::kPi, math::kPi);
 
         for (usize i = 0; i < 48; ++i) {
-            RigidBody& b = world.createBody(
+            const BodyHandle bh = world.createBody(
                 BodyType::Dynamic,
                 Collider::makeSphere(0.22f),
                 PhysicsMaterial::rubber(),
@@ -1389,7 +1399,7 @@ void registerFullPhysicsBenchmarks(std::vector<BenchmarkResult>& results, const 
             );
             const f32 theta  = angDist(rng);
             const f32 spd    = speedDist(rng);
-            b.linearVelocity = {std::cos(theta) * spd, 4.0f, std::sin(theta) * spd};
+            world.getBodyMut(bh)->linearVelocity = {std::cos(theta) * spd, 4.0f, std::sin(theta) * spd};
         }
     });
 }
@@ -1434,7 +1444,7 @@ void populateDeterministicRenderScene(
         const usize gx = i % gridSide;
         const usize gz = i / gridSide;
 
-        Entity& e            = scene.createEntity(std::format("BenchEnt_{}", i));
+        Entity& e            = *scene.get(scene.createEntity(std::format("BenchEnt_{}", i)));
         e.mesh               = (i % 5u == 0u) ? sphereMesh : cubeMesh;
         e.castsShadow        = true;
         e.visible            = true;

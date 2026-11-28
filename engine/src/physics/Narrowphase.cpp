@@ -538,8 +538,6 @@ bool collide(
     ContactManifold& outManifold) noexcept {
 
     outManifold             = ContactManifold{};
-    outManifold.bodyA       = bodyA.id;
-    outManifold.bodyB       = bodyB.id;
     outManifold.materialProps = combineMaterials(bodyA.material, bodyB.material);
 
     bool hit = false;
@@ -593,7 +591,6 @@ bool raycastBody(
             return false;
         }
         outHit.hit      = true;
-        outHit.bodyId   = body.id;
         outHit.distance = t;
         outHit.point    = rayOrigin + rayDirNormalized * t;
         outHit.normal   = (outHit.point - body.position).normalized();
@@ -642,7 +639,6 @@ bool raycastBody(
     }
 
     outHit.hit      = true;
-    outHit.bodyId   = body.id;
     outHit.distance = tMin;
     outHit.point    = rayOrigin + rayDirNormalized * tMin;
     outHit.normal   = (rot * localN).normalized();

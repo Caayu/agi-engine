@@ -3,6 +3,7 @@
 #include "agi/math/Math.hpp"
 #include "agi/physics/Narrowphase.hpp"
 #include <algorithm>
+#include <cassert>
 #include <cmath>
 #include <limits>
 
@@ -55,49 +56,158 @@ void PhysicsWorld::clear() {
     m_bodies.clear();
     m_broadphasePairs.clear();
     m_manifolds.clear();
-    m_manifoldCache.clear();
-    m_nextBodyId      = 1;
+    m_cacheEntries.clear();
+    m_cacheKeys.clear();
+    m_dirtyList.clear();
+    std::fill(m_slotDirty.begin(), m_slotDirty.end(), u8{0});
+    m_stepStats       = PhysicsStepStats{};
     m_timeAccumulator = 0.0f;
 }
 
-RigidBody& PhysicsWorld::createBody(
+BodyHandle PhysicsWorld::createBody(
     BodyType type,
     const Collider& collider,
     const PhysicsMaterial& material,
     const math::Vec3& position,
     const math::Quat& rotation,
-    EntityId linkedEntityId) {
+    EntityHandle linkedEntity) {
 
     RigidBody body{};
-    body.id             = m_nextBodyId++;
-    body.linkedEntityId = linkedEntityId;
-    body.type           = type;
-    body.collider       = collider;
-    body.material       = material;
-    body.position       = position;
-    body.rotation       = rotation.normalized();
+    body.linkedEntity = linkedEntity;
+    body.type         = type;
+    body.collider     = collider;
+    body.material     = material;
+    body.position     = position;
+    body.rotation     = rotation.normalized();
     body.recalculateMassProperties();
 
-    m_bodies.push_back(std::move(body));
-    return m_bodies.back();
-}
-
-RigidBody* PhysicsWorld::findBody(BodyId id) noexcept {
-    for (auto& b : m_bodies) {
-        if (b.id == id) return &b;
+    // Reserve change-tracking storage before inserting, so markPoseDirty()
+    // (noexcept) never allocates: the flag table covers every slot and the
+    // list keeps room for 2x slots, which compaction guarantees is enough.
+    const usize slotsAfter = m_bodies.slotCount() + 1u;
+    if (m_slotDirty.size() < slotsAfter) {
+        m_slotDirty.resize(slotsAfter, u8{0});
     }
-    return nullptr;
-}
-
-const RigidBody* PhysicsWorld::findBody(BodyId id) const noexcept {
-    for (const auto& b : m_bodies) {
-        if (b.id == id) return &b;
+    const usize listCapacity = 2u * slotsAfter + 16u;
+    if (m_dirtyList.capacity() < listCapacity) {
+        m_dirtyList.reserve(std::max(listCapacity, 2u * m_dirtyList.capacity()));
     }
-    return nullptr;
+
+    const BodyHandle handle = m_bodies.insert(std::move(body));
+    markPoseDirty(handle); // a new body must publish its initial pose
+    return handle;
 }
 
-void PhysicsWorld::removeBody(BodyId id) {
-    std::erase_if(m_bodies, [id](const RigidBody& b) { return b.id == id; });
+bool PhysicsWorld::removeBody(BodyHandle handle) noexcept {
+    if (!m_bodies.erase(handle)) {
+        return false;
+    }
+    // The change-list entry (if any) becomes stale and is skipped at sync;
+    // clearing the flag lets a future occupant of this slot be tracked.
+    m_slotDirty[handle.index] = 0u;
+    return true;
+}
+
+RigidBody* PhysicsWorld::getBodyMut(BodyHandle handle) noexcept {
+    RigidBody* body = m_bodies.get(handle);
+    if (body != nullptr) {
+        markPoseDirty(handle);
+    }
+    return body;
+}
+
+bool PhysicsWorld::teleportBody(BodyHandle handle, const math::Vec3& position, const math::Quat& rotation) noexcept {
+    RigidBody* body = m_bodies.get(handle);
+    if (body == nullptr) {
+        return false;
+    }
+    body->position = position;
+    body->rotation = rotation.normalized();
+    body->updateWorldInertia();
+    body->wakeUp(); // its contacts are no longer valid
+    markPoseDirty(handle);
+    return true;
+}
+
+bool PhysicsWorld::setLinkedEntity(BodyHandle handle, EntityHandle entity) noexcept {
+    RigidBody* body = m_bodies.get(handle);
+    if (body == nullptr) {
+        return false;
+    }
+    body->linkedEntity = entity;
+    markPoseDirty(handle);
+    return true;
+}
+
+void PhysicsWorld::markPoseDirty(BodyHandle handle) noexcept {
+    u8& flag = m_slotDirty[handle.index];
+    if (flag != 0u) {
+        return;
+    }
+    if (m_dirtyList.size() == m_dirtyList.capacity()) {
+        compactDirtyList();
+    }
+    // After compaction every entry is a distinct live slot (<= slots <=
+    // capacity / 2), so this push_back never reallocates.
+    assert(m_dirtyList.size() < m_dirtyList.capacity());
+    flag = 1u;
+    m_dirtyList.push_back(handle);
+}
+
+void PhysicsWorld::compactDirtyList() noexcept {
+    std::erase_if(m_dirtyList, [this](BodyHandle h) { return !m_bodies.contains(h); });
+}
+
+void PhysicsWorld::markAllPosesDirty() {
+    for (usize i = 0; i < m_bodies.size(); ++i) {
+        markPoseDirtyAt(i);
+    }
+}
+
+bool PhysicsWorld::applyPoseToScene(RigidBody& body, Scene& scene, PhysicsSyncStats& stats) noexcept {
+    if (body.linkedEntity.isNull()) {
+        return false;
+    }
+    Entity* entity = scene.get(body.linkedEntity);
+    if (entity == nullptr) {
+        body.linkedEntity = {}; // entity destroyed: drop the obsolete association
+        ++stats.staleLinks;
+        return false;
+    }
+    entity->transform.position = body.position;
+    entity->transform.rotation = body.rotation;
+    ++stats.applied;
+    return true;
+}
+
+PhysicsSyncStats PhysicsWorld::syncToScene(Scene& scene) {
+    AGI_PROFILE_SCOPE(ProfileZoneId::PhysicsSync);
+
+    PhysicsSyncStats stats{};
+    for (const BodyHandle handle : m_dirtyList) {
+        ++stats.inspected;
+        RigidBody* body = m_bodies.get(handle);
+        if (body == nullptr) {
+            continue; // removed after being marked; its flag was cleared on removal
+        }
+        m_slotDirty[handle.index] = 0u;
+        applyPoseToScene(*body, scene, stats);
+    }
+    m_dirtyList.clear();
+    return stats;
+}
+
+PhysicsSyncStats PhysicsWorld::syncToSceneFull(Scene& scene) {
+    AGI_PROFILE_SCOPE(ProfileZoneId::PhysicsSync);
+
+    PhysicsSyncStats stats{};
+    for (RigidBody& body : m_bodies.dense()) {
+        ++stats.inspected;
+        applyPoseToScene(body, scene, stats);
+    }
+    m_dirtyList.clear();
+    std::fill(m_slotDirty.begin(), m_slotDirty.end(), u8{0});
+    return stats;
 }
 
 u32 PhysicsWorld::step(f32 frameDeltaTime) {
@@ -133,7 +243,7 @@ void PhysicsWorld::stepFixed(f32 dt) {
     // Targets 45% of the smallest half-extent/radius, subject to a 16-step cap
     // and 0.05m floor. This is discrete substepping, not a no-tunnelling guarantee.
     u32 ccdSubSteps = 1;
-    for (const RigidBody& body : m_bodies) {
+    for (const RigidBody& body : m_bodies.dense()) {
         if (body.type != BodyType::Dynamic || body.isSleeping || !body.enableCcd) {
             continue;
         }
@@ -148,20 +258,23 @@ void PhysicsWorld::stepFixed(f32 dt) {
         }
     }
 
+    m_stepStats.ccdSubSteps = ccdSubSteps;
     const f32 subDt = dt / static_cast<f32>(ccdSubSteps);
     for (u32 s = 0; s < ccdSubSteps; ++s) {
         stepSingleInternal(subDt);
     }
     // Force/torque apply throughout this fixed step, including every CCD substep.
-    for (RigidBody& body : m_bodies) {
+    for (RigidBody& body : m_bodies.dense()) {
         body.forceAccumulator  = math::Vec3::zero();
         body.torqueAccumulator = math::Vec3::zero();
     }
 }
 
 void PhysicsWorld::stepSingleInternal(f32 dt) {
+    const std::span<RigidBody> bodies = m_bodies.dense();
+
     // 1. Integrate external forces & gravity into velocities
-    for (RigidBody& body : m_bodies) {
+    for (RigidBody& body : bodies) {
         body.updateWorldInertia();
 
         if (body.type == BodyType::Dynamic && !body.isSleeping) {
@@ -194,31 +307,19 @@ void PhysicsWorld::stepSingleInternal(f32 dt) {
         }
 
         // Update impulse cache for next frame's warm-starting
-        m_manifoldCache.clear();
-        for (const ContactManifold& m : m_manifolds) {
-            CachedManifold cached{};
-            cached.pointCount = m.pointCount;
-            for (u32 i = 0; i < m.pointCount; ++i) {
-                cached.points[i].position        = m.points[i].position;
-                cached.points[i].normalImpulse   = m.points[i].normalImpulse;
-                cached.points[i].tangentImpulse1 = m.points[i].tangentImpulse1;
-                cached.points[i].tangentImpulse2 = m.points[i].tangentImpulse2;
-            }
-            m_manifoldCache[makePairKey(m.bodyA, m.bodyB)] = cached;
-        }
+        rebuildManifoldCache();
     }
 
     // 5. Integrate velocities into positions & orientations (record local surface anchors first for NGS)
-    struct LocalSurfaceAnchor {
-        std::array<math::Vec3, ContactManifold::kMaxPoints> localSurfA{};
-        std::array<math::Vec3, ContactManifold::kMaxPoints> localSurfB{};
-    };
-    std::vector<LocalSurfaceAnchor> anchors(m_manifolds.size());
+    // Scratch is reused across steps; entries [0, pointCount) are written below
+    // before being read, so stale values beyond pointCount are never observed.
+    m_anchorScratch.resize(m_manifolds.size());
+    std::vector<LocalSurfaceAnchor>& anchors = m_anchorScratch;
 
     for (usize mIdx = 0; mIdx < m_manifolds.size(); ++mIdx) {
         const ContactManifold& m = m_manifolds[mIdx];
-        const RigidBody& a       = m_bodies[m.indexA];
-        const RigidBody& b       = m_bodies[m.indexB];
+        const RigidBody& a       = bodies[m.indexA];
+        const RigidBody& b       = bodies[m.indexB];
         const math::Mat3 invRotA = math::Mat3::fromQuat(a.rotation).transpose();
         const math::Mat3 invRotB = math::Mat3::fromQuat(b.rotation).transpose();
 
@@ -231,10 +332,16 @@ void PhysicsWorld::stepSingleInternal(f32 dt) {
         }
     }
 
-    for (RigidBody& body : m_bodies) {
+    // Every pose write inside the step happens here or in the NGS pass below,
+    // and only for non-static awake bodies; both mark the pose changed. Sleep
+    // is evaluated after integration, so a body that moved and then fell asleep
+    // in this step is still reported (sleeping != unchanged).
+    for (usize i = 0; i < bodies.size(); ++i) {
+        RigidBody& body = bodies[i];
         if (body.type == BodyType::Static || body.isSleeping) {
             continue;
         }
+        markPoseDirtyAt(i);
         body.position += body.linearVelocity * dt;
         if (!body.lockRotation) {
             integrateRotation(body.rotation, body.angularVelocity, dt);
@@ -249,8 +356,8 @@ void PhysicsWorld::stepSingleInternal(f32 dt) {
         for (u32 iter = 0; iter < m_config.positionIterations; ++iter) {
             for (usize mIdx = 0; mIdx < m_manifolds.size(); ++mIdx) {
                 const ContactManifold& m = m_manifolds[mIdx];
-                RigidBody& a             = m_bodies[m.indexA];
-                RigidBody& b             = m_bodies[m.indexB];
+                RigidBody& a             = bodies[m.indexA];
+                RigidBody& b             = bodies[m.indexB];
                 if (a.isSleeping && b.isSleeping) {
                     continue;
                 }
@@ -281,6 +388,7 @@ void PhysicsWorld::stepSingleInternal(f32 dt) {
                     const math::Vec3 pseudoImpulse = m.normal * (correction / invEffMass);
 
                     if (a.hasFiniteMass() && !a.isSleeping) {
+                        markPoseDirtyAt(m.indexA);
                         a.position -= pseudoImpulse * a.invMass;
                         if (!a.lockRotation) {
                             const math::Vec3 dThetaA = -(a.worldInvInertia * math::Vec3::cross(rA, pseudoImpulse));
@@ -289,6 +397,7 @@ void PhysicsWorld::stepSingleInternal(f32 dt) {
                         }
                     }
                     if (b.hasFiniteMass() && !b.isSleeping) {
+                        markPoseDirtyAt(m.indexB);
                         b.position += pseudoImpulse * b.invMass;
                         if (!b.lockRotation) {
                             const math::Vec3 dThetaB = b.worldInvInertia * math::Vec3::cross(rB, pseudoImpulse);
@@ -303,7 +412,7 @@ void PhysicsWorld::stepSingleInternal(f32 dt) {
 
     // 7. Sleep evaluation for settled bodies
     if (m_config.enableSleeping) {
-        for (RigidBody& body : m_bodies) {
+        for (RigidBody& body : bodies) {
             if (body.type != BodyType::Dynamic || !body.canSleep || body.isSleeping) {
                 continue;
             }
@@ -323,25 +432,28 @@ void PhysicsWorld::stepSingleInternal(f32 dt) {
     }
 }
 
-void PhysicsWorld::computeBroadphasePairs(std::vector<BroadphasePair>& outPairs) const {
+void PhysicsWorld::computeBroadphasePairs(std::vector<BroadphasePair>& outPairs) {
     AGI_PROFILE_SCOPE(ProfileZoneId::PhysicsBroadphase);
 
     outPairs.clear();
-    const usize count = m_bodies.size();
+    const std::span<const RigidBody> bodies = m_bodies.dense();
+    const usize count = bodies.size();
     if (count < 2) {
         return;
     }
 
-    std::vector<AABB> worldBounds(count);
+    // Every element in [0, count) is overwritten before use.
+    m_boundsScratch.resize(count);
+    std::vector<AABB>& worldBounds = m_boundsScratch;
     for (usize i = 0; i < count; ++i) {
-        worldBounds[i] = m_bodies[i].collider.computeWorldAABB(
-            m_bodies[i].position, m_bodies[i].rotation);
+        worldBounds[i] = bodies[i].collider.computeWorldAABB(
+            bodies[i].position, bodies[i].rotation);
     }
 
     for (usize i = 0; i < count; ++i) {
         for (usize j = i + 1; j < count; ++j) {
-            const RigidBody& a = m_bodies[i];
-            const RigidBody& b = m_bodies[j];
+            const RigidBody& a = bodies[i];
+            const RigidBody& b = bodies[j];
 
             if (!a.hasFiniteMass() && !b.hasFiniteMass()) {
                 continue;
@@ -356,6 +468,8 @@ void PhysicsWorld::computeBroadphasePairs(std::vector<BroadphasePair>& outPairs)
 
 void PhysicsWorld::detectCollisions() {
     m_manifolds.clear();
+    m_stepStats.manifolds            = 0;
+    m_stepStats.warmStartedManifolds = 0;
     computeBroadphasePairs(m_broadphasePairs);
     if (m_broadphasePairs.empty()) {
         return;
@@ -363,9 +477,10 @@ void PhysicsWorld::detectCollisions() {
 
     AGI_PROFILE_SCOPE(ProfileZoneId::PhysicsNarrowphase);
 
+    const std::span<RigidBody> bodies = m_bodies.dense();
     for (const BroadphasePair& pair : m_broadphasePairs) {
-        RigidBody& a = m_bodies[pair.indexA];
-        RigidBody& b = m_bodies[pair.indexB];
+        RigidBody& a = bodies[pair.indexA];
+        RigidBody& b = bodies[pair.indexB];
 
         if (a.isSleeping && b.isSleeping) {
             continue;
@@ -378,6 +493,8 @@ void PhysicsWorld::detectCollisions() {
 
         manifold.indexA = pair.indexA;
         manifold.indexB = pair.indexB;
+        manifold.bodyA  = m_bodies.handleAt(pair.indexA);
+        manifold.bodyB  = m_bodies.handleAt(pair.indexB);
 
         // Wake sleeping body when struck by a moving body
         if (a.isSleeping && !b.isSleeping) {
@@ -392,9 +509,9 @@ void PhysicsWorld::detectCollisions() {
 
         // Match cached impulses for Warm-Starting
         if (m_config.enableWarmStarting) {
-            const auto cacheIt = m_manifoldCache.find(makePairKey(a.id, b.id));
-            if (cacheIt != m_manifoldCache.end()) {
-                const CachedManifold& cached = cacheIt->second;
+            if (const CachedManifold* cachedPtr = findCachedManifold(manifold.bodyA, manifold.bodyB)) {
+                const CachedManifold& cached = *cachedPtr;
+                ++m_stepStats.warmStartedManifolds;
                 for (u32 p = 0; p < manifold.pointCount; ++p) {
                     ContactPoint& cp = manifold.points[p];
                     for (u32 c = 0; c < cached.pointCount; ++c) {
@@ -411,12 +528,56 @@ void PhysicsWorld::detectCollisions() {
 
         m_manifolds.push_back(manifold);
     }
+    m_stepStats.manifolds = static_cast<u32>(m_manifolds.size());
+}
+
+void PhysicsWorld::rebuildManifoldCache() {
+    // Same content as the v0.2 unordered_map (one entry per manifold, keyed by
+    // body pair), stored in two reused vectors and binary searched; std::sort
+    // works in place, so no allocation once capacities have settled.
+    m_cacheEntries.clear();
+    m_cacheKeys.clear();
+    for (const ContactManifold& m : m_manifolds) {
+        CachedManifold cached{};
+        cached.pointCount = m.pointCount;
+        for (u32 i = 0; i < m.pointCount; ++i) {
+            cached.points[i].position        = m.points[i].position;
+            cached.points[i].normalImpulse   = m.points[i].normalImpulse;
+            cached.points[i].tangentImpulse1 = m.points[i].tangentImpulse1;
+            cached.points[i].tangentImpulse2 = m.points[i].tangentImpulse2;
+        }
+        const bool aIsLo     = m.bodyA.index < m.bodyB.index;
+        cached.generationLo  = aIsLo ? m.bodyA.generation : m.bodyB.generation;
+        cached.generationHi  = aIsLo ? m.bodyB.generation : m.bodyA.generation;
+        m_cacheKeys.push_back(CacheKey{makePairKey(m.bodyA, m.bodyB), static_cast<u32>(m_cacheEntries.size())});
+        m_cacheEntries.push_back(cached);
+    }
+    std::sort(m_cacheKeys.begin(), m_cacheKeys.end(),
+              [](const CacheKey& l, const CacheKey& r) { return l.key < r.key; });
+}
+
+const PhysicsWorld::CachedManifold* PhysicsWorld::findCachedManifold(BodyHandle a, BodyHandle b) const noexcept {
+    const u64 key = makePairKey(a, b);
+    const auto it = std::lower_bound(m_cacheKeys.begin(), m_cacheKeys.end(), key,
+                                     [](const CacheKey& entry, u64 k) { return entry.key < k; });
+    if (it == m_cacheKeys.end() || it->key != key) {
+        return nullptr;
+    }
+    const CachedManifold& cached = m_cacheEntries[it->entry];
+    const bool aIsLo = a.index < b.index;
+    const u32 genLo  = aIsLo ? a.generation : b.generation;
+    const u32 genHi  = aIsLo ? b.generation : a.generation;
+    // A slot reused by a different body must not inherit the old impulses.
+    if (cached.generationLo != genLo || cached.generationHi != genHi) {
+        return nullptr;
+    }
+    return &cached;
 }
 
 void PhysicsWorld::preStepConstraints(f32 dt) {
     for (ContactManifold& m : m_manifolds) {
-        RigidBody& a = m_bodies[m.indexA];
-        RigidBody& b = m_bodies[m.indexB];
+        RigidBody& a = m_bodies.atDense(m.indexA);
+        RigidBody& b = m_bodies.atDense(m.indexB);
 
         // Gravity normal delta added during Phase 1 (removed from bounce velocity to preserve exact energy)
         const f32 gravScaleDiff = (b.hasFiniteMass() ? b.gravityScale : 0.0f) -
@@ -486,8 +647,8 @@ void PhysicsWorld::preStepConstraints(f32 dt) {
 
 void PhysicsWorld::solveVelocityConstraints() {
     for (ContactManifold& m : m_manifolds) {
-        RigidBody& a = m_bodies[m.indexA];
-        RigidBody& b = m_bodies[m.indexB];
+        RigidBody& a = m_bodies.atDense(m.indexA);
+        RigidBody& b = m_bodies.atDense(m.indexB);
         if (a.isSleeping && b.isSleeping) {
             continue;
         }
@@ -593,21 +754,7 @@ void PhysicsWorld::solveVelocityConstraints() {
     }
 }
 
-void PhysicsWorld::syncToScene(Scene& scene) const {
-    AGI_PROFILE_SCOPE(ProfileZoneId::PhysicsSync);
-
-    for (const RigidBody& body : m_bodies) {
-        if (body.linkedEntityId == 0) {
-            continue;
-        }
-        if (Entity* entity = scene.findEntity(body.linkedEntityId)) {
-            entity->transform.position = body.position;
-            entity->transform.rotation = body.rotation;
-        }
-    }
-}
-
-bool PhysicsWorld::isGrounded(BodyId id, f32 minUpDot) const noexcept {
+bool PhysicsWorld::isGrounded(BodyHandle id, f32 minUpDot) const noexcept {
     for (const ContactManifold& m : m_manifolds) {
         if (m.pointCount == 0) continue;
         if (m.bodyB == id) {
@@ -629,7 +776,7 @@ RaycastHit PhysicsWorld::raycast(
     const math::Vec3& origin,
     const math::Vec3& direction,
     f32 maxDistance,
-    BodyId ignoreBodyId) const noexcept {
+    BodyHandle ignoreBody) const noexcept {
 
     const math::Vec3 dirNorm = direction.normalized();
     if (dirNorm.lengthSquared() < 1.0e-6f) {
@@ -639,14 +786,17 @@ RaycastHit PhysicsWorld::raycast(
     RaycastHit closest{};
     closest.distance = maxDistance;
 
-    for (const RigidBody& body : m_bodies) {
-        if (body.id == ignoreBodyId) {
+    const std::span<const RigidBody> bodies = m_bodies.dense();
+    for (usize i = 0; i < bodies.size(); ++i) {
+        const BodyHandle handle = m_bodies.handleAt(i);
+        if (handle == ignoreBody) {
             continue;
         }
         RaycastHit candidate{};
-        if (Narrowphase::raycastBody(body, origin, dirNorm, closest.distance, candidate)) {
+        if (Narrowphase::raycastBody(bodies[i], origin, dirNorm, closest.distance, candidate)) {
             if (candidate.hit && candidate.distance <= closest.distance) {
-                closest = candidate;
+                closest      = candidate;
+                closest.body = handle;
             }
         }
     }

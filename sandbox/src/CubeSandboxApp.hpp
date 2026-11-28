@@ -18,8 +18,8 @@ protected:
 
 private:
     struct SpawnedProp {
-        EntityId entityId{0};
-        BodyId   bodyId{0};
+        EntityHandle entityId{};
+        BodyHandle   bodyId{};
     };
 
     void buildArenaScene();
@@ -44,9 +44,9 @@ private:
     std::shared_ptr<Texture2D> m_woodTexture;
 
     // Key scene & physics handles
-    EntityId              m_playerEntityId{0};
-    BodyId                m_playerBodyId{0};
-    EntityId              m_pointLightMarkerId{0};
+    EntityHandle          m_playerEntityId{};
+    BodyHandle            m_playerBodyId{};
+    EntityHandle          m_pointLightMarkerId{};
     PhysicsMaterialPreset m_activePreset{PhysicsMaterialPreset::Rubber};
 
     std::deque<SpawnedProp> m_spawnedProjectiles;

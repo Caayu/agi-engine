@@ -122,13 +122,13 @@ void testPhysicsMaterialBounceAndSettle() {
         );
 
         // Drop 1x1x1 cube from y = 4.5m (bottom at 4.0m above floor)
-        RigidBody& cube = world.createBody(
+        const agi::BodyHandle cubeHandle = world.createBody(
             BodyType::Dynamic,
             Collider::makeBox({0.5f, 0.5f, 0.5f}),
             mat,
             {0.0f, 4.5f, 0.0f}
         );
-        const BodyId cubeId = cube.id;
+        const agi::BodyHandle cubeId = cubeHandle;
 
         bool hitFloorOnce = false;
         outFirstPeakY     = 0.5f;
@@ -137,7 +137,7 @@ void testPhysicsMaterialBounceAndSettle() {
         constexpr f32 dt = 1.0f / 120.0f;
         for (int step = 0; step < 120 * 12; ++step) {
             world.stepFixed(dt);
-            const RigidBody* b = world.findBody(cubeId);
+            const RigidBody* b = world.getBody(cubeId);
             if (!hitFloorOnce && b->position.y <= 0.55f && b->linearVelocity.y > 0.0f) {
                 hitFloorOnce = true;
             }
@@ -146,7 +146,7 @@ void testPhysicsMaterialBounceAndSettle() {
             }
         }
 
-        const RigidBody* finalBody = world.findBody(cubeId);
+        const RigidBody* finalBody = world.getBody(cubeId);
         outFinalY     = finalBody->position.y;
         outFinalSpeed = finalBody->linearVelocity.length();
     };
@@ -187,20 +187,21 @@ void testPhysicsFrictionSlidingAndRampHold() {
             {0.0f, -0.5f, 0.0f}
         );
 
-        RigidBody& block = world.createBody(
+        const agi::BodyHandle blockHandle = world.createBody(
             BodyType::Dynamic,
             Collider::makeBox({0.5f, 0.5f, 0.5f}),
             mat,
             {0.0f, 0.5f, 0.0f}
         );
+        agi::RigidBody& block = *world.getBodyMut(blockHandle);
         block.linearVelocity = {6.0f, 0.0f, 0.0f};
-        const BodyId id      = block.id;
+        const agi::BodyHandle id      = blockHandle;
 
         constexpr f32 dt = 1.0f / 120.0f;
         for (int step = 0; step < 120 * 4; ++step) {
             world.stepFixed(dt);
         }
-        return world.findBody(id)->position.x;
+        return world.getBody(id)->position.x;
     };
 
     const f32 distRubber = measureSlideDistance(PhysicsMaterial::rubber());
@@ -232,20 +233,20 @@ void testPhysicsFrictionSlidingAndRampHold() {
         const math::Vec3 rampUp = rampRot.rotate(math::Vec3::up());
         const math::Vec3 startPos = rampUp * (0.5f + 0.5f);
 
-        RigidBody& box = world.createBody(
+        const agi::BodyHandle boxHandle = world.createBody(
             BodyType::Dynamic,
             Collider::makeBox({0.5f, 0.5f, 0.5f}),
             mat,
             startPos,
             rampRot
         );
-        const BodyId id = box.id;
+        const agi::BodyHandle id = boxHandle;
 
         constexpr f32 dt = 1.0f / 120.0f;
         for (int step = 0; step < 120 * 2; ++step) {
             world.stepFixed(dt);
         }
-        return (world.findBody(id)->position - startPos).length();
+        return (world.getBody(id)->position - startPos).length();
     };
 
     const f32 slipRubber = measureRampSlip(PhysicsMaterial::rubber());
@@ -269,23 +270,25 @@ void testMomentumConservationAndOffCenterTorque() {
         metal.linearDamping   = 0.0f;
         wood.linearDamping    = 0.0f;
 
-        RigidBody& bMetal = world.createBody(
+        const agi::BodyHandle bMetalHandle = world.createBody(
             BodyType::Dynamic,
             Collider::makeBox({0.5f, 0.5f, 0.5f}),
             metal,
             {-2.0f, 0.0f, 0.0f}
         );
+        agi::RigidBody& bMetal = *world.getBodyMut(bMetalHandle);
         bMetal.linearVelocity = {5.0f, 0.0f, 0.0f};
-        const BodyId metalId  = bMetal.id;
+        const agi::BodyHandle metalId  = bMetalHandle;
         const f32 metalMass   = bMetal.mass;
 
-        RigidBody& bWood = world.createBody(
+        const agi::BodyHandle bWoodHandle = world.createBody(
             BodyType::Dynamic,
             Collider::makeBox({0.5f, 0.5f, 0.5f}),
             wood,
             {0.0f, 0.0f, 0.0f}
         );
-        const BodyId woodId = bWood.id;
+        agi::RigidBody& bWood = *world.getBodyMut(bWoodHandle);
+        const agi::BodyHandle woodId = bWoodHandle;
         const f32 woodMass  = bWood.mass;
 
         const f32 initialMomentumX = metalMass * 5.0f;
@@ -294,8 +297,8 @@ void testMomentumConservationAndOffCenterTorque() {
             world.stepFixed(1.0f / 120.0f);
         }
 
-        const RigidBody* mAfter = world.findBody(metalId);
-        const RigidBody* wAfter = world.findBody(woodId);
+        const RigidBody* mAfter = world.getBody(metalId);
+        const RigidBody* wAfter = world.getBody(woodId);
         const f32 finalMomentumX = metalMass * mAfter->linearVelocity.x + woodMass * wAfter->linearVelocity.x;
 
         // Momentum must be conserved!
@@ -311,27 +314,28 @@ void testMomentumConservationAndOffCenterTorque() {
         cfg.gravity = math::Vec3::zero();
         PhysicsWorld world{cfg};
 
-        RigidBody& target = world.createBody(
+        const agi::BodyHandle targetHandle = world.createBody(
             BodyType::Dynamic,
             Collider::makeBox({0.5f, 1.0f, 0.5f}),
             PhysicsMaterial::wood(),
             {0.0f, 0.0f, 0.0f}
         );
-        const BodyId targetId = target.id;
+        const agi::BodyHandle targetId = targetHandle;
 
-        RigidBody& striker = world.createBody(
+        const agi::BodyHandle strikerHandle = world.createBody(
             BodyType::Dynamic,
             Collider::makeSphere(0.25f),
             PhysicsMaterial::metal(),
             {-2.0f, 0.85f, 0.0f} // Hits near top edge (+Y = +0.85) moving +X -> induces clockwise Z spin!
         );
+        agi::RigidBody& striker = *world.getBodyMut(strikerHandle);
         striker.linearVelocity = {8.0f, 0.0f, 0.0f};
 
         for (int step = 0; step < 60; ++step) {
             world.stepFixed(1.0f / 120.0f);
         }
 
-        const RigidBody* tAfter = world.findBody(targetId);
+        const RigidBody* tAfter = world.getBody(targetId);
         AGI_EXPECT(tAfter->angularVelocity.length() > 1.0f);
     }
 }
@@ -349,15 +353,15 @@ void testFiveCubeStackAndHighSpeedCcd() {
             {0.0f, -0.5f, 0.0f}
         );
 
-        std::vector<BodyId> stackIds;
+        std::vector<agi::BodyHandle> stackIds;
         for (int i = 0; i < 5; ++i) {
-            RigidBody& box = world.createBody(
+            const agi::BodyHandle boxHandle = world.createBody(
                 BodyType::Dynamic,
                 Collider::makeBox({0.5f, 0.5f, 0.5f}),
                 PhysicsMaterial::wood(),
                 {0.0f, 0.5f + static_cast<f32>(i) * 1.0f, 0.0f}
             );
-            stackIds.push_back(box.id);
+            stackIds.push_back(boxHandle);
         }
 
         for (int step = 0; step < 120 * 5; ++step) {
@@ -365,7 +369,7 @@ void testFiveCubeStackAndHighSpeedCcd() {
         }
 
         for (int i = 0; i < 5; ++i) {
-            const RigidBody* b      = world.findBody(stackIds[static_cast<usize>(i)]);
+            const RigidBody* b      = world.getBody(stackIds[static_cast<usize>(i)]);
             const f32 expectedHeight = 0.5f + static_cast<f32>(i) * 1.0f;
             AGI_EXPECT(std::fabs(b->position.x) < 0.02f);
             AGI_EXPECT(std::fabs(b->position.z) < 0.02f);
@@ -385,20 +389,21 @@ void testFiveCubeStackAndHighSpeedCcd() {
         );
 
         // Fast rubber sphere launched at 75 m/s (without CCD, 75/120 = 0.625m/step would jump straight past 0.24m wall!)
-        RigidBody& bullet = world.createBody(
+        const agi::BodyHandle bulletHandle = world.createBody(
             BodyType::Dynamic,
             Collider::makeSphere(0.20f),
             PhysicsMaterial::rubber(),
             {0.0f, 1.5f, 0.0f}
         );
+        agi::RigidBody& bullet = *world.getBodyMut(bulletHandle);
         bullet.linearVelocity = {75.0f, 0.0f, 0.0f};
-        const BodyId bulletId = bullet.id;
+        const agi::BodyHandle bulletId = bulletHandle;
 
         for (int step = 0; step < 30; ++step) {
             world.stepFixed(1.0f / 120.0f);
         }
 
-        const RigidBody* after = world.findBody(bulletId);
+        const RigidBody* after = world.getBody(bulletId);
         // Must have rebounded to the left of the wall (x < 2.0) with negative X velocity!
         AGI_EXPECT(after->position.x < 1.9f);
         AGI_EXPECT(after->linearVelocity.x < -10.0f);
@@ -431,23 +436,23 @@ void testRotatedCubeTumbleAndSphereRolling() {
             math::radians(19.0f)
         );
 
-        RigidBody& cube = world.createBody(
+        const agi::BodyHandle cubeHandle = world.createBody(
             BodyType::Dynamic,
             Collider::makeBox({0.5f, 0.5f, 0.5f}),
             mat,
             {0.0f, 3.2f, 0.0f},
             tilted
         );
-        const BodyId id = cube.id;
+        const agi::BodyHandle id = cubeHandle;
 
         f32 minObservedCenterY = 10.0f;
         for (int step = 0; step < 120 * 12; ++step) {
             world.stepFixed(1.0f / 120.0f);
-            const RigidBody* b = world.findBody(id);
+            const RigidBody* b = world.getBody(id);
             minObservedCenterY = std::min(minObservedCenterY, b->position.y);
         }
 
-        const RigidBody* settled = world.findBody(id);
+        const RigidBody* settled = world.getBody(id);
         const math::Mat3 rot     = math::Mat3::fromQuat(settled->rotation);
         const f32 maxAxisAlignY  = std::max({
             std::fabs(rot.column(0).y),
@@ -472,19 +477,20 @@ void testRotatedCubeTumbleAndSphereRolling() {
             {0.0f, -0.5f, 0.0f}
         );
 
-        RigidBody& ball = world.createBody(
+        const agi::BodyHandle ballHandle = world.createBody(
             BodyType::Dynamic,
             Collider::makeSphere(0.5f),
             mat,
             {0.0f, 0.5f, 0.0f}
         );
+        agi::RigidBody& ball = *world.getBodyMut(ballHandle);
         ball.linearVelocity = {6.0f, 0.0f, 0.0f};
-        const BodyId id     = ball.id;
+        const agi::BodyHandle id     = ballHandle;
 
         for (int step = 0; step < 120 * 6; ++step) {
             world.stepFixed(1.0f / 120.0f);
         }
-        return world.findBody(id)->position.x;
+        return world.getBody(id)->position.x;
     };
 
     const f32 metalRollDist  = measureSphereRoll(PhysicsMaterial::metal());
@@ -503,18 +509,18 @@ void testRotatedCubeTumbleAndSphereRolling() {
             angle45
         );
 
-        RigidBody& ball = world.createBody(
+        const agi::BodyHandle ballHandle = world.createBody(
             BodyType::Dynamic,
             Collider::makeSphere(0.4f),
             PhysicsMaterial::rubber(),
             {0.0f, 4.0f, 0.0f}
         );
-        const BodyId ballId = ball.id;
+        const agi::BodyHandle ballId = ballHandle;
 
         for (int step = 0; step < 120; ++step) {
             world.stepFixed(1.0f / 120.0f);
         }
-        AGI_EXPECT(world.findBody(ballId)->position.x > 1.0f);
+        AGI_EXPECT(world.getBody(ballId)->position.x > 1.0f);
     }
 
     // 4. Coplanar Tile Seam Crossing (Concrete -> Ice -> Concrete) at BOTH slow creep & high speed:
@@ -527,25 +533,26 @@ void testRotatedCubeTumbleAndSphereRolling() {
         world.createBody(BodyType::Static, Collider::makeBox({7.5f, 0.5f, 4.0f}), PhysicsMaterial::stone(), {17.5f, -0.5f, 0.0f});
 
         // Rubber cube sliding across seam x = 0 onto Ice and then braking on Stone at x = 10!
-        RigidBody& slider = world.createBody(
+        const agi::BodyHandle sliderHandle = world.createBody(
             BodyType::Dynamic,
             Collider::makeBox({0.5f, 0.5f, 0.5f}),
             PhysicsMaterial::rubber(),
             {-0.6f, 0.5f, 0.0f}
         );
+        agi::RigidBody& slider = *world.getBodyMut(sliderHandle);
         slider.linearVelocity = {5.5f, 0.0f, 0.0f};
-        const BodyId id       = slider.id;
+        const agi::BodyHandle id       = sliderHandle;
 
         // First settle 2 steps, then slide across x = 0 seam and all 10m of Ice onto Stone at x > 10!
         for (int step = 0; step < 120 * 5; ++step) {
             world.stepFixed(1.0f / 120.0f);
             // Must never get kicked upward or snagged at seams x = 0 or x = 10!
-            AGI_EXPECT(std::fabs(world.findBody(id)->position.y - 0.5f) < 0.02f);
+            AGI_EXPECT(std::fabs(world.getBody(id)->position.y - 0.5f) < 0.02f);
         }
 
         // Because Ice had near-zero friction (CombineMode::Minimum = 0.015), the Rubber cube glided
         // effortlessly across the entire 10m Ice Rink and came to a stop on the Stone tile (x > 10)!
-        const RigidBody* endState = world.findBody(id);
+        const RigidBody* endState = world.getBody(id);
         AGI_EXPECT(endState->position.x > 10.2f && endState->position.x < 16.0f);
         AGI_EXPECT(endState->linearVelocity.length() < 0.02f);
     }
@@ -568,17 +575,17 @@ void testInputSceneAndRaycast() {
     AGI_EXPECT(input.wasKeyReleased(agi::Key::W));
 
     agi::PhysicsWorld world{};
-    const auto& box = world.createBody(
+    const agi::BodyHandle boxHandle = world.createBody(
         agi::BodyType::Static,
         agi::Collider::makeBox({1.0f, 1.0f, 1.0f}),
         agi::PhysicsMaterial::metal(),
         {0.0f, 1.0f, 5.0f}
     );
-    const agi::BodyId expectedId = box.id;
+    const agi::BodyHandle expectedId = boxHandle;
 
     const agi::RaycastHit hit = world.raycast({0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, 20.0f);
     AGI_EXPECT(hit.hit);
-    AGI_EXPECT(hit.bodyId == expectedId);
+    AGI_EXPECT(hit.body == expectedId);
     AGI_EXPECT(agi::math::nearlyEqual(hit.distance, 4.0f, 1.0e-3f));
 }
 
@@ -605,12 +612,14 @@ void testHeadlessRenderCubeMovementAndLighting() {
     auto floorMesh = agi::Primitives::createPlane(device, 20.0f, 20.0f, 10, 5.0f);
     AGI_EXPECT(checker != nullptr && cubeMesh != nullptr && floorMesh != nullptr);
 
-    agi::Entity& floor            = scene.createEntity("Floor");
+    const agi::EntityHandle floorHandle = scene.createEntity("Floor");
+    agi::Entity& floor            = *scene.get(floorHandle);
     floor.mesh                    = floorMesh;
     floor.castsShadow             = false;
     floor.material.albedoTexture  = checker;
 
-    agi::Entity& cube       = scene.createEntity("Cube");
+    const agi::EntityHandle cubeHandle = scene.createEntity("Cube");
+    agi::Entity& cube       = *scene.get(cubeHandle);
     cube.mesh               = cubeMesh;
     cube.castsShadow        = true;
     cube.transform.position = {-1.5f, 0.5f, 0.0f};
@@ -718,7 +727,8 @@ void testUploadArenaCapacityOverflowAndGrowth() {
         AGI_EXPECT(cubeMesh != nullptr);
 
         for (int i = 0; i < 6; ++i) {
-            Entity& e            = scene.createEntity("CappedCube");
+            const agi::EntityHandle eHandle = scene.createEntity("CappedCube");
+            Entity& e            = *scene.get(eHandle);
             e.mesh               = cubeMesh;
             e.castsShadow        = false;
             e.transform.position = {static_cast<f32>(i) * 0.8f - 2.0f, 0.0f, 4.0f};
@@ -759,7 +769,8 @@ void testUploadArenaCapacityOverflowAndGrowth() {
         AGI_EXPECT(cubeMesh != nullptr);
 
         for (int i = 0; i < 60; ++i) {
-            Entity& e            = scene.createEntity("GrowCube");
+            const agi::EntityHandle eHandle = scene.createEntity("GrowCube");
+            Entity& e            = *scene.get(eHandle);
             e.mesh               = cubeMesh;
             e.castsShadow        = true;
             e.transform.position = {
@@ -835,7 +846,8 @@ void testGpuInFlightResourceLifetimeAndOutliveSafety() {
         auto transientMesh = Primitives::createCube(device, 1.6f);
         AGI_EXPECT(transientMesh != nullptr);
 
-        Entity& quad                = scene.createEntity("TransientRedCube");
+        const agi::EntityHandle quadHandle = scene.createEntity("TransientRedCube");
+        Entity& quad                = *scene.get(quadHandle);
         quad.mesh                   = transientMesh;
         quad.castsShadow            = false;
         quad.material.albedoTexture = transientTex;
@@ -846,7 +858,7 @@ void testGpuInFlightResourceLifetimeAndOutliveSafety() {
         renderer.renderScene(device, scene);
 
         // Drop all CPU references BEFORE endFrame() while command list hasn't even executed yet!
-        scene.entities().clear();
+        scene.clearEntities();
         transientMesh.reset();
         transientTex.reset();
 
@@ -974,7 +986,8 @@ void testMemoryAndGraphicsResourceMetrics() {
     AGI_EXPECT(loadedGpuMem.liveTexturePlacedBytes >= loadedGpuMem.liveTextureLogicalBytes);
 
     Scene scene{};
-    Entity& ent                = scene.createEntity("MemTestCube");
+    const agi::EntityHandle entHandle = scene.createEntity("MemTestCube");
+    Entity& ent                = *scene.get(entHandle);
     ent.mesh                   = cubeMesh;
     ent.castsShadow            = true;
     ent.material.albedoTexture = texA;
@@ -1022,9 +1035,10 @@ void testCpuProfilerZonesHierarchyAndThreads() {
     AGI_EXPECT(cubeMesh != nullptr);
 
     physics.createBody(BodyType::Static, Collider::makeBox({10.0f, 0.5f, 10.0f}), PhysicsMaterial::stone(), {0.0f, -0.5f, 0.0f});
-    Entity& dynEnt = scene.createEntity("ProfCube");
+    const agi::EntityHandle dynEntHandle = scene.createEntity("ProfCube");
+    Entity& dynEnt = *scene.get(dynEntHandle);
     dynEnt.mesh    = cubeMesh;
-    physics.createBody(BodyType::Dynamic, Collider::makeBox({0.5f, 0.5f, 0.5f}), PhysicsMaterial::wood(), {0.0f, 0.5f, 0.0f}, math::Quat::identity(), dynEnt.id);
+    physics.createBody(BodyType::Dynamic, Collider::makeBox({0.5f, 0.5f, 0.5f}), PhysicsMaterial::wood(), {0.0f, 0.5f, 0.0f}, math::Quat::identity(), dynEntHandle);
 
     // Warm up thread-local profiler state before measuring hot-path zero-allocation invariant
     CpuProfiler::beginFrame();
@@ -1342,7 +1356,8 @@ void testGpuTimestampProfilerAsyncReadback() {
     AGI_EXPECT(cubeMesh != nullptr);
 
     for (int i = 0; i < 32; ++i) {
-        Entity& e            = scene.createEntity("GpuProfCube");
+        const agi::EntityHandle eHandle = scene.createEntity("GpuProfCube");
+        Entity& e            = *scene.get(eHandle);
         e.mesh               = cubeMesh;
         e.castsShadow        = true;
         e.transform.position = {

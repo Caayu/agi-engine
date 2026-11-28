@@ -89,7 +89,8 @@ int main(int argc, char**) {
         scene.camera().setPerspective(math::radians(60.0f), 1.0f, 0.1f, 100.0f);
         scene.camera().setPosition({0.0f, 2.0f, -4.0f});
         scene.camera().lookAt({0.0f, 0.0f, 0.0f});
-        Entity& cube = scene.createEntity("StaleCube");
+        const agi::EntityHandle cubeHandle = scene.createEntity("StaleCube");
+        Entity& cube = *scene.get(cubeHandle);
         cube.mesh = oldMesh; cube.castsShadow = true; cube.material.albedoTexture = oldTexture;
         CHECK(reinit.beginFrame({0,0,0,1})); oldRenderer.renderScene(reinit, scene); CHECK(reinit.endFrame());
         CHECK(oldRenderer.lastFrameStats().drawCalls == 1);

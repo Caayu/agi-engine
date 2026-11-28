@@ -29,8 +29,8 @@ struct ContactPoint {
 struct ContactManifold {
     static constexpr u32 kMaxPoints = 4;
 
-    BodyId     bodyA{0};
-    BodyId     bodyB{0};
+    BodyHandle bodyA{};   // set by PhysicsWorld, not by Narrowphase
+    BodyHandle bodyB{};
     u32        indexA{0};
     u32        indexB{0};
 
@@ -55,7 +55,7 @@ struct ContactManifold {
 
 struct RaycastHit {
     bool       hit{false};
-    BodyId     bodyId{0};
+    BodyHandle body{};
     math::Vec3 point{0.0f, 0.0f, 0.0f};
     math::Vec3 normal{0.0f, 1.0f, 0.0f};
     f32        distance{0.0f};

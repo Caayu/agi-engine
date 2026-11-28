@@ -20,7 +20,8 @@ void forceAndTorqueAcrossCcd() {
         PhysicsWorld world{cfg};
         auto material = PhysicsMaterial::wood();
         material.linearDamping = material.angularDamping = 0.0f;
-        auto& body = world.createBody(BodyType::Dynamic, Collider::makeSphere(0.5f), material, {});
+        const agi::BodyHandle bodyHandle = world.createBody(BodyType::Dynamic, Collider::makeSphere(0.5f), material, {});
+        agi::RigidBody& body = *world.getBodyMut(bodyHandle);
         body.linearVelocity.x = speed;
         body.applyForce({0.0f, body.mass * 12.0f, 0.0f});
         body.torqueAccumulator = {0.0f, 6.0f / body.localInvInertia.y, 0.0f};
@@ -39,7 +40,8 @@ void invalidTimeDoesNotPoisonWorld() {
     PhysicsConfig cfg{};
     cfg.gravity = math::Vec3::zero();
     PhysicsWorld world{cfg};
-    auto& body = world.createBody(BodyType::Dynamic, Collider::makeSphere(0.5f), PhysicsMaterial::wood(), {});
+    const agi::BodyHandle bodyHandle = world.createBody(BodyType::Dynamic, Collider::makeSphere(0.5f), PhysicsMaterial::wood(), {});
+    agi::RigidBody& body = *world.getBodyMut(bodyHandle);
     body.enableCcd = false;
     for (f32 dt : {0.0f, -1.0f, std::numeric_limits<f32>::quiet_NaN(), std::numeric_limits<f32>::infinity()}) {
         world.stepFixed(dt);

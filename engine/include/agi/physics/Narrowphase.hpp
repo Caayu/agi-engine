@@ -6,6 +6,7 @@
 namespace agi::Narrowphase {
 
 // Computes an exact contact manifold between bodyA and bodyB (normal points A -> B).
+// Identity fields (bodyA/bodyB/indexA/indexB) are left for the caller to fill.
 // Returns true if the colliders intersect.
 [[nodiscard]] bool collide(
     const RigidBody& bodyA,
@@ -13,6 +14,7 @@ namespace agi::Narrowphase {
     ContactManifold& outManifold) noexcept;
 
 // Exact analytical ray intersection against Sphere or Oriented Box (OBB).
+// outHit.body is left null; PhysicsWorld::raycast fills it.
 [[nodiscard]] bool raycastBody(
     const RigidBody& body,
     const math::Vec3& rayOrigin,

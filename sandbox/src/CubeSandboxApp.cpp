@@ -167,7 +167,8 @@ void CubeSandboxApp::buildArenaScene() {
     // 1. Visual 40x40 Architectural Floor + Non-Overlapping Flush Floor Colliders
     //    Partitioned cleanly around the Ice Rink [3.5..11.5] x [-6.5..1.5] so y = 0.000m is 100% flush!
     {
-        Entity& floor                   = m_scene.createEntity("Floor");
+        const EntityHandle floorHandle = m_scene.createEntity("Floor");
+        Entity& floor                   = *m_scene.get(floorHandle);
         floor.mesh                      = m_floorMesh;
         floor.castsShadow               = false;
         floor.material.albedoTexture    = m_floorTexture;
@@ -204,7 +205,8 @@ void CubeSandboxApp::buildArenaScene() {
         );
 
         // Flush Ice Rink Zone: x in [+3.5, +11.5], z in [-6.5, +1.5], exact top at y = 0.000m!
-        Entity& iceVisual            = m_scene.createEntity("IceRinkVisual");
+        const EntityHandle iceVisualHandle = m_scene.createEntity("IceRinkVisual");
+        Entity& iceVisual            = *m_scene.get(iceVisualHandle);
         iceVisual.mesh               = m_cubeMesh;
         iceVisual.castsShadow        = false;
         iceVisual.transform.position = {7.5f, 0.003f, -2.5f};
@@ -226,7 +228,8 @@ void CubeSandboxApp::buildArenaScene() {
                             const math::Vec3& scale,
                             const math::Quat& rot,
                             PhysicsMaterialPreset matPreset) {
-        Entity& e            = m_scene.createEntity(name);
+        const EntityHandle eHandle = m_scene.createEntity(name);
+        Entity& e            = *m_scene.get(eHandle);
         e.mesh               = m_cubeMesh;
         e.castsShadow        = true;
         e.transform.position = pos;
@@ -240,7 +243,7 @@ void CubeSandboxApp::buildArenaScene() {
             PhysicsMaterial::fromPreset(matPreset),
             pos,
             rot,
-            e.id
+            eHandle
         );
     };
 
@@ -257,22 +260,23 @@ void CubeSandboxApp::buildArenaScene() {
 
     // 5. Player Controllable Dynamic Cube
     {
-        Entity& player       = m_scene.createEntity("PlayerCube");
+        const EntityHandle playerHandle = m_scene.createEntity("PlayerCube");
+        Entity& player       = *m_scene.get(playerHandle);
         player.mesh          = m_cubeMesh;
         player.castsShadow   = true;
         player.material      = makeVisualMaterial(m_activePreset);
-        m_playerEntityId     = player.id;
+        m_playerEntityId     = playerHandle;
 
-        RigidBody& body = m_physics.createBody(
+        const BodyHandle bodyHandle = m_physics.createBody(
             BodyType::Dynamic,
             Collider::makeBox({0.5f, 0.5f, 0.5f}),
             PhysicsMaterial::fromPreset(m_activePreset),
             {0.0f, 2.2f, -3.5f}, // Drops onto the floor with initial material bounce!
             math::Quat::identity(),
-            player.id
+            playerHandle
         );
-        body.canSleep  = false; // Keep player cube always responsive
-        m_playerBodyId = body.id;
+        m_physics.getBodyMut(bodyHandle)->canSleep = false; // Keep player cube always responsive
+        m_playerBodyId = bodyHandle;
     }
 
     // 6. Destructible Pyramid of Wooden Crates + Heavy Metal & Bouncy Rubber Props
@@ -281,7 +285,8 @@ void CubeSandboxApp::buildArenaScene() {
                               f32 uniformSize,
                               const math::Vec3& pos,
                               PhysicsMaterialPreset preset) {
-        Entity& e            = m_scene.createEntity(name);
+        const EntityHandle eHandle = m_scene.createEntity(name);
+        Entity& e            = *m_scene.get(eHandle);
         e.mesh               = (shape == ColliderType::Sphere) ? m_sphereMesh : m_cubeMesh;
         e.castsShadow        = true;
         e.transform.position = pos;
@@ -298,7 +303,7 @@ void CubeSandboxApp::buildArenaScene() {
             PhysicsMaterial::fromPreset(preset),
             pos,
             math::Quat::identity(),
-            e.id
+            eHandle
         );
     };
 
@@ -325,14 +330,15 @@ void CubeSandboxApp::buildArenaScene() {
     addDynamicProp("IceCube",         ColliderType::Box,    1.0f, { 7.5f, 0.6f, -2.5f}, PhysicsMaterialPreset::Ice);
 
     // 7. Point Light Visual Marker
-    Entity& orb                 = m_scene.createEntity("PointLightMarker");
+    const EntityHandle orbHandle = m_scene.createEntity("PointLightMarker");
+    Entity& orb                 = *m_scene.get(orbHandle);
     orb.mesh                    = m_sphereMesh;
     orb.castsShadow             = false;
     orb.transform.scale         = {0.35f, 0.35f, 0.35f};
     orb.material.baseColor      = {0.55f, 0.88f, 1.0f, 1.0f};
     orb.material.specularStrength = 0.95f;
     orb.material.shininess      = 128.0f;
-    m_pointLightMarkerId        = orb.id;
+    m_pointLightMarkerId        = orbHandle;
 
     // Initial side-by-side ramp drop showcase
     spawnShowcaseDropRow();
@@ -341,7 +347,7 @@ void CubeSandboxApp::buildArenaScene() {
 
 void CubeSandboxApp::applyMaterialPresetToPlayer(PhysicsMaterialPreset preset) {
     m_activePreset = preset;
-    if (RigidBody* body = m_physics.findBody(m_playerBodyId)) {
+    if (RigidBody* body = m_physics.getBodyMut(m_playerBodyId)) {
         body->material = PhysicsMaterial::fromPreset(preset);
         body->recalculateMassProperties();
         body->wakeUp();
@@ -351,7 +357,7 @@ void CubeSandboxApp::applyMaterialPresetToPlayer(PhysicsMaterialPreset preset) {
                      body->material.restitution,
                      body->material.staticFriction);
     }
-    if (Entity* entity = m_scene.findEntity(m_playerEntityId)) {
+    if (Entity* entity = m_scene.get(m_playerEntityId)) {
         entity->material = makeVisualMaterial(preset);
     }
 }
@@ -371,32 +377,30 @@ void CubeSandboxApp::spawnShowcaseDropRow() {
             const SpawnedProp oldest = m_spawnedProjectiles.front();
             m_spawnedProjectiles.pop_front();
             m_physics.removeBody(oldest.bodyId);
-            if (Entity* oldEnt = m_scene.findEntity(oldest.entityId)) {
-                oldEnt->visible     = false;
-                oldEnt->castsShadow = false;
-            }
+            m_scene.destroyEntity(oldest.entityId);
         }
 
         const f32 zOffset = 0.9f + static_cast<f32>(i) * 1.05f;
         const math::Vec3 dropPos{-8.2f, 4.6f, zOffset};
 
-        Entity& ent            = m_scene.createEntity("DropTestCube");
+        const EntityHandle entHandle = m_scene.createEntity("DropTestCube");
+        Entity& ent            = *m_scene.get(entHandle);
         ent.mesh               = m_cubeMesh;
         ent.castsShadow        = true;
         ent.transform.position = dropPos;
         ent.transform.scale    = {0.75f, 0.75f, 0.75f};
         ent.material           = makeVisualMaterial(presets[i]);
 
-        RigidBody& body = m_physics.createBody(
+        const BodyHandle bodyHandle = m_physics.createBody(
             BodyType::Dynamic,
             Collider::makeBox({0.375f, 0.375f, 0.375f}),
             PhysicsMaterial::fromPreset(presets[i]),
             dropPos,
             math::Quat::identity(),
-            ent.id
+            entHandle
         );
 
-        m_spawnedProjectiles.push_back(SpawnedProp{ent.id, body.id});
+        m_spawnedProjectiles.push_back(SpawnedProp{entHandle, bodyHandle});
     }
 }
 
@@ -405,10 +409,7 @@ void CubeSandboxApp::firePhysicsProjectile(ColliderType shapeType, f32 launchSpe
         const SpawnedProp oldest = m_spawnedProjectiles.front();
         m_spawnedProjectiles.pop_front();
         m_physics.removeBody(oldest.bodyId);
-        if (Entity* oldEnt = m_scene.findEntity(oldest.entityId)) {
-            oldEnt->visible     = false;
-            oldEnt->castsShadow = false;
-        }
+        m_scene.destroyEntity(oldest.entityId);
     }
 
     const Camera& cam        = m_scene.camera();
@@ -416,7 +417,8 @@ void CubeSandboxApp::firePhysicsProjectile(ColliderType shapeType, f32 launchSpe
     const math::Vec3 spawnPos = cam.position() + dir * 1.6f;
     const f32 size           = 0.70f;
 
-    Entity& ent            = m_scene.createEntity("Projectile");
+    const EntityHandle entHandle = m_scene.createEntity("Projectile");
+    Entity& ent            = *m_scene.get(entHandle);
     ent.mesh               = (shapeType == ColliderType::Sphere) ? m_sphereMesh : m_cubeMesh;
     ent.castsShadow        = true;
     ent.transform.position = spawnPos;
@@ -427,17 +429,17 @@ void CubeSandboxApp::firePhysicsProjectile(ColliderType shapeType, f32 launchSpe
         ? Collider::makeSphere(size * 0.5f)
         : Collider::makeBox({size * 0.5f, size * 0.5f, size * 0.5f});
 
-    RigidBody& body = m_physics.createBody(
+    const BodyHandle bodyHandle = m_physics.createBody(
         BodyType::Dynamic,
         col,
         PhysicsMaterial::fromPreset(m_activePreset),
         spawnPos,
         math::Quat::identity(),
-        ent.id
+        entHandle
     );
-    body.linearVelocity = dir * launchSpeed;
+    m_physics.getBodyMut(bodyHandle)->linearVelocity = dir * launchSpeed;
 
-    m_spawnedProjectiles.push_back(SpawnedProp{ent.id, body.id});
+    m_spawnedProjectiles.push_back(SpawnedProp{entHandle, bodyHandle});
 }
 
 void CubeSandboxApp::onResize(u32 width, u32 height) {
@@ -526,7 +528,7 @@ void CubeSandboxApp::onUpdate(f32 dt) {
     m_titleUpdateTimer += dt;
     if (m_titleUpdateTimer >= 0.20f) {
         m_titleUpdateTimer = 0.0f;
-        const RigidBody* player = m_physics.findBody(m_playerBodyId);
+        const RigidBody* player = m_physics.getBody(m_playerBodyId);
         const std::string_view matName = player ? std::string_view(player->material.name) : "Borracha";
         const f32 playerMass           = player ? player->mass : 0.0f;
 
@@ -541,7 +543,7 @@ void CubeSandboxApp::onUpdate(f32 dt) {
 }
 
 void CubeSandboxApp::updatePlayerControls(f32 /*dt*/) {
-    RigidBody* player = m_physics.findBody(m_playerBodyId);
+    RigidBody* player = m_physics.getBodyMut(m_playerBodyId);
     if (player == nullptr) {
         return;
     }
@@ -622,7 +624,7 @@ void CubeSandboxApp::updateLighting(f32 dt) {
     }
 
     math::Vec3 anchor = math::Vec3::zero();
-    if (const Entity* cube = m_scene.findEntity(m_playerEntityId)) {
+    if (const Entity* cube = m_scene.get(m_playerEntityId)) {
         anchor = {cube->transform.position.x, 0.0f, cube->transform.position.z};
     }
 
@@ -633,7 +635,7 @@ void CubeSandboxApp::updateLighting(f32 dt) {
     };
     m_scene.pointLight().position = ptPos;
 
-    if (Entity* orb = m_scene.findEntity(m_pointLightMarkerId)) {
+    if (Entity* orb = m_scene.get(m_pointLightMarkerId)) {
         orb->transform.position = ptPos;
     }
 }
@@ -659,7 +661,7 @@ void CubeSandboxApp::updateCamera(f32 dt) {
     }
 
     math::Vec3 targetFocus{0.0f, 0.8f, 0.0f};
-    if (const Entity* cube = m_scene.findEntity(m_playerEntityId)) {
+    if (const Entity* cube = m_scene.get(m_playerEntityId)) {
         targetFocus = {
             cube->transform.position.x,
             cube->transform.position.y * 0.35f + 0.6f,
@@ -680,7 +682,7 @@ void CubeSandboxApp::onRender() {
     device().beginFrame({fog.x, fog.y, fog.z, 1.0f});
 
     math::Vec3 shadowFocus = math::Vec3::zero();
-    if (const Entity* cube = m_scene.findEntity(m_playerEntityId)) {
+    if (const Entity* cube = m_scene.get(m_playerEntityId)) {
         shadowFocus = {cube->transform.position.x, 0.0f, cube->transform.position.z};
     }
 
