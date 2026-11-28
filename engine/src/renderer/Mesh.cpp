@@ -69,6 +69,7 @@ bool createDefaultBufferWithUpload(
 
 struct Mesh::Impl {
     std::weak_ptr<GraphicsDevice::Impl> ownerDevice;
+    u64                                 ownerGeneration{0};
     ComPtr<ID3D12Resource>              vertexBuffer;
     ComPtr<ID3D12Resource>              indexBuffer;
     GpuResourceFootprint                vbFootprint{};
@@ -129,6 +130,7 @@ bool Mesh::upload(
 
     m_impl->releaseBuffers();
     m_impl->ownerDevice = device.sharedImpl();
+    m_impl->ownerGeneration = device.impl()->generation;
     m_vertexCount       = 0;
     m_indexCount        = 0;
 
@@ -211,7 +213,7 @@ void Mesh::draw(GraphicsDevice& device) const {
         return;
     }
 
-    if (!device.impl()->ready() || !device.impl()->isFrameOpen || m_impl->ownerDevice.lock() != device.sharedImpl()) return;
+    if (!device.impl()->ready() || !device.impl()->isFrameOpen || m_impl->ownerGeneration != device.impl()->generation) return;
     ID3D12GraphicsCommandList* cmdList = device.impl()->commandList.Get();
     cmdList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     cmdList->IASetVertexBuffers(0, 1, &m_impl->vbView);

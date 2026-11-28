@@ -195,6 +195,7 @@ D3D12_GRAPHICS_PIPELINE_STATE_DESC makeBasePsoDesc(
 
 struct Renderer::Impl {
     std::weak_ptr<GraphicsDevice::Impl> ownerDevice;
+    u64                                 ownerGeneration{0};
     Shader                              litShader;
     Shader                              shadowShader;
     ShadowMap                           shadowMap;
@@ -233,6 +234,7 @@ bool Renderer::initialize(GraphicsDevice& device, const std::filesystem::path& s
     }
     m_impl = std::make_unique<Impl>();
     m_impl->ownerDevice     = device.sharedImpl();
+    m_impl->ownerGeneration = device.impl()->generation;
     ID3D12Device* d3dDevice = device.impl()->device.Get();
 
     // 1. Compile ShadowDepth & LitForward HLSL shaders (SM 5.1)
@@ -339,7 +341,7 @@ void Renderer::shutdown() {
 void Renderer::renderScene(GraphicsDevice& device, const Scene& scene, const math::Vec3& shadowFocusPoint) {
     m_stats = RenderStats{};
     GraphicsDevice::Impl* devImpl      = device.impl();
-    if (!devImpl || !devImpl->ready() || !devImpl->isFrameOpen || m_impl->ownerDevice.lock() != device.sharedImpl()) return;
+    if (!devImpl || !devImpl->ready() || !devImpl->isFrameOpen || m_impl->ownerGeneration != devImpl->generation) return;
     ID3D12GraphicsCommandList* cmdList = devImpl->commandList.Get();
     FrameUploadArena& arena            = devImpl->uploadArenas[devImpl->frameIndex];
 
@@ -463,7 +465,7 @@ void Renderer::renderScene(GraphicsDevice& device, const Scene& scene, const mat
 
             const Texture2D* tex = (entity.material.albedoTexture &&
                                     entity.material.albedoTexture->impl()->srvHandle.isValid() &&
-                                    entity.material.albedoTexture->impl()->ownerDevice.lock() == device.sharedImpl())
+                                    entity.material.albedoTexture->impl()->ownerGeneration == devImpl->generation)
                 ? entity.material.albedoTexture.get()
                 : m_impl->whiteTexture.get();
             cmdList->SetGraphicsRootDescriptorTable(2, tex->impl()->srvHandle.gpu);

@@ -94,6 +94,7 @@ bool Texture2D::createRGBA8(GraphicsDevice& device, u32 width, u32 height, const
 
     m_impl->releaseToDevice();
     m_impl->ownerDevice = device.sharedImpl();
+    m_impl->ownerGeneration = devImpl->generation;
     m_width             = 0;
     m_height            = 0;
 

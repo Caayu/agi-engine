@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstring>
 #include <functional>
 #include <limits>
@@ -420,6 +421,14 @@ struct GpuQuerySlotState {
 };
 
 struct GraphicsDevice::Impl {
+    // Unique per Impl instance (never reused): wrappers compare it on hot paths instead
+    // of weak_ptr::lock(), which costs two atomic RMW per draw. Equal generation means
+    // this exact Impl, which the GraphicsDevice keeps alive.
+    static u64 nextGeneration() noexcept {
+        static std::atomic<u64> counter{0};
+        return counter.fetch_add(1, std::memory_order_relaxed) + 1;
+    }
+    const u64 generation{nextGeneration()};
     mutable GraphicsBackendState state{GraphicsBackendState::Uninitialized};
     mutable GraphicsFailure failure{};
     mutable GraphicsFault injectedFault{GraphicsFault::None};
@@ -965,6 +974,7 @@ struct GraphicsDevice::Impl {
 
 struct Texture2D::Impl {
     std::weak_ptr<GraphicsDevice::Impl> ownerDevice;
+    u64                                 ownerGeneration{0};
     ComPtr<ID3D12Resource>              resource;
     DescriptorHandle                    srvHandle{};
     GpuResourceFootprint                footprint{};
@@ -997,6 +1007,7 @@ struct Shader::Impl {
 
 struct ShadowMap::Impl {
     std::weak_ptr<GraphicsDevice::Impl> ownerDevice;
+    u64                                 ownerGeneration{0};
     ComPtr<ID3D12Resource>              depthTex;
     DescriptorHandle                    dsvHandle{};
     DescriptorHandle                    srvHandle{};

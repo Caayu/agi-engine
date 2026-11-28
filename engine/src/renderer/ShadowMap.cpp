@@ -17,6 +17,7 @@ bool ShadowMap::create(GraphicsDevice& device, u32 resolution) {
 
     m_impl->releaseToDevice();
     m_impl->ownerDevice = device.sharedImpl();
+    m_impl->ownerGeneration = devImpl->generation;
     m_resolution        = resolution;
 
     D3D12_RESOURCE_DESC texDesc{};
@@ -93,7 +94,7 @@ bool ShadowMap::create(GraphicsDevice& device, u32 resolution) {
 
 void ShadowMap::beginPass(GraphicsDevice& device) {
     if (!device.impl()->ready() || !device.impl()->isFrameOpen ||
-        m_impl->ownerDevice.lock() != device.sharedImpl() || !m_impl->depthTex) return;
+        m_impl->ownerGeneration != device.impl()->generation || !m_impl->depthTex) return;
     ID3D12GraphicsCommandList* cmdList = device.impl()->commandList.Get();
 
     const D3D12_RESOURCE_BARRIER toDepthWrite = makeTransitionBarrier(
@@ -112,7 +113,7 @@ void ShadowMap::beginPass(GraphicsDevice& device) {
 
 void ShadowMap::endPass(GraphicsDevice& device) {
     if (!device.impl()->ready() || !device.impl()->isFrameOpen ||
-        m_impl->ownerDevice.lock() != device.sharedImpl() || !m_impl->depthTex) return;
+        m_impl->ownerGeneration != device.impl()->generation || !m_impl->depthTex) return;
     ID3D12GraphicsCommandList* cmdList = device.impl()->commandList.Get();
 
     const D3D12_RESOURCE_BARRIER toShaderResource = makeTransitionBarrier(
