@@ -7,9 +7,10 @@ ainda não está implementada. Comece por [docs/README.md](docs/README.md).
 
 ## Escopo e convenções
 
-- Confirme `git status`, commit, branches e versão no CMake antes de trabalhar.
-  Preserve modificações locais e arquivos desconhecidos. Não resete, descarte,
-  reescreva histórico, mova o HTML ou sobrescreva baselines históricas.
+- Confirme branch, HEAD, worktrees, `git status` e versão no CMake antes de
+  trabalhar (ver [Git Workflow](#git-workflow)). Preserve modificações locais
+  e arquivos desconhecidos. Não resete, descarte, reescreva histórico, mova o
+  HTML ou sobrescreva baselines históricas.
 - Siga o C++ existente: namespace `agi`, tipos em `core/Types.hpp`, RAII,
   cabeçalhos públicos em `engine/include/agi`, implementações em `engine/src`.
   Matrizes usam armazenamento row-major, vetores-coluna e `mul(M, v)` no HLSL.
@@ -17,6 +18,30 @@ ainda não está implementada. Comece por [docs/README.md](docs/README.md).
   correção, evidência de performance ou requisito concreto. Não introduza
   gameplay, jobs, GPU-driven rendering, render graph ou dependências por iniciativa
   de uma tarefa de auditoria. Não crie infraestrutura de agentes sem necessidade.
+
+## Git Workflow
+
+A `main` é a fonte única de verdade do projeto.
+
+1. Antes de qualquer tarefa, verifique branch, HEAD e worktrees
+   (`git status`, `git log -1`, `git worktree list`).
+2. Toda milestone começa da `main` atualizada.
+3. Branches de desenvolvimento são permitidas e temporárias, com nomes
+   descritivos: `feat/v0.5-player-experience`, `fix/physics-solver`. Não
+   mantenha branches permanentes por agente (Claude, Codex, Gemini, Carbon ou
+   outros).
+4. Commits incrementais e auditáveis, um assunto por commit.
+5. Ao concluir uma implementação, execute os testes direcionados e integre-a à
+   `main`, por fast-forward quando possível. Trabalho incompleto ou quebrado
+   não entra na `main` como concluído.
+6. Depois de integrar, confirme que a `main` compila.
+7. Uma milestone só está encerrada quando sua implementação concluída está na
+   `main`.
+8. Antes de excluir uma branch temporária, confirme que tudo foi integrado
+   (`git branch --merged main`) e que não há alterações pendentes; exclua com
+   `git branch -d`, nunca `-D`.
+9. Sem reescrita de histórico, force push, reset destrutivo ou exclusão
+   forçada. Push, tag e publicação só quando solicitados.
 
 ## Política: Performance by Design, incremental
 
@@ -82,6 +107,7 @@ regressões adversariais, ASan e validação D3D12. Um teste pulado não é apro
 Relate o que mudou, evidência, limitações e pendências. Não declare release
 aprovada com gates obrigatórios pendentes. Commits devem ser pequenos e coerentes,
 com assunto `tipo(escopo): descrição`, sem incluir alterações do usuário ou
-artefatos gerados. Crie commits somente quando solicitados; não faça push,
-tag ou publicação implicitamente. Consulte [auditoria](docs/audits/2026-11-27-engineering-audit.md),
+artefatos gerados. Commits e integração à `main` seguem o
+[Git Workflow](#git-workflow); não faça push, tag ou publicação
+implicitamente. Consulte [auditoria](docs/audits/2026-11-27-engineering-audit.md),
 [arquitetura](docs/ARCHITECTURE.md) e [princípios](docs/ENGINE_PRINCIPLES.md).

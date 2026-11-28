@@ -1,7 +1,6 @@
 # v0.5 — Character Controller & Player Experience
 
-Estado: **implementada** na branch `claude/v0.3.0-data-foundation` (sem push,
-sem tag). Entrega um personagem jogável em primeira e terceira pessoa sobre a
+Estado: **implementada** e integrada à `main` (sem push, sem tag). Entrega um personagem jogável em primeira e terceira pessoa sobre a
 física e as consultas da v0.4, e o **AGI Playground**, o ambiente permanente
 de experimentação. Continuidade: [handoff](handoffs/v0.5.0.md).
 

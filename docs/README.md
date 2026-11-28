@@ -1,7 +1,7 @@
 # Documentação da AGI Engine
 
-A versão declarada é **0.5.0** (*Character Controller & Player Experience*, em
-desenvolvimento na branch `claude/v0.3.0-data-foundation`, sem tag e sem push):
+A versão declarada é **0.5.0** (*Character Controller & Player Experience*,
+integrada à `main`, a fonte única de verdade do projeto; sem tag e sem push):
 personagem jogável em primeira e terceira pessoa, input por ações e o AGI
 Playground — ver [v0.5](V0_5_CHARACTER_AND_PLAYGROUND.md) e o
 [handoff](handoffs/v0.5.0.md). A **v0.4.0** (*Scalable Physics*) trouxe a
