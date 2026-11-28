@@ -117,7 +117,7 @@ int Application::run() {
         CpuProfiler::endFrame();
         MemoryTracker::endFrame();
 
-        if (exitLoop) {
+        if (exitLoop || m_device.state() == GraphicsBackendState::Failed) {
             break;
         }
         if (m_window.isMinimized()) {
@@ -127,13 +127,14 @@ int Application::run() {
         }
     }
 
+    const bool graphicsFailed = m_device.state() == GraphicsBackendState::Failed;
     AGI_LOG_INFO("Shutting down {}...", m_config.title);
     m_device.waitIdle();
     onShutdown();
     m_renderer.shutdown();
     m_device.shutdown();
     m_window.destroy();
-    return 0;
+    return graphicsFailed ? 1 : 0;
 }
 
 void Application::onResize(u32 /*width*/, u32 /*height*/) {}

@@ -228,7 +228,7 @@ Renderer::~Renderer() {
 }
 
 bool Renderer::initialize(GraphicsDevice& device, const std::filesystem::path& shaderDirectory) {
-    if (!device.impl() || !device.impl()->device) {
+    if (!device.impl() || !device.impl()->ready()) {
         return false;
     }
     m_impl = std::make_unique<Impl>();
@@ -339,6 +339,7 @@ void Renderer::shutdown() {
 void Renderer::renderScene(GraphicsDevice& device, const Scene& scene, const math::Vec3& shadowFocusPoint) {
     m_stats = RenderStats{};
     GraphicsDevice::Impl* devImpl      = device.impl();
+    if (!devImpl || !devImpl->ready() || !devImpl->isFrameOpen || m_impl->ownerDevice.lock() != device.sharedImpl()) return;
     ID3D12GraphicsCommandList* cmdList = devImpl->commandList.Get();
     FrameUploadArena& arena            = devImpl->uploadArenas[devImpl->frameIndex];
 
@@ -461,7 +462,8 @@ void Renderer::renderScene(GraphicsDevice& device, const Scene& scene, const mat
             cmdList->SetGraphicsRootConstantBufferView(1, objCbAlloc.gpuAddress);
 
             const Texture2D* tex = (entity.material.albedoTexture &&
-                                    entity.material.albedoTexture->impl()->srvHandle.isValid())
+                                    entity.material.albedoTexture->impl()->srvHandle.isValid() &&
+                                    entity.material.albedoTexture->impl()->ownerDevice.lock() == device.sharedImpl())
                 ? entity.material.albedoTexture.get()
                 : m_impl->whiteTexture.get();
             cmdList->SetGraphicsRootDescriptorTable(2, tex->impl()->srvHandle.gpu);

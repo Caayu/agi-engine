@@ -122,7 +122,7 @@ bool Mesh::upload(
         return false;
     }
 
-    if (!device.impl() || !device.impl()->device) {
+    if (!device.impl() || !device.impl()->ready()) {
         AGI_LOG_ERROR("Mesh::upload called with uninitialized GraphicsDevice.");
         return false;
     }
@@ -166,6 +166,11 @@ bool Mesh::upload(
     });
 
     if (!executed || !ok) {
+        for (auto* resource : {std::addressof(newVertexBuffer), std::addressof(newIndexBuffer), std::addressof(vbUpload), std::addressof(ibUpload)}) {
+            ComPtr<IUnknown> retained;
+            if (*resource) (*resource).As(&retained);
+            device.impl()->deferObject(std::move(retained));
+        }
         AGI_LOG_ERROR("D3D12 Mesh::upload failed.");
         return false;
     }
@@ -206,6 +211,7 @@ void Mesh::draw(GraphicsDevice& device) const {
         return;
     }
 
+    if (!device.impl()->ready() || !device.impl()->isFrameOpen || m_impl->ownerDevice.lock() != device.sharedImpl()) return;
     ID3D12GraphicsCommandList* cmdList = device.impl()->commandList.Get();
     cmdList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     cmdList->IASetVertexBuffers(0, 1, &m_impl->vbView);
@@ -214,3 +220,4 @@ void Mesh::draw(GraphicsDevice& device) const {
 }
 
 } // namespace agi
+

@@ -161,9 +161,13 @@ GraphicsDevice::~GraphicsDevice() {
 }
 
 bool GraphicsDevice::initialize(const GraphicsDeviceDesc& desc) {
-    if (m_impl && m_impl->device) {
-        shutdown();
-    }
+    if (m_impl && !shutdown()) return false;
+    m_impl = std::make_shared<Impl>(); // new descriptor/fence generation
+    m_impl->faultInjectionEnabled = desc.enableFaultInjection;
+    struct InitGuard {
+        Impl& impl;
+        ~InitGuard() { if (impl.state == GraphicsBackendState::Uninitialized) impl.fail(GraphicsFault::None, E_FAIL); }
+    } initGuard{*m_impl};
 
     m_width      = (desc.width > 0) ? desc.width : 1280;
     m_height     = (desc.height > 0) ? desc.height : 720;
@@ -171,13 +175,21 @@ bool GraphicsDevice::initialize(const GraphicsDeviceDesc& desc) {
     m_impl->hwnd = static_cast<HWND>(desc.nativeWindowHandle);
 
     UINT dxgiFactoryFlags = 0;
-#ifdef _DEBUG
     ComPtr<ID3D12Debug> debugController;
+    if (desc.enableDebugLayer || desc.enableGpuValidation) {
     if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(debugController.GetAddressOf())))) {
         debugController->EnableDebugLayer();
+        m_impl->debugLayerActive = true;
+        if (desc.enableGpuValidation) {
+            ComPtr<ID3D12Debug1> debug1;
+            if (SUCCEEDED(debugController.As(&debug1))) {
+                debug1->SetEnableGPUBasedValidation(TRUE);
+                m_impl->gpuValidationActive = true;
+            }
+        }
         dxgiFactoryFlags |= DXGI_CREATE_FACTORY_DEBUG;
     }
-#endif
+    }
 
     HRESULT hr = CreateDXGIFactory2(
         dxgiFactoryFlags, IID_PPV_ARGS(m_impl->dxgiFactory.ReleaseAndGetAddressOf()));
@@ -380,7 +392,7 @@ bool GraphicsDevice::initialize(const GraphicsDeviceDesc& desc) {
             IID_PPV_ARGS(m_impl->commandList.ReleaseAndGetAddressOf())))) {
         return false;
     }
-    m_impl->commandList->Close();
+    if (!m_impl->checked(GraphicsFault::ListClose, [&] { return m_impl->commandList->Close(); })) return false;
     m_impl->isFrameOpen            = false;
     m_impl->nextFenceValue         = 1;
     m_impl->lastSignaledFenceValue = 0;
@@ -398,7 +410,7 @@ bool GraphicsDevice::initialize(const GraphicsDeviceDesc& desc) {
             IID_PPV_ARGS(m_impl->uploadCommandList.ReleaseAndGetAddressOf())))) {
         return false;
     }
-    m_impl->uploadCommandList->Close();
+    if (!m_impl->checked(GraphicsFault::UploadListClose, [&] { return m_impl->uploadCommandList->Close(); })) return false;
 
     // 6. Create Fence & OS Synchronization Event
     if (FAILED(m_impl->device->CreateFence(
@@ -454,66 +466,38 @@ bool GraphicsDevice::initialize(const GraphicsDeviceDesc& desc) {
     }
 #endif
 
-    return createRenderTargetsAndDepth(*m_impl, m_width, m_height);
+    if (!createRenderTargetsAndDepth(*m_impl, m_width, m_height)) return m_impl->fail(GraphicsFault::None, E_FAIL);
+    m_impl->device.As(&m_impl->infoQueue);
+    m_impl->state = GraphicsBackendState::Ready;
+    return true;
 }
 
-void GraphicsDevice::shutdown() {
-    if (!m_impl) {
-        return;
+bool GraphicsDevice::shutdown() {
+    if (!m_impl || m_impl->state == GraphicsBackendState::Stopped) return true;
+    if (m_impl->isFrameOpen && m_impl->commandList) {
+        m_impl->checked(GraphicsFault::ListClose, [&] { return m_impl->commandList->Close(); });
+        m_impl->isFrameOpen = false; // unsubmitted recording is abandoned
     }
-
-    if (m_impl->isFrameOpen) {
-        if (m_impl->commandList) {
-            m_impl->commandList->Close();
-        }
-        m_impl->isFrameOpen = false;
+    if (!m_impl->drainForTeardown()) {
+        m_impl->fail(GraphicsFault::Wait, E_FAIL);
+        m_impl->quarantine = m_impl; // retain possibly in-flight objects until process exit
+        return false;
     }
-
-    m_impl->waitForGpuIdle();
+    m_impl->quarantine.reset();
     m_impl->reclaimCompletedResources(true);
-
-    m_impl->timestampReadbackBuffer.Reset();
-    m_impl->timestampQueryHeap.Reset();
-    m_impl->gpuProfilingActive           = false;
-    m_impl->timestampReadbackPlacedBytes = 0;
-
-    for (auto& arena : m_impl->uploadArenas) {
-        arena.destroy();
-    }
-    for (auto& rt : m_impl->renderTargets) {
-        rt.Reset();
-    }
-    m_impl->depthStencilBuffer.Reset();
-    m_impl->uploadCommandList.Reset();
-    m_impl->uploadAllocator.Reset();
-    m_impl->commandList.Reset();
-    for (auto& alloc : m_impl->commandAllocators) {
-        alloc.Reset();
-    }
-    m_impl->srvHeap.Reset();
-    m_impl->dsvHeap.Reset();
-    m_impl->rtvHeap.Reset();
-    m_impl->swapChain.Reset();
-    m_impl->commandQueue.Reset();
-    m_impl->fence.Reset();
-
-    if (m_impl->fenceEvent != nullptr) {
-        CloseHandle(m_impl->fenceEvent);
-        m_impl->fenceEvent = nullptr;
-    }
-
-    m_impl->device.Reset();
-    m_impl->adapter.Reset();
-    m_impl->dxgiFactory.Reset();
+    for (auto& arena : m_impl->uploadArenas) arena.destroy();
+    m_impl->state = GraphicsBackendState::Stopped;
+    m_impl->gpuProfilingActive = false;
+    return true;
 }
 
 bool GraphicsDevice::resize(u32 width, u32 height) {
-    if (width == 0 || height == 0 || !m_impl->device) {
+    if (width == 0 || height == 0 || !m_impl || !m_impl->ready() || m_impl->isFrameOpen) {
         return false;
     }
 
-    m_impl->waitForGpuIdle();
-    m_impl->reclaimCompletedResources(true);
+    if (!m_impl->waitForGpuIdle()) return false;
+    m_impl->reclaimCompletedResources(false);
 
     for (auto& rt : m_impl->renderTargets) {
         rt.Reset();
@@ -527,29 +511,25 @@ bool GraphicsDevice::resize(u32 width, u32 height) {
         const HRESULT hr = m_impl->swapChain->ResizeBuffers(
             kFrameCount, width, height, DXGI_FORMAT_R8G8B8A8_UNORM, m_impl->swapChainFlags);
         if (FAILED(hr)) {
-            AGI_LOG_ERROR("IDXGISwapChain3::ResizeBuffers failed (0x{:08X}).", static_cast<u32>(hr));
-            return false;
+            return m_impl->fail(GraphicsFault::None, hr);
         }
     }
 
-    for (u64& fv : m_impl->frameFenceValues) {
-        fv = m_impl->fence->GetCompletedValue();
-    }
-
-    return createRenderTargetsAndDepth(*m_impl, width, height);
+    m_impl->frameFenceValues.fill(0);
+    if (!createRenderTargetsAndDepth(*m_impl, width, height)) return m_impl->fail(GraphicsFault::None, E_FAIL);
+    return true;
 }
 
-void GraphicsDevice::beginFrame(const math::Vec4& clearColor) {
+bool GraphicsDevice::beginFrame(const math::Vec4& clearColor) {
+    if (!m_impl || !m_impl->ready() || m_impl->isFrameOpen) return false;
     const u32 idx           = m_impl->frameIndex;
     const u64 requiredFence = m_impl->frameFenceValues[idx];
 
     {
         AGI_PROFILE_SCOPE(ProfileZoneId::FenceWait);
-        if (m_impl->fence->GetCompletedValue() < requiredFence) {
-            m_impl->fence->SetEventOnCompletion(requiredFence, m_impl->fenceEvent);
-            WaitForSingleObject(m_impl->fenceEvent, INFINITE);
-        }
+        if (!m_impl->waitForFence(requiredFence)) return false;
         m_impl->reclaimCompletedResources(false);
+        if (!m_impl->ready()) return false;
     }
 
     AGI_PROFILE_SCOPE(ProfileZoneId::RenderPrep);
@@ -561,8 +541,8 @@ void GraphicsDevice::beginFrame(const math::Vec4& clearColor) {
     m_impl->gpuQuerySlots[idx].resetForRecording(m_impl->submittedFrameCounter + 1u);
 
     m_impl->uploadArenas[idx].reset();
-    m_impl->commandAllocators[idx]->Reset();
-    m_impl->commandList->Reset(m_impl->commandAllocators[idx].Get(), nullptr);
+    if (!m_impl->checked(GraphicsFault::AllocatorReset, [&] { return m_impl->commandAllocators[idx]->Reset(); }) ||
+        !m_impl->checked(GraphicsFault::ListReset, [&] { return m_impl->commandList->Reset(m_impl->commandAllocators[idx].Get(), nullptr); })) return false;
     m_impl->isFrameOpen = true;
 
     m_impl->beginGpuPass(GpuPassId::TotalFrame);
@@ -584,9 +564,11 @@ void GraphicsDevice::beginFrame(const math::Vec4& clearColor) {
         m_impl->mainDsvHandle, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
 
     m_impl->endGpuPass(GpuPassId::ClearAndSetup);
+    return true;
 }
 
-void GraphicsDevice::endFrame() {
+bool GraphicsDevice::endFrame() {
+    if (!m_impl || !m_impl->ready() || !m_impl->isFrameOpen) return false;
     AGI_PROFILE_SCOPE(ProfileZoneId::CommandSubmission);
 
     const u32 idx = m_impl->frameIndex;
@@ -603,21 +585,21 @@ void GraphicsDevice::endFrame() {
     m_impl->endGpuPass(GpuPassId::TotalFrame);
     m_impl->resolveActiveFrameGpuQueries();
 
-    m_impl->commandList->Close();
+    if (!m_impl->checked(GraphicsFault::ListClose, [&] { return m_impl->commandList->Close(); })) return false;
     m_impl->isFrameOpen = false;
 
     ID3D12CommandList* cmdLists[] = {m_impl->commandList.Get()};
     m_impl->commandQueue->ExecuteCommandLists(1, cmdLists);
 
+    if (m_impl->inject(GraphicsFault::Present)) return m_impl->fail(GraphicsFault::Present, E_FAIL);
     if (m_impl->swapChain) {
         const UINT syncInterval = m_vsync ? 1u : 0u;
         const UINT presentFlags = (!m_vsync && m_impl->allowTearing) ? DXGI_PRESENT_ALLOW_TEARING : 0u;
-        m_impl->swapChain->Present(syncInterval, presentFlags);
+        if (!m_impl->checked(GraphicsFault::Present, [&] { return m_impl->swapChain->Present(syncInterval, presentFlags); })) return false;
     }
 
-    const u64 fenceValue = m_impl->nextFenceValue++;
-    m_impl->commandQueue->Signal(m_impl->fence.Get(), fenceValue);
-    m_impl->lastSignaledFenceValue = fenceValue;
+    u64 fenceValue = 0;
+    if (!m_impl->signal(fenceValue)) return false;
     m_impl->frameFenceValues[idx]  = fenceValue;
     ++m_impl->submittedFrameCounter;
     if (m_impl->gpuProfilingActive && m_impl->gpuQuerySlots[idx].allocatedQueries > 0u) {
@@ -630,12 +612,43 @@ void GraphicsDevice::endFrame() {
     } else {
         m_impl->frameIndex = (idx + 1u) % m_impl->bufferCount;
     }
+    return true;
 }
 
-void GraphicsDevice::waitIdle() {
-    if (m_impl) {
-        m_impl->waitForGpuIdle();
+bool GraphicsDevice::waitIdle() {
+    return m_impl && m_impl->ready() && m_impl->waitForGpuIdle();
+}
+
+GraphicsBackendState GraphicsDevice::state() const noexcept { return m_impl->state; }
+GraphicsFailure GraphicsDevice::failure() const noexcept { return m_impl->failure; }
+bool GraphicsDevice::injectFailureOnce(GraphicsFault op) noexcept {
+    if (!m_impl->ready() || !m_impl->faultInjectionEnabled) return false;
+    m_impl->injectedFault = op;
+    return true;
+}
+u64 GraphicsDevice::submittedFrameNumber() const noexcept { return m_impl->submittedFrameCounter; }
+u64 GraphicsDevice::droppedGpuProfileCount() const noexcept { return m_impl->droppedProfiles; }
+std::vector<GpuFrameProfile> GraphicsDevice::takeCompletedGpuProfiles() {
+    m_impl->pollReadyGpuQueriesNonBlocking();
+    std::vector<GpuFrameProfile> result(m_impl->completedProfiles.begin(),
+        m_impl->completedProfiles.begin() + m_impl->completedProfileCount);
+    m_impl->completedProfileCount = 0;
+    return result;
+}
+GraphicsDiagnostics GraphicsDevice::diagnostics() const {
+    GraphicsDiagnostics result{m_impl->debugLayerActive, m_impl->gpuValidationActive, !!m_impl->infoQueue, 0};
+    if (m_impl->infoQueue) {
+        const u64 count = m_impl->infoQueue->GetNumStoredMessagesAllowedByRetrievalFilter();
+        for (u64 i = 0; i < count; ++i) {
+            SIZE_T bytes = 0;
+            if (FAILED(m_impl->infoQueue->GetMessage(i, nullptr, &bytes))) continue;
+            std::vector<u8> storage(bytes);
+            auto* msg = reinterpret_cast<D3D12_MESSAGE*>(storage.data());
+            if (SUCCEEDED(m_impl->infoQueue->GetMessage(i, msg, &bytes)) &&
+                msg->Severity <= D3D12_MESSAGE_SEVERITY_ERROR) ++result.errors;
+        }
     }
+    return result;
 }
 
 bool GraphicsDevice::isTearingSupported() const noexcept {
@@ -646,6 +659,7 @@ FrameUploadAllocation GraphicsDevice::allocateFrameUpload(usize sizeBytes, usize
     if (!m_impl || !m_impl->device) {
         return {};
     }
+    if (!m_impl->ready() || !m_impl->isFrameOpen) return {};
     return m_impl->uploadArenas[m_impl->frameIndex].allocate(sizeBytes, alignment);
 }
 
@@ -745,7 +759,7 @@ GpuFrameProfile GraphicsDevice::lastCompletedGpuProfile() const noexcept {
         return {};
     }
     m_impl->pollReadyGpuQueriesNonBlocking();
-    return m_impl->lastCompletedGpuProfile;
+    return m_impl->ready() ? m_impl->lastCompletedGpuProfile : GpuFrameProfile{};
 }
 
 bool GraphicsDevice::isGpuProfilingActive() const noexcept {
@@ -764,11 +778,7 @@ u32 GraphicsDevice::pendingDeferredResourceCount() const noexcept {
 }
 
 bool GraphicsDevice::readBackbufferRGBA8(std::vector<u32>& outPixels, u32& outWidth, u32& outHeight) {
-    if (!m_impl->device) {
-        return false;
-    }
-
-    m_impl->waitForGpuIdle();
+    if (!m_impl || !m_impl->ready() || m_impl->isFrameOpen || !m_impl->waitForGpuIdle()) return false;
 
     ID3D12Resource* srcTex = m_impl->renderTargets[m_impl->lastRenderedFrameIndex].Get();
     if (srcTex == nullptr) {
@@ -821,6 +831,9 @@ bool GraphicsDevice::readBackbufferRGBA8(std::vector<u32>& outPixels, u32& outWi
     });
 
     if (!copyOk) {
+        ComPtr<IUnknown> retained;
+        readbackBuffer.As(&retained);
+        m_impl->deferObject(std::move(retained));
         return false;
     }
 

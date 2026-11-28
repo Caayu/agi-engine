@@ -420,6 +420,91 @@ struct GpuQuerySlotState {
 };
 
 struct GraphicsDevice::Impl {
+    mutable GraphicsBackendState state{GraphicsBackendState::Uninitialized};
+    mutable GraphicsFailure failure{};
+    mutable GraphicsFault injectedFault{GraphicsFault::None};
+    bool faultInjectionEnabled{false};
+    bool debugLayerActive{false};
+    bool gpuValidationActive{false};
+    // Terminal quarantine only if teardown cannot establish completion/removal.
+    std::shared_ptr<Impl> quarantine;
+    ComPtr<ID3D12InfoQueue> infoQueue;
+    static constexpr usize kCompletedProfileCapacity = 256;
+    mutable std::array<GpuFrameProfile, kCompletedProfileCapacity> completedProfiles{};
+    mutable usize completedProfileCount{0};
+    mutable u64 droppedProfiles{0};
+
+    bool ready() const noexcept { return state == GraphicsBackendState::Ready; }
+    bool fail(GraphicsFault op, HRESULT hr) const {
+        if (state != GraphicsBackendState::Failed) {
+            failure = {op, static_cast<i32>(hr)};
+            state = GraphicsBackendState::Failed;
+            AGI_LOG_ERROR("D3D12 backend stopped: operation={} HRESULT=0x{:08X}",
+                          static_cast<u32>(op), static_cast<u32>(hr));
+        }
+        return false;
+    }
+    bool inject(GraphicsFault op) const noexcept {
+        if (faultInjectionEnabled && injectedFault == op) {
+            injectedFault = GraphicsFault::None;
+            return true;
+        }
+        return false;
+    }
+    template<class Fn> bool checked(GraphicsFault op, Fn&& fn) const {
+        const HRESULT hr = inject(op) ? E_FAIL : fn();
+        return SUCCEEDED(hr) || fail(op, hr);
+    }
+    bool completedValue(u64& value) const {
+        if (!ready() || !fence) return false;
+        value = inject(GraphicsFault::CompletedValue) ? UINT64_MAX : fence->GetCompletedValue();
+        if (value == UINT64_MAX) return fail(GraphicsFault::CompletedValue, DXGI_ERROR_DEVICE_REMOVED);
+        return true;
+    }
+    bool signal(u64& value) {
+        if (!ready() || nextFenceValue == UINT64_MAX) return fail(GraphicsFault::Signal, E_FAIL);
+        value = nextFenceValue;
+        if (!checked(GraphicsFault::Signal, [&] { return commandQueue->Signal(fence.Get(), value); })) return false;
+        ++nextFenceValue;
+        lastSignaledFenceValue = value;
+        return true;
+    }
+    bool waitForFence(u64 target) {
+        u64 completed = 0;
+        if (!completedValue(completed)) return false;
+        const bool forceWait = injectedFault == GraphicsFault::SetEvent || injectedFault == GraphicsFault::Wait;
+        if (completed < target || forceWait) {
+            if (!checked(GraphicsFault::SetEvent, [&] { return fence->SetEventOnCompletion(target, fenceEvent); })) return false;
+            const DWORD result = inject(GraphicsFault::Wait) ? WAIT_FAILED : WaitForSingleObject(fenceEvent, 5000);
+            if (result != WAIT_OBJECT_0) return fail(GraphicsFault::Wait,
+                result == WAIT_TIMEOUT ? HRESULT_FROM_WIN32(ERROR_TIMEOUT) : E_FAIL);
+            if (!completedValue(completed)) return false;
+            if (completed < target) return fail(GraphicsFault::Wait, E_FAIL);
+        }
+        return true;
+    }
+    // Terminal cleanup only; never restores Ready or acknowledges normal reuse.
+    bool drainForTeardown() {
+        if (inject(GraphicsFault::TeardownWait)) return false;
+        if (!device || FAILED(device->GetDeviceRemovedReason())) return true;
+        if (!commandQueue || !fence || !fenceEvent) return lastSignaledFenceValue == 0;
+        if (nextFenceValue == UINT64_MAX) return false;
+        const u64 target = nextFenceValue++;
+        if (FAILED(commandQueue->Signal(fence.Get(), target))) return FAILED(device->GetDeviceRemovedReason());
+        u64 completed = fence->GetCompletedValue();
+        if (completed == UINT64_MAX) return true; // removal: teardown, never normal recycling
+        if (completed < target) {
+            if (FAILED(fence->SetEventOnCompletion(target, fenceEvent))) return FAILED(device->GetDeviceRemovedReason());
+            if (WaitForSingleObject(fenceEvent, 5000) != WAIT_OBJECT_0) return FAILED(device->GetDeviceRemovedReason());
+            completed = fence->GetCompletedValue();
+        }
+        return completed == UINT64_MAX || completed >= target;
+    }
+    ~Impl() {
+        for (auto& arena : uploadArenas) arena.destroy();
+        if (fenceEvent) CloseHandle(fenceEvent);
+    }
+
     ComPtr<IDXGIFactory4>                     dxgiFactory;
     ComPtr<IDXGIAdapter1>                     adapter;
     ComPtr<ID3D12Device>                      device;
@@ -502,6 +587,7 @@ struct GraphicsDevice::Impl {
     HWND                                      hwnd{nullptr};
 
     [[nodiscard]] DescriptorHandle allocateSrv() {
+        if (!ready()) return {};
         u32 slot = UINT32_MAX;
         if (!freeSrvSlots.empty()) {
             slot = freeSrvSlots.back();
@@ -533,6 +619,7 @@ struct GraphicsDevice::Impl {
     }
 
     [[nodiscard]] DescriptorHandle allocateDsv() {
+        if (!ready()) return {};
         u32 slot = UINT32_MAX;
         if (!freeDsvSlots.empty()) {
             slot = freeDsvSlots.back();
@@ -602,15 +689,15 @@ struct GraphicsDevice::Impl {
         }
 
         // If device has already shut down (after waiting GPU idle), drop immediately
-        if (!device) {
+        if (!device || state == GraphicsBackendState::Stopped) {
             srvHandle = DescriptorHandle{};
             dsvHandle = DescriptorHandle{};
             gpuObject.Reset();
             return;
         }
 
-        const u64 completed = fence ? fence->GetCompletedValue() : UINT64_MAX;
-        if (!isFrameOpen && lastSignaledFenceValue <= completed) {
+        u64 completed = 0;
+        if (completedValue(completed) && !isFrameOpen && lastSignaledFenceValue <= completed) {
             freeSrvImmediate(srvHandle);
             freeDsvImmediate(dsvHandle);
             gpuObject.Reset();
@@ -618,7 +705,7 @@ struct GraphicsDevice::Impl {
         }
 
         DeferredGpuResource entry{};
-        entry.retireFenceValue = isFrameOpen ? kPendingOpenFrameFence : lastSignaledFenceValue;
+        entry.retireFenceValue = (!ready() || isFrameOpen) ? kPendingOpenFrameFence : lastSignaledFenceValue;
         entry.gpuObject        = std::move(gpuObject);
         entry.srvHandle        = srvHandle;
         entry.dsvHandle        = dsvHandle;
@@ -653,7 +740,8 @@ struct GraphicsDevice::Impl {
             return;
         }
 
-        const u64 completed = (forceAll || !fence) ? UINT64_MAX : fence->GetCompletedValue();
+        u64 completed = 0;
+        if (!forceAll && !completedValue(completed)) return;
         usize writeIdx = 0;
         for (usize readIdx = 0; readIdx < deferredDeletions.size(); ++readIdx) {
             DeferredGpuResource& entry = deferredDeletions[readIdx];
@@ -814,6 +902,8 @@ struct GraphicsDevice::Impl {
         timestampReadbackBuffer->Unmap(0, &emptyWriteRange);
 
         slot.submitted = false;
+        if (completedProfileCount < kCompletedProfileCapacity) completedProfiles[completedProfileCount++] = profile;
+        else ++droppedProfiles;
         if (!lastCompletedGpuProfile.valid ||
             profile.completedFrameNumber >= lastCompletedGpuProfile.completedFrameNumber) {
             lastCompletedGpuProfile = profile;
@@ -830,7 +920,8 @@ struct GraphicsDevice::Impl {
         if (!gpuProfilingActive || !fence) {
             return;
         }
-        const u64 completedFence = fence->GetCompletedValue();
+        u64 completedFence = 0;
+        if (!completedValue(completedFence)) return;
 
         // Harvest older frame numbers first so lastCompletedGpuProfile ends at the newest completed frame
         std::array<u32, kFrameCount> order{};
@@ -851,43 +942,25 @@ struct GraphicsDevice::Impl {
 #endif
     }
 
-    void waitForGpuIdle() {
+    bool waitForGpuIdle() {
         AGI_PROFILE_SCOPE(ProfileZoneId::FenceWait);
-        if (!commandQueue || !fence || fenceEvent == nullptr) {
-            return;
-        }
-        const u64 fenceToWait = nextFenceValue++;
-        if (SUCCEEDED(commandQueue->Signal(fence.Get(), fenceToWait))) {
-            lastSignaledFenceValue = fenceToWait;
-            if (fence->GetCompletedValue() < fenceToWait) {
-                fence->SetEventOnCompletion(fenceToWait, fenceEvent);
-                WaitForSingleObject(fenceEvent, INFINITE);
-            }
-        }
-        if (!isFrameOpen) {
-            reclaimCompletedResources(false);
-        }
+        u64 target = 0;
+        if (!ready() || !signal(target) || !waitForFence(target)) return false;
+        pollReadyGpuQueriesNonBlocking();
+        if (!isFrameOpen) reclaimCompletedResources(false);
+        return ready();
     }
-
     [[nodiscard]] bool executeUpload(const std::function<void(ID3D12GraphicsCommandList*)>& recordFn) {
-        if (FAILED(uploadAllocator->Reset())) {
-            return false;
-        }
-        if (FAILED(uploadCommandList->Reset(uploadAllocator.Get(), nullptr))) {
-            return false;
-        }
-
+        if (!ready()) return false;
+        if (!checked(GraphicsFault::UploadAllocatorReset, [&] { return uploadAllocator->Reset(); }) ||
+            !checked(GraphicsFault::UploadListReset, [&] { return uploadCommandList->Reset(uploadAllocator.Get(), nullptr); })) return false;
         recordFn(uploadCommandList.Get());
-
-        if (FAILED(uploadCommandList->Close())) {
-            return false;
-        }
-
+        if (!checked(GraphicsFault::UploadListClose, [&] { return uploadCommandList->Close(); })) return false;
         ID3D12CommandList* lists[] = {uploadCommandList.Get()};
         commandQueue->ExecuteCommandLists(1, lists);
-        waitForGpuIdle();
-        return true;
+        return waitForGpuIdle();
     }
+
 };
 
 struct Texture2D::Impl {

@@ -11,6 +11,22 @@
 
 namespace agi {
 
+enum class GraphicsBackendState : u8 { Uninitialized, Ready, Failed, Stopped };
+enum class GraphicsFault : u8 {
+    None, AllocatorReset, ListReset, ListClose, Signal, SetEvent, Wait,
+    Present, CompletedValue, UploadAllocatorReset, UploadListReset, UploadListClose, TeardownWait
+};
+struct GraphicsFailure {
+    GraphicsFault operation{GraphicsFault::None};
+    i32 result{0};
+};
+struct GraphicsDiagnostics {
+    bool debugLayer{false};
+    bool gpuValidation{false};
+    bool infoQueue{false};
+    u64 errors{0};
+};
+
 struct GraphicsDeviceDesc {
     void* nativeWindowHandle{nullptr}; // nullptr creates a headless/offscreen device (for tests)
     u32   width{1280};
@@ -18,6 +34,9 @@ struct GraphicsDeviceDesc {
     bool  vsync{true};
     bool  preferWarp{false};
     bool  enableGpuProfiling{true};                      // Non-blocking D3D12 GPU timestamp queries
+    bool  enableDebugLayer{false};
+    bool  enableGpuValidation{false}; // Diagnostic runs only, never benchmarks
+    bool  enableFaultInjection{false}; // Explicit per-device test opt-in
     usize frameUploadArenaBytes{512u * 1024u};           // Initial upload page capacity per frame-in-flight
     usize maxFrameUploadArenaBytes{64u * 1024u * 1024u}; // Maximum upload arena capacity per frame-in-flight
     bool  allowUploadArenaGrowth{true};                  // Allocate chained upload pages when initial page fills
@@ -129,13 +148,21 @@ public:
     ~GraphicsDevice();
 
     [[nodiscard]] bool initialize(const GraphicsDeviceDesc& desc);
-    void shutdown();
+    bool shutdown();
 
     [[nodiscard]] bool resize(u32 width, u32 height);
 
-    void beginFrame(const math::Vec4& clearColor);
-    void endFrame();
-    void waitIdle();
+    bool beginFrame(const math::Vec4& clearColor);
+    bool endFrame();
+    bool waitIdle();
+    [[nodiscard]] GraphicsBackendState state() const noexcept;
+    [[nodiscard]] GraphicsFailure failure() const noexcept;
+    [[nodiscard]] GraphicsDiagnostics diagnostics() const;
+    bool injectFailureOnce(GraphicsFault operation) noexcept;
+    [[nodiscard]] u64 submittedFrameNumber() const noexcept;
+    // Bounded completed-sample queue; drain every frame and after waitIdle().
+    [[nodiscard]] std::vector<GpuFrameProfile> takeCompletedGpuProfiles();
+    [[nodiscard]] u64 droppedGpuProfileCount() const noexcept;
 
     void setVSync(bool enabled) noexcept { m_vsync = enabled; }
     [[nodiscard]] bool isVSyncEnabled() const noexcept { return m_vsync; }

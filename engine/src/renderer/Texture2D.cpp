@@ -87,7 +87,7 @@ bool Texture2D::createRGBA8(GraphicsDevice& device, u32 width, u32 height, const
     }
 
     GraphicsDevice::Impl* devImpl = device.impl();
-    if (devImpl == nullptr || !devImpl->device) {
+    if (devImpl == nullptr || !devImpl->ready()) {
         return false;
     }
     ID3D12Device* d3dDevice = devImpl->device.Get();
@@ -205,6 +205,9 @@ bool Texture2D::createRGBA8(GraphicsDevice& device, u32 width, u32 height, const
     });
 
     if (!uploaded) {
+        ComPtr<IUnknown> retained;
+        uploadBuffer.As(&retained);
+        devImpl->deferObject(std::move(retained));
         return false;
     }
 
