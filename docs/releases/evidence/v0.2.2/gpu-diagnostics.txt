@@ -5,3 +5,7 @@ exit=77
 D3D12.dll
 D3D12Core.dll
 D3D12SDKLayers.dll: absent (Graphics Tools optional feature not installed)
+
+--- rerun 2026-11-27T22:34:36-03:00 (after user reported install)
+agi_gpu_diagnostics: Skipped (77). System32 D3D12*: D3D12.dll, D3D12Core.dll only.
+No Graphics Tools package under HKLM\...\Component Based Servicing\Packages.
