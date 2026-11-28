@@ -70,7 +70,7 @@ bool PhysicsDemoApp::onInit() {
         AGI_LOG_ERROR("Failed to create demo meshes.");
         return false;
     }
-    m_physics.config().broadphaseMode = m_options.bruteForce ? BroadphaseMode::BruteForce : BroadphaseMode::DynamicTree;
+    m_physics.config().broadphaseMode = m_options.bruteForce ? BroadphaseMode::BruteForce : BroadphaseMode::Auto;
     buildWorld();
     if (m_options.headlessSteps > 0u) {
         // Reproducible timing of the same scene without rendering (one fixed
@@ -537,8 +537,8 @@ void PhysicsDemoApp::onUpdate(f32 dt) {
     if (input().wasKeyPressed(Key::X)) m_treeDepth = std::min(m_treeDepth + 1, 64);
     if (input().wasKeyPressed(Key::T)) {
         PhysicsConfig& cfg = m_physics.config();
-        cfg.broadphaseMode = (cfg.broadphaseMode == BroadphaseMode::DynamicTree) ? BroadphaseMode::BruteForce : BroadphaseMode::DynamicTree;
-        m_status = cfg.broadphaseMode == BroadphaseMode::DynamicTree ? "broadphase: arvores AABB" : "broadphase: forca bruta O(N^2)";
+        cfg.broadphaseMode = (cfg.broadphaseMode == BroadphaseMode::BruteForce) ? BroadphaseMode::Auto : BroadphaseMode::BruteForce;
+        m_status = cfg.broadphaseMode != BroadphaseMode::BruteForce ? "broadphase: arvores AABB" : "broadphase: forca bruta O(N^2)";
     }
     const f32 wheel = input().scrollDelta();
     if (std::fabs(wheel) > 1.0e-4f) {
@@ -600,7 +600,7 @@ void PhysicsDemoApp::updateOverlay(f32 dt) {
         else ++awake;
     }
     const BroadphaseStats& bp = m_physics.lastBroadphaseStats();
-    const bool tree = m_physics.config().broadphaseMode == BroadphaseMode::DynamicTree;
+    const bool tree = m_physics.lastBroadphaseStats().treePairs;
     const CpuFrameProfile prof = CpuProfiler::lastFrameProfile();
     std::string zones = "zonas: n/d (perfil sem profiler)";
     if constexpr (CpuProfiler::isEnabled()) {

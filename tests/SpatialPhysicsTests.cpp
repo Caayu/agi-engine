@@ -254,7 +254,11 @@ void testTreeInfiniteBounds() {
 // ---------------------------------------------------------------------------
 bool samePairs(PhysicsWorld& world, usize* outPairs = nullptr) {
     std::vector<BroadphasePair> got, expected;
+    // Force the tree path (Auto would use the quadratic loop below 256 bodies).
+    const BroadphaseMode mode = world.config().broadphaseMode;
+    world.config().broadphaseMode = BroadphaseMode::DynamicTree;
     world.computeBroadphasePairs(got);
+    world.config().broadphaseMode = mode;
     world.computeBroadphasePairsReference(expected);
     if (outPairs) *outPairs += expected.size();
     if (got.size() != expected.size()) return false;
@@ -415,6 +419,8 @@ void testTreeAndBruteForceTrajectoriesIdentical() {
     };
     const std::vector<u64> tree  = run(BroadphaseMode::DynamicTree);
     const std::vector<u64> brute = run(BroadphaseMode::BruteForce);
+    const std::vector<u64> automatic = run(BroadphaseMode::Auto); // 241 bodies: quadratic loop
+    AGI_EXPECT(tree == automatic);
     AGI_EXPECT(tree == brute);
 }
 

@@ -70,7 +70,7 @@ void PhysicsWorld::clear() {
     m_queriers.clear();
     m_pairKeys.clear();
     m_bpStats         = BroadphaseStats{};
-    m_staticTreeChanges = 0;
+    m_treeChanges[0] = m_treeChanges[1] = 0u;
     m_stepStats       = PhysicsStepStats{};
     m_timeAccumulator = 0.0f;
 }
@@ -143,7 +143,7 @@ bool PhysicsWorld::removeBody(BodyHandle handle) noexcept {
     }
     ProxyRecord& rec = m_proxies[handle.index];
     if (rec.tree != kTreeNone) {
-        m_staticTreeChanges += (rec.tree == kTreeStatic) ? 1u : 0u;
+        ++m_treeChanges[rec.tree];
         m_trees[rec.tree].destroyProxy(rec.node); // never allocates
     }
     removeQuerier(rec);
@@ -592,13 +592,13 @@ void PhysicsWorld::refreshProxy(u32 slot) {
 
     if (desired != rec.tree) {
         if (rec.tree != kTreeNone) {
-            m_staticTreeChanges += (rec.tree == kTreeStatic) ? 1u : 0u;
+            ++m_treeChanges[rec.tree];
             m_trees[rec.tree].destroyProxy(rec.node);
         }
         rec.tree = kTreeNone;
         rec.node = DynamicAabbTree::kNullNode;
         if (desired != kTreeNone) {
-            m_staticTreeChanges += (desired == kTreeStatic) ? 1u : 0u;
+            ++m_treeChanges[desired];
             rec.node = m_trees[desired].createProxy(fatBounds(desired, tight, body), slot); // may allocate
             rec.tree = desired;
         }
@@ -606,7 +606,7 @@ void PhysicsWorld::refreshProxy(u32 slot) {
         return;
     }
     if (desired != kTreeNone && !DynamicAabbTree::contains(m_trees[desired].fatAabb(rec.node), tight)) {
-        m_staticTreeChanges += (desired == kTreeStatic) ? 1u : 0u;
+        m_treeChanges[desired] += (desired == kTreeStatic) ? 1u : 0u;
         m_trees[desired].moveProxy(rec.node, fatBounds(desired, tight, body));
         ++m_bpStats.proxiesReinserted;
     }
@@ -618,16 +618,18 @@ void PhysicsWorld::updateBroadphase() {
         refreshProxy(m_proxyQueue[i]);
     }
     m_proxyQueue.clear();
-    // Static bodies are mostly loaded in bulk (level/cell streaming). Rebuild
-    // their tree with SAH once a quarter of it has changed since the last
-    // rebuild: amortized O(log N) per change, and the incremental tree never
-    // drifts far from a good one. The movable tree stays incremental.
-    const u32 staticCount = m_trees[kTreeStatic].proxyCount();
-    m_bpStats.staticRebuilds = 0;
-    if (m_staticTreeChanges > std::max<u32>(64u, staticCount / 4u)) {
-        m_trees[kTreeStatic].rebuild();
-        m_staticTreeChanges      = 0;
-        m_bpStats.staticRebuilds = 1;
+    // Bodies arrive and leave in bulk (level/cell streaming, spawns). The
+    // incremental tree stays shallow but loses spatial tightness under bulk
+    // insertion, so a tree is rebuilt with SAH once a quarter of it has
+    // changed since its last rebuild: amortized O(log N) per change.
+    m_bpStats.staticRebuilds  = 0;
+    m_bpStats.movableRebuilds = 0;
+    for (u8 t = 0; t < 2u; ++t) {
+        if (m_treeChanges[t] > std::max<u32>(64u, m_trees[t].proxyCount() / 4u)) {
+            m_trees[t].rebuild();
+            m_treeChanges[t] = 0u;
+            (t == kTreeStatic ? m_bpStats.staticRebuilds : m_bpStats.movableRebuilds) = 1u;
+        }
     }
     m_bpStats.staticProxies  = m_trees[kTreeStatic].proxyCount();
     m_bpStats.movableProxies = m_trees[kTreeMovable].proxyCount();
@@ -651,47 +653,36 @@ void PhysicsWorld::computeBroadphasePairs(std::vector<BroadphasePair>& outPairs)
     m_bpStats.candidates        = 0;
     updateBroadphase(); // trees stay current in both modes (queries use them)
 
-    if (m_config.broadphaseMode == BroadphaseMode::BruteForce) {
+    const bool useTree = m_config.broadphaseMode == BroadphaseMode::DynamicTree ||
+        (m_config.broadphaseMode == BroadphaseMode::Auto && m_bodies.size() >= kAutoTreeMinBodies);
+    m_bpStats.treePairs = useTree;
+    if (!useTree) {
         computeBroadphasePairsReference(outPairs);
-        m_bpStats.queriers = 0;
+        m_bpStats.queriers = static_cast<u32>(m_queriers.size());
         m_bpStats.pairs    = static_cast<u32>(outPairs.size());
         return;
     }
 
-    // Each finite-mass body queries both trees with its tight box. The leaf
-    // test (fat box) is a superset; the exact test below is the oracle's
-    // AABB::overlaps on the same tight boxes, so the set is identical. A pair
-    // of two finite-mass bodies is found from both sides and kept from the
-    // one with the lower dense index.
+    // Candidates come from two simultaneous tree descents: the movable tree
+    // against itself (each unordered leaf pair once) and the movable tree
+    // against the static tree. Static-static pairs are never visited. The
+    // leaf test (fat boxes) is a superset; the exact test below is the
+    // oracle's AABB::overlaps on the same tight boxes plus its mass rule
+    // (at least one finite-mass body) and the filters, so the set is identical.
     m_pairKeys.clear();
     u32 candidates = 0;
     const ProxyRecord* const proxies = m_proxies.data();
-    for (const u32 slot : m_queriers) {
-        const ProxyRecord& a = proxies[slot];
-        const AABB box       = a.tight;
-        m_trees[kTreeStatic].query(box, [&](u32 other) {
-            ++candidates;
-            const ProxyRecord& b = proxies[other];
-            if (box.overlaps(b.tight) && CollisionFilter::shouldCollide(a.filter, b.filter)) {
-                m_pairKeys.push_back(pairKey(a.dense, b.dense));
-            }
-            return true;
-        });
-        m_trees[kTreeMovable].query(box, [&](u32 other) {
-            if (other == slot) {
-                return true;
-            }
-            ++candidates;
-            const ProxyRecord& b = proxies[other];
-            if (b.querierIndex != kNoQuerier && b.dense < a.dense) {
-                return true; // reported by b
-            }
-            if (box.overlaps(b.tight) && CollisionFilter::shouldCollide(a.filter, b.filter)) {
-                m_pairKeys.push_back(pairKey(a.dense, b.dense));
-            }
-            return true;
-        });
-    }
+    auto consider = [&](const ProxyRecord& a, const ProxyRecord& b) {
+        ++candidates;
+        if ((a.querierIndex != kNoQuerier || b.querierIndex != kNoQuerier) && a.tight.overlaps(b.tight) &&
+            CollisionFilter::shouldCollide(a.filter, b.filter)) {
+            m_pairKeys.push_back(pairKey(a.dense, b.dense));
+        }
+    };
+    m_trees[kTreeMovable].queryPairs([&](u32 slotA, u32 slotB) { consider(proxies[slotA], proxies[slotB]); });
+    m_trees[kTreeMovable].queryPairs(m_trees[kTreeStatic], [&](u32 slotMovable, u32 slotStatic) {
+        consider(proxies[slotMovable], proxies[slotStatic]);
+    });
 
     // Canonical order: (indexA, indexB) ascending, as the quadratic loop.
     std::sort(m_pairKeys.begin(), m_pairKeys.end());

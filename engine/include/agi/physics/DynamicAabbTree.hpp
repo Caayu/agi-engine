@@ -5,6 +5,9 @@
 #include "agi/physics/Collider.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <cstring>
+#include <emmintrin.h> // SSE2: baseline of every x64 target
 #include <vector>
 
 namespace agi {
@@ -123,6 +126,25 @@ public:
         raycastFrom(m_root, ray, maxT, fn);
     }
 
+    // Every pair of distinct leaves of this tree whose bounds overlap, each
+    // unordered pair once: fn(userDataA, userDataB). Simultaneous descent of
+    // the tree against itself: cost grows with the overlapping node pairs,
+    // not with one root-to-leaf query per leaf.
+    template <typename Fn>
+    void queryPairs(Fn&& fn) const noexcept {
+        if (m_root != kNullNode) {
+            pairsFrom(*this, m_root, m_root, fn);
+        }
+    }
+    // Every (leaf of this tree, leaf of `other`) pair whose bounds overlap:
+    // fn(userDataThis, userDataOther).
+    template <typename Fn>
+    void queryPairs(const DynamicAabbTree& other, Fn&& fn) const noexcept {
+        if (m_root != kNullNode && other.m_root != kNullNode) {
+            pairsFrom(other, m_root, other.m_root, fn);
+        }
+    }
+
     // Visits every live node: fn(const AABB&, u32 depth, bool leaf, u32 userData).
     template <typename Fn>
     void forEachNode(Fn&& fn) const {
@@ -201,34 +223,108 @@ private:
         return true;
     }
 
+    // AABB::overlaps as two packed compares over the node's 24-byte box
+    // (the v0.3 broadphase trick, ADR 0006): one data-dependent branch per
+    // node instead of a chain of six. NaN compares false in both forms.
+    //   bytes 0..15 = (min.x, min.y, min.z, max.x), bytes 8..23 = (min.z, max.x, max.y, max.z)
+    struct PackedQuery {
+        __m128 max; // (q.max.x, q.max.y, q.max.z, _)  lanes 0..2
+        __m128 min; // (_, q.min.x, q.min.y, q.min.z)  lanes 1..3
+    };
+    [[nodiscard]] static PackedQuery packQuery(const AABB& q) noexcept {
+        return {_mm_setr_ps(q.max.x, q.max.y, q.max.z, 0.0f), _mm_setr_ps(0.0f, q.min.x, q.min.y, q.min.z)};
+    }
+    [[nodiscard]] static bool overlapsPacked(const Node& n, const PackedQuery& q) noexcept {
+        static_assert(offsetof(Node, aabb) == 0u && sizeof(AABB) == 24u, "packed loads read the box as six floats");
+        const char* bytes = reinterpret_cast<const char*>(&n);
+        __m128 lo, hi;
+        std::memcpy(&lo, bytes, sizeof(lo));
+        std::memcpy(&hi, bytes + 8u, sizeof(hi));
+        const int minLeMax = _mm_movemask_ps(_mm_cmple_ps(lo, q.max)); // bits 0..2: node.min <= q.max
+        const int maxGeMin = _mm_movemask_ps(_mm_cmple_ps(q.min, hi)); // bits 1..3: q.min <= node.max
+        return (minLeMax & (maxGeMin >> 1) & 7) == 7;
+    }
+
     template <typename Fn>
     bool queryFrom(u32 start, const AABB& box, Fn& fn) const noexcept {
+        const PackedQuery q = packQuery(box);
+        if (!overlapsPacked(m_nodes[start], q)) {
+            return true;
+        }
+        // Children are tested before being pushed; pushes are branch-free
+        // (always store, advance by the test result).
         u32 stack[kStackCapacity];
         u32 size = 0;
         stack[size++] = start;
         while (size > 0) {
             const u32 id  = stack[--size];
             const Node& n = m_nodes[id];
-            if (!n.aabb.overlaps(box)) {
-                continue;
-            }
             if (n.isLeaf()) {
                 if (!fn(n.userData)) {
                     return false;
                 }
                 continue;
             }
+            const u32 o1 = overlapsPacked(m_nodes[n.child1], q) ? 1u : 0u;
+            const u32 o2 = overlapsPacked(m_nodes[n.child2], q) ? 1u : 0u;
             if (size + 2u > kStackCapacity) {
                 // Unreachable for a balanced tree; recurse rather than skip.
-                if (!queryFrom(n.child1, box, fn) || !queryFrom(n.child2, box, fn)) {
+                if ((o1 && !queryFrom(n.child1, box, fn)) || (o2 && !queryFrom(n.child2, box, fn))) {
                     return false;
                 }
                 continue;
             }
-            stack[size++] = n.child2;
-            stack[size++] = n.child1;
+            stack[size] = n.child2;
+            size += o2;
+            stack[size] = n.child1;
+            size += o1;
         }
         return true;
+    }
+
+    // Pair traversal. `b` indexes `other` (== *this for self pairs, where an
+    // entry with a == b means "all pairs inside subtree a"). Each step adds
+    // at most two entries, so the stack needs ~2 * (heightA + heightB);
+    // a full stack recurses instead of dropping work.
+    template <typename Fn>
+    void pairsFrom(const DynamicAabbTree& other, u32 startA, u32 startB, Fn& fn) const noexcept {
+        const bool self = (&other == this);
+        struct Entry { u32 a; u32 b; };
+        constexpr u32 kPairStack = 2u * kStackCapacity;
+        Entry stack[kPairStack];
+        u32 size = 0;
+        stack[size++] = {startA, startB};
+        while (size > 0) {
+            const Entry e = stack[--size];
+            const Node& na = m_nodes[e.a];
+            const Node& nb = other.m_nodes[e.b];
+            if (size + 3u > kPairStack) {
+                pairsFrom(other, e.a, e.b, fn); // unreachable for balanced trees
+                continue;
+            }
+            if (self && e.a == e.b) {
+                if (!na.isLeaf()) {
+                    stack[size++] = {na.child1, na.child1};
+                    stack[size++] = {na.child2, na.child2};
+                    stack[size++] = {na.child1, na.child2};
+                }
+                continue;
+            }
+            if (!overlapsPacked(na, packQuery(nb.aabb))) {
+                continue;
+            }
+            const bool leafA = na.isLeaf();
+            const bool leafB = nb.isLeaf();
+            if (leafA && leafB) {
+                fn(na.userData, nb.userData);
+            } else if (leafB || (!leafA && na.height >= nb.height)) {
+                stack[size++] = {na.child1, e.b};
+                stack[size++] = {na.child2, e.b};
+            } else {
+                stack[size++] = {e.a, nb.child1};
+                stack[size++] = {e.a, nb.child2};
+            }
+        }
     }
 
     // Returns false when fn asked to stop. maxT shrinks as fn reports hits.

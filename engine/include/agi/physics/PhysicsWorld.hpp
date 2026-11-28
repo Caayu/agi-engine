@@ -14,10 +14,16 @@
 
 namespace agi {
 
+// How computeBroadphasePairs() finds candidate pairs. Every mode returns the
+// same pairs in the same order (ADR 0007); only the cost differs.
 enum class BroadphaseMode : u8 {
-    DynamicTree = 0,
-    BruteForce  = 1
+    Auto        = 0, // BruteForce below kAutoTreeMinBodies bodies, DynamicTree from there on
+    DynamicTree = 1, // tree descents (movable x movable, movable x static)
+    BruteForce  = 2  // the v0.3 packed O(N^2) loop
 };
+// Measured crossover (v0.4, Release, uniform dense workload): the packed
+// quadratic loop wins at 128 bodies (8 vs 12 us), the trees from ~300 on.
+inline constexpr usize kAutoTreeMinBodies = 256;
 
 struct PhysicsConfig {
     math::Vec3 gravity{0.0f, -9.81f, 0.0f};
@@ -30,10 +36,10 @@ struct PhysicsConfig {
     f32        positionCorrectionBeta{0.35f};
     bool       enableWarmStarting{true};
     bool       enableSleeping{true};
-    // v0.4: DynamicTree is the default. BruteForce runs the v0.3 O(N^2)
-    // reference inside the step (same pairs, same order) for A/B comparison
-    // and validation; queries use the trees in both modes.
-    BroadphaseMode broadphaseMode{BroadphaseMode::DynamicTree};
+    // v0.4: pair-finding strategy. The trees are maintained in every mode
+    // (spatial queries use them); BruteForce/DynamicTree force one path for
+    // A/B comparison and validation.
+    BroadphaseMode broadphaseMode{BroadphaseMode::Auto};
 };
 
 // Candidate pair of dense body indices, indexA < indexB. The list is sorted
@@ -51,7 +57,9 @@ struct BroadphaseStats {
     u32 proxiesReinserted{0}; // leaves moved because the tight box left its fat box
     u32 treeTransfers{0};     // proxies inserted, parked or moved between trees
     u32 staticRebuilds{0};    // SAH rebuilds of the static tree (after bulk changes)
-    u32 queriers{0};          // finite-mass bodies that queried the trees
+    u32 movableRebuilds{0};   // SAH rebuilds of the movable tree (after bulk insert/remove)
+    u32 queriers{0};          // finite-mass bodies in the trees
+    bool treePairs{false};    // pairs came from the trees (false: quadratic loop)
     u32 candidates{0};        // leaves visited by pair queries (fat-box overlaps)
     u32 pairs{0};             // pairs after the exact AABB, mass and filter tests
     u32 staticProxies{0};
@@ -124,8 +132,10 @@ public:
     // overlap (closed intervals), at least one with finite mass, accepted by
     // both CollisionFilters; sorted by (indexA, indexB). Exactly the pairs and
     // order of computeBroadphasePairsReference(). Static bodies live in one
-    // dynamic AABB tree with tight boxes, kinematic/dynamic ones in another
-    // with fat boxes; each finite-mass body queries both. Main thread only.
+    // dynamic AABB tree (boxes + 2 cm), kinematic/dynamic ones in another (fat
+    // boxes); candidates come from descending movable x movable and movable x
+    // static (config().broadphaseMode picks trees or the quadratic loop).
+    // Main thread only.
     void computeBroadphasePairs(std::vector<BroadphasePair>& outPairs);
     // The v0.3 O(N^2) loop, kept as test oracle and benchmark reference.
     // Uses a world-owned bounds scratch buffer: not reentrant.
@@ -318,7 +328,10 @@ private:
     std::vector<u32>               m_queriers;   // slots of finite-mass bodies in a tree
     std::vector<u64>               m_pairKeys;   // (indexA << 32) | indexB, sorted per update
     BroadphaseStats                m_bpStats{};
-    u32                            m_staticTreeChanges{0}; // inserts/moves/removals since the last rebuild
+    // Changes since each tree was last rebuilt: static counts inserts, moves
+    // and removals; movable counts inserts and removals only (moving bodies
+    // reinsert every few steps by design).
+    u32                            m_treeChanges[2]{0u, 0u};
 
     // Per-step scratch (reused capacity).
     std::vector<AABB>              m_boundsScratch;

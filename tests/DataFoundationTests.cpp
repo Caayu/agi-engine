@@ -571,7 +571,10 @@ void testBroadphaseMatchesScalarOracle() {
     usize totalPairs = 0, touchingPairs = 0;
     bool same = true;
     for (int round = 0; round < 48; ++round) {
-        PhysicsWorld world{};
+        // v0.4: every mode must match the scalar definition (Auto switches at 256 bodies).
+        PhysicsConfig modeCfg{};
+        modeCfg.broadphaseMode = static_cast<BroadphaseMode>(round % 3);
+        PhysicsWorld world{modeCfg};
         const usize n = 2u + static_cast<usize>(rng() % 320u);
         const f32 spread = 1.5f + 1.25f * static_cast<f32>(round % 12); // dense to sparse
         const bool grid = (round % 4) == 3; // integer lattice of unit spheres: many exactly touching boxes
