@@ -1,9 +1,16 @@
 # Documentação da AGI Engine
 
-A versão declarada é **0.5.0** (*Character Controller & Player Experience*,
-integrada à `main`, a fonte única de verdade do projeto; sem tag e sem push):
-personagem jogável em primeira e terceira pessoa, input por ações e o AGI
-Playground — ver [v0.5](V0_5_CHARACTER_AND_PLAYGROUND.md) e o
+A versão declarada é **0.5.1** (*Arcana Readiness*, integrada à `main`, a
+fonte única de verdade do projeto; sem tag e sem push): correções de física
+que preparam magia sistêmica, telecinese e gravidade local — sono por ilha
+com wake-up quando o suporte muda, solver sem restituição espúria e com
+prensa lenta que cede, pilhas que ficam em pé — mais a telemetria de perdas
+do profiler por frame. Ver o [handoff](handoffs/v0.5.1.md), a
+[evidência](releases/evidence/v0.5.1/README.md) e os contratos em
+[Arcana Readiness](ARCANA_READINESS.md). A **v0.5.0** (*Character Controller &
+Player Experience*) trouxe o personagem jogável em primeira e terceira
+pessoa, input por ações e o AGI Playground — ver
+[v0.5](V0_5_CHARACTER_AND_PLAYGROUND.md) e o
 [handoff](handoffs/v0.5.0.md). A **v0.4.0** (*Scalable Physics*) trouxe a
 broadphase por árvores AABB e as consultas espaciais
 ([v0.4](V0_4_SCALABLE_PHYSICS.md), [handoff](handoffs/v0.4.0.md)). Não há
@@ -29,13 +36,14 @@ e os encerramentos da [v0.2.2](releases/v0.2.2_CLOSURE_REPORT.md) e da
 | Como detalhar as primeiras entregas de performance? | [Roadmap de performance](PERFORMANCE_ROADMAP.md), subordinado ao Master Roadmap |
 | Como jogar e o que a v0.5 entregou? | [v0.5 — Character Controller & Player Experience](V0_5_CHARACTER_AND_PLAYGROUND.md) (controles, decisões, validação) |
 | O que a v0.4 entregou e como usar? | [v0.4 — Scalable Physics](V0_4_SCALABLE_PHYSICS.md) (implementada; plano original preservado); histórico: [v0.3](V0_3_DATA_ORIENTED_FOUNDATION.md) |
+| Que contratos a física oferece para magia, telecinese e gravidade local? | [Arcana Readiness](ARCANA_READINESS.md) (forças, gravidade por corpo, eventos de contato, volumes, identidade, onde `+Y` ainda é fixo) |
 | Que oportunidades e regressões de performance estão registradas? | [Performance Backlog](PERFORMANCE_BACKLOG.md) |
 | O que é pesquisa ainda incerta? | [Research Backlog](RESEARCH_BACKLOG.md) |
 | Por que uma decisão foi tomada? | [ADRs](adr/README.md) |
 | Como medir e interpretar? | [Metodologia](BENCHMARK_METHODOLOGY.md) |
 | Onde estão os resultados originais? | [Baseline comentada](PERFORMANCE_BASELINE.md), [v0.2.0](../benchmarks/baselines/v0.2.0/ryzen5800x-rx7700xt/README.md), [v0.2.1](../benchmarks/baselines/v0.2.1/ryzen5800x-rx7700xt/README.md), [v0.2.2](../benchmarks/baselines/v0.2.2/ryzen5800x-rx7700xt/README.md), [v0.3.0](../benchmarks/baselines/v0.3.0/ryzen5800x-rx7700xt/README.md), [fechamento da v0.3.0](../benchmarks/baselines/v0.3.0-closure/ryzen5800x-rx7700xt/README.md), [v0.4.0](../benchmarks/baselines/v0.4.0/ryzen5800x-rx7700xt/README.md) |
 | O que foi reportado em uma entrega? | [Encerramento v0.3.0](releases/v0.3.0_CLOSURE_REPORT.md), [v0.2.2](releases/v0.2.2_CLOSURE_REPORT.md), [histórico v0.2.1](releases/v0.2.1_CLOSURE_REPORT.md) |
-| Como continuar um trabalho interrompido? | [Handoff v0.5](handoffs/v0.5.0.md), [v0.4](handoffs/v0.4.0.md), [v0.3.0](handoffs/v0.3.0.md), [v0.2.2](handoffs/v0.2.2.md) |
+| Como continuar um trabalho interrompido? | [Handoff v0.5.1](handoffs/v0.5.1.md), [v0.5](handoffs/v0.5.0.md), [v0.4](handoffs/v0.4.0.md), [v0.3.0](handoffs/v0.3.0.md), [v0.2.2](handoffs/v0.2.2.md) |
 | Como estudar os fundamentos? | [Formação técnica](learning/README.md) |
 | Onde explorar a visão interativamente? | [Design Bible HTML](vision/AGI_Master_Roadmap.html) |
 

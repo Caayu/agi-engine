@@ -57,6 +57,13 @@ aos poucos (análise, não medido) — P12. (3) Pelo parâmetro, um cinemático
 sustenta ≈ 25 corpos de massa igual à do que ele toca (250 / 9,81); acima
 disso a pilha afunda nele (derivado, não medido; o teste cobre 4).
 
+**Atualização v0.5.1 (2026-11-28).** Os limites (1) e (2) foram corrigidos:
+a velocidade de impacto de todos os manifolds é lida antes de qualquer warm
+start (cadeia: 13,3 → 3,45 m/s) e o warm start passou a ser integral, o que
+faz um empurrão inviável chegar ao limite e ceder em qualquer velocidade
+(prensa a 0,2 cm/s: a caixa afundava 118 mm, agora 1,8 mm). Causas, medições e
+golden hashes em [evidência v0.5.1](releases/evidence/v0.5.1/README.md).
+
 ## B. Character Controller (`agi/motion/CharacterController.hpp`)
 
 Cápsula **cinemática** movida por consultas; o solver nunca a move. Não

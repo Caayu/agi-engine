@@ -4,7 +4,8 @@ Registro vivo de regressões relevantes e oportunidades medidas. Cada item diz
 o que foi **medido**, o que é **hipótese** e o que seria necessário para
 decidir. Não é plano aprovado: entra numa milestone quando um requisito
 concreto (jogo, orçamento de frame) ou uma medição o justificar. Criado na
-v0.4 (*Scalable Physics*), atualizado na v0.5; números da campanha em
+v0.4 (*Scalable Physics*), atualizado na v0.5 e na v0.5.1 (medições desta em
+[evidência v0.5.1](releases/evidence/v0.5.1/README.md)); números da campanha em
 [`benchmarks/baselines/v0.4.0/`](../benchmarks/baselines/v0.4.0/ryzen5800x-rx7700xt/README.md)
 salvo indicação.
 
@@ -12,7 +13,6 @@ salvo indicação.
 
 | # | Área | Observação (medida) | Hipótese / oportunidade | Para decidir |
 | ---: | --- | --- | --- | --- |
-| P1 | Sono e ilhas | Demo, 800 dinâmicos dos quais 8 acordados sobre 11,7 mil estáticos: passo ≈ 2,0 ms, sendo broadphase ≈ 0,52 ms, narrowphase ≈ 0,34 ms e solver ≈ 0,99 ms (`agi_physics_demo --headless-steps 2400`, Release, `d61094c`). Corpos dormindo ainda geram pares e manifolds contra estáticos (contrato v0.3 preservado pelos golden hashes) | Ilhas (union-find sobre contatos) + pares persistentes apenas para proxies que se moveram (Box2D v3): custo ∝ corpos acordados | Definir o novo contrato de sono e regenerar os golden **de forma documentada**; medir com o workload de mundo aberto em repouso |
 | P2 | Streaming de células | `physics.broadphase_stream_cells_8192_v1`: mediana 151 µs, mas P95 1,79 ms: reconstrução SAH da árvore estática (7,3 mil folhas ≈ 1,7 ms) a cada ~4 lotes de 256 | Reconstruir só a subárvore afetada, fatiar a reconstrução em vários frames, ou elevar o limiar para streaming; construção ~230 ns/folha também pode cair (ordenação por Morton, bins incrementais) | Orçamento de hitch do streaming do jogo; medir com o tamanho real de célula |
 | P4 | Consultas | Raycast 1,0 µs, sobreposição de esfera (r = 5 m) 1,6 µs, cast de cápsula (10 m) 1,4 µs por consulta em 8.192 corpos (campanha) | Ordenar lotes de consultas por Morton, nós de 32 B ou layout em largura após reconstrução (menos misses de cache) | Contadores de hardware (L2/L3 misses) e um perfil real de consultas do jogo |
 | P5 | Mundos pequenos | Abaixo de 256 corpos o laço empacotado O(N²) ainda vence (128 corpos: 8,3 × 12 µs); `BroadphaseMode::Auto` usa-o | Limiar fixo (256) medido em uma máquina; poderia ser calibrado | Medir em outra CPU |
@@ -21,15 +21,22 @@ salvo indicação.
 | P8 | Herdado da v0.3 | Gate de cauda P95/P99 adiado por exceção; `scene.lookup_missing_*` e layout de código | — (fora da v0.4 por instrução) | Milestone de performance |
 | P9 | Churn de corpos | `physics.body_churn_*` (128 remoções + 128 criações por amostra): mediana +3,6% (128) a +31% (32.768) contra `9277781`; P99 do controle +8% a +49% em N ≥ 8.192. O registro de proxy por slot (48 B) e a fila são tocados em cada criação/remoção; em N grande é um acesso fora do cache por remoção | Separar os campos lidos na remoção (árvore, folha, geração) num array compacto de 8 B por slot | Só se o churn real (streaming de entidades) aparecer no perfil |
 | P10 | Solver frio no modo árvore | Passo de 8.192 corpos (Profiling, execução única): solver 2,87 ms com árvores × 1,42 ms com força bruta (32.768: 20,8 × 16,5 ms), mesmo estado | Hipótese: o laço quadrático lê todos os corpos e aquece o cache; com árvores o solver paga os misses. Ordenar manifolds/corpos por localidade, ou ilhas (P1) | Contadores de hardware; medir com corpos ordenados espacialmente |
-| P11 | Restituição em pilhas comprimidas | Cadeia empurrador cinemático (2,5 m/s) → 3 caixas → parede, já com o empurrão limitado da v0.5: caixas chegam a 13,3 m/s, 5× o empurrador (`agi_kinematic_contact_tests`, Release). No traço, a velocidade de aproximação usada para a restituição de um manifold já inclui o warm start dos manifolds anteriores do mesmo passo | Ler a velocidade de impacto de todos os manifolds antes de qualquer warm start (como já faz `limitKinematicPush`) | Muda trajetórias sem corpo cinemático: exige regenerar os golden hashes **de forma documentada** |
-| P12 | Cinemático lento | Análise (não medido): abaixo de ≈ 2 cm/s o impulso acumulado estabiliza antes do orçamento, o contato não cede e a correção de posição pode espremer o corpo contra o estático aos poucos | Prioridade posicional para contatos com estáticos, ou cedência por violação da restrição e não só por saturação | Reproduzir em teste antes de mexer |
-| P13 | Personagem | `agi_playground --smoke-frames 1500` (Release, VSync 120 Hz, 436 corpos, 2 execuções de ≈ 1.500 ticks): atualização do personagem 7,6 e 8,1 µs por tick; passo da física 229 µs nas duas (hipótese: sobretudo custo de corpos dormindo, P1; não decomposto). Cada varredura de cápsula consulta a árvore por AABB e testa os candidatos um a um; a contagem por tick aparece no painel | Reaproveitar os candidatos entre as varreduras do mesmo tick (uma consulta de AABB expandido); só se vários personagens (NPCs) aparecerem no perfil | Perfil com dezenas de personagens |
+| P13 | Personagem | `agi_playground --smoke-frames 1500` (Release, VSync 120 Hz, 436 corpos): atualização do personagem 7,4 a 8,1 µs por tick (v0.5.0 e v0.5.1). O passo da física era 229 µs e caiu para 39 µs na v0.5.1 (a hipótese "custo de corpos dormindo" se confirmou). Cada varredura de cápsula consulta a árvore por AABB e testa os candidatos um a um; a contagem por tick aparece no painel | Reaproveitar os candidatos entre as varreduras do mesmo tick (uma consulta de AABB expandido); só se vários personagens (NPCs) aparecerem no perfil | Perfil com dezenas de personagens |
+| P14 | Varreduras por corpo no passo | v0.5.1, demo em repouso (800 dinâmicos, 7 acordados, ≈ 11,7 mil estáticos): passo 71,6 µs, dos quais só 18,7 µs nas zonas de broadphase, narrowphase e solver. Cena de 1.503 corpos toda adormecida: 3,4 µs por passo; com 5 ativos: 27 µs | Hipótese: os ≈ 53 µs restantes são os laços lineares sobre **todos** os corpos, estáticos inclusive (estado de atividade, subpassos de CCD, zerar forças, integração). Manter uma lista de corpos móveis/acordados e percorrer só ela | Decompor por zona antes; só pesa com dezenas de milhares de estáticos |
+| P15 | Acordar a frio | Os contatos de uma ilha adormecida não ficam no cache de warm start (ele é refeito por passo com os manifolds ativos); ao acordar, o solver parte de impulso zero. Não medido como problema: pilhas acordadas por toque ou força voltam a dormir sem deriva nos testes | Guardar os impulsos da ilha ao dormir e devolvê-los ao acordar | Só se aparecer afundamento visível ao acordar pilhas altas |
+| P16 | Ilha grande acorda inteira | Por contrato, tocar um corpo acorda tudo o que se alcança por sobreposição de AABB. No auge da chuva do demo o passo ficou igual ou pouco mais caro (3.867 → 4.021 µs; 611 → 697 acordados) porque nenhum corpo dorme antes da sua ilha | Critério de ilha por contato (manifold) em vez de AABB; dormir subilhas | Medir com as pilhas reais do jogo (vila, entulho) |
+| P17 | Sono ignora forças | Análise: o critério olha só velocidades; um corpo com aceleração abaixo de ≈ 0,075 m/s² adormece no ar (0,045 m/s em 0,6 s). Ver [Arcana Readiness](ARCANA_READINESS.md), seção B | Considerar a força resultante, ou exigir contato para dormir sob gravidade não nula | Quando houver gravidade local fraca no jogo |
+| P18 | Renderer sem culling, ordenação ou instancing | Avaliação técnica de 2026-11-28 (P0-02), **não verificado nem medido nesta entrega**: todo objeto da cena é desenhado nos dois passes | Frustum culling, ordenação de draws, instancing | Milestone de renderer; medir com a cena-alvo |
+| P19 | Upload síncrono de malhas e texturas | Idem (P0-03), **não verificado nem medido**: criação de recurso espera a GPU (`waitForGpuIdle`) | Upload em lote sem esperar a fila | Pipeline de assets |
 
 ## Resolvidos
 
 | # | Área | O que era | Resolução |
 | ---: | --- | --- | --- |
 | P3 | Esmagamento por cinemáticos | Corpo dinâmico prensado entre plataforma cinemática e estático chegava a ~1.500 m/s; CCD saturava em 16 subpassos (v0.4) | v0.5, `1052358`: orçamento de impulso por manifold cinemático–dinâmico e cedência posicional (`PhysicsConfig::kinematicPushAcceleration`). Prensa vertical 2.000 → 3,6 m/s; entulho 1.286 → 17,6 m/s, CCD ≤ 2. Detalhes e limites em [v0.5](V0_5_CHARACTER_AND_PLAYGROUND.md), seção A; resto em P11 e P12 |
+| P1 | Sono e ilhas | Demo com 8 de 800 dinâmicos acordados sobre 11,7 mil estáticos: passo ≈ 2,0 ms (broadphase 0,55, narrowphase 0,35, solver 1,01 ms): corpos dormindo geravam pares, manifolds e 16 iterações de solver contra estáticos. Além do custo, um corpo adormecido não acordava quando perdia o suporte | v0.5.1: sono por ilha (union-find sobre os pares de dinâmicos acordados), pares dormentes fora da narrowphase e do solver, pares gerados a partir dos corpos ativos quando eles são menos de um quarto, passo vazio quando nada está ativo, e wake-up por propagação e por mudança de suporte. Mesmo demo: 2.082 → 72 µs; cena de 900 dinâmicos adormecidos: 1.365 → 3,4 µs; Playground: 228 → 39 µs. Golden da pirâmide com sono regenerado. [Evidência](releases/evidence/v0.5.1/README.md); restos em P14 a P16 |
+| P11 | Restituição em pilhas comprimidas | Cadeia empurrador (2,5 m/s) → 3 caixas → parede: 13,3 m/s. A velocidade de impacto de um manifold já incluía o warm start dos manifolds anteriores do passo | v0.5.1: `preStepConstraints` em duas passadas (tudo que lê velocidade antes de qualquer warm start). Cadeia 3,45 m/s; entulho 17,6 → 6,0 m/s. O mesmo defeito zerava o warm start de contatos comprimidos: corrigido junto. Golden da pirâmide e da arena regenerados |
+| P12 | Cinemático lento | Reproduzido: prensa a 0,2 cm/s afundava a caixa 118 mm no chão sem ceder; a 1 cm/s sobre duas caixas, 39 mm | v0.5.1: warm start integral (o decaimento de 0,85 equilibrava o impulso abaixo do orçamento) e a gravidade do passo deixa de contar como separação. Cede após ≈ 1 mm em qualquer velocidade: 1,8 mm nos três casos. O warm start integral também corrigiu pilhas que desabavam sozinhas (coluna de 8, pirâmide de 11) |
 
 ## Decisões e descartes registrados
 
@@ -41,3 +48,22 @@ salvo indicação.
   Reconstrução SAH por limiar: ≈ 330 µs no mesmo cenário.
 - **Teste de nó com seis desvios vs comparação empacotada:** 1.024 corpos
   370 → 312 µs com a comparação empacotada (mesmo truque da ADR 0006).
+- **Sono: filtro local sem ilhas** (v0.5.1, descartado por análise, não
+  implementado). Pular apenas os pares (adormecido, estático) mantendo o sono
+  por corpo deixaria corpos acordados apoiados em adormecidos; acordar o
+  vizinho a cada toque impede qualquer um de dormir, e não acordar deixa o de
+  cima no ar quando o de baixo sai devagar (o que a v0.5.0 já fazia). Com
+  ilhas, nada acordado encosta em algo adormecido.
+- **Sono: terceira árvore só de adormecidos** (v0.5.1, não feito). Tiraria os
+  adormecidos da descida árvore × árvore, mas `RigidBody::wakeUp()` é chamado
+  fora do mundo (forças, impulsos) e um corpo acordado esquecido na árvore
+  errada atravessaria o chão. A consulta por corpo ativo deu o mesmo ganho
+  (pares do demo 2.153 → 10) sem mover proxies.
+- **Prensa lenta: cedência geométrica** (v0.5.1, descartado). Ceder quando o
+  corpo tem contato oposto além da folga precisa de limiares e de percorrer a
+  cadeia até um estático; um elevador com pilha oscila em torno da folga e
+  cederia por engano. A causa era o impulso não acumular (P12).
+- **Warm start 0,85 → 1,0** (v0.5.1, medido). Com o decaimento só nos contatos
+  cinemáticos a prensa sobre duas caixas ainda não cedia (impulso parava em
+  279 de 693 N·s). Integral em todos: cede, e a coluna de 8 caixas deixa de
+  tombar. Nenhum teste existente dependia do decaimento.
