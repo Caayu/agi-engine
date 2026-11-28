@@ -561,6 +561,74 @@ void testZeroAllocationSteadyState() {
 }
 
 // ---------------------------------------------------------------------------
+// v0.3.0 closure: the packed AABB test of the broadphase yields exactly the
+// pairs, in the order, of the scalar definition (AABB::overlaps + mass filter).
+// ---------------------------------------------------------------------------
+void testBroadphaseMatchesScalarOracle() {
+    std::mt19937_64 rng(0xA61E0308ULL);
+    std::uniform_real_distribution<f32> unit(0.0f, 1.0f);
+    std::uniform_real_distribution<f32> ang(-math::kPi, math::kPi);
+    usize totalPairs = 0, touchingPairs = 0;
+    bool same = true;
+    for (int round = 0; round < 48; ++round) {
+        PhysicsWorld world{};
+        const usize n = 2u + static_cast<usize>(rng() % 320u);
+        const f32 spread = 1.5f + 1.25f * static_cast<f32>(round % 12); // dense to sparse
+        const bool grid = (round % 4) == 3; // integer lattice of unit spheres: many exactly touching boxes
+        std::vector<BodyHandle> handles;
+        for (usize i = 0; i < n; ++i) {
+            const f32 kind = unit(rng);
+            const BodyType type = kind < 0.6f ? BodyType::Dynamic : BodyType::Static;
+            Collider collider = unit(rng) < 0.5f
+                ? Collider::makeSphere(0.05f + 1.5f * unit(rng))
+                : Collider::makeBox({0.05f + 2.0f * unit(rng), 0.05f + 2.0f * unit(rng), 0.05f + 2.0f * unit(rng)});
+            math::Vec3 pos{(unit(rng) - 0.5f) * spread * 2.0f, (unit(rng) - 0.5f) * spread, (unit(rng) - 0.5f) * spread * 2.0f};
+            math::Quat rot = math::Quat::fromEuler(ang(rng), ang(rng), ang(rng));
+            if (grid) {
+                collider = Collider::makeSphere(0.5f);
+                pos = {static_cast<f32>(i % 7u), static_cast<f32>((i / 7u) % 7u), static_cast<f32>(i / 49u)};
+                rot = math::Quat::identity();
+            }
+            handles.push_back(world.createBody(type, collider, PhysicsMaterial::wood(), pos, rot));
+        }
+        // Non-finite boxes must be filtered the same way by both formulations.
+        if (round >= 40 && n > 8u) {
+            const f32 inf = std::numeric_limits<f32>::infinity();
+            world.getBodyMut(handles[1])->position.x = std::numeric_limits<f32>::quiet_NaN();
+            world.getBodyMut(handles[3])->position.y = inf;
+            world.getBodyMut(handles[5])->position.y = inf;
+            world.getBodyMut(handles[7])->position.z = -inf;
+        }
+
+        std::vector<BroadphasePair> got;
+        world.computeBroadphasePairs(got);
+
+        const std::span<const RigidBody> bodies = world.bodies();
+        std::vector<AABB> bounds(bodies.size());
+        for (usize i = 0; i < bodies.size(); ++i) {
+            bounds[i] = bodies[i].collider.computeWorldAABB(bodies[i].position, bodies[i].rotation);
+        }
+        std::vector<BroadphasePair> expected;
+        for (usize i = 0; i < bodies.size(); ++i) {
+            for (usize j = i + 1; j < bodies.size(); ++j) {
+                if (!bodies[i].hasFiniteMass() && !bodies[j].hasFiniteMass()) continue;
+                if (!bounds[i].overlaps(bounds[j])) continue;
+                expected.push_back(BroadphasePair{static_cast<u32>(i), static_cast<u32>(j)});
+                if (bounds[i].max.x == bounds[j].min.x || bounds[j].max.x == bounds[i].min.x) ++touchingPairs;
+            }
+        }
+        same &= got.size() == expected.size();
+        for (usize k = 0; same && k < got.size(); ++k) {
+            same &= got[k].indexA == expected[k].indexA && got[k].indexB == expected[k].indexB;
+        }
+        totalPairs += expected.size();
+    }
+    AGI_EXPECT(same);
+    AGI_EXPECT(totalPairs > 20000u);  // the comparison is not vacuous
+    AGI_EXPECT(touchingPairs > 100u); // exact contact (min == max) is covered
+}
+
+// ---------------------------------------------------------------------------
 // D05: direct TRS construction against the v0.2 generic reference.
 // ---------------------------------------------------------------------------
 bool matricesEqual(const math::Mat4& a, const math::Mat4& b) {
@@ -1027,6 +1095,7 @@ int main() {
     testSyncEquivalenceRandom();
     testDirtyListBoundedWithoutSync();
     testZeroAllocationSteadyState();
+    testBroadphaseMatchesScalarOracle();
     testTrsWorldExactAndNormalBounded();
     testTrsEdgeCases();
     testTrsSimdBitIdenticalToScalar();
