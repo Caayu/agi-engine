@@ -1530,6 +1530,308 @@ void registerFullPhysicsBenchmarks(std::vector<BenchmarkResult>& results, const 
 }
 
 // ============================================================================
+// 5b. v0.4 Scalable Physics: open-world broadphase, queries and streaming
+// ============================================================================
+// Open-world layout: square 32 m terrain cells, one ground slab each, props
+// concentrated in "villages" (one cell in five has four times the density),
+// 10% of the bodies dynamic and scattered over the whole map just above the
+// ground. Deterministic for (bodyCount, seed). Workload names carry _v1.
+struct OpenWorld {
+    std::vector<BodyHandle> dynamics;
+    std::vector<BodyHandle> props;   // statics other than ground slabs
+    f32 extent{0.0f};                // map spans [0, extent] in x and z
+};
+
+Collider openWorldCollider(std::mt19937_64& rng, f32 scale) {
+    std::uniform_real_distribution<f32> u(0.0f, 1.0f);
+    return u(rng) < 0.4f ? Collider::makeSphere(scale * (0.3f + 0.9f * u(rng)))
+                         : Collider::makeBox({scale * (0.2f + u(rng)), scale * (0.2f + u(rng)), scale * (0.2f + u(rng))});
+}
+
+OpenWorld buildOpenWorld(PhysicsWorld& world, usize bodyCount, u64 seed) {
+    OpenWorld ow{};
+    world.clear();
+    std::mt19937_64 rng(seed);
+    std::uniform_real_distribution<f32> u(0.0f, 1.0f);
+    std::uniform_real_distribution<f32> ang(-math::kPi, math::kPi);
+    constexpr f32 kCell = 32.0f;
+    const usize dynamicCount = bodyCount / 10u;
+    const usize staticCount  = bodyCount - dynamicCount;
+    const usize side         = std::max<usize>(1u, static_cast<usize>(std::lround(std::sqrt(static_cast<f64>(staticCount) / 80.0))));
+    ow.extent = static_cast<f32>(side) * kCell;
+    std::vector<u32> weight(side * side);
+    u32 weightSum = 0;
+    for (usize c = 0; c < weight.size(); ++c) {
+        weight[c] = ((c * 7u + (c / side) * 3u) % 5u == 0u) ? 4u : 1u;
+        weightSum += weight[c];
+    }
+    const usize props = staticCount - side * side;
+    usize placed = 0;
+    for (usize c = 0; c < weight.size(); ++c) {
+        const f32 ox = (static_cast<f32>(c % side) + 0.5f) * kCell;
+        const f32 oz = (static_cast<f32>(c / side) + 0.5f) * kCell;
+        world.createBody(BodyType::Static, Collider::makeBox({0.5f * kCell, 0.5f, 0.5f * kCell}), PhysicsMaterial::stone(), {ox, -0.5f, oz});
+        const usize n = (c + 1u == weight.size()) ? props - placed : (props * weight[c]) / weightSum;
+        for (usize p = 0; p < n; ++p) {
+            ow.props.push_back(world.createBody(BodyType::Static, openWorldCollider(rng, 1.5f), PhysicsMaterial::stone(),
+                {ox + (u(rng) - 0.5f) * (kCell - 2.0f), u(rng) * 2.5f, oz + (u(rng) - 0.5f) * (kCell - 2.0f)},
+                math::Quat::fromEuler(ang(rng) * 0.2f, ang(rng), ang(rng) * 0.2f)));
+        }
+        placed += n;
+    }
+    for (usize i = 0; i < dynamicCount; ++i) {
+        ow.dynamics.push_back(world.createBody(BodyType::Dynamic, openWorldCollider(rng, 0.5f), PhysicsMaterial::wood(),
+            {u(rng) * ow.extent, 0.8f + u(rng) * 3.0f, u(rng) * ow.extent},
+            math::Quat::fromEuler(ang(rng), ang(rng), ang(rng))));
+    }
+    world.updateBroadphase();
+    return ow;
+}
+
+void registerScalablePhysicsBenchmarks(std::vector<BenchmarkResult>& results, const BenchmarkCliOptions& cli) {
+    // --- Same uniform workloads as physics.broadphase_N, quadratic reference ---
+    auto addUniformReference = [&](const char* benchName, usize bodyCount, u32 warmup, u32 samples, u64 salt) {
+        if (!shouldRunBenchmark(benchName, cli)) return;
+        PhysicsWorld world{};
+        std::vector<BroadphasePair> pairs;
+        const u64 pairChecks = (static_cast<u64>(bodyCount) * (bodyCount - 1u)) / 2u;
+        results.push_back(runCpuBenchmark(
+            benchName, "broadphase", cli.seed, warmup, samples, pairChecks, "pair_checks", cli,
+            [&] {
+                // Identical construction to registerBroadphaseBenchmarks.
+                world.clear();
+                pairs.reserve(bodyCount * 4u);
+                std::mt19937_64 rng(cli.seed ^ salt);
+                const f32 span = std::cbrt(static_cast<f32>(bodyCount)) * 1.35f;
+                std::uniform_real_distribution<f32> posDist(-span, span);
+                std::uniform_real_distribution<f32> angDist(-math::kPi, math::kPi);
+                for (usize i = 0; i < bodyCount; ++i) {
+                    const bool isStatic = (i % 8u == 0u);
+                    const Collider col  = (i % 3u == 0u) ? Collider::makeSphere(0.55f) : Collider::makeBox({0.5f, 0.6f, 0.45f});
+                    world.createBody(isStatic ? BodyType::Static : BodyType::Dynamic, col, PhysicsMaterial::wood(),
+                                     {posDist(rng), posDist(rng), posDist(rng)},
+                                     math::Quat::fromEuler(angDist(rng), angDist(rng), angDist(rng)));
+                }
+            },
+            [&] {
+                world.computeBroadphasePairsReference(pairs);
+                doNotOptimize(pairs.size());
+            }));
+    };
+    addUniformReference("physics.broadphase_reference_128",  128,  25, 120, 0x301ULL);
+    addUniformReference("physics.broadphase_reference_512",  512,  20, 100, 0x302ULL);
+    addUniformReference("physics.broadphase_reference_1024", 1024, 15,  80, 0x303ULL);
+
+    // --- Open world: every dynamic body moves a little each sample (teleport in
+    // the untimed prepare step); the timed call refreshes their proxies and
+    // builds the pairs. The reference runs the same prepare. ---
+    auto addOpenWorld = [&](const std::string& benchName, usize bodyCount, u32 warmup, u32 samples, bool reference) {
+        if (!shouldRunBenchmark(benchName, cli)) return;
+        PhysicsWorld world{};
+        OpenWorld ow{};
+        std::vector<BroadphasePair> pairs;
+        std::vector<math::Vec3> base;
+        u32 tick = 0;
+        results.push_back(runCpuBenchmark(
+            benchName, "broadphase", cli.seed, warmup, samples, bodyCount, "bodies", cli,
+            [&] {
+                ow = buildOpenWorld(world, bodyCount, cli.seed ^ 0x401ULL);
+                pairs.reserve(bodyCount * 2u);
+                base.clear();
+                for (const BodyHandle h : ow.dynamics) base.push_back(world.getBody(h)->position);
+            },
+            [&] {
+                if (reference) world.computeBroadphasePairsReference(pairs);
+                else world.computeBroadphasePairs(pairs);
+                doNotOptimize(pairs.size());
+            },
+            {},
+            [&] {
+                // ~3 m/s walking speed at 120 Hz, back and forth: stationary.
+                ++tick;
+                const f32 offset = 0.025f * static_cast<f32>(tick % 64u < 32u ? tick % 32u : 32u - tick % 32u);
+                for (usize i = 0; i < ow.dynamics.size(); ++i) {
+                    world.teleportBody(ow.dynamics[i], base[i] + math::Vec3{offset, 0.0f, 0.5f * offset}, math::Quat::identity());
+                }
+            }));
+    };
+    addOpenWorld("physics.broadphase_open_world_2048_v1",  2048,  20, 200, false);
+    addOpenWorld("physics.broadphase_open_world_8192_v1",  8192,  20, 200, false);
+    addOpenWorld("physics.broadphase_open_world_32768_v1", 32768, 10, 100, false);
+    addOpenWorld("physics.broadphase_open_world_reference_2048_v1",  2048,  5, 40, true);
+    addOpenWorld("physics.broadphase_open_world_reference_8192_v1",  8192,  2, 12, true);
+    addOpenWorld("physics.broadphase_open_world_reference_32768_v1", 32768, 1,  4, true);
+
+    // --- Dense cluster: everything overlaps many neighbours (worst case for
+    // any spatial structure; output-sensitive cost, not subquadratic magic). ---
+    auto addDense = [&](const char* benchName, bool reference) {
+        if (!shouldRunBenchmark(benchName, cli)) return;
+        PhysicsWorld world{};
+        std::vector<BroadphasePair> pairs;
+        constexpr usize kCount = 4096;
+        results.push_back(runCpuBenchmark(
+            benchName, "broadphase", cli.seed, reference ? 3u : 10u, reference ? 20u : 100u, kCount, "bodies", cli,
+            [&] {
+                world.clear();
+                std::mt19937_64 rng(cli.seed ^ 0x402ULL);
+                const f32 span = std::cbrt(static_cast<f32>(kCount)) * 0.45f; // ~1 body per 0.7 m^3
+                std::uniform_real_distribution<f32> pos(-span, span);
+                for (usize i = 0; i < kCount; ++i) {
+                    world.createBody(BodyType::Dynamic, Collider::makeBox({0.5f, 0.5f, 0.5f}), PhysicsMaterial::wood(),
+                                     {pos(rng), pos(rng), pos(rng)});
+                }
+                world.updateBroadphase();
+                pairs.reserve(kCount * 32u);
+            },
+            [&] {
+                if (reference) world.computeBroadphasePairsReference(pairs);
+                else world.computeBroadphasePairs(pairs);
+                doNotOptimize(pairs.size());
+            }));
+    };
+    addDense("physics.broadphase_dense_cluster_4096_v1", false);
+    addDense("physics.broadphase_dense_cluster_reference_4096_v1", true);
+
+    // --- Full fixed step on the open world (dynamics resting on the ground and
+    // props after a settling warmup; sleeping off so the cost is stationary). ---
+    auto addWorldStep = [&](const std::string& benchName, usize bodyCount, BroadphaseMode mode, u32 warmup, u32 samples) {
+        if (!shouldRunBenchmark(benchName, cli)) return;
+        PhysicsConfig cfg{};
+        cfg.enableSleeping = false;
+        cfg.broadphaseMode = mode;
+        PhysicsWorld world{cfg};
+        // Per-iteration profiler zones (warmup included); the last `samples`
+        // entries belong to the timed samples.
+        std::vector<std::array<f64, 3>> zones;
+        BenchmarkResult res = runCpuBenchmark(
+            benchName, "physics_full", cli.seed, warmup, samples, 1u, "steps", cli,
+            [&] {
+                buildOpenWorld(world, bodyCount, cli.seed ^ 0x403ULL);
+                for (int s = 0; s < 240; ++s) world.stepFixed(1.0f / 120.0f); // settle
+            },
+            [&] { world.stepFixed(1.0f / 120.0f); doNotOptimize(world.activeManifolds().size()); },
+            [&] {
+                if constexpr (CpuProfiler::isEnabled()) {
+                    const CpuFrameProfile prof = CpuProfiler::lastFrameProfile();
+                    zones.push_back({prof.zone(ProfileZoneId::PhysicsBroadphase).totalUs,
+                                     prof.zone(ProfileZoneId::PhysicsNarrowphase).totalUs,
+                                     prof.zone(ProfileZoneId::PhysicsSolver).totalUs});
+                }
+            });
+        const usize n = std::min<usize>(zones.size(), res.cpuWall.sampleCount);
+        if (n > 0) {
+            f64 sum[3] = {0.0, 0.0, 0.0};
+            for (usize i = zones.size() - n; i < zones.size(); ++i) {
+                for (int z = 0; z < 3; ++z) sum[z] += zones[i][z];
+            }
+            res.hasPhysicsBreakdown  = true;
+            res.cpuBroadphaseMeanUs  = sum[0] / static_cast<f64>(n);
+            res.cpuNarrowphaseMeanUs = sum[1] / static_cast<f64>(n);
+            res.cpuSolverMeanUs      = sum[2] / static_cast<f64>(n);
+        }
+        results.push_back(std::move(res));
+    };
+    addWorldStep("physics.world_open_world_8192_v1",              8192,  BroadphaseMode::DynamicTree, 20, 100);
+    addWorldStep("physics.world_open_world_bruteforce_8192_v1",   8192,  BroadphaseMode::BruteForce,   3,  15);
+    addWorldStep("physics.world_open_world_32768_v1",             32768, BroadphaseMode::DynamicTree, 10,  60);
+    addWorldStep("physics.world_open_world_bruteforce_32768_v1",  32768, BroadphaseMode::BruteForce,   1,   4);
+
+    // --- Spatial queries on the 8192-body open world ---
+    {
+        PhysicsWorld world{};
+        OpenWorld ow{};
+        bool built = false;
+        auto ensureWorld = [&] {
+            if (!built) { ow = buildOpenWorld(world, 8192, cli.seed ^ 0x404ULL); built = true; }
+        };
+        constexpr usize kRays = 1000;
+        std::vector<math::Vec3> origins, dirs;
+        auto makeRays = [&] {
+            ensureWorld();
+            std::mt19937_64 rng(cli.seed ^ 0x405ULL);
+            std::uniform_real_distribution<f32> u(0.0f, 1.0f);
+            origins.clear(); dirs.clear();
+            for (usize i = 0; i < kRays; ++i) {
+                origins.push_back({u(rng) * ow.extent, 1.0f + 20.0f * u(rng), u(rng) * ow.extent});
+                dirs.push_back(math::Vec3{u(rng) - 0.5f, -0.3f - u(rng), u(rng) - 0.5f}.normalized());
+            }
+        };
+        if (shouldRunBenchmark("physics.query_raycast_8192_x1000_v1", cli)) {
+            results.push_back(runCpuBenchmark("physics.query_raycast_8192_x1000_v1", "query", cli.seed, 10, 100, kRays, "rays", cli,
+                makeRays, [&] {
+                    u32 hits = 0;
+                    for (usize i = 0; i < kRays; ++i) hits += world.raycast(origins[i], dirs[i], 100.0f).hit ? 1u : 0u;
+                    doNotOptimize(hits);
+                }));
+        }
+        if (shouldRunBenchmark("physics.query_raycast_reference_8192_x1000_v1", cli)) {
+            // The v0.3 linear raycast (every body, exact test) as reference.
+            results.push_back(runCpuBenchmark("physics.query_raycast_reference_8192_x1000_v1", "query", cli.seed, 2, 10, kRays, "rays", cli,
+                makeRays, [&] {
+                    u32 hits = 0;
+                    const std::span<const RigidBody> bodies = world.bodies();
+                    for (usize i = 0; i < kRays; ++i) {
+                        RaycastHit closest{};
+                        closest.distance = 100.0f;
+                        for (const RigidBody& b : bodies) {
+                            RaycastHit c{};
+                            if (Narrowphase::raycastBody(b, origins[i], dirs[i], closest.distance, c)) closest = c;
+                        }
+                        hits += closest.hit ? 1u : 0u;
+                    }
+                    doNotOptimize(hits);
+                }));
+        }
+        std::vector<BodyHandle> out;
+        if (shouldRunBenchmark("physics.query_overlap_sphere_8192_x1000_v1", cli)) {
+            results.push_back(runCpuBenchmark("physics.query_overlap_sphere_8192_x1000_v1", "query", cli.seed, 10, 100, kRays, "queries", cli,
+                [&] { makeRays(); out.reserve(1024); }, [&] {
+                    usize found = 0;
+                    for (usize i = 0; i < kRays; ++i) found += world.overlapSphere(origins[i] - math::Vec3{0.0f, origins[i].y, 0.0f}, 5.0f, out);
+                    doNotOptimize(found);
+                }));
+        }
+        if (shouldRunBenchmark("physics.query_capsule_cast_8192_x1000_v1", cli)) {
+            results.push_back(runCpuBenchmark("physics.query_capsule_cast_8192_x1000_v1", "query", cli.seed, 10, 60, kRays, "casts", cli,
+                makeRays, [&] {
+                    u32 hits = 0;
+                    for (usize i = 0; i < kRays; ++i) {
+                        const math::Vec3 feet{origins[i].x, 1.0f, origins[i].z};
+                        const math::Vec3 horizontal = math::Vec3{dirs[i].x, 0.0f, dirs[i].z}.normalized();
+                        hits += world.capsuleCast(Capsule::upright(feet, 0.6f, 0.35f), horizontal, 10.0f).hit ? 1u : 0u;
+                    }
+                    doNotOptimize(hits);
+                }));
+        }
+    }
+
+    // --- Streaming: unload one village-sized group of props and load it in
+    // another cell, then update the broadphase (proxy creation/destruction). ---
+    if (shouldRunBenchmark("physics.broadphase_stream_cells_8192_v1", cli)) {
+        PhysicsWorld world{};
+        OpenWorld ow{};
+        constexpr usize kBatch = 256;
+        u32 cursor = 0;
+        results.push_back(runCpuBenchmark("physics.broadphase_stream_cells_8192_v1", "broadphase", cli.seed, 10, 100, kBatch * 2u, "proxy_ops", cli,
+            [&] { ow = buildOpenWorld(world, 8192, cli.seed ^ 0x406ULL); },
+            [&] {
+                std::mt19937_64 rng(cli.seed ^ (0x407ULL + cursor));
+                std::uniform_real_distribution<f32> u(0.0f, 1.0f);
+                const f32 cx = u(rng) * ow.extent, cz = u(rng) * ow.extent;
+                for (usize k = 0; k < kBatch; ++k) {
+                    const usize i = (static_cast<usize>(cursor) * kBatch + k) % ow.props.size();
+                    world.removeBody(ow.props[i]);
+                    ow.props[i] = world.createBody(BodyType::Static, openWorldCollider(rng, 1.5f), PhysicsMaterial::stone(),
+                        {cx + (u(rng) - 0.5f) * 30.0f, u(rng) * 2.5f, cz + (u(rng) - 0.5f) * 30.0f});
+                }
+                world.updateBroadphase();
+                ++cursor;
+                doNotOptimize(world.staticTree().proxyCount());
+            }));
+    }
+}
+
+// ============================================================================
 // 6 & 7. Render Submission & Offscreen Direct3D 12 Rendering Benchmarks
 // ============================================================================
 void populateDeterministicRenderScene(
@@ -2262,7 +2564,7 @@ int main(int argc, char** argv) {
 
     HardwareEnvironment env = queryHardwareEnvironment();
     std::vector<BenchmarkResult> results;
-    results.reserve(20);
+    results.reserve(64);
 
     registerProfilerBenchmarks(results, cli);
     registerMathBenchmarks(results, cli);
@@ -2271,6 +2573,7 @@ int main(int argc, char** argv) {
     registerBroadphaseBenchmarks(results, cli);
     registerNarrowphaseBenchmarks(results, cli);
     registerFullPhysicsBenchmarks(results, cli);
+    registerScalablePhysicsBenchmarks(results, cli);
     registerGraphicsBenchmarks(results, env, cli);
 
     printConsoleReport(env, cli, results);
