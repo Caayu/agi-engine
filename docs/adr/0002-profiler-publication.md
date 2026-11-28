@@ -1,60 +1,96 @@
-# ADR 0002 — Publicação coerente antes do Job System
+# ADR 0002 — Publicação coerente do profiler por epoch
 
-**Data:** 2026-11-27. **Status:** proposta; não implementada nesta auditoria.
+Data: 2026-11-27. Status: **aceito e implementado na v0.2.2**.
+Substitui a proposta registrada na auditoria, preservada no histórico Git.
 
-## Problema e contrato atual
+## Decisão e motivo
 
-`exitZone()` publica total/filhos/mínimo/máximo/contagem em atomics separados.
-`endFrame()` troca cada um separadamente, e `beginFrame()` os zera. O mutex do
-registro protege lifetime TLS e histórico, não torna essa publicação uma
-transação. Exemplo: produtor adiciona 100 ticks; coletor recolhe contagem 0 e
-total 100; produtor incrementa contagem; próximo `beginFrame()` apaga a chamada.
-Mesmo sem reset, campos e extremos podem pertencer a conjuntos diferentes.
-`acquire` não congela escritas posteriores do produtor.
+Os acumuladores atômicos por campo da v0.2.1 podiam produzir tuplas de
+contagem, total e extremos pertencentes a conjuntos diferentes. O coordenador
+não pode zerar nem ler o banco que um produtor modifica. A solução usa 64
+slots de produtores, três bancos por slot e uma pilha privada de 64 instâncias.
+Tudo tem capacidade fixa. Não há Job System, alocação de heap nem mutex por
+scope após registro TLS. Registro e coleta usam o mutex do registro; portanto
+não se promete wait-free para a API inteira.
 
-Até a substituição, usar workers sincronizados: nenhuma publicação durante
-begin/end, escopos totalmente contidos no frame. Chamadas exatas e tempos
-inclusivos são úteis; `selfUs` em recursão mútua e escopos que cruzam frames
-não é uma decomposição exata. Soma entre threads mede trabalho, não latência.
+Cada banco contém agregados comuns de todas as zonas e um epoch explícito.
+O protocolo é `Free → Writing → Published → Free`. Só o produtor escreve os
+agregados; publica `Published` com release. O consumidor adquire esse estado,
+lê o banco imutável e reconhece seu consumo com `Free` release. O produtor
+adquire esse acknowledgment antes de escrever novamente. O epoch e metadados
+de participação são atômicos porque a coleta pode examiná-los enquanto há
+escrita; os agregados não são lidos nesse estado. Não há seqlock sobre dados
+comuns, nem exchange de campos independentes.
 
-## Proposta: bancos privados publicados pelo produtor
+## Contrato de uso
 
-1. Atribuir `frameId/epoch` ao trabalho no despacho. A identidade de um job
-   acompanha-o; não inferir frame apenas do momento em que foi coletado.
-2. Cada worker escreve somente em seu banco privado pré-alocado. A pilha real
-   mantém tempo de filhos por instância, resolvendo recursão A→B→A. Não usar
-   RMW global por escopo. Fixar limite de profundidade e contar overflow.
-3. Num ponto seguro, após fechar a pilha ou concluir o lote/epoch, o **produtor**
-   publica o banco completo via índice/ponteiro `release`. O coletor lê com
-   `acquire`; o banco publicado fica imutável até acknowledgment do leitor.
-   O coordenador nunca troca à força um banco que o produtor está escrevendo.
-4. Usar pool limitado (por exemplo três bancos) com posse explícita:
-   `free → writing → published → reading → free`. Se esgotar, contar perda ou
-   atrasar publicação no ponto seguro conforme contrato; nunca sobrescrever
-   banco não consumido, bloquear cada escopo ou alocar silenciosamente.
-5. Fechar epoch após acknowledgments dos workers participantes. Dados atrasados
-   permanecem identificados pelo epoch; exibir estado incompleto, sem somá-los
-   silenciosamente ao próximo frame. Background sem frame deve usar trilha
-   separada ou atribuição explícita ao fechamento; definir essa escolha na API.
-6. Registro mantém ownership dos bancos além da saída da thread. No desligamento,
-   publicar o último lote, drenar e só então liberar. Threads inativas não podem
-   bloquear indefinidamente o fechamento de epochs das quais não participam.
+- Um coordenador chama `beginFrame()`, obtém `currentEpoch()` e despacha trabalho.
+  Cada worker chama `beginThreadEpoch(epoch)` antes do lote e `publishThread()`
+  depois de fechar todos os scopes. Registrar os participantes e impedir novos
+  lotes no epoch antes de `endFrame()` é responsabilidade do chamador. A API
+  não fornece despacho nem inventa uma lista de jobs esperados.
+- Scopes implícitos usam o epoch corrente na entrada da raiz. A árvore inteira
+  mantém o epoch da raiz, mesmo atravessando frames. Troca de epoch publica o
+  banco anterior apenas quando a pilha está vazia. O coordenador publica seu
+  próprio banco em begin/end. Workers residentes precisam publicar no término
+  do lote; quiescência sem publicação não equivale a entrega.
+- `publishThread()` e troca explícita de epoch falham com pilha aberta. A saída
+  normal de uma thread publica o lote final; o armazenamento pertence ao registro
+  e sobrevive ao TLS. Slots só voltam ao pool após publicação consumida e saída
+  confirmada. As threads devem ser encerradas/joined antes do término do processo.
+- `endFrame()` fecha o epoch corrente. `collect()` recolhe bancos e atualiza o
+  histórico original. `lastFrameProfile()` é snapshot cumulativo do último epoch
+  fechado; **não é delta a somar repetidamente**. `recentHistory()` permite ler
+  epochs anteriores atualizados. `lateData` sinaliza chegada após fechamento.
+- `complete` depende de fechamento, ausência de bancos/produtores pendentes e
+  ausência de perdas conhecidas. O contrato proíbe iniciar participantes novos
+  após fechamento; ele não é uma garantia sobre trabalho que o chamador ainda
+  não anunciou. Snapshots incompletos nunca migram implicitamente para outro frame.
+- Histórico tem 128 epochs; lotes mais atrasados são descartados com incremento
+  de `expiredBatchCount()`. IDs são monotônicos e `resetHistory()` não os reutiliza.
+  Reset exige produtores quiescentes; apaga histórico e contadores diagnósticos.
 
-## Alternativas
+## Recursão e conservação
 
-SPSC por thread com eventos completos (zona, início/fim, epoch) facilita timeline
-e atribuição temporal, mas custa memória/banda; medir frente a agregados privados.
-Um mutex por escopo é simples, porém cria contenção no caminho medido. Trocar
-todos os atomics para `seq_cst` não resolve atomicidade do conjunto. Um seqlock
-sobre campos comuns lidos enquanto são escritos ainda contém data races C++;
-retries não tornam tais acessos legais.
+Cada instância guarda seus próprios ticks de filhos. A saída adiciona tempo
+inclusivo e exclusivo da instância e propaga sua duração ao pai imediato.
+A→B→A com durações 100/60/20 produz A total=120, A exclusivo=60, B total=60,
+B exclusivo=40: a soma exclusiva conserva 100 ticks. Inclusivo conta **todas**
+as invocações, inclusive recursivas; não é a antiga deduplicação por zona.
+Somar inclusivos aninhados não mede latência. Entre threads, os totais medem
+trabalho agregado. Testes usam ticks sintéticos e verificam extremos/contagens.
 
-## Gate de adoção
+## Limites e perdas
 
-Teste determinístico de interleavings com contagem/ticks/extremos conhecidos;
-escopos aninhados, recursão mútua, cruzamento de epoch, worker pausado, saída de
-thread, pool cheio, overflow e leitores concorrentes. Verificar conservação,
-identidade de frame e limites de memória. Medir custo com 1/2/4/8 workers,
-instrumentação desligada como controle e percentis; não impor orçamento em ns
-sem medir. Adotar antes da Fase 5. Não prometer hot path wait-free apenas por
-usar atomics lock-free.
+O pool e histórico são arrays fixos, mais uma pilha fixa por TLS. Não há
+crescimento silencioso. Profundidade >64, falta dos três bancos, falta de slot
+entre 64 produtores e overflow do acumulador incrementam `droppedScopeCount()`.
+Descarta-se o scope novo; nunca se sobrescreve um banco publicado. O tempo de
+subárvores descartadas pode aparecer no exclusivo do pai: o snapshot é marcado
+incompleto. Uma thread sem slot permanece sem instrumentação até sair.
+O contador de perdas é cumulativo e conservador: mantém snapshots incompletos
+até reset quiescente, sem atribuir uma perda concorrente a um frame inventado.
+O registro serializa leitores de histórico e coleta. O caminho normal de scope
+usa apenas o banco/pilha privados e leituras atômicas de metadados.
+
+## Evidência e limites
+
+`ProfilerPublicationTests.cpp` verifica pausa antes da publicação, coleta com
+pilha aberta, recursão mútua, atraso entre epochs, saída de thread, consumidor
+atrasado, acknowledgment, profundidade, capacidade de produtores, ausência de
+alocações estacionárias e conservação com 1/2/4/8 workers. Um caso sem barreiras
+entre produtores e coletor (2 e 8 workers publicando a cada 25 scopes enquanto o
+coordenador coleta continuamente) exige, em toda observação intermediária, tupla
+coerente (`total == calls·K`, `min == max == K`), contagem monotônica e, no fim,
+`coletados + descartados == emitidos`. Esse caso exercita esgotamento dos três
+bancos e reuso após acknowledgment sob concorrência real; não enumera todos os
+interleavings. Scopes antes do primeiro `beginFrame()` (epoch 0) não têm banco e
+são contados como descartados. A suíte existente
+mantém stress com leitores, churn e coleta concorrente, adaptada ao contrato de
+snapshots cumulativos. ASan não detecta races; não há TSan certificado no MSVC.
+
+`profiler.scopes_1k_{1,2,4,8}w_{on,off}_v1` mantém workers residentes, mede o
+máximo das durações dos workers por lote de 1.000 scopes e usa controle sem
+instrumentação no mesmo binário. Barreiras, publicação e coleta ficam fora do
+intervalo. Isso mede overhead estacionário do lote, não latência do pipeline
+completo nem custo de registro. Resultados no relatório da v0.2.2.
