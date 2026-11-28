@@ -85,7 +85,7 @@ void ArcanaVisuals::drawSword(Scene& scene, const ArcanaGame& game, const View& 
     // Blade, cross-guard, grip and pommel.
     m_shapes.solidBox(scene, blade.pointA + dir * (0.5f * length), rotation, {0.036f, 0.008f, 0.5f * length},
                       striking ? mix(color, kWhite, 0.35f) : color, 0.9f);
-    m_shapes.solidBox(scene, blade.pointA, rotation, {0.12f, 0.018f, 0.018f}, dim(color, 0.55f), 0.4f);
+    m_shapes.solidBox(scene, blade.pointA, rotation, {0.085f, 0.016f, 0.016f}, dim(color, 0.55f), 0.4f);
     m_shapes.solidBox(scene, blade.pointA - dir * 0.10f, rotation, {0.017f, 0.017f, 0.09f}, {0.24f, 0.17f, 0.11f, 1.0f});
     m_shapes.solidBox(scene, blade.pointA - dir * 0.21f, rotation, {0.028f, 0.028f, 0.028f}, dim(color, 0.7f), 0.4f);
     if (game.sword() == Sword::Absorber) {
@@ -101,15 +101,15 @@ void ArcanaVisuals::drawSword(Scene& scene, const ArcanaGame& game, const View& 
         Vec3 right = Vec3::cross(view.up, view.forward);
         right      = right.lengthSquared() > 1.0e-6f ? right.normalized() : Vec3::unitX();
         const Vec3 above  = Vec3::cross(view.forward, right);
-        const Vec3 centre = view.swordOrigin + view.forward * 0.85f - right * 0.16f + above * 0.10f;
-        Vec3 previous     = centre + right * 0.62f;
+        const Vec3 centre = view.swordOrigin + view.forward * 0.95f - right * 0.22f + above * 0.12f;
+        Vec3 previous     = centre + right * 0.55f;
         for (u32 i = 1; i <= 12u; ++i) {
             const f32 a     = math::kPi * static_cast<f32>(i) / 12.0f;
-            const Vec3 next = centre + (right * std::cos(a) + above * std::sin(a)) * 0.62f;
-            m_shapes.line(scene, previous, next, color, 0.022f);
+            const Vec3 next = centre + (right * std::cos(a) + above * std::sin(a)) * 0.55f;
+            m_shapes.line(scene, previous, next, color, 0.014f);
             previous = next;
         }
-        m_shapes.line(scene, centre + right * 0.62f, centre - right * 0.62f, dim(color, 0.6f), 0.012f);
+        m_shapes.line(scene, centre + right * 0.55f, centre - right * 0.55f, dim(color, 0.6f), 0.008f);
     }
 }
 
@@ -171,8 +171,11 @@ void ArcanaVisuals::drawFields(Scene& scene, const ArcanaGame& game, const Physi
         m_shapes.sphere(scene, f.center, f.coreRadius, mix(color, kWhite, 0.5f), 0.02f, 16);
 
         if (f.mode == GravityFieldMode::Directional) {
-            Vec3 gravity{};
-            arcana.fieldGravityAt(f.center, world.config().gravity, gravity);
+            // What rules the centre of this field (a newer field over it may).
+            Vec3 gravity = world.config().gravity;
+            if (!arcana.fieldGravityAt(f.center, world.config().gravity, gravity)) {
+                gravity = world.config().gravity;
+            }
             const f32 g = gravity.length();
             if (g > 0.05f) {
                 // Four arrows the way things fall here, longer for stronger gravity.

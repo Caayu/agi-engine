@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../arcana/ArcanaGame.hpp"
+#include "../arcana/ArcanaVisuals.hpp"
 #include "../common/CollisionDebugView.hpp"
 #include "../physics_demo/DemoOverlay.hpp"
 #include "VillageAssetBuilder.hpp"
@@ -21,6 +23,10 @@ struct VillageOptions {
     u32                   reloadChecks{0};       // reload the scene this many times at start and compare
     u32                   smokeFrames{0};
     std::string           screenshotPath{};
+    // With smokeFrames: instead of the walk, run this scripted Arcana scene
+    // through the real input path and stop when it ends (v0.6).
+    std::string           arcanaDemo{};
+    f32                   demoEndTime{0.0f};     // > 0: stop (and capture) at this simulated time instead
     bool                  hasPose{false};
     math::Vec3            posePosition{};
     f32                   poseYawDegrees{0.0f};
@@ -28,7 +34,8 @@ struct VillageOptions {
 };
 
 // AGI Nordic Living Village (v0.5.2 Asset Foundation & Living Village; v0.5.3
-// playtest fixes and collision debug view).
+// playtest fixes and collision debug view; v0.6 Arcana and sword combat, with
+// the experimentation yard around the Runestone Circle).
 // Loads a 150 x 150 m Nordic settlement from a text-based .scene manifest
 // referencing real glTF/GLB 3D assets (Poly Haven CC0, Kenney CC0, and custom
 // Nordic architectural GLBs with an accessible Longhouse interior and Arcane
@@ -78,6 +85,13 @@ private:
     void syncAndInterpolateDynamicVisuals(f32 alpha);
     void updateCharacterVisual(const CharacterCameraTarget& target, const CharacterCameraPose& pose, f32 dt);
 
+    // v0.6: Arcana and combat. Commands are consumed per fixed tick.
+    [[nodiscard]] sandbox::PlayerCommands gatherArcanaCommands();
+    [[nodiscard]] sandbox::AimFrame aimFrame() const;
+    void updateArcanaVisuals(const CharacterCameraTarget& target, const CharacterCameraPose& pose, f32 dt);
+    void arcanaDemoScript();
+    void logArcanaDemo() const;
+
     void pushAimedBody();
     void spawnDynamicArchetypeAtAim(std::string_view archetypeId);
     void cycleGravity();
@@ -99,6 +113,8 @@ private:
     std::vector<DynamicVisualLink>       m_dynamicLinks;
     std::vector<SceneBodyInfo>           m_bodyInfos; // what created each body: names for the collision view
     sandbox::CollisionDebugView          m_collisionView{};
+    sandbox::ArcanaGame                  m_arcanaGame{m_physics}; // after m_physics: it keeps a reference
+    sandbox::ArcanaVisuals               m_arcanaVisuals{};
     u32                                  m_runtimeSpawnCount{0};
 
     // Input
@@ -109,6 +125,18 @@ private:
     bool             m_crouchToggled{false};
     bool             m_sprintToggled{false};
     bool             m_swallowClick{false};
+    bool             m_gameplayInput{false}; // this frame's clicks and keys are for the game (cursor captured)
+    f32              m_holdWheel{0.0f};      // wheel turned while holding a body, not yet given to a tick
+
+    // Scripted Arcana scene (--arcana-demo)
+    usize m_demoNext{0};
+    bool  m_demoDone{false};
+    struct DemoRelease {
+        f32  time{0.0f};
+        u16  code{0};
+        bool mouse{false};
+    };
+    std::vector<DemoRelease> m_demoReleases;
 
     // Simulation clock
     f32  m_accumulator{0.0f};
@@ -139,6 +167,7 @@ private:
     f64  m_renderUs{0.0};
     f64  m_physicsUsAccum{0.0};
     f64  m_characterUsAccum{0.0};
+    f64  m_arcanaUsAccum{0.0};
     f64  m_frameUsAccum{0.0};
     f64  m_updateUsAccum{0.0};
     f64  m_renderUsAccum{0.0};
@@ -149,8 +178,9 @@ private:
     f32  m_maxSpeedSeen{0.0f};
     f64  m_totalPhysicsUs{0.0};
     f64  m_totalCharacterUs{0.0};
+    f64  m_totalArcanaUs{0.0};
     u64  m_totalTicks{0};
-    std::string m_status{"clique na janela para capturar o mouse | WASD caminhar | F1 controles"};
+    std::string m_status{"clique na janela para capturar o mouse | WASD caminhar | 9 área de Arcana | F1 controles"};
     f32  m_statusTimer{7.0f};
 };
 

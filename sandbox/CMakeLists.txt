@@ -62,6 +62,8 @@ add_custom_command(TARGET agi_physics_demo POST_BUILD
 # v0.5.2 Nordic Living Village: glTF/GLB 3D asset foundation, data-driven
 # .scene loader, compound building colliders, and first-person village exploration.
 # v0.5.3: src/common/CollisionDebugView draws the physics colliders (F3).
+# v0.6: src/arcana is the playable side of Arcana and sword combat (logic in
+# ArcanaGame, shared with the tests; temporary feedback in ArcanaVisuals).
 add_executable(agi_village
     src/village/main.cpp
     src/village/VillageApp.hpp
@@ -70,6 +72,12 @@ add_executable(agi_village
     src/village/VillageAssetBuilder.cpp
     src/common/CollisionDebugView.hpp
     src/common/CollisionDebugView.cpp
+    src/common/ShapeBatch.hpp
+    src/common/ShapeBatch.cpp
+    src/arcana/ArcanaGame.hpp
+    src/arcana/ArcanaGame.cpp
+    src/arcana/ArcanaVisuals.hpp
+    src/arcana/ArcanaVisuals.cpp
     src/physics_demo/DemoOverlay.hpp
     src/physics_demo/DemoOverlay.cpp
 )

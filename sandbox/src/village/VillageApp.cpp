@@ -28,10 +28,15 @@ enum Action : u16 {
     ToggleOverlay, ToggleCulling, ToggleColliders, CycleGravity, Launch, SlowMotion, Pause,
     FovUp, FovDown, SensitivityUp, SensitivityDown, InvertY, ToggleBob,
     CycleFrameCap, ToggleVsync, Release,
+    // v0.6 Arcana and sword combat
+    LightAttack, HeavyAttack, Guard, CastArcana, EndArcana, NextAbility, NextVariant, NextSword, ResetArcana,
     ActionCount
 };
 
-enum Axis : u16 { MoveX, MoveY, LookX, LookY, PadLookX, PadLookY, Zoom, AxisCount };
+enum Axis : u16 { MoveX, MoveY, LookX, LookY, PadLookX, PadLookY, Zoom, RotateYaw, RotatePitch, AxisCount };
+
+// A press waits this long for the next fixed tick to take it (as the jump does).
+constexpr f32 kPressWindow = 0.15f;
 
 [[nodiscard]] f64 elapsedUs(Clock::time_point t0) {
     return std::chrono::duration<f64, std::micro>(Clock::now() - t0).count();
@@ -49,6 +54,115 @@ constexpr GravityMode kGravityModes[3] = {
 
 constexpr Vec4 kColorBody{0.78f, 0.82f, 0.88f, 1.0f};
 constexpr Vec4 kColorVisor{0.12f, 0.16f, 0.22f, 1.0f};
+
+// ---- Scripted Arcana scenes (--arcana-demo NAME) ---------------------------
+// Each one stands the player in the yard and gives commands through the real
+// input path (keys and buttons into InputSystem) at simulated times, so the
+// run exercises what a person's hands would: bindings, presses consumed per
+// tick, the game logic and the effects. Times are seconds of simulation.
+struct DemoStep {
+    enum class Type : u8 { Stand, Look, Tap, KeyDown, KeyUp, Click, ButtonDown, ButtonUp, Wheel, End };
+    f32         time{0.0f};
+    Type        type{Type::End};
+    Key         key{Key::Unknown};
+    MouseButton button{MouseButton::Left};
+    Vec3        position{};   // Stand: feet
+    f32         yaw{0.0f};    // Stand, Look: degrees
+    f32         pitch{0.0f};
+    f32         amount{0.0f}; // Wheel: notches
+};
+
+[[nodiscard]] DemoStep stand(f32 t, const Vec3& feet, f32 yaw, f32 pitch) {
+    DemoStep s{};
+    s.time = t; s.type = DemoStep::Type::Stand; s.position = feet; s.yaw = yaw; s.pitch = pitch;
+    return s;
+}
+[[nodiscard]] DemoStep look(f32 t, f32 yaw, f32 pitch) {
+    DemoStep s{};
+    s.time = t; s.type = DemoStep::Type::Look; s.yaw = yaw; s.pitch = pitch;
+    return s;
+}
+[[nodiscard]] DemoStep keyStep(f32 t, DemoStep::Type type, Key key) {
+    DemoStep s{};
+    s.time = t; s.type = type; s.key = key;
+    return s;
+}
+[[nodiscard]] DemoStep buttonStep(f32 t, DemoStep::Type type, MouseButton button) {
+    DemoStep s{};
+    s.time = t; s.type = type; s.button = button;
+    return s;
+}
+[[nodiscard]] DemoStep wheel(f32 t, f32 notches) {
+    DemoStep s{};
+    s.time = t; s.type = DemoStep::Type::Wheel; s.amount = notches;
+    return s;
+}
+[[nodiscard]] DemoStep finish(f32 t) {
+    DemoStep s{};
+    s.time = t; s.type = DemoStep::Type::End;
+    return s;
+}
+
+[[nodiscard]] std::vector<DemoStep> buildDemo(std::string_view name) {
+    using T = DemoStep::Type;
+    const Vec3 byTheCrates{38.4f, 2.45f, -1.9f}; // west of the small crates, the stack beyond them
+    const Vec3 inTheLane{43.9f, 2.45f, -21.0f};  // 9 m in front of the first emitter
+    if (name == "telekinesis") {
+        return {stand(0.0f, byTheCrates, 90.0f, 26.0f),
+                keyStep(0.5f, T::Tap, Key::F),                                           // take the small crate ahead
+                look(1.0f, 90.0f, 6.0f),                                                 // raise it
+                wheel(1.5f, 3.0f),                                                       // farther
+                keyStep(2.0f, T::KeyDown, Key::Right), keyStep(2.7f, T::KeyUp, Key::Right), // turn it
+                look(3.0f, 116.0f, 9.0f),                                                // towards the stack of crates
+                keyStep(4.0f, T::Tap, Key::E),                                           // throw
+                finish(4.45f)};
+    }
+    if (name == "gravity") {
+        return {stand(0.0f, byTheCrates, 100.0f, 18.0f),
+                keyStep(0.4f, T::Tap, Key::Tab),                                         // gravity field
+                keyStep(0.7f, T::Tap, Key::Z), keyStep(1.0f, T::Tap, Key::Z), keyStep(1.3f, T::Tap, Key::Z), // inverted
+                keyStep(1.7f, T::Tap, Key::F),
+                finish(2.35f)};                                                          // the crates on their way up
+    }
+    if (name == "combat") {
+        return {stand(0.0f, {46.0f, 2.45f, 4.55f}, 0.0f, 4.0f),                          // in front of the middle target
+                buttonStep(0.5f, T::Click, MouseButton::Left),
+                buttonStep(1.3f, T::Click, MouseButton::Middle),
+                finish(1.69f)};                                                          // inside the heavy blow
+    }
+    if (name == "slash") {
+        return {stand(0.0f, byTheCrates, 116.0f, 8.0f),
+                keyStep(0.4f, T::Tap, Key::Tab), keyStep(0.7f, T::Tap, Key::Tab),        // energy slash
+                keyStep(1.1f, T::Tap, Key::F),
+                finish(1.30f)};                                                          // the cut in flight
+    }
+    if (name == "enhance") {
+        return {stand(0.0f, {36.0f, 2.45f, 0.0f}, 90.0f, 2.0f),
+                keyStep(0.3f, T::Tap, Key::Tab), keyStep(0.6f, T::Tap, Key::Tab), keyStep(0.9f, T::Tap, Key::Tab),
+                keyStep(1.2f, T::Tap, Key::F),
+                keyStep(1.4f, T::KeyDown, Key::W),
+                finish(2.4f)};
+    }
+    if (name == "nullify") {
+        return {stand(0.0f, {50.6f, 2.45f, 5.15f}, 0.0f, -12.0f),                        // under the crate the levitator holds
+                keyStep(0.4f, T::Tap, Key::X),                                           // nullifying sword
+                buttonStep(2.9f, T::Click, MouseButton::Middle),                         // overhead blow through the crate
+                finish(3.40f)};
+    }
+    if (name == "reflect") {
+        return {stand(0.0f, inTheLane, 185.7f, 0.0f),
+                keyStep(0.2f, T::Tap, Key::X), keyStep(0.5f, T::Tap, Key::X),            // reflecting sword
+                buttonStep(0.7f, T::ButtonDown, MouseButton::Right),                     // guard
+                finish(1.50f)};                                                          // the slash on its way back
+    }
+    if (name == "absorb") {
+        return {stand(0.0f, inTheLane, 185.7f, 0.0f),
+                keyStep(0.2f, T::Tap, Key::X), keyStep(0.5f, T::Tap, Key::X), keyStep(0.8f, T::Tap, Key::X), // absorbing sword
+                buttonStep(1.0f, T::ButtonDown, MouseButton::Right),                     // guard through five shots: four fit
+                finish(11.4f)};
+    }
+    return {};
+}
 
 } // namespace
 
@@ -100,8 +214,9 @@ void VillageApp::setupInput() {
     key(ToggleView, Key::V);          pad(ToggleView, GamepadButton::Y);
     key(SwapShoulder, Key::Q);        pad(SwapShoulder, GamepadButton::RightThumb);
 
-    mouse(Push, MouseButton::Left);   key(Push, Key::E);  pad(Push, GamepadButton::X);
-    mouse(SpawnBarrel, MouseButton::Right);
+    // v0.6: the mouse buttons are the sword. Pushing stays on E (and throws a
+    // body held by telekinesis), spawning a barrel on 1.
+    key(Push, Key::E);                pad(Push, GamepadButton::X);
     key(SpawnBarrel, Key::Num1);      pad(SpawnBarrel, GamepadButton::LeftShoulder);
     key(SpawnCrate, Key::Num2);       pad(SpawnCrate, GamepadButton::RightShoulder);
     key(SpawnStool, Key::Num3);
@@ -117,7 +232,7 @@ void VillageApp::setupInput() {
     key(ToggleOverlay, Key::F1);      pad(ToggleOverlay, GamepadButton::DpadUp);
     key(ToggleCulling, Key::F2);      pad(ToggleCulling, GamepadButton::DpadDown);
     key(CycleGravity, Key::G);        pad(CycleGravity, GamepadButton::DpadLeft);
-    key(Launch, Key::F);              pad(Launch, GamepadButton::DpadRight);
+    key(Launch, Key::L);              pad(Launch, GamepadButton::DpadRight); // F casts since v0.6
     key(SlowMotion, Key::T);
     key(Pause, Key::P);
     key(FovUp, Key::PageUp);
@@ -130,6 +245,22 @@ void VillageApp::setupInput() {
     key(CycleFrameCap, Key::F6);
     key(ToggleVsync, Key::F4);
     key(Release, Key::Escape);
+
+    // v0.6 Arcana and sword combat. The pad has the two triggers only: the
+    // rest of this set is keyboard and mouse for now.
+    mouse(LightAttack, MouseButton::Left);
+    m_input.bindAction(LightAttack, ButtonBinding::padAxis(GamepadAxis::RightTrigger));
+    mouse(HeavyAttack, MouseButton::Middle);  key(HeavyAttack, Key::Num4);
+    mouse(Guard, MouseButton::Right);
+    m_input.bindAction(Guard, ButtonBinding::padAxis(GamepadAxis::LeftTrigger));
+    key(CastArcana, Key::F);
+    key(EndArcana, Key::H);
+    key(NextAbility, Key::Tab);
+    key(NextVariant, Key::Z);
+    key(NextSword, Key::X);
+    key(ResetArcana, Key::Num0);
+    m_input.bindAxis(RotateYaw, AxisBinding::keys(Key::Left, Key::Right));
+    m_input.bindAxis(RotatePitch, AxisBinding::keys(Key::Down, Key::Up));
 }
 
 void VillageApp::setupPlayerVisuals() {
@@ -181,6 +312,7 @@ bool VillageApp::onInit() {
     renderer().setFrustumCullingEnabled(true);
     m_collisionView.initialize(m_cubeMesh);
     m_collisionView.setEnabled(m_options.collisionDebug);
+    m_arcanaVisuals.initialize(m_cubeMesh);
     setupInput();
     m_character = std::make_unique<CharacterController>(m_physics);
     if (m_options.thirdPerson) {
@@ -200,7 +332,7 @@ bool VillageApp::onInit() {
     }
 
     if (m_options.smokeFrames == 0u) {
-        if (!m_overlay.create(window().nativeHandle(), 920, 134)) {
+        if (!m_overlay.create(window().nativeHandle(), 920, 178)) {
             AGI_LOG_WARN("Overlay unavailable; metrics go to the window title only.");
         }
         resizeOverlay();
@@ -214,7 +346,12 @@ bool VillageApp::onInit() {
                  cs.gpuModelsLoaded, cs.uniqueMeshesUploaded, cs.uniqueTexturesUploaded,
                  cs.instancesSpawned, m_scene.entityCount(), m_physics.bodyCount());
     AGI_LOG_INFO("  Controls: WASD move | Mouse look | Space jump | Shift sprint | Ctrl/C crouch | V 1st/3rd person");
-    AGI_LOG_INFO("  Interact: LMB/E push | RMB/1 spawn barrel | 2 spawn crate | 3 spawn stool | F5/Backspace hot-reload .scene");
+    AGI_LOG_INFO("  Sword: LMB light attack | MMB/4 heavy attack | RMB guard | X next sword (steel, nullifier, reflector, absorber)");
+    AGI_LOG_INFO("  Arcana: Tab ability | Z gravity field kind | F cast | H end | wheel/arrows/E distance, turn, throw the held body | 0 reset");
+    AGI_LOG_INFO("  Interact: E push | 1 spawn barrel | 2 spawn crate | 3 spawn stool | F5/Backspace hot-reload .scene");
+    AGI_LOG_INFO("  Arcana yard: {} targets, {} emitters, {} levitators, {} props around the Runestone Circle (key 9)",
+                 m_arcanaGame.targets().size(), m_arcanaGame.emitters().size(), m_arcanaGame.levitators().size(),
+                 m_arcanaGame.propCount());
     AGI_LOG_INFO("  Debug: F3 collision view (colliders, capsule, aimed and blocking collider) | F2 frustum culling | F6 FPS cap");
     AGI_LOG_INFO("  Landmarks: 6 South Gate | 7 Village Square | 8 Longhouse Interior | 9 Arcane Runestone Circle");
     m_frameStart = Clock::now();
@@ -247,6 +384,7 @@ bool VillageApp::reloadVillageScene(bool resetLook) {
     m_dynamicLinks.clear();
     m_bodyInfos.clear();
     m_collisionView.reset(); // its line entities went with the scene
+    m_arcanaVisuals.reset(); // and so did the shapes of the effects
     m_previousPoses.clear();
     m_runtimeSpawnCount = 0;
 
@@ -261,6 +399,10 @@ bool VillageApp::reloadVillageScene(bool resetLook) {
 
     setupPlayerVisuals();
     m_character = std::make_unique<CharacterController>(m_physics);
+    // Nothing magical survives a reload: every manifestation ends, the sword
+    // is back at rest, and the yard's fixtures are found again in the new scene.
+    m_arcanaGame.bind(m_bodyInfos);
+    m_holdWheel = 0.0f;
     m_simTime   = 0.0f;
     respawnAt(m_manifest.spawnPosition(), m_manifest.spawnYawDegrees(), m_manifest.spawnPitchDegrees(), resetLook);
     return true;
@@ -278,30 +420,45 @@ bool VillageApp::checkReloads(u32 count) {
     for (u32 i = 0; i < count; ++i) {
         spawnDynamicArchetypeAtAim("crate");
         spawnDynamicArchetypeAtAim("barrel");
-        for (int tick = 0; tick < 30; ++tick) {
-            m_physics.stepFixed(kFixedDt);
+        // v0.6: magic left running when the scene goes away. A field over the
+        // yard, an enhancement on the player and whatever the fixtures cast.
+        arcana::GravityFieldDesc field{};
+        field.center = {42.0f, 3.2f, -2.5f};
+        field.scale  = -0.6f;
+        m_arcanaGame.arcana().castGravityField(sandbox::kPlayerCaster, field);
+        m_arcanaGame.arcana().castEnhancement(sandbox::kPlayerCaster, arcana::EnhancementDesc{});
+        for (int step = 0; step < 150; ++step) {
+            tick(kFixedDt);
         }
+        const usize castBefore = m_arcanaGame.arcana().count();
         if (!reloadVillageScene(false)) {
             return false;
         }
-        const bool same = m_scene.entityCount() == entities && m_physics.bodyCount() == bodies &&
+        bool residue = m_arcanaGame.arcana().count() != 0u || castBefore == 0u;
+        for (const RigidBody& body : m_physics.bodies()) {
+            residue |= body.hasGravityOverride;
+        }
+        const bool same = !residue &&
+                          m_scene.entityCount() == entities && m_physics.bodyCount() == bodies &&
                           m_dynamicLinks.size() == links && m_bodyInfos.size() == bodies &&
                           m_assetCache.stats().uniqueMeshesUploaded == meshes &&
-                          m_assetCache.stats().uniqueTexturesUploaded == textures;
+                          m_assetCache.stats().uniqueTexturesUploaded == textures &&
+                          m_character->modifiers() == CharacterModifiers{};
         if (!same) {
-            AGI_LOG_ERROR("VILLAGE RELOAD CHECK FAILED at reload {}: {} entities (expected {}), {} bodies (expected {}), {} links (expected {}), {} GPU meshes (expected {}), {} GPU textures (expected {})",
+            AGI_LOG_ERROR("VILLAGE RELOAD CHECK FAILED at reload {}: {} entities (expected {}), {} bodies (expected {}), {} links (expected {}), {} GPU meshes (expected {}), {} GPU textures (expected {}), magic left behind: {} ({} manifestations were active before it)",
                           i + 1u, m_scene.entityCount(), entities, m_physics.bodyCount(), bodies, m_dynamicLinks.size(), links,
-                          m_assetCache.stats().uniqueMeshesUploaded, meshes, m_assetCache.stats().uniqueTexturesUploaded, textures);
+                          m_assetCache.stats().uniqueMeshesUploaded, meshes, m_assetCache.stats().uniqueTexturesUploaded, textures,
+                          residue ? "yes" : "no", castBefore);
             return false;
         }
     }
-    AGI_LOG_INFO("VILLAGE RELOAD CHECK OK: {} reloads, each back to {} entities, {} bodies, {} dynamic links, {} GPU meshes, {} GPU textures",
+    AGI_LOG_INFO("VILLAGE RELOAD CHECK OK: {} reloads, each back to {} entities, {} bodies, {} dynamic links, {} GPU meshes, {} GPU textures, no manifestation, gravity override or modifier left",
                  count, entities, bodies, links, meshes, textures);
     return true;
 }
 
 void VillageApp::resizeOverlay() {
-    m_overlay.resize(920, (m_overlayMode == 1u ? 244 : 134) + (m_collisionView.enabled() ? 66 : 0));
+    m_overlay.resize(920, (m_overlayMode == 1u ? 344 : 178) + (m_collisionView.enabled() ? 66 : 0));
 }
 
 void VillageApp::respawnAt(const Vec3& feet, f32 yawDeg, f32 pitchDeg, bool applyLook) {
@@ -330,7 +487,9 @@ void VillageApp::onUpdate(f32 dt) {
     }
 
     const bool smoke = m_options.smokeFrames > 0u;
-    if (smoke && !m_options.hasPose) {
+    if (smoke && !m_options.arcanaDemo.empty()) {
+        arcanaDemoScript();
+    } else if (smoke && !m_options.hasPose) {
         smokeScript();
     }
 
@@ -359,6 +518,7 @@ void VillageApp::onUpdate(f32 dt) {
         m_camera.update(target, m_physics, m_character->queryFilter(kQueryStatic | kQueryKinematic), dt);
     m_camera.apply(m_scene.camera());
     updateCharacterVisual(target, pose, dt);
+    updateArcanaVisuals(target, pose, dt);
 
     if (Entity* e = m_scene.get(m_reticleEntity)) {
         e->visible            = window().isCursorCaptured() || m_options.smokeFrames > 0u;
@@ -391,7 +551,7 @@ void VillageApp::onRender() {
     m_renderUs = elapsedUs(t0);
 
     ++m_frameCounter;
-    if (m_options.smokeFrames > 0u && m_frameCounter >= m_options.smokeFrames) {
+    if (m_options.smokeFrames > 0u && (m_frameCounter >= m_options.smokeFrames || m_demoDone)) {
         const bool shot = m_options.screenshotPath.empty() || writeScreenshot();
         const Vec3 p    = m_character->position();
         const f64 ticks = static_cast<f64>(std::max<u64>(m_totalTicks, 1u));
@@ -400,8 +560,11 @@ void VillageApp::onRender() {
                      shot ? "OK" : "SCREENSHOT FAILED", m_frameCounter, m_simTime, p.x, p.y, p.z,
                      m_character->isGrounded() ? "grounded" : "airborne",
                      rs.drawCalls, rs.culledDraws, m_physics.bodyCount());
-        AGI_LOG_INFO("VILLAGE SMOKE timings: physics {:.1f} us, character {:.1f} us (mean of {} ticks)",
-                     m_totalPhysicsUs / ticks, m_totalCharacterUs / ticks, m_totalTicks);
+        AGI_LOG_INFO("VILLAGE SMOKE timings: physics {:.1f} us, character {:.1f} us, arcana and combat {:.1f} us (mean of {} ticks)",
+                     m_totalPhysicsUs / ticks, m_totalCharacterUs / ticks, m_totalArcanaUs / ticks, m_totalTicks);
+        if (!m_options.arcanaDemo.empty()) {
+            logArcanaDemo();
+        }
         if (m_collisionView.enabled()) {
             AGI_LOG_INFO("VILLAGE COLLISION VIEW: {} bodies drawn with {} lines | aim: {} | blocking: {}",
                          m_collisionView.bodiesDrawn(), m_collisionView.linesDrawn(),
@@ -430,15 +593,19 @@ void VillageApp::handleFrameActions(f32 dt) {
         m_swallowClick = true;
         m_statusTimer  = 0.0f;
     }
-    if (m_swallowClick && !m_input.isDown(Push) && !m_input.isDown(SpawnBarrel)) {
-        m_swallowClick = false;
+    if (m_swallowClick && !m_input.isDown(LightAttack) && !m_input.isDown(Guard)) {
+        m_swallowClick = false; // the click that captured the cursor is not an attack
     }
 
     const bool mouseLook = window().isCursorCaptured() && !m_swallowClick;
     const Vec2 mouse     = mouseLook ? Vec2{m_input.axisDelta(LookX), m_input.axisDelta(LookY)} : Vec2{0.0f, 0.0f};
     const Vec2 look      = computeLookDelta(mouse, {m_input.axis(PadLookX), m_input.axis(PadLookY)}, m_look, dt);
     m_camera.addLook(look.x, look.y);
-    m_camera.addDistance(-0.5f * m_input.axisDelta(Zoom));
+    if (m_arcanaGame.isHolding()) {
+        m_holdWheel += 0.6f * m_input.axisDelta(Zoom); // the wheel moves the held body, not the camera
+    } else {
+        m_camera.addDistance(-0.5f * m_input.axisDelta(Zoom));
+    }
 
     auto say = [this](std::string text) {
         m_status      = std::move(text);
@@ -532,9 +699,10 @@ void VillageApp::handleFrameActions(f32 dt) {
         }
     }
 
-    const bool pointer = (wasCaptured || m_input.lastInputWasGamepad() || smoke) && !m_swallowClick;
-    if (pointer && m_input.wasPressed(Push)) pushAimedBody();
-    if (pointer && m_input.wasPressed(SpawnBarrel)) spawnDynamicArchetypeAtAim("barrel");
+    // Whether this frame's clicks and keys are for the game. Sword, Arcana
+    // and the push are taken by the fixed tick (see tick()), one press each.
+    m_gameplayInput = (wasCaptured || m_input.lastInputWasGamepad() || smoke) && !m_swallowClick;
+    if (m_input.wasPressed(SpawnBarrel)) spawnDynamicArchetypeAtAim("barrel");
     if (m_input.wasPressed(SpawnCrate)) spawnDynamicArchetypeAtAim("crate");
     if (m_input.wasPressed(SpawnStool)) spawnDynamicArchetypeAtAim("stool");
 }
@@ -558,6 +726,22 @@ void VillageApp::simulate(f32 frameDt) {
 void VillageApp::tick(f32 dt) {
     capturePreviousPoses();
     m_previous = m_current;
+
+    // Arcana and the sword first: what they apply (forces, gravity, the
+    // character's abilities) is what the character and the physics step then use.
+    const auto tArcana = Clock::now();
+    sandbox::PlayerCommands commands = gatherArcanaCommands();
+    if (m_input.consumePress(Push, kPressWindow) && m_gameplayInput) {
+        if (m_arcanaGame.isHolding()) {
+            commands.throwObject = true;
+        } else {
+            pushAimedBody();
+        }
+    }
+    m_arcanaGame.tick(commands, aimFrame(), *m_character, dt);
+    const f64 arcanaUs = elapsedUs(tArcana);
+    m_arcanaUsAccum += arcanaUs;
+    m_totalArcanaUs += arcanaUs;
 
     const CharacterInput in = gatherCharacterInput();
     const auto t0           = Clock::now();
@@ -684,6 +868,68 @@ void VillageApp::updateCharacterVisual(const CharacterCameraTarget& target, cons
     }
 }
 
+// The commands of one tick. Each press is consumed by exactly one tick,
+// whatever the frame rate; a frame with no tick keeps it for the next one.
+sandbox::PlayerCommands VillageApp::gatherArcanaCommands() {
+    sandbox::PlayerCommands c{};
+    auto pressed = [this](Action action) { return m_input.consumePress(action, kPressWindow) && m_gameplayInput; };
+    c.lightAttack     = pressed(LightAttack);
+    c.heavyAttack     = pressed(HeavyAttack);
+    c.cast            = pressed(CastArcana);
+    c.endEffect       = pressed(EndArcana);
+    c.nextAbility     = pressed(NextAbility);
+    c.nextVariant     = pressed(NextVariant);
+    c.nextSword       = pressed(NextSword);
+    c.resetExperiment = pressed(ResetArcana);
+    c.guardHeld       = m_gameplayInput && m_input.isDown(Guard);
+    c.rotateYaw       = m_input.axis(RotateYaw);
+    c.rotatePitch     = m_input.axis(RotatePitch);
+    c.distanceDelta   = m_holdWheel;
+    m_holdWheel       = 0.0f;
+    return c;
+}
+
+// Where the player aims from and at. In first person that is the view. In
+// third person the camera is behind a shoulder: the aim goes from the
+// character's eye to what the crosshair is on, so both views cast at the same thing.
+sandbox::AimFrame VillageApp::aimFrame() const {
+    sandbox::AimFrame aim{};
+    aim.up          = m_character->up();
+    aim.eye         = m_character->position() + aim.up * std::max(m_character->height() - 0.16f, 0.3f);
+    aim.yaw         = m_camera.yaw();
+    const Vec3 look = m_camera.lookDirection();
+    aim.direction   = look;
+    if (m_camera.pose().viewBlend > 0.5f) {
+        const Vec3 eye       = m_scene.camera().position();
+        const RaycastHit hit = m_physics.raycast(eye, look, 60.0f, m_character->queryFilter());
+        const Vec3 to        = (hit.hit ? hit.point : eye + look * 60.0f) - aim.eye;
+        if (to.lengthSquared() > 1.0f && Vec3::dot(to.normalized(), look) > 0.3f) {
+            aim.direction = to.normalized();
+        }
+    }
+    return aim;
+}
+
+void VillageApp::updateArcanaVisuals(const CharacterCameraTarget& target, const CharacterCameraPose& pose, f32 dt) {
+    sandbox::ArcanaVisuals::View view{};
+    view.eye         = m_scene.camera().position();
+    view.up          = target.up;
+    view.feet        = target.feetPosition;
+    view.firstPerson = !pose.characterVisible;
+    view.forward     = view.firstPerson ? m_camera.lookDirection() : m_arcanaGame.aim().direction;
+    Vec3 right       = Vec3::cross(view.up, view.forward);
+    right            = right.lengthSquared() > 1.0e-6f ? right.normalized() : Vec3{1.0f, 0.0f, 0.0f};
+    if (view.firstPerson) {
+        // Held in the lower right of the view, wherever the player looks, and
+        // a little ahead of the eye: a hilt 20 cm from the camera fills the screen.
+        const Vec3 above = Vec3::cross(view.forward, right);
+        view.swordOrigin = pose.position + view.forward * 0.25f - above * 0.34f + right * 0.24f;
+    } else {
+        view.swordOrigin = target.feetPosition + target.up * (m_visualHeight - 0.42f) + right * 0.32f;
+    }
+    m_arcanaVisuals.update(m_scene, m_arcanaGame, m_physics, view, dt);
+}
+
 void VillageApp::pushAimedBody() {
     const Vec3 origin    = m_scene.camera().position();
     const Vec3 dir       = m_camera.lookDirection();
@@ -772,6 +1018,97 @@ void VillageApp::smokeScript() {
     }
 }
 
+void VillageApp::arcanaDemoScript() {
+    static const std::vector<DemoStep> steps = buildDemo(m_options.arcanaDemo); // one demo per run
+    if (steps.empty()) {
+        if (!m_demoDone) {
+            AGI_LOG_ERROR("Unknown --arcana-demo '{}' (telekinesis, gravity, combat, slash, enhance, nullify, reflect, absorb)",
+                          m_options.arcanaDemo);
+        }
+        m_demoDone = true;
+        return;
+    }
+    // Taps let go a moment after they were pressed.
+    for (usize i = 0; i < m_demoReleases.size();) {
+        const DemoRelease release = m_demoReleases[i];
+        if (m_simTime < release.time) {
+            ++i;
+            continue;
+        }
+        if (release.mouse) {
+            input().onMouseButtonChanged(static_cast<MouseButton>(release.code), false);
+        } else {
+            input().onKeyStateChanged(release.code, false);
+        }
+        m_demoReleases[i] = m_demoReleases.back();
+        m_demoReleases.pop_back();
+    }
+    while (m_demoNext < steps.size() && m_simTime >= steps[m_demoNext].time) {
+        const DemoStep& step = steps[m_demoNext++];
+        switch (step.type) {
+            case DemoStep::Type::Stand:
+                respawnAt(step.position, step.yaw, step.pitch, true);
+                break;
+            case DemoStep::Type::Look:
+                m_camera.setLook(math::radians(step.yaw), math::radians(step.pitch));
+                break;
+            case DemoStep::Type::Tap:
+                input().onKeyStateChanged(static_cast<u16>(step.key), true);
+                m_demoReleases.push_back({m_simTime + 0.07f, static_cast<u16>(step.key), false});
+                break;
+            case DemoStep::Type::KeyDown:
+                input().onKeyStateChanged(static_cast<u16>(step.key), true);
+                break;
+            case DemoStep::Type::KeyUp:
+                input().onKeyStateChanged(static_cast<u16>(step.key), false);
+                break;
+            case DemoStep::Type::Click:
+                input().onMouseButtonChanged(step.button, true);
+                m_demoReleases.push_back({m_simTime + 0.07f, static_cast<u16>(step.button), true});
+                break;
+            case DemoStep::Type::ButtonDown:
+                input().onMouseButtonChanged(step.button, true);
+                break;
+            case DemoStep::Type::ButtonUp:
+                input().onMouseButtonChanged(step.button, false);
+                break;
+            case DemoStep::Type::Wheel:
+                input().onMouseWheel(step.amount);
+                break;
+            case DemoStep::Type::End:
+                m_demoDone = m_options.demoEndTime <= 0.0f;
+                break;
+        }
+    }
+    if (m_options.demoEndTime > 0.0f && m_simTime >= m_options.demoEndTime) {
+        m_demoDone = true;
+    }
+}
+
+// What the scripted scene left behind, in words: the state the run is judged by.
+void VillageApp::logArcanaDemo() const {
+    const arcana::ArcanaStats& stats = m_arcanaGame.arcana().stats();
+    std::string state = m_arcanaGame.describe(m_physics);
+    std::replace(state.begin(), state.end(), '\n', '|');
+    AGI_LOG_INFO("VILLAGE ARCANA DEMO '{}' at {:.2f} s: {}", m_options.arcanaDemo, m_simTime, state);
+    AGI_LOG_INFO("  manifestations: {} cast, {} ended, active now: {} telekinesis, {} fields, {} slashes, {} enhancements; {} bodies under fields",
+                 stats.castTotal, stats.endedTotal, stats.active[0], stats.active[1], stats.active[2], stats.active[3],
+                 stats.bodiesUnderFields);
+    AGI_LOG_INFO("  player: speed {:.2f} m/s, sword charge {:.0f}/{:.0f}, blows x{:.2f}; {} shapes drawn",
+                 m_character->velocity().length(), m_arcanaGame.charge(), m_arcanaGame.config().absorberCapacity,
+                 m_arcanaGame.strength(), m_arcanaVisuals.shapesDrawn());
+    for (const sandbox::TrainingTarget& target : m_arcanaGame.targets()) {
+        if (target.hits > 0u) {
+            AGI_LOG_INFO("  target {}: {} hit(s), last {} of {:.0f} N*s", target.name, target.hits, target.lastBy, target.lastImpulse);
+        }
+    }
+    for (const sandbox::Emitter& emitter : m_arcanaGame.emitters()) {
+        if (emitter.fired > 0u) {
+            AGI_LOG_INFO("  emitter {}: fired {}", emitter.name, emitter.fired);
+        }
+    }
+}
+
 bool VillageApp::writeScreenshot() {
     std::vector<u32> pixels;
     u32 width = 0, height = 0;
@@ -838,6 +1175,7 @@ void VillageApp::updateOverlay(f32 dt) {
     const f64 fps         = frameMs > 0.001 ? 1000.0 / frameMs : 0.0;
     const f64 physicsUs   = m_physicsUsAccum / ticks;
     const f64 characterUs = m_characterUsAccum / ticks;
+    const f64 arcanaUs    = m_arcanaUsAccum / ticks;
     const f64 renderUs    = m_renderUsAccum / frames;
 
     m_frameUsAccum     = 0.0;
@@ -845,6 +1183,7 @@ void VillageApp::updateOverlay(f32 dt) {
     m_renderUsAccum    = 0.0;
     m_physicsUsAccum   = 0.0;
     m_characterUsAccum = 0.0;
+    m_arcanaUsAccum    = 0.0;
     m_framesAccum      = 0;
     m_ticksAccum       = 0;
     m_overlayTimer     = 0.0f;
@@ -868,19 +1207,21 @@ void VillageApp::updateOverlay(f32 dt) {
     const std::string gpuStr = m_gpuUs >= 0.0 ? std::format("{:.2f} ms", m_gpuUs / 1000.0) : std::string("n/d");
     const std::string statusLine = m_statusTimer > 0.0f
         ? ("> " + m_status)
-        : std::string("F1: controles · F2: culling · F3: colisores · 6-9: teleporte · F5/Backspace: recarregar .scene");
+        : std::string("F1: controles · 9: área de Arcana · F3: colisores · 0: reiniciar experimentação · F5/Backspace: recarregar .scene");
 
     std::string text = std::format(
         "AGI v{} — Nordic Living Village   {:.0f} FPS   frame {:.2f} ms   render {:.0f} µs   GPU {}\n"
         "Personagem: {} | pos ({:.1f}, {:.2f}, {:.1f}) | vel {:.1f} m/s | estado: {}\n"
         "Assets glTF/GLB: {} modelos ({} malhas GPU, {} texturas GPU) -> {} entidades | draws {} (culled {}, shadow {})\n"
-        "Física: {:.0f} µs/tick | personagem {:.1f} µs/tick | {} corpos ({} acordados, {} dormindo)\n"
+        "Física: {:.0f} µs/tick | personagem {:.1f} µs/tick | arcana {:.1f} µs/tick | {} corpos ({} acordados, {} dormindo)\n"
+        "{}\n"
         "{}",
         kEngineVersion, fps, frameMs, renderUs, gpuStr,
         viewName, p.x, p.y, p.z, horizSpeed, characterMoveStateName(m_character->moveState()),
         cs.gpuModelsLoaded, cs.uniqueMeshesUploaded, cs.uniqueTexturesUploaded,
         m_scene.entityCount(), rs.drawCalls, rs.culledDraws, rs.shadowDrawCalls,
-        physicsUs, characterUs, m_physics.bodyCount(), ps.awakeBodies, ps.sleepingBodies,
+        physicsUs, characterUs, arcanaUs, m_physics.bodyCount(), ps.awakeBodies, ps.sleepingBodies,
+        m_arcanaGame.describe(m_physics),
         statusLine);
 
     if (m_collisionView.enabled()) {
@@ -896,8 +1237,11 @@ void VillageApp::updateOverlay(f32 dt) {
         text +=
             "\n\n"
             "WASD mover · Mouse olhar · Espaço pular · Shift correr · Ctrl/C agachar · V 1ª/3ª pessoa · Q ombro\n"
-            "Esq/E empurrar objeto · Dir/1 criar barril · 2 criar caixa · 3 criar banqueta · G gravidade · F impulso\n"
-            "6 Portão Sul · 7 Praça Central · 8 Interior do Longhouse · 9 Círculo Rúnico Arcana · R respawn\n"
+            "ESPADA  clique esq. ataque leve · botão do meio ou 4 ataque forte · clique dir. defesa · X trocar espada\n"
+            "ARCANA  Tab habilidade · Z tipo de campo · F conjurar (telecinese: pegar/soltar) · H encerrar efeito\n"
+            "        segurando: roda do mouse distância · setas girar · E arremessar   |   0 reiniciar experimentação\n"
+            "E empurrar · 1 barril · 2 caixa · 3 banqueta · G gravidade do mundo · L impulso · T câmera lenta · P pausa\n"
+            "6 Portão Sul · 7 Praça · 8 Longhouse · 9 Círculo Rúnico (área de Arcana) · R respawn\n"
             "F5/Backspace recarregar .scene · F1 painel · F2 culling · F3 colisores · F4 VSync · F6 FPS · Esc sair";
     }
     m_overlay.update(text);

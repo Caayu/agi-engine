@@ -23,11 +23,18 @@ void printUsage() {
         "  --smoke-frames N     executar N frames roteirizados pelo vilarejo e sair\n"
         "  --screenshot ARQ     com --smoke-frames: gravar o ultimo frame em ARQ (BMP)\n"
         "  --pose X Y Z YAW PITCH   com --smoke-frames: vista pausada desse ponto (graus)\n"
+        "  --arcana-demo NOME   com --smoke-frames: roteiro de Arcana pelo caminho real de input, ate o fim dele\n"
+        "                       (telekinesis, gravity, combat, slash, enhance, nullify, reflect, absorb)\n"
+        "  --demo-time S        com --arcana-demo: parar (e capturar) aos S segundos simulados\n"
         "  --collision-debug    comecar com a visualizacao de colisores (F3) ligada\n"
         "  --reload-check N     recarregar o cenario N vezes ao iniciar e conferir corpos e entidades\n"
-        "Controles: WASD, mouse, Espaco, Shift, Ctrl/C, V (1a/3a pessoa), E/Clique Esq (empurrar),\n"
-        "           6-9 (teleporte pontos do vilarejo), F5/Backspace (recarregar .scene), F1 (ajuda),\n"
-        "           F3 (colisores fisicos: mira e bloqueio identificados), F6 (limite de FPS).");
+        "Controles: WASD, mouse, Espaco, Shift, Ctrl/C, V (1a/3a pessoa), E (empurrar),\n"
+        "           6-9 (teleporte pontos do vilarejo; 9 = area de Arcana), F5/Backspace (recarregar .scene),\n"
+        "           F1 (ajuda), F3 (colisores fisicos: mira e bloqueio identificados), F6 (limite de FPS).\n"
+        "Espada:    clique esq. (ataque leve), botao do meio ou 4 (ataque forte), clique dir. (defesa),\n"
+        "           X (trocar espada: aco, anulacao, reflexao, absorcao).\n"
+        "Arcana:    Tab (habilidade), Z (tipo de campo), F (conjurar; telecinese: pegar/soltar), H (encerrar),\n"
+        "           roda/setas/E (distancia, giro e arremesso do objeto seguro), 0 (reiniciar a experimentacao).");
 }
 
 } // namespace
@@ -50,6 +57,14 @@ int main(int argc, char** argv) {
             ++i;
         } else if (arg == "--screenshot" && i + 1 < argc) {
             options.screenshotPath = argv[++i];
+        } else if (arg == "--arcana-demo" && i + 1 < argc) {
+            options.arcanaDemo = argv[++i];
+        } else if (arg == "--demo-time" && i + 1 < argc) {
+            const std::string_view s{argv[++i]};
+            if (std::from_chars(s.data(), s.data() + s.size(), options.demoEndTime).ec != std::errc{}) {
+                printUsage();
+                return 2;
+            }
         } else if (arg == "--pose" && i + 5 < argc) {
             float v[5]{};
             bool ok = true;
