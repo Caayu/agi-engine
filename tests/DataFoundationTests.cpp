@@ -3,6 +3,7 @@
 #include "agi/Engine.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <functional>
 #include <iostream>
 #include <map>
@@ -557,6 +558,131 @@ void testZeroAllocationSteadyState() {
     AGI_EXPECT(Narrowphase::clipCapacityOverflowCount() == 0u);
 }
 
+// ---------------------------------------------------------------------------
+// D05: direct TRS construction against the v0.2 generic reference.
+// ---------------------------------------------------------------------------
+bool matricesEqual(const math::Mat4& a, const math::Mat4& b) {
+    for (usize r = 0; r < 4; ++r)
+        for (usize c = 0; c < 4; ++c)
+            if (!(a.m[r][c] == b.m[r][c])) return false; // -0 == +0 by design
+    return true;
+}
+
+void testTrsWorldExactAndNormalBounded() {
+    std::mt19937_64 rng(0xA61E0306ULL);
+    std::uniform_real_distribution<f32> pos(-1000.0f, 1000.0f);
+    std::uniform_real_distribution<f32> ang(-math::kPi, math::kPi);
+    std::uniform_real_distribution<f32> mag(0.05f, 20.0f);
+    std::uniform_real_distribution<f32> qlen(0.5f, 2.0f);
+    constexpr f64 kEps = 1.1920928955078125e-7; // FLT_EPSILON
+    f64 worstFast = 0.0, worstRef = 0.0, worstRef3 = 0.0, worstFast3 = 0.0;
+    bool worldExact = true, normalBounded = true, combinedSame = true;
+    for (int i = 0; i < 200000; ++i) {
+        Transform t{};
+        t.position = {pos(rng), pos(rng), pos(rng)};
+        math::Quat q = math::Quat::fromEuler(ang(rng), ang(rng), ang(rng));
+        if (i % 3 == 0) { const f32 l = qlen(rng); q = {q.x * l, q.y * l, q.z * l, q.w * l}; } // non-unit
+        t.rotation = q;
+        const u32 mode = static_cast<u32>(i % 4);
+        const f32 su = mag(rng);
+        t.scale = mode == 0 ? math::Vec3{su, su, su}                                   // uniform
+                : mode == 1 ? math::Vec3{mag(rng), mag(rng), mag(rng)}                 // non-uniform
+                : mode == 2 ? math::Vec3{-mag(rng), mag(rng), mag(rng)}                // one negative (mirror)
+                            : math::Vec3{-mag(rng), -mag(rng), -mag(rng)};             // all negative
+        const math::Mat4 w = t.worldMatrix();
+        worldExact &= matricesEqual(w, t.referenceWorldMatrix());
+
+        const math::Mat4 n  = t.normalMatrix();
+        const math::Mat4 nr = t.referenceNormalMatrix();
+        math::Mat4 w2{}, n2{};
+        t.worldAndNormalMatrices(w2, n2);
+        combinedSame &= matricesEqual(w2, w) && matricesEqual(n2, n);
+
+        // Double-precision truth from the same float rotation entries.
+        const math::Mat4 r = t.rotation.toMat4();
+        const f64 s[3] = {t.scale.x, t.scale.y, t.scale.z};
+        const f64 tr[3] = {t.position.x, t.position.y, t.position.z};
+        for (usize c = 0; c < 3; ++c) {
+            for (usize row = 0; row < 3; ++row) {
+                const f64 truth = static_cast<f64>(r.m[row][c]) / s[c];
+                const f64 bound = 4.0 * kEps * (std::fabs(truth) + 1.0e-30) + 1.0e-12;
+                const f64 ef = std::fabs(n.m[row][c] - truth);
+                normalBounded &= ef <= bound;
+                worstFast3 = std::max(worstFast3, ef / bound);
+                worstRef3  = std::max(worstRef3, std::fabs(nr.m[row][c] - truth) / bound);
+            }
+            f64 dot = 0.0, absSum = 0.0;
+            for (usize k = 0; k < 3; ++k) { dot += r.m[k][c] * tr[k]; absSum += std::fabs(r.m[k][c] * tr[k]); }
+            const f64 truth = -dot / s[c];
+            // 3 products + 2 sums + reciprocal + product: <= 8 roundings of the magnitude sum.
+            const f64 bound = 8.0 * kEps * (absSum / std::fabs(s[c])) + 1.0e-12;
+            const f64 ef = std::fabs(n.m[3][c] - truth);
+            normalBounded &= ef <= bound;
+            worstFast = std::max(worstFast, ef / bound);
+            worstRef  = std::max(worstRef, std::fabs(nr.m[3][c] - truth) / bound);
+        }
+        normalBounded &= n.m[0][3] == 0.0f && n.m[1][3] == 0.0f && n.m[2][3] == 0.0f && n.m[3][3] == 1.0f;
+    }
+    AGI_EXPECT(worldExact);
+    AGI_EXPECT(normalBounded);
+    AGI_EXPECT(combinedSame);
+    std::cout << "TRS normal error / bound (3x3 | translation row): fast " << worstFast3 << " | " << worstFast
+              << ", v0.2 reference " << worstRef3 << " | " << worstRef << '\n';
+    AGI_EXPECT(worstFast3 <= 1.0 && worstFast <= 1.0);
+}
+
+void testTrsEdgeCases() {
+    // Singular scales follow the reference contract: identity normal matrix.
+    for (const math::Vec3 s : {math::Vec3{0, 1, 1}, math::Vec3{1, 0, 1}, math::Vec3{0, 0, 0}, math::Vec3{1.0e-3f, 1.0e-3f, 1.0e-3f}}) {
+        Transform t{};
+        t.position = {1, 2, 3};
+        t.rotation = math::Quat::fromAxisAngle({0, 1, 0}, 0.7f);
+        t.scale    = s;
+        AGI_EXPECT(matricesEqual(t.normalMatrix(), math::Mat4::identity()));
+        AGI_EXPECT(matricesEqual(t.referenceNormalMatrix(), math::Mat4::identity()));
+        AGI_EXPECT(matricesEqual(t.worldMatrix(), t.referenceWorldMatrix()));
+    }
+    // Zero quaternion normalizes to identity rotation in both paths.
+    Transform z{};
+    z.rotation = {0, 0, 0, 0};
+    z.position = {4, 5, 6};
+    z.scale    = {2, 3, 4};
+    AGI_EXPECT(matricesEqual(z.worldMatrix(), z.referenceWorldMatrix()));
+    AGI_EXPECT(z.worldMatrix().m[0][0] == 2.0f && z.worldMatrix().m[1][1] == 3.0f && z.worldMatrix().m[0][1] == 0.0f);
+
+    // Composition order T*R*S and column-vector convention: p' = t + R(s * p).
+    Transform t{};
+    t.position = {10, -2, 3};
+    t.rotation = math::Quat::fromEuler(0.3f, -1.1f, 0.6f);
+    t.scale    = {2.0f, 0.5f, -1.5f};
+    const math::Vec3 p{0.7f, -1.3f, 2.2f};
+    const math::Vec3 viaMatrix = t.worldMatrix().transformPoint(p);
+    const math::Vec3 viaParts  = t.position + t.rotation.rotate({p.x * t.scale.x, p.y * t.scale.y, p.z * t.scale.z});
+    AGI_EXPECT(math::nearlyEqual(viaMatrix.x, viaParts.x, 1.0e-4f) && math::nearlyEqual(viaMatrix.y, viaParts.y, 1.0e-4f) &&
+               math::nearlyEqual(viaMatrix.z, viaParts.z, 1.0e-4f));
+
+    // Normals stay perpendicular to transformed tangents under non-uniform scale.
+    const math::Vec3 tangent{1.0f, 2.0f, 0.5f};
+    const math::Vec3 normal = math::Vec3::cross(tangent, {0.3f, -0.2f, 1.0f}).normalized();
+    const math::Vec3 tw = t.worldMatrix().transformDirection(tangent);
+    const math::Vec3 nw = t.normalMatrix().transformDirection(normal);
+    AGI_EXPECT(std::fabs(math::Vec3::dot(tw, nw)) < 1.0e-4f * tw.length() * nw.length());
+
+    // Handedness: an odd number of negative scale axes flips the determinant.
+    const math::Mat4 w = t.worldMatrix();
+    const f32 det3 = w.m[0][0] * (w.m[1][1] * w.m[2][2] - w.m[1][2] * w.m[2][1]) -
+                     w.m[0][1] * (w.m[1][0] * w.m[2][2] - w.m[1][2] * w.m[2][0]) +
+                     w.m[0][2] * (w.m[1][0] * w.m[2][1] - w.m[1][1] * w.m[2][0]);
+    AGI_EXPECT(det3 < 0.0f && math::nearlyEqual(det3, 2.0f * 0.5f * -1.5f, 1.0e-4f));
+
+    // HLSL `row_major float4x4` + mul(M, v): translation at floats 3, 7, 11.
+    const math::Mat4 m = t.worldMatrix();
+    f32 flat[16]{};
+    std::memcpy(flat, &m, sizeof(flat));
+    AGI_EXPECT(flat[3] == 10.0f && flat[7] == -2.0f && flat[11] == 3.0f && flat[15] == 1.0f);
+    static_assert(sizeof(math::Mat4) == 64u, "cbuffer float4x4 is 64 bytes");
+}
+
 } // namespace
 
 int main() {
@@ -577,6 +703,8 @@ int main() {
     testSyncEquivalenceRandom();
     testDirtyListBoundedWithoutSync();
     testZeroAllocationSteadyState();
+    testTrsWorldExactAndNormalBounded();
+    testTrsEdgeCases();
     std::cout << "sizeof(Entity)=" << sizeof(Entity) << " sizeof(RigidBody)=" << sizeof(RigidBody)
               << " sizeof(EntityHandle)=" << sizeof(EntityHandle) << '\n';
     if (g_failures == 0) {

@@ -1,0 +1,1370 @@
+﻿
+Dump of file build\v030\engine\agi_engine.dir\Release\Transform.obj
+
+File Type: COFF OBJECT
+
+??DMat4@math@agi@@QEBA?AU012@AEBU012@@Z (public: struct agi::math::Mat4 __cdecl agi::math::Mat4::operator*(struct agi::math::Mat4 const &)const ):
+  0000000000000000: 48 8B C2           mov         rax,rdx
+  0000000000000003: 0F 57 C0           xorps       xmm0,xmm0
+  0000000000000006: 0F 11 02           movups      xmmword ptr [rdx],xmm0
+  0000000000000009: 4C 8B C8           mov         r9,rax
+  000000000000000C: 49 C7 C2 FC FF FF  mov         r10,0FFFFFFFFFFFFFFFCh
+                    FF
+  0000000000000013: 0F 57 C9           xorps       xmm1,xmm1
+  0000000000000016: 0F 57 D2           xorps       xmm2,xmm2
+  0000000000000019: 0F 11 4A 10        movups      xmmword ptr [rdx+10h],xmm1
+  000000000000001D: 4C 2B C9           sub         r9,rcx
+  0000000000000020: 41 BB 04 00 00 00  mov         r11d,4
+  0000000000000026: 0F 11 52 20        movups      xmmword ptr [rdx+20h],xmm2
+  000000000000002A: 4C 2B D1           sub         r10,rcx
+  000000000000002D: 0F 57 DB           xorps       xmm3,xmm3
+  0000000000000030: 0F 11 5A 30        movups      xmmword ptr [rdx+30h],xmm3
+  0000000000000034: 48 8D 51 04        lea         rdx,[rcx+4]
+  0000000000000038: 0F 1F 84 00 00 00  nop         dword ptr [rax+rax+0000000000000000h]
+                    00 00
+  0000000000000040: F3 0F 10 52 FC     movss       xmm2,dword ptr [rdx-4]
+  0000000000000045: 49 8D 0C 12        lea         rcx,[r10+rdx]
+  0000000000000049: F3 41 0F 59 10     mulss       xmm2,dword ptr [r8]
+  000000000000004E: F3 0F 10 4A 04     movss       xmm1,dword ptr [rdx+4]
+  0000000000000053: F3 41 0F 59 48 20  mulss       xmm1,dword ptr [r8+20h]
+  0000000000000059: F3 41 0F 10 40 10  movss       xmm0,dword ptr [r8+10h]
+  000000000000005F: F3 0F 59 02        mulss       xmm0,dword ptr [rdx]
+  0000000000000063: F3 0F 58 D0        addss       xmm2,xmm0
+  0000000000000067: F3 0F 10 42 08     movss       xmm0,dword ptr [rdx+8]
+  000000000000006C: F3 41 0F 59 40 30  mulss       xmm0,dword ptr [r8+30h]
+  0000000000000072: F3 0F 58 D1        addss       xmm2,xmm1
+  0000000000000076: F3 0F 58 D0        addss       xmm2,xmm0
+  000000000000007A: F3 41 0F 11 54 11  movss       dword ptr [r9+rdx-4],xmm2
+                    FC
+  0000000000000081: F3 0F 10 42 FC     movss       xmm0,dword ptr [rdx-4]
+  0000000000000086: F3 41 0F 59 40 04  mulss       xmm0,dword ptr [r8+4]
+  000000000000008C: F3 0F 10 4A 04     movss       xmm1,dword ptr [rdx+4]
+  0000000000000091: F3 41 0F 59 48 24  mulss       xmm1,dword ptr [r8+24h]
+  0000000000000097: F3 41 0F 10 58 14  movss       xmm3,dword ptr [r8+14h]
+  000000000000009D: F3 0F 59 1A        mulss       xmm3,dword ptr [rdx]
+  00000000000000A1: F3 0F 58 D8        addss       xmm3,xmm0
+  00000000000000A5: F3 41 0F 10 40 34  movss       xmm0,dword ptr [r8+34h]
+  00000000000000AB: F3 0F 59 42 08     mulss       xmm0,dword ptr [rdx+8]
+  00000000000000B0: F3 0F 58 D9        addss       xmm3,xmm1
+  00000000000000B4: F3 0F 58 D8        addss       xmm3,xmm0
+  00000000000000B8: F3 41 0F 11 1C 11  movss       dword ptr [r9+rdx],xmm3
+  00000000000000BE: F3 0F 10 52 FC     movss       xmm2,dword ptr [rdx-4]
+  00000000000000C3: F3 41 0F 59 50 08  mulss       xmm2,dword ptr [r8+8]
+  00000000000000C9: F3 41 0F 10 40 18  movss       xmm0,dword ptr [r8+18h]
+  00000000000000CF: F3 0F 59 02        mulss       xmm0,dword ptr [rdx]
+  00000000000000D3: F3 41 0F 10 48 28  movss       xmm1,dword ptr [r8+28h]
+  00000000000000D9: F3 0F 59 4A 04     mulss       xmm1,dword ptr [rdx+4]
+  00000000000000DE: F3 0F 58 D0        addss       xmm2,xmm0
+  00000000000000E2: F3 0F 10 42 08     movss       xmm0,dword ptr [rdx+8]
+  00000000000000E7: F3 41 0F 59 40 38  mulss       xmm0,dword ptr [r8+38h]
+  00000000000000ED: F3 0F 58 D1        addss       xmm2,xmm1
+  00000000000000F1: F3 0F 58 D0        addss       xmm2,xmm0
+  00000000000000F5: F3 0F 11 54 01 08  movss       dword ptr [rcx+rax+8],xmm2
+  00000000000000FB: F3 0F 10 02        movss       xmm0,dword ptr [rdx]
+  00000000000000FF: F3 41 0F 59 40 1C  mulss       xmm0,dword ptr [r8+1Ch]
+  0000000000000105: F3 0F 10 5A FC     movss       xmm3,dword ptr [rdx-4]
+  000000000000010A: F3 41 0F 59 58 0C  mulss       xmm3,dword ptr [r8+0Ch]
+  0000000000000110: F3 0F 10 4A 04     movss       xmm1,dword ptr [rdx+4]
+  0000000000000115: F3 41 0F 59 48 2C  mulss       xmm1,dword ptr [r8+2Ch]
+  000000000000011B: F3 0F 58 D8        addss       xmm3,xmm0
+  000000000000011F: F3 0F 10 42 08     movss       xmm0,dword ptr [rdx+8]
+  0000000000000124: F3 41 0F 59 40 3C  mulss       xmm0,dword ptr [r8+3Ch]
+  000000000000012A: 48 83 C2 10        add         rdx,10h
+  000000000000012E: F3 0F 58 D9        addss       xmm3,xmm1
+  0000000000000132: F3 0F 58 D8        addss       xmm3,xmm0
+  0000000000000136: F3 0F 11 5C 01 0C  movss       dword ptr [rcx+rax+0Ch],xmm3
+  000000000000013C: 49 83 EB 01        sub         r11,1
+  0000000000000140: 0F 85 FA FE FF FF  jne         0000000000000040
+  0000000000000146: C3                 ret
+
+?composeNormal@?A0xf5a05ba2@agi@@YA?AUMat4@math@2@AEBURotation3@12@AEBUVec3@42@1@Z (struct agi::math::Mat4 __cdecl agi::`anonymous namespace'::composeNormal(struct agi::A0xf5a05ba2::Rotation3 const &,struct agi::math::Vec3 const &,struct agi::math::Vec3 const &)):
+  0000000000000000: 48 83 EC 28        sub         rsp,28h
+  0000000000000004: F3 41 0F 10 21     movss       xmm4,dword ptr [r9]
+  0000000000000009: 33 C0              xor         eax,eax
+  000000000000000B: F3 41 0F 10 51 08  movss       xmm2,dword ptr [r9+8]
+  0000000000000011: 0F 29 3C 24        movaps      xmmword ptr [rsp],xmm7
+  0000000000000015: F3 41 0F 10 79 04  movss       xmm7,dword ptr [r9+4]
+  000000000000001B: C7 01 00 00 80 3F  mov         dword ptr [rcx],3F800000h
+  0000000000000021: 0F 28 CF           movaps      xmm1,xmm7
+  0000000000000024: F3 0F 10 05 00 00  movss       xmm0,dword ptr [__real@322bcc77]
+                    00 00
+  000000000000002C: F3 0F 59 CC        mulss       xmm1,xmm4
+  0000000000000030: 48 C7 41 14 00 00  mov         qword ptr [rcx+14h],3F800000h
+                    80 3F
+  0000000000000038: 48 C7 41 28 00 00  mov         qword ptr [rcx+28h],3F800000h
+                    80 3F
+  0000000000000040: C7 41 3C 00 00 80  mov         dword ptr [rcx+3Ch],3F800000h
+                    3F
+  0000000000000047: F3 0F 59 CA        mulss       xmm1,xmm2
+  000000000000004B: 48 89 41 04        mov         qword ptr [rcx+4],rax
+  000000000000004F: 48 89 41 0C        mov         qword ptr [rcx+0Ch],rax
+  0000000000000053: 48 89 41 1C        mov         qword ptr [rcx+1Ch],rax
+  0000000000000057: 0F 54 0D 00 00 00  andps       xmm1,xmmword ptr [__xmm@7fffffff7fffffff7fffffff7fffffff]
+                    00
+  000000000000005E: 0F 2F C1           comiss      xmm0,xmm1
+  0000000000000061: 89 41 24           mov         dword ptr [rcx+24h],eax
+  0000000000000064: 48 89 41 30        mov         qword ptr [rcx+30h],rax
+  0000000000000068: 89 41 38           mov         dword ptr [rcx+38h],eax
+  000000000000006B: 0F 87 3A 01 00 00  ja          00000000000001AB
+  0000000000000071: 0F 29 74 24 10     movaps      xmmword ptr [rsp+10h],xmm6
+  0000000000000076: F3 0F 10 35 00 00  movss       xmm6,dword ptr [__real@3f800000]
+                    00 00
+  000000000000007E: 0F 28 DE           movaps      xmm3,xmm6
+  0000000000000081: 0F 28 EE           movaps      xmm5,xmm6
+  0000000000000084: F3 0F 5E F2        divss       xmm6,xmm2
+  0000000000000088: F3 0F 5E DC        divss       xmm3,xmm4
+  000000000000008C: F3 0F 10 25 00 00  movss       xmm4,dword ptr [__xmm@80000000800000008000000080000000]
+                    00 00
+  0000000000000094: 0F 28 C3           movaps      xmm0,xmm3
+  0000000000000097: F3 0F 59 02        mulss       xmm0,dword ptr [rdx]
+  000000000000009B: F3 0F 5E EF        divss       xmm5,xmm7
+  000000000000009F: F3 0F 11 01        movss       dword ptr [rcx],xmm0
+  00000000000000A3: 0F 28 C6           movaps      xmm0,xmm6
+  00000000000000A6: 0F 28 CD           movaps      xmm1,xmm5
+  00000000000000A9: F3 0F 59 4A 04     mulss       xmm1,dword ptr [rdx+4]
+  00000000000000AE: F3 0F 11 49 04     movss       dword ptr [rcx+4],xmm1
+  00000000000000B3: 0F 28 CB           movaps      xmm1,xmm3
+  00000000000000B6: F3 0F 59 42 08     mulss       xmm0,dword ptr [rdx+8]
+  00000000000000BB: F3 0F 11 41 08     movss       dword ptr [rcx+8],xmm0
+  00000000000000C0: 0F 28 C5           movaps      xmm0,xmm5
+  00000000000000C3: F3 0F 59 4A 0C     mulss       xmm1,dword ptr [rdx+0Ch]
+  00000000000000C8: F3 0F 11 49 10     movss       dword ptr [rcx+10h],xmm1
+  00000000000000CD: 0F 28 CE           movaps      xmm1,xmm6
+  00000000000000D0: F3 0F 59 42 10     mulss       xmm0,dword ptr [rdx+10h]
+  00000000000000D5: F3 0F 11 41 14     movss       dword ptr [rcx+14h],xmm0
+  00000000000000DA: 0F 28 C3           movaps      xmm0,xmm3
+  00000000000000DD: F3 0F 59 4A 14     mulss       xmm1,dword ptr [rdx+14h]
+  00000000000000E2: F3 0F 11 49 18     movss       dword ptr [rcx+18h],xmm1
+  00000000000000E7: 0F 28 CD           movaps      xmm1,xmm5
+  00000000000000EA: F3 0F 59 42 18     mulss       xmm0,dword ptr [rdx+18h]
+  00000000000000EF: F3 0F 11 41 20     movss       dword ptr [rcx+20h],xmm0
+  00000000000000F4: 0F 28 C6           movaps      xmm0,xmm6
+  00000000000000F7: F3 0F 59 4A 1C     mulss       xmm1,dword ptr [rdx+1Ch]
+  00000000000000FC: F3 0F 11 49 24     movss       dword ptr [rcx+24h],xmm1
+  0000000000000101: F3 0F 59 42 20     mulss       xmm0,dword ptr [rdx+20h]
+  0000000000000106: F3 0F 11 41 28     movss       dword ptr [rcx+28h],xmm0
+  000000000000010B: F3 0F 10 52 0C     movss       xmm2,dword ptr [rdx+0Ch]
+  0000000000000110: F3 41 0F 59 50 04  mulss       xmm2,dword ptr [r8+4]
+  0000000000000116: F3 0F 10 02        movss       xmm0,dword ptr [rdx]
+  000000000000011A: F3 41 0F 59 00     mulss       xmm0,dword ptr [r8]
+  000000000000011F: F3 0F 10 4A 18     movss       xmm1,dword ptr [rdx+18h]
+  0000000000000124: F3 41 0F 59 48 08  mulss       xmm1,dword ptr [r8+8]
+  000000000000012A: F3 0F 58 D0        addss       xmm2,xmm0
+  000000000000012E: F3 0F 58 D1        addss       xmm2,xmm1
+  0000000000000132: 0F 57 D4           xorps       xmm2,xmm4
+  0000000000000135: F3 0F 59 D3        mulss       xmm2,xmm3
+  0000000000000139: F3 0F 11 51 30     movss       dword ptr [rcx+30h],xmm2
+  000000000000013E: F3 41 0F 10 00     movss       xmm0,dword ptr [r8]
+  0000000000000143: F3 0F 59 42 04     mulss       xmm0,dword ptr [rdx+4]
+  0000000000000148: F3 41 0F 10 48 08  movss       xmm1,dword ptr [r8+8]
+  000000000000014E: F3 0F 59 4A 1C     mulss       xmm1,dword ptr [rdx+1Ch]
+  0000000000000153: F3 41 0F 10 50 04  movss       xmm2,dword ptr [r8+4]
+  0000000000000159: F3 0F 59 52 10     mulss       xmm2,dword ptr [rdx+10h]
+  000000000000015E: F3 0F 58 D0        addss       xmm2,xmm0
+  0000000000000162: F3 0F 58 D1        addss       xmm2,xmm1
+  0000000000000166: 0F 57 D4           xorps       xmm2,xmm4
+  0000000000000169: F3 0F 59 D5        mulss       xmm2,xmm5
+  000000000000016D: F3 0F 11 51 34     movss       dword ptr [rcx+34h],xmm2
+  0000000000000172: F3 41 0F 10 18     movss       xmm3,dword ptr [r8]
+  0000000000000177: F3 0F 59 5A 08     mulss       xmm3,dword ptr [rdx+8]
+  000000000000017C: F3 41 0F 10 40 04  movss       xmm0,dword ptr [r8+4]
+  0000000000000182: F3 0F 59 42 14     mulss       xmm0,dword ptr [rdx+14h]
+  0000000000000187: F3 41 0F 10 48 08  movss       xmm1,dword ptr [r8+8]
+  000000000000018D: F3 0F 59 4A 20     mulss       xmm1,dword ptr [rdx+20h]
+  0000000000000192: F3 0F 58 D8        addss       xmm3,xmm0
+  0000000000000196: F3 0F 58 D9        addss       xmm3,xmm1
+  000000000000019A: 0F 57 DC           xorps       xmm3,xmm4
+  000000000000019D: F3 0F 59 DE        mulss       xmm3,xmm6
+  00000000000001A1: 0F 28 74 24 10     movaps      xmm6,xmmword ptr [rsp+10h]
+  00000000000001A6: F3 0F 11 59 38     movss       dword ptr [rcx+38h],xmm3
+  00000000000001AB: 0F 28 3C 24        movaps      xmm7,xmmword ptr [rsp]
+  00000000000001AF: 48 8B C1           mov         rax,rcx
+  00000000000001B2: 48 83 C4 28        add         rsp,28h
+  00000000000001B6: C3                 ret
+
+?inverse@Mat4@math@agi@@QEBA?AU123@XZ (public: struct agi::math::Mat4 __cdecl agi::math::Mat4::inverse(void)const ):
+  0000000000000000: 48 8B C4           mov         rax,rsp
+  0000000000000003: 48 81 EC 58 01 00  sub         rsp,158h
+                    00
+  000000000000000A: F3 0F 10 61 28     movss       xmm4,dword ptr [rcx+28h]
+  000000000000000F: F3 0F 10 51 1C     movss       xmm2,dword ptr [rcx+1Ch]
+  0000000000000014: F3 0F 10 69 18     movss       xmm5,dword ptr [rcx+18h]
+  0000000000000019: F3 0F 10 59 24     movss       xmm3,dword ptr [rcx+24h]
+  000000000000001E: 0F 29 70 E8        movaps      xmmword ptr [rax-18h],xmm6
+  0000000000000022: 0F 28 CB           movaps      xmm1,xmm3
+  0000000000000025: F3 0F 59 CD        mulss       xmm1,xmm5
+  0000000000000029: 0F 28 F4           movaps      xmm6,xmm4
+  000000000000002C: F3 0F 59 71 14     mulss       xmm6,dword ptr [rcx+14h]
+  0000000000000031: 0F 29 78 D8        movaps      xmmword ptr [rax-28h],xmm7
+  0000000000000035: 44 0F 29 40 C8     movaps      xmmword ptr [rax-38h],xmm8
+  000000000000003A: 44 0F 29 48 B8     movaps      xmmword ptr [rax-48h],xmm9
+  000000000000003F: F3 44 0F 10 49 30  movss       xmm9,dword ptr [rcx+30h]
+  0000000000000045: 44 0F 29 50 A8     movaps      xmmword ptr [rax-58h],xmm10
+  000000000000004A: 45 0F 28 C1        movaps      xmm8,xmm9
+  000000000000004E: F3 44 0F 10 51 20  movss       xmm10,dword ptr [rcx+20h]
+  0000000000000054: 44 0F 29 58 98     movaps      xmmword ptr [rax-68h],xmm11
+  0000000000000059: 41 0F 28 FA        movaps      xmm7,xmm10
+  000000000000005D: F3 44 0F 10 59 10  movss       xmm11,dword ptr [rcx+10h]
+  0000000000000063: 44 0F 29 60 88     movaps      xmmword ptr [rax-78h],xmm12
+  0000000000000068: 44 0F 29 A8 78 FF  movaps      xmmword ptr [rax-88h],xmm13
+                    FF FF
+  0000000000000070: 44 0F 29 B0 68 FF  movaps      xmmword ptr [rax-98h],xmm14
+                    FF FF
+  0000000000000078: 44 0F 29 B8 58 FF  movaps      xmmword ptr [rax-0A8h],xmm15
+                    FF FF
+  0000000000000080: F3 44 0F 10 79 2C  movss       xmm15,dword ptr [rcx+2Ch]
+  0000000000000086: F3 44 0F 10 61 38  movss       xmm12,dword ptr [rcx+38h]
+  000000000000008C: 41 0F 28 C7        movaps      xmm0,xmm15
+  0000000000000090: F3 0F 59 41 14     mulss       xmm0,dword ptr [rcx+14h]
+  0000000000000095: F3 44 0F 10 71 3C  movss       xmm14,dword ptr [rcx+3Ch]
+  000000000000009B: F3 44 0F 10 69 34  movss       xmm13,dword ptr [rcx+34h]
+  00000000000000A1: F3 0F 59 79 18     mulss       xmm7,dword ptr [rcx+18h]
+  00000000000000A6: F3 41 0F 59 C4     mulss       xmm0,xmm12
+  00000000000000AB: F3 41 0F 59 CE     mulss       xmm1,xmm14
+  00000000000000B0: F3 41 0F 59 F6     mulss       xmm6,xmm14
+  00000000000000B5: F3 44 0F 59 C5     mulss       xmm8,xmm5
+  00000000000000BA: F3 0F 5C F0        subss       xmm6,xmm0
+  00000000000000BE: 0F 28 C3           movaps      xmm0,xmm3
+  00000000000000C1: F3 0F 59 C2        mulss       xmm0,xmm2
+  00000000000000C5: 41 0F 28 DF        movaps      xmm3,xmm15
+  00000000000000C9: F3 41 0F 59 DB     mulss       xmm3,xmm11
+  00000000000000CE: F3 0F 5C F1        subss       xmm6,xmm1
+  00000000000000D2: F3 41 0F 59 C4     mulss       xmm0,xmm12
+  00000000000000D7: 41 0F 28 CD        movaps      xmm1,xmm13
+  00000000000000DB: F3 0F 59 CD        mulss       xmm1,xmm5
+  00000000000000DF: 41 0F 28 EA        movaps      xmm5,xmm10
+  00000000000000E3: F3 0F 58 F0        addss       xmm6,xmm0
+  00000000000000E7: F3 0F 59 EA        mulss       xmm5,xmm2
+  00000000000000EB: F3 41 0F 59 CF     mulss       xmm1,xmm15
+  00000000000000F0: 41 0F 28 C5        movaps      xmm0,xmm13
+  00000000000000F4: F3 0F 59 C2        mulss       xmm0,xmm2
+  00000000000000F8: F3 0F 58 F1        addss       xmm6,xmm1
+  00000000000000FC: 0F 28 CF           movaps      xmm1,xmm7
+  00000000000000FF: F3 41 0F 59 CE     mulss       xmm1,xmm14
+  0000000000000104: F3 0F 59 C4        mulss       xmm0,xmm4
+  0000000000000108: F3 0F 5C F0        subss       xmm6,xmm0
+  000000000000010C: 0F 28 C4           movaps      xmm0,xmm4
+  000000000000010F: F3 41 0F 59 C3     mulss       xmm0,xmm11
+  0000000000000114: 0F 29 44 24 40     movaps      xmmword ptr [rsp+40h],xmm0
+  0000000000000119: F3 41 0F 59 C6     mulss       xmm0,xmm14
+  000000000000011E: F3 0F 11 74 24 2C  movss       dword ptr [rsp+2Ch],xmm6
+  0000000000000124: 41 0F 28 F1        movaps      xmm6,xmm9
+  0000000000000128: F3 0F 59 F2        mulss       xmm6,xmm2
+  000000000000012C: 0F 28 D3           movaps      xmm2,xmm3
+  000000000000012F: F3 41 0F 59 D4     mulss       xmm2,xmm12
+  0000000000000134: F3 0F 5C D0        subss       xmm2,xmm0
+  0000000000000138: 0F 28 C5           movaps      xmm0,xmm5
+  000000000000013B: F3 41 0F 59 C4     mulss       xmm0,xmm12
+  0000000000000140: F3 0F 58 D1        addss       xmm2,xmm1
+  0000000000000144: 41 0F 28 C8        movaps      xmm1,xmm8
+  0000000000000148: F3 41 0F 59 CF     mulss       xmm1,xmm15
+  000000000000014D: F3 0F 5C D0        subss       xmm2,xmm0
+  0000000000000151: 0F 28 C6           movaps      xmm0,xmm6
+  0000000000000154: F3 0F 59 C4        mulss       xmm0,xmm4
+  0000000000000158: 41 0F 28 E1        movaps      xmm4,xmm9
+  000000000000015C: F3 0F 59 61 14     mulss       xmm4,dword ptr [rcx+14h]
+  0000000000000161: F3 0F 5C D1        subss       xmm2,xmm1
+  0000000000000165: F3 0F 10 49 24     movss       xmm1,dword ptr [rcx+24h]
+  000000000000016A: F3 41 0F 59 CB     mulss       xmm1,xmm11
+  000000000000016F: F3 0F 58 D0        addss       xmm2,xmm0
+  0000000000000173: 0F 29 94 24 90 00  movaps      xmmword ptr [rsp+90h],xmm2
+                    00 00
+  000000000000017B: 41 0F 28 D2        movaps      xmm2,xmm10
+  000000000000017F: F3 0F 59 51 14     mulss       xmm2,dword ptr [rcx+14h]
+  0000000000000184: F3 41 0F 59 ED     mulss       xmm5,xmm13
+  0000000000000189: 44 0F 28 D9        movaps      xmm11,xmm1
+  000000000000018D: F3 41 0F 59 DD     mulss       xmm3,xmm13
+  0000000000000192: 0F 28 C2           movaps      xmm0,xmm2
+  0000000000000195: F3 41 0F 59 C6     mulss       xmm0,xmm14
+  000000000000019A: F3 41 0F 59 CC     mulss       xmm1,xmm12
+  000000000000019F: F3 45 0F 59 DE     mulss       xmm11,xmm14
+  00000000000001A4: F3 41 0F 59 D4     mulss       xmm2,xmm12
+  00000000000001A9: F3 44 0F 5C DB     subss       xmm11,xmm3
+  00000000000001AE: F3 41 0F 59 FD     mulss       xmm7,xmm13
+  00000000000001B3: 0F 28 5C 24 40     movaps      xmm3,xmmword ptr [rsp+40h]
+  00000000000001B8: F3 41 0F 59 DD     mulss       xmm3,xmm13
+  00000000000001BD: F3 44 0F 5C D8     subss       xmm11,xmm0
+  00000000000001C2: 0F 28 C4           movaps      xmm0,xmm4
+  00000000000001C5: F3 41 0F 59 C7     mulss       xmm0,xmm15
+  00000000000001CA: F3 0F 5C D9        subss       xmm3,xmm1
+  00000000000001CE: F3 44 0F 58 DD     addss       xmm11,xmm5
+  00000000000001D3: F3 0F 58 DA        addss       xmm3,xmm2
+  00000000000001D7: F3 0F 10 51 08     movss       xmm2,dword ptr [rcx+8]
+  00000000000001DC: F3 44 0F 58 D8     addss       xmm11,xmm0
+  00000000000001E1: F3 0F 10 41 24     movss       xmm0,dword ptr [rcx+24h]
+  00000000000001E6: F3 0F 59 F0        mulss       xmm6,xmm0
+  00000000000001EA: 0F 28 C8           movaps      xmm1,xmm0
+  00000000000001ED: F3 44 0F 59 C0     mulss       xmm8,xmm0
+  00000000000001F2: 44 0F 28 F8        movaps      xmm15,xmm0
+  00000000000001F6: F3 0F 10 41 04     movss       xmm0,dword ptr [rcx+4]
+  00000000000001FB: F3 0F 5C DF        subss       xmm3,xmm7
+  00000000000001FF: F3 0F 10 79 2C     movss       xmm7,dword ptr [rcx+2Ch]
+  0000000000000204: F3 44 0F 5C DE     subss       xmm11,xmm6
+  0000000000000209: F3 0F 10 71 0C     movss       xmm6,dword ptr [rcx+0Ch]
+  000000000000020E: 0F 28 E8           movaps      xmm5,xmm0
+  0000000000000211: F3 0F 59 EF        mulss       xmm5,xmm7
+  0000000000000215: F3 0F 59 CE        mulss       xmm1,xmm6
+  0000000000000219: F3 41 0F 59 EC     mulss       xmm5,xmm12
+  000000000000021E: F3 44 0F 59 FA     mulss       xmm15,xmm2
+  0000000000000223: F3 0F 11 4C 24 24  movss       dword ptr [rsp+24h],xmm1
+  0000000000000229: F3 41 0F 59 CC     mulss       xmm1,xmm12
+  000000000000022E: 45 0F 28 E1        movaps      xmm12,xmm9
+  0000000000000232: 44 0F 29 9C 24 A0  movaps      xmmword ptr [rsp+0A0h],xmm11
+                    00 00 00
+  000000000000023B: F3 44 0F 10 59 28  movss       xmm11,dword ptr [rcx+28h]
+  0000000000000241: F3 41 0F 59 C3     mulss       xmm0,xmm11
+  0000000000000246: F3 41 0F 59 E3     mulss       xmm4,xmm11
+  000000000000024B: F3 41 0F 59 C6     mulss       xmm0,xmm14
+  0000000000000250: F3 0F 5C DC        subss       xmm3,xmm4
+  0000000000000254: F3 44 0F 59 E6     mulss       xmm12,xmm6
+  0000000000000259: 41 0F 28 E5        movaps      xmm4,xmm13
+  000000000000025D: F3 44 0F 11 7C 24  movss       dword ptr [rsp+4],xmm15
+                    04
+  0000000000000264: F3 0F 5C E8        subss       xmm5,xmm0
+  0000000000000268: F3 0F 59 E6        mulss       xmm4,xmm6
+  000000000000026C: F3 41 0F 58 D8     addss       xmm3,xmm8
+  0000000000000271: 41 0F 28 C7        movaps      xmm0,xmm15
+  0000000000000275: F3 44 0F 10 39     movss       xmm15,dword ptr [rcx]
+  000000000000027A: F3 44 0F 10 41 38  movss       xmm8,dword ptr [rcx+38h]
+  0000000000000280: F3 41 0F 59 C6     mulss       xmm0,xmm14
+  0000000000000285: 0F 29 5C 24 40     movaps      xmmword ptr [rsp+40h],xmm3
+  000000000000028A: 41 0F 28 DD        movaps      xmm3,xmm13
+  000000000000028E: F3 0F 59 DA        mulss       xmm3,xmm2
+  0000000000000292: 45 0F 28 E9        movaps      xmm13,xmm9
+  0000000000000296: F3 0F 58 E8        addss       xmm5,xmm0
+  000000000000029A: F3 44 0F 59 EA     mulss       xmm13,xmm2
+  000000000000029F: 0F 28 C3           movaps      xmm0,xmm3
+  00000000000002A2: F3 0F 59 C7        mulss       xmm0,xmm7
+  00000000000002A6: F3 0F 5C E9        subss       xmm5,xmm1
+  00000000000002AA: 0F 28 CC           movaps      xmm1,xmm4
+  00000000000002AD: F3 41 0F 59 CB     mulss       xmm1,xmm11
+  00000000000002B2: F3 0F 5C E8        subss       xmm5,xmm0
+  00000000000002B6: 41 0F 28 C7        movaps      xmm0,xmm15
+  00000000000002BA: F3 0F 59 C7        mulss       xmm0,xmm7
+  00000000000002BE: F3 0F 58 E9        addss       xmm5,xmm1
+  00000000000002C2: F3 0F 11 44 24 0C  movss       dword ptr [rsp+0Ch],xmm0
+  00000000000002C8: F3 0F 11 6C 24 30  movss       dword ptr [rsp+30h],xmm5
+  00000000000002CE: 41 0F 28 EA        movaps      xmm5,xmm10
+  00000000000002D2: F3 0F 59 EE        mulss       xmm5,xmm6
+  00000000000002D6: 41 0F 28 F2        movaps      xmm6,xmm10
+  00000000000002DA: F3 0F 59 F2        mulss       xmm6,xmm2
+  00000000000002DE: 41 0F 28 D7        movaps      xmm2,xmm15
+  00000000000002E2: F3 41 0F 59 D3     mulss       xmm2,xmm11
+  00000000000002E7: F3 0F 11 6C 24 20  movss       dword ptr [rsp+20h],xmm5
+  00000000000002ED: F3 0F 11 74 24 28  movss       dword ptr [rsp+28h],xmm6
+  00000000000002F3: 0F 28 CA           movaps      xmm1,xmm2
+  00000000000002F6: F3 41 0F 59 CE     mulss       xmm1,xmm14
+  00000000000002FB: F3 41 0F 59 C0     mulss       xmm0,xmm8
+  0000000000000300: F3 0F 5C C8        subss       xmm1,xmm0
+  0000000000000304: 0F 28 C5           movaps      xmm0,xmm5
+  0000000000000307: F3 41 0F 59 C0     mulss       xmm0,xmm8
+  000000000000030C: F3 0F 11 4C 24 14  movss       dword ptr [rsp+14h],xmm1
+  0000000000000312: 0F 28 CE           movaps      xmm1,xmm6
+  0000000000000315: F3 41 0F 59 CE     mulss       xmm1,xmm14
+  000000000000031A: F3 44 0F 10 74 24  movss       xmm14,dword ptr [rsp+14h]
+                    14
+  0000000000000321: F3 44 0F 5C F1     subss       xmm14,xmm1
+  0000000000000326: 41 0F 28 CD        movaps      xmm1,xmm13
+  000000000000032A: F3 0F 59 CF        mulss       xmm1,xmm7
+  000000000000032E: 41 0F 28 FF        movaps      xmm7,xmm15
+  0000000000000332: F3 44 0F 58 F0     addss       xmm14,xmm0
+  0000000000000337: 41 0F 28 C4        movaps      xmm0,xmm12
+  000000000000033B: F3 41 0F 59 C3     mulss       xmm0,xmm11
+  0000000000000340: F3 44 0F 58 F1     addss       xmm14,xmm1
+  0000000000000345: F3 0F 10 4C 24 0C  movss       xmm1,dword ptr [rsp+0Ch]
+  000000000000034B: F3 44 0F 5C F0     subss       xmm14,xmm0
+  0000000000000350: F3 0F 10 41 04     movss       xmm0,dword ptr [rcx+4]
+  0000000000000355: 44 0F 28 D8        movaps      xmm11,xmm0
+  0000000000000359: F3 45 0F 59 D9     mulss       xmm11,xmm9
+  000000000000035E: F3 44 0F 10 49 34  movss       xmm9,dword ptr [rcx+34h]
+  0000000000000364: F3 41 0F 59 C9     mulss       xmm1,xmm9
+  0000000000000369: F3 41 0F 59 D1     mulss       xmm2,xmm9
+  000000000000036E: F3 44 0F 11 74 24  movss       dword ptr [rsp+14h],xmm14
+                    14
+  0000000000000375: 44 0F 28 F0        movaps      xmm14,xmm0
+  0000000000000379: F3 45 0F 59 F2     mulss       xmm14,xmm10
+  000000000000037E: F3 44 0F 10 51 24  movss       xmm10,dword ptr [rcx+24h]
+  0000000000000384: F3 41 0F 59 FA     mulss       xmm7,xmm10
+  0000000000000389: 0F 28 C7           movaps      xmm0,xmm7
+  000000000000038C: F3 0F 11 7C 24 1C  movss       dword ptr [rsp+1Ch],xmm7
+  0000000000000392: F3 0F 59 41 3C     mulss       xmm0,dword ptr [rcx+3Ch]
+  0000000000000397: F3 0F 5C C8        subss       xmm1,xmm0
+  000000000000039B: 0F 28 C5           movaps      xmm0,xmm5
+  000000000000039E: F3 0F 10 6C 24 1C  movss       xmm5,dword ptr [rsp+1Ch]
+  00000000000003A4: F3 41 0F 59 C1     mulss       xmm0,xmm9
+  00000000000003A9: F3 41 0F 59 E8     mulss       xmm5,xmm8
+  00000000000003AE: F3 0F 11 4C 24 0C  movss       dword ptr [rsp+0Ch],xmm1
+  00000000000003B4: 41 0F 28 CE        movaps      xmm1,xmm14
+  00000000000003B8: F3 0F 59 49 3C     mulss       xmm1,dword ptr [rcx+3Ch]
+  00000000000003BD: F3 0F 10 7C 24 0C  movss       xmm7,dword ptr [rsp+0Ch]
+  00000000000003C3: F3 0F 5C EA        subss       xmm5,xmm2
+  00000000000003C7: F3 0F 58 F9        addss       xmm7,xmm1
+  00000000000003CB: 41 0F 28 CB        movaps      xmm1,xmm11
+  00000000000003CF: F3 0F 59 49 2C     mulss       xmm1,dword ptr [rcx+2Ch]
+  00000000000003D4: F3 0F 5C F8        subss       xmm7,xmm0
+  00000000000003D8: 41 0F 28 C4        movaps      xmm0,xmm12
+  00000000000003DC: F3 41 0F 59 C2     mulss       xmm0,xmm10
+  00000000000003E1: F3 0F 5C F9        subss       xmm7,xmm1
+  00000000000003E5: 0F 28 CE           movaps      xmm1,xmm6
+  00000000000003E8: F3 41 0F 59 C9     mulss       xmm1,xmm9
+  00000000000003ED: F3 0F 58 F8        addss       xmm7,xmm0
+  00000000000003F1: 41 0F 28 C6        movaps      xmm0,xmm14
+  00000000000003F5: F3 41 0F 59 C0     mulss       xmm0,xmm8
+  00000000000003FA: F3 0F 5C E8        subss       xmm5,xmm0
+  00000000000003FE: F3 0F 11 7C 24 0C  movss       dword ptr [rsp+0Ch],xmm7
+  0000000000000404: 41 0F 28 C3        movaps      xmm0,xmm11
+  0000000000000408: F3 0F 59 41 28     mulss       xmm0,dword ptr [rcx+28h]
+  000000000000040D: F3 0F 58 E9        addss       xmm5,xmm1
+  0000000000000411: 41 0F 28 CD        movaps      xmm1,xmm13
+  0000000000000415: F3 41 0F 59 CA     mulss       xmm1,xmm10
+  000000000000041A: F3 0F 58 E8        addss       xmm5,xmm0
+  000000000000041E: F3 0F 10 41 14     movss       xmm0,dword ptr [rcx+14h]
+  0000000000000423: 0F 28 F8           movaps      xmm7,xmm0
+  0000000000000426: 0F 28 F0           movaps      xmm6,xmm0
+  0000000000000429: F3 0F 59 79 0C     mulss       xmm7,dword ptr [rcx+0Ch]
+  000000000000042E: F3 0F 59 71 08     mulss       xmm6,dword ptr [rcx+8]
+  0000000000000433: F3 0F 5C E9        subss       xmm5,xmm1
+  0000000000000437: F3 0F 10 49 04     movss       xmm1,dword ptr [rcx+4]
+  000000000000043C: 0F 28 D1           movaps      xmm2,xmm1
+  000000000000043F: F3 0F 59 51 1C     mulss       xmm2,dword ptr [rcx+1Ch]
+  0000000000000444: F3 0F 11 6C 24 1C  movss       dword ptr [rsp+1Ch],xmm5
+  000000000000044A: F3 0F 10 69 3C     movss       xmm5,dword ptr [rcx+3Ch]
+  000000000000044F: F3 0F 11 54 24 10  movss       dword ptr [rsp+10h],xmm2
+  0000000000000455: 0F 28 D1           movaps      xmm2,xmm1
+  0000000000000458: F3 0F 59 51 18     mulss       xmm2,dword ptr [rcx+18h]
+  000000000000045D: F3 0F 10 44 24 10  movss       xmm0,dword ptr [rsp+10h]
+  0000000000000463: F3 41 0F 59 C0     mulss       xmm0,xmm8
+  0000000000000468: 0F 28 CA           movaps      xmm1,xmm2
+  000000000000046B: F3 0F 59 CD        mulss       xmm1,xmm5
+  000000000000046F: F3 0F 5C C8        subss       xmm1,xmm0
+  0000000000000473: F3 0F 59 59 1C     mulss       xmm3,dword ptr [rcx+1Ch]
+  0000000000000478: 45 0F 28 CF        movaps      xmm9,xmm15
+  000000000000047C: F3 0F 59 61 18     mulss       xmm4,dword ptr [rcx+18h]
+  0000000000000481: F3 44 0F 59 49 18  mulss       xmm9,dword ptr [rcx+18h]
+  0000000000000487: F3 0F 11 4C 24 08  movss       dword ptr [rsp+8],xmm1
+  000000000000048D: 0F 28 CE           movaps      xmm1,xmm6
+  0000000000000490: F3 0F 10 44 24 08  movss       xmm0,dword ptr [rsp+8]
+  0000000000000496: F3 0F 59 CD        mulss       xmm1,xmm5
+  000000000000049A: F3 0F 5C C1        subss       xmm0,xmm1
+  000000000000049E: F3 0F 10 49 38     movss       xmm1,dword ptr [rcx+38h]
+  00000000000004A3: F3 0F 11 44 24 08  movss       dword ptr [rsp+8],xmm0
+  00000000000004A9: 0F 28 C7           movaps      xmm0,xmm7
+  00000000000004AC: F3 41 0F 59 C0     mulss       xmm0,xmm8
+  00000000000004B1: F3 44 0F 10 44 24  movss       xmm8,dword ptr [rsp+8]
+                    08
+  00000000000004B8: F3 44 0F 58 C0     addss       xmm8,xmm0
+  00000000000004BD: 0F 28 C5           movaps      xmm0,xmm5
+  00000000000004C0: F3 41 0F 59 C1     mulss       xmm0,xmm9
+  00000000000004C5: F3 44 0F 58 C3     addss       xmm8,xmm3
+  00000000000004CA: F3 0F 10 59 10     movss       xmm3,dword ptr [rcx+10h]
+  00000000000004CF: 44 0F 28 D3        movaps      xmm10,xmm3
+  00000000000004D3: F3 44 0F 59 51 08  mulss       xmm10,dword ptr [rcx+8]
+  00000000000004D9: F3 44 0F 5C C4     subss       xmm8,xmm4
+  00000000000004DE: 41 0F 28 E7        movaps      xmm4,xmm15
+  00000000000004E2: F3 0F 59 61 1C     mulss       xmm4,dword ptr [rcx+1Ch]
+  00000000000004E7: F3 0F 59 CC        mulss       xmm1,xmm4
+  00000000000004EB: F3 44 0F 11 44 24  movss       dword ptr [rsp+8],xmm8
+                    08
+  00000000000004F2: 44 0F 28 C3        movaps      xmm8,xmm3
+  00000000000004F6: F3 44 0F 59 41 0C  mulss       xmm8,dword ptr [rcx+0Ch]
+  00000000000004FC: F3 0F 5C C8        subss       xmm1,xmm0
+  0000000000000500: F3 0F 10 41 38     movss       xmm0,dword ptr [rcx+38h]
+  0000000000000505: F3 41 0F 59 C0     mulss       xmm0,xmm8
+  000000000000050A: F3 0F 11 4C 24 18  movss       dword ptr [rsp+18h],xmm1
+  0000000000000510: 0F 28 CD           movaps      xmm1,xmm5
+  0000000000000513: F3 0F 10 6C 24 18  movss       xmm5,dword ptr [rsp+18h]
+  0000000000000519: F3 41 0F 59 CA     mulss       xmm1,xmm10
+  000000000000051E: F3 0F 58 E9        addss       xmm5,xmm1
+  0000000000000522: 41 0F 28 CD        movaps      xmm1,xmm13
+  0000000000000526: F3 0F 59 49 1C     mulss       xmm1,dword ptr [rcx+1Ch]
+  000000000000052B: F3 0F 5C E8        subss       xmm5,xmm0
+  000000000000052F: 41 0F 28 C4        movaps      xmm0,xmm12
+  0000000000000533: F3 0F 59 41 18     mulss       xmm0,dword ptr [rcx+18h]
+  0000000000000538: F3 44 0F 59 61 14  mulss       xmm12,dword ptr [rcx+14h]
+  000000000000053E: F3 0F 5C E9        subss       xmm5,xmm1
+  0000000000000542: F3 0F 10 49 3C     movss       xmm1,dword ptr [rcx+3Ch]
+  0000000000000547: F3 0F 58 E8        addss       xmm5,xmm0
+  000000000000054B: 0F 28 C1           movaps      xmm0,xmm1
+  000000000000054E: F3 0F 11 6C 24 18  movss       dword ptr [rsp+18h],xmm5
+  0000000000000554: F3 0F 10 69 04     movss       xmm5,dword ptr [rcx+4]
+  0000000000000559: F3 0F 59 EB        mulss       xmm5,xmm3
+  000000000000055D: 41 0F 28 DF        movaps      xmm3,xmm15
+  0000000000000561: F3 0F 59 59 14     mulss       xmm3,dword ptr [rcx+14h]
+  0000000000000566: F3 0F 59 CD        mulss       xmm1,xmm5
+  000000000000056A: F3 0F 59 C3        mulss       xmm0,xmm3
+  000000000000056E: F3 0F 11 04 24     movss       dword ptr [rsp],xmm0
+  0000000000000573: F3 44 0F 10 3C 24  movss       xmm15,dword ptr [rsp]
+  0000000000000579: F3 0F 10 41 34     movss       xmm0,dword ptr [rcx+34h]
+  000000000000057E: F3 0F 59 C4        mulss       xmm0,xmm4
+  0000000000000582: F3 44 0F 5C F8     subss       xmm15,xmm0
+  0000000000000587: F3 44 0F 11 3C 24  movss       dword ptr [rsp],xmm15
+  000000000000058D: F3 0F 10 04 24     movss       xmm0,dword ptr [rsp]
+  0000000000000592: F3 0F 5C C1        subss       xmm0,xmm1
+  0000000000000596: F3 0F 11 04 24     movss       dword ptr [rsp],xmm0
+  000000000000059B: 41 0F 28 C0        movaps      xmm0,xmm8
+  000000000000059F: F3 0F 59 41 34     mulss       xmm0,dword ptr [rcx+34h]
+  00000000000005A4: F3 0F 10 0C 24     movss       xmm1,dword ptr [rsp]
+  00000000000005A9: F3 0F 58 C8        addss       xmm1,xmm0
+  00000000000005AD: F3 0F 11 0C 24     movss       dword ptr [rsp],xmm1
+  00000000000005B2: 41 0F 28 CB        movaps      xmm1,xmm11
+  00000000000005B6: F3 0F 59 49 1C     mulss       xmm1,dword ptr [rcx+1Ch]
+  00000000000005BB: F3 0F 10 04 24     movss       xmm0,dword ptr [rsp]
+  00000000000005C0: F3 0F 58 C1        addss       xmm0,xmm1
+  00000000000005C4: F3 0F 10 49 38     movss       xmm1,dword ptr [rcx+38h]
+  00000000000005C9: F3 41 0F 5C C4     subss       xmm0,xmm12
+  00000000000005CE: F3 44 0F 10 61 34  movss       xmm12,dword ptr [rcx+34h]
+  00000000000005D4: 45 0F 28 FC        movaps      xmm15,xmm12
+  00000000000005D8: F3 45 0F 59 F9     mulss       xmm15,xmm9
+  00000000000005DD: F3 0F 11 04 24     movss       dword ptr [rsp],xmm0
+  00000000000005E2: 0F 28 C1           movaps      xmm0,xmm1
+  00000000000005E5: F3 0F 59 C3        mulss       xmm0,xmm3
+  00000000000005E9: F3 0F 59 CD        mulss       xmm1,xmm5
+  00000000000005ED: F3 44 0F 5C F8     subss       xmm15,xmm0
+  00000000000005F2: F3 44 0F 59 59 18  mulss       xmm11,dword ptr [rcx+18h]
+  00000000000005F8: F3 44 0F 58 F9     addss       xmm15,xmm1
+  00000000000005FD: F3 0F 10 4C 24 10  movss       xmm1,dword ptr [rsp+10h]
+  0000000000000603: F3 44 0F 59 69 14  mulss       xmm13,dword ptr [rcx+14h]
+  0000000000000609: F3 0F 10 44 24 24  movss       xmm0,dword ptr [rsp+24h]
+  000000000000060F: F3 45 0F 59 E2     mulss       xmm12,xmm10
+  0000000000000614: F3 45 0F 5C FC     subss       xmm15,xmm12
+  0000000000000619: F3 44 0F 10 61 28  movss       xmm12,dword ptr [rcx+28h]
+  000000000000061F: F3 41 0F 59 CC     mulss       xmm1,xmm12
+  0000000000000624: F3 41 0F 59 FC     mulss       xmm7,xmm12
+  0000000000000629: F3 45 0F 5C FB     subss       xmm15,xmm11
+  000000000000062E: F3 44 0F 10 59 2C  movss       xmm11,dword ptr [rcx+2Ch]
+  0000000000000634: F3 41 0F 59 D3     mulss       xmm2,xmm11
+  0000000000000639: F3 41 0F 59 F3     mulss       xmm6,xmm11
+  000000000000063E: F3 0F 5C CA        subss       xmm1,xmm2
+  0000000000000642: F3 0F 10 54 24 20  movss       xmm2,dword ptr [rsp+20h]
+  0000000000000648: F3 45 0F 58 FD     addss       xmm15,xmm13
+  000000000000064D: F3 44 0F 10 69 18  movss       xmm13,dword ptr [rcx+18h]
+  0000000000000653: F3 41 0F 59 C5     mulss       xmm0,xmm13
+  0000000000000658: F3 0F 58 CE        addss       xmm1,xmm6
+  000000000000065C: F3 0F 10 74 24 28  movss       xmm6,dword ptr [rsp+28h]
+  0000000000000662: F3 44 0F 11 7C 24  movss       dword ptr [rsp+34h],xmm15
+                    34
+  0000000000000669: F3 44 0F 10 7C 24  movss       xmm15,dword ptr [rsp+4]
+                    04
+  0000000000000670: F3 0F 5C CF        subss       xmm1,xmm7
+  0000000000000674: F3 0F 10 79 1C     movss       xmm7,dword ptr [rcx+1Ch]
+  0000000000000679: F3 44 0F 59 FF     mulss       xmm15,xmm7
+  000000000000067E: F3 41 0F 5C CF     subss       xmm1,xmm15
+  0000000000000683: 45 0F 28 FB        movaps      xmm15,xmm11
+  0000000000000687: F3 45 0F 59 F9     mulss       xmm15,xmm9
+  000000000000068C: F3 0F 58 C8        addss       xmm1,xmm0
+  0000000000000690: 41 0F 28 C4        movaps      xmm0,xmm12
+  0000000000000694: F3 0F 59 C4        mulss       xmm0,xmm4
+  0000000000000698: F3 44 0F 5C F8     subss       xmm15,xmm0
+  000000000000069D: F3 0F 11 4C 24 10  movss       dword ptr [rsp+10h],xmm1
+  00000000000006A3: 41 0F 28 CA        movaps      xmm1,xmm10
+  00000000000006A7: 41 0F 28 C0        movaps      xmm0,xmm8
+  00000000000006AB: F3 41 0F 59 C4     mulss       xmm0,xmm12
+  00000000000006B0: F3 41 0F 59 CB     mulss       xmm1,xmm11
+  00000000000006B5: F3 44 0F 5C F9     subss       xmm15,xmm1
+  00000000000006BA: 0F 28 CE           movaps      xmm1,xmm6
+  00000000000006BD: F3 0F 59 71 14     mulss       xmm6,dword ptr [rcx+14h]
+  00000000000006C2: F3 0F 59 CF        mulss       xmm1,xmm7
+  00000000000006C6: F3 44 0F 58 F8     addss       xmm15,xmm0
+  00000000000006CB: 0F 28 C2           movaps      xmm0,xmm2
+  00000000000006CE: F3 0F 59 51 14     mulss       xmm2,dword ptr [rcx+14h]
+  00000000000006D3: F3 41 0F 59 C5     mulss       xmm0,xmm13
+  00000000000006D8: F3 44 0F 58 F9     addss       xmm15,xmm1
+  00000000000006DD: F3 0F 10 49 24     movss       xmm1,dword ptr [rcx+24h]
+  00000000000006E2: F3 44 0F 59 C1     mulss       xmm8,xmm1
+  00000000000006E7: F3 44 0F 59 D1     mulss       xmm10,xmm1
+  00000000000006EC: F3 44 0F 5C F8     subss       xmm15,xmm0
+  00000000000006F1: 0F 28 C1           movaps      xmm0,xmm1
+  00000000000006F4: F3 0F 59 C4        mulss       xmm0,xmm4
+  00000000000006F8: F3 0F 11 44 24 04  movss       dword ptr [rsp+4],xmm0
+  00000000000006FE: 41 0F 28 C3        movaps      xmm0,xmm11
+  0000000000000702: F3 0F 10 64 24 04  movss       xmm4,dword ptr [rsp+4]
+  0000000000000708: F3 0F 59 C3        mulss       xmm0,xmm3
+  000000000000070C: F3 44 0F 59 DD     mulss       xmm11,xmm5
+  0000000000000711: F3 0F 5C E0        subss       xmm4,xmm0
+  0000000000000715: 41 0F 28 C6        movaps      xmm0,xmm14
+  0000000000000719: F3 0F 59 C7        mulss       xmm0,xmm7
+  000000000000071D: F3 45 0F 59 F5     mulss       xmm14,xmm13
+  0000000000000722: F3 41 0F 58 E3     addss       xmm4,xmm11
+  0000000000000727: F3 41 0F 5C E0     subss       xmm4,xmm8
+  000000000000072C: F3 0F 5C E0        subss       xmm4,xmm0
+  0000000000000730: 0F 28 C1           movaps      xmm0,xmm1
+  0000000000000733: F3 41 0F 59 C1     mulss       xmm0,xmm9
+  0000000000000738: F3 0F 11 64 24 04  movss       dword ptr [rsp+4],xmm4
+  000000000000073E: F3 0F 10 7C 24 04  movss       xmm7,dword ptr [rsp+4]
+  0000000000000744: F3 0F 58 FA        addss       xmm7,xmm2
+  0000000000000748: 41 0F 28 D4        movaps      xmm2,xmm12
+  000000000000074C: F3 0F 59 D3        mulss       xmm2,xmm3
+  0000000000000750: F3 44 0F 59 E5     mulss       xmm12,xmm5
+  0000000000000755: F3 0F 10 6C 24 2C  movss       xmm5,dword ptr [rsp+2Ch]
+  000000000000075B: F3 0F 5C D0        subss       xmm2,xmm0
+  000000000000075F: F3 41 0F 5C D4     subss       xmm2,xmm12
+  0000000000000764: F3 41 0F 58 D2     addss       xmm2,xmm10
+  0000000000000769: F3 41 0F 58 D6     addss       xmm2,xmm14
+  000000000000076E: F3 0F 5C D6        subss       xmm2,xmm6
+  0000000000000772: F3 0F 10 31        movss       xmm6,dword ptr [rcx]
+  0000000000000776: F3 0F 11 54 24 20  movss       dword ptr [rsp+20h],xmm2
+  000000000000077C: 0F 28 9C 24 90 00  movaps      xmm3,xmmword ptr [rsp+90h]
+                    00 00
+  0000000000000784: 0F 28 A4 24 A0 00  movaps      xmm4,xmmword ptr [rsp+0A0h]
+                    00 00
+  000000000000078C: 0F 28 C3           movaps      xmm0,xmm3
+  000000000000078F: F3 0F 59 41 04     mulss       xmm0,dword ptr [rcx+4]
+  0000000000000794: 0F 28 CC           movaps      xmm1,xmm4
+  0000000000000797: F3 0F 59 49 08     mulss       xmm1,dword ptr [rcx+8]
+  000000000000079C: 0F 28 54 24 40     movaps      xmm2,xmmword ptr [rsp+40h]
+  00000000000007A1: F3 0F 59 F5        mulss       xmm6,xmm5
+  00000000000007A5: F3 0F 58 F0        addss       xmm6,xmm0
+  00000000000007A9: 0F 28 C2           movaps      xmm0,xmm2
+  00000000000007AC: F3 0F 59 41 0C     mulss       xmm0,dword ptr [rcx+0Ch]
+  00000000000007B1: F3 0F 58 F1        addss       xmm6,xmm1
+  00000000000007B5: F3 0F 58 F0        addss       xmm6,xmm0
+  00000000000007B9: F3 0F 10 05 00 00  movss       xmm0,dword ptr [__real@322bcc77]
+                    00 00
+  00000000000007C1: 0F 28 CE           movaps      xmm1,xmm6
+  00000000000007C4: 0F 54 0D 00 00 00  andps       xmm1,xmmword ptr [__xmm@7fffffff7fffffff7fffffff7fffffff]
+                    00
+  00000000000007CB: 0F 2F C1           comiss      xmm0,xmm1
+  00000000000007CE: 76 34              jbe         0000000000000804
+  00000000000007D0: 66 0F 6F 1D 00 00  movdqa      xmm3,xmmword ptr [__xmm@0000000000000000000000003f800000]
+                    00 00
+  00000000000007D8: 66 0F 6F 15 00 00  movdqa      xmm2,xmmword ptr [__xmm@00000000000000003f80000000000000]
+                    00 00
+  00000000000007E0: 66 0F 6F 0D 00 00  movdqa      xmm1,xmmword ptr [__xmm@000000003f8000000000000000000000]
+                    00 00
+  00000000000007E8: 66 0F 6F 05 00 00  movdqa      xmm0,xmmword ptr [__xmm@3f800000000000000000000000000000]
+                    00 00
+  00000000000007F0: 0F 11 1A           movups      xmmword ptr [rdx],xmm3
+  00000000000007F3: 0F 11 52 10        movups      xmmword ptr [rdx+10h],xmm2
+  00000000000007F7: 0F 11 4A 20        movups      xmmword ptr [rdx+20h],xmm1
+  00000000000007FB: 0F 11 42 30        movups      xmmword ptr [rdx+30h],xmm0
+  00000000000007FF: E9 2C 01 00 00     jmp         0000000000000930
+  0000000000000804: F3 0F 10 05 00 00  movss       xmm0,dword ptr [__real@3f800000]
+                    00 00
+  000000000000080C: F3 44 0F 10 44 24  movss       xmm8,dword ptr [rsp+30h]
+                    30
+  0000000000000813: F3 44 0F 10 54 24  movss       xmm10,dword ptr [rsp+14h]
+                    14
+  000000000000081A: F3 44 0F 10 4C 24  movss       xmm9,dword ptr [rsp+8]
+                    08
+  0000000000000821: F3 44 0F 10 5C 24  movss       xmm11,dword ptr [rsp+18h]
+                    18
+  0000000000000828: F3 44 0F 10 24 24  movss       xmm12,dword ptr [rsp]
+  000000000000082E: F3 44 0F 10 6C 24  movss       xmm13,dword ptr [rsp+34h]
+                    34
+  0000000000000835: F3 44 0F 10 74 24  movss       xmm14,dword ptr [rsp+20h]
+                    20
+  000000000000083C: F3 0F 5E C6        divss       xmm0,xmm6
+  0000000000000840: F3 0F 10 74 24 0C  movss       xmm6,dword ptr [rsp+0Ch]
+  0000000000000846: F3 0F 59 D8        mulss       xmm3,xmm0
+  000000000000084A: 0F 28 C8           movaps      xmm1,xmm0
+  000000000000084D: F3 0F 59 CD        mulss       xmm1,xmm5
+  0000000000000851: F3 0F 10 6C 24 10  movss       xmm5,dword ptr [rsp+10h]
+  0000000000000857: F3 0F 59 E0        mulss       xmm4,xmm0
+  000000000000085B: F3 0F 59 D0        mulss       xmm2,xmm0
+  000000000000085F: 0F C6 C9 E1        shufps      xmm1,xmm1,0E1h
+  0000000000000863: 0F C6 DB E1        shufps      xmm3,xmm3,0E1h
+  0000000000000867: 0F C6 E4 E1        shufps      xmm4,xmm4,0E1h
+  000000000000086B: 0F C6 D2 E1        shufps      xmm2,xmm2,0E1h
+  000000000000086F: F3 0F 59 F8        mulss       xmm7,xmm0
+  0000000000000873: F3 44 0F 59 C0     mulss       xmm8,xmm0
+  0000000000000878: F3 0F 11 7C 24 04  movss       dword ptr [rsp+4],xmm7
+  000000000000087E: F3 0F 10 7C 24 1C  movss       xmm7,dword ptr [rsp+1Ch]
+  0000000000000884: F3 41 0F 10 C8     movss       xmm1,xmm8
+  0000000000000889: F3 44 0F 59 D0     mulss       xmm10,xmm0
+  000000000000088E: 0F C6 C9 C6        shufps      xmm1,xmm1,0C6h
+  0000000000000892: F3 0F 59 F0        mulss       xmm6,xmm0
+  0000000000000896: F3 41 0F 10 DA     movss       xmm3,xmm10
+  000000000000089B: F3 0F 59 F8        mulss       xmm7,xmm0
+  000000000000089F: F3 0F 10 E6        movss       xmm4,xmm6
+  00000000000008A3: 0F C6 DB C6        shufps      xmm3,xmm3,0C6h
+  00000000000008A7: 0F C6 E4 C6        shufps      xmm4,xmm4,0C6h
+  00000000000008AB: F3 0F 10 D7        movss       xmm2,xmm7
+  00000000000008AF: F3 44 0F 59 C8     mulss       xmm9,xmm0
+  00000000000008B4: 0F C6 D2 C6        shufps      xmm2,xmm2,0C6h
+  00000000000008B8: F3 44 0F 59 D8     mulss       xmm11,xmm0
+  00000000000008BD: F3 41 0F 10 C9     movss       xmm1,xmm9
+  00000000000008C2: F3 44 0F 59 E0     mulss       xmm12,xmm0
+  00000000000008C7: F3 41 0F 10 DB     movss       xmm3,xmm11
+  00000000000008CC: F3 44 0F 59 E8     mulss       xmm13,xmm0
+  00000000000008D1: F3 41 0F 10 E4     movss       xmm4,xmm12
+  00000000000008D6: F3 0F 59 E8        mulss       xmm5,xmm0
+  00000000000008DA: F3 41 0F 10 D5     movss       xmm2,xmm13
+  00000000000008DF: F3 44 0F 59 F8     mulss       xmm15,xmm0
+  00000000000008E4: F3 44 0F 59 F0     mulss       xmm14,xmm0
+  00000000000008E9: F3 0F 10 44 24 04  movss       xmm0,dword ptr [rsp+4]
+  00000000000008EF: 0F C6 C9 27        shufps      xmm1,xmm1,27h
+  00000000000008F3: 0F C6 DB 27        shufps      xmm3,xmm3,27h
+  00000000000008F7: F3 0F 10 CD        movss       xmm1,xmm5
+  00000000000008FB: 0F C6 E4 27        shufps      xmm4,xmm4,27h
+  00000000000008FF: F3 41 0F 10 DF     movss       xmm3,xmm15
+  0000000000000904: 0F C6 D2 27        shufps      xmm2,xmm2,27h
+  0000000000000908: F3 0F 10 E0        movss       xmm4,xmm0
+  000000000000090C: 0F C6 C9 39        shufps      xmm1,xmm1,39h
+  0000000000000910: F3 41 0F 10 D6     movss       xmm2,xmm14
+  0000000000000915: 0F 11 0A           movups      xmmword ptr [rdx],xmm1
+  0000000000000918: 0F C6 DB 39        shufps      xmm3,xmm3,39h
+  000000000000091C: 0F 11 5A 10        movups      xmmword ptr [rdx+10h],xmm3
+  0000000000000920: 0F C6 E4 39        shufps      xmm4,xmm4,39h
+  0000000000000924: 0F C6 D2 39        shufps      xmm2,xmm2,39h
+  0000000000000928: 0F 11 62 20        movups      xmmword ptr [rdx+20h],xmm4
+  000000000000092C: 0F 11 52 30        movups      xmmword ptr [rdx+30h],xmm2
+  0000000000000930: 4C 8D 9C 24 58 01  lea         r11,[rsp+158h]
+                    00 00
+  0000000000000938: 48 8B C2           mov         rax,rdx
+  000000000000093B: 41 0F 28 73 E8     movaps      xmm6,xmmword ptr [r11-18h]
+  0000000000000940: 41 0F 28 7B D8     movaps      xmm7,xmmword ptr [r11-28h]
+  0000000000000945: 45 0F 28 43 C8     movaps      xmm8,xmmword ptr [r11-38h]
+  000000000000094A: 45 0F 28 4B B8     movaps      xmm9,xmmword ptr [r11-48h]
+  000000000000094F: 45 0F 28 53 A8     movaps      xmm10,xmmword ptr [r11-58h]
+  0000000000000954: 45 0F 28 5B 98     movaps      xmm11,xmmword ptr [r11-68h]
+  0000000000000959: 45 0F 28 63 88     movaps      xmm12,xmmword ptr [r11-78h]
+  000000000000095E: 45 0F 28 AB 78 FF  movaps      xmm13,xmmword ptr [r11-88h]
+                    FF FF
+  0000000000000966: 45 0F 28 B3 68 FF  movaps      xmm14,xmmword ptr [r11-98h]
+                    FF FF
+  000000000000096E: 45 0F 28 BB 58 FF  movaps      xmm15,xmmword ptr [r11-0A8h]
+                    FF FF
+  0000000000000976: 49 8B E3           mov         rsp,r11
+  0000000000000979: C3                 ret
+
+?normalMatrix@Transform@agi@@QEBA?AUMat4@math@2@XZ (public: struct agi::math::Mat4 __cdecl agi::Transform::normalMatrix(void)const ):
+  0000000000000000: 48 8B C4           mov         rax,rsp
+  0000000000000003: 48 89 58 18        mov         qword ptr [rax+18h],rbx
+  0000000000000007: 57                 push        rdi
+  0000000000000008: 48 81 EC 00 01 00  sub         rsp,100h
+                    00
+  000000000000000F: 0F 29 70 E8        movaps      xmmword ptr [rax-18h],xmm6
+  0000000000000013: 48 8B FA           mov         rdi,rdx
+  0000000000000016: 48 8B D9           mov         rbx,rcx
+  0000000000000019: 0F 29 78 D8        movaps      xmmword ptr [rax-28h],xmm7
+  000000000000001D: 48 83 C1 0C        add         rcx,0Ch
+  0000000000000021: 44 0F 29 40 C8     movaps      xmmword ptr [rax-38h],xmm8
+  0000000000000026: 48 8D 54 24 50     lea         rdx,[rsp+50h]
+  000000000000002B: E8 00 00 00 00     call        ?toMat4@Quat@math@agi@@QEBA?AUMat4@23@XZ
+  0000000000000030: F3 0F 10 64 24 50  movss       xmm4,dword ptr [rsp+50h]
+  0000000000000036: 4C 8D 4B 1C        lea         r9,[rbx+1Ch]
+  000000000000003A: F3 0F 10 44 24 54  movss       xmm0,dword ptr [rsp+54h]
+  0000000000000040: 48 8D 54 24 50     lea         rdx,[rsp+50h]
+  0000000000000045: F3 0F 10 5C 24 68  movss       xmm3,dword ptr [rsp+68h]
+  000000000000004B: 48 8D 8C 24 90 00  lea         rcx,[rsp+90h]
+                    00 00
+  0000000000000053: F3 0F 10 4C 24 58  movss       xmm1,dword ptr [rsp+58h]
+  0000000000000059: 4C 8B C3           mov         r8,rbx
+  000000000000005C: F3 0F 10 6C 24 70  movss       xmm5,dword ptr [rsp+70h]
+  0000000000000062: F3 0F 10 54 24 60  movss       xmm2,dword ptr [rsp+60h]
+  0000000000000068: F3 44 0F 10 44 24  movss       xmm8,dword ptr [rsp+64h]
+                    64
+  000000000000006F: F3 0F 10 74 24 74  movss       xmm6,dword ptr [rsp+74h]
+  0000000000000075: F3 0F 10 7C 24 78  movss       xmm7,dword ptr [rsp+78h]
+  000000000000007B: 0F C6 E4 E1        shufps      xmm4,xmm4,0E1h
+  000000000000007F: 45 0F C6 C0 E1     shufps      xmm8,xmm8,0E1h
+  0000000000000084: F3 0F 10 E0        movss       xmm4,xmm0
+  0000000000000088: F3 44 0F 10 C3     movss       xmm8,xmm3
+  000000000000008D: 0F C6 E4 C6        shufps      xmm4,xmm4,0C6h
+  0000000000000091: 45 0F C6 C0 C6     shufps      xmm8,xmm8,0C6h
+  0000000000000096: F3 0F 10 E1        movss       xmm4,xmm1
+  000000000000009A: F3 44 0F 10 C5     movss       xmm8,xmm5
+  000000000000009F: 0F C6 E4 27        shufps      xmm4,xmm4,27h
+  00000000000000A3: 45 0F C6 C0 27     shufps      xmm8,xmm8,27h
+  00000000000000A8: F3 0F 10 E2        movss       xmm4,xmm2
+  00000000000000AC: F3 44 0F 10 C6     movss       xmm8,xmm6
+  00000000000000B1: 0F C6 E4 39        shufps      xmm4,xmm4,39h
+  00000000000000B5: 45 0F C6 C0 39     shufps      xmm8,xmm8,39h
+  00000000000000BA: 0F 11 64 24 50     movups      xmmword ptr [rsp+50h],xmm4
+  00000000000000BF: F3 0F 11 7C 24 70  movss       dword ptr [rsp+70h],xmm7
+  00000000000000C5: 44 0F 11 44 24 60  movups      xmmword ptr [rsp+60h],xmm8
+  00000000000000CB: E8 00 00 00 00     call        ?composeNormal@?A0xf5a05ba2@agi@@YA?AUMat4@math@2@AEBURotation3@12@AEBUVec3@42@1@Z
+  00000000000000D0: 4C 8D 9C 24 00 01  lea         r11,[rsp+100h]
+                    00 00
+  00000000000000D8: 49 8B 5B 20        mov         rbx,qword ptr [r11+20h]
+  00000000000000DC: 41 0F 28 73 F0     movaps      xmm6,xmmword ptr [r11-10h]
+  00000000000000E1: 0F 10 00           movups      xmm0,xmmword ptr [rax]
+  00000000000000E4: 41 0F 28 7B E0     movaps      xmm7,xmmword ptr [r11-20h]
+  00000000000000E9: 45 0F 28 43 D0     movaps      xmm8,xmmword ptr [r11-30h]
+  00000000000000EE: 0F 11 07           movups      xmmword ptr [rdi],xmm0
+  00000000000000F1: 0F 10 48 10        movups      xmm1,xmmword ptr [rax+10h]
+  00000000000000F5: 0F 11 4F 10        movups      xmmword ptr [rdi+10h],xmm1
+  00000000000000F9: 0F 10 40 20        movups      xmm0,xmmword ptr [rax+20h]
+  00000000000000FD: 0F 11 47 20        movups      xmmword ptr [rdi+20h],xmm0
+  0000000000000101: 0F 10 48 30        movups      xmm1,xmmword ptr [rax+30h]
+  0000000000000105: 48 8B C7           mov         rax,rdi
+  0000000000000108: 0F 11 4F 30        movups      xmmword ptr [rdi+30h],xmm1
+  000000000000010C: 49 8B E3           mov         rsp,r11
+  000000000000010F: 5F                 pop         rdi
+  0000000000000110: C3                 ret
+
+?referenceNormalMatrix@Transform@agi@@QEBA?AUMat4@math@2@XZ (public: struct agi::math::Mat4 __cdecl agi::Transform::referenceNormalMatrix(void)const ):
+  0000000000000000: 48 8B C4           mov         rax,rsp
+  0000000000000003: 48 89 58 18        mov         qword ptr [rax+18h],rbx
+  0000000000000007: 48 89 78 20        mov         qword ptr [rax+20h],rdi
+  000000000000000B: 55                 push        rbp
+  000000000000000C: 48 8D A8 48 FF FF  lea         rbp,[rax-0B8h]
+                    FF
+  0000000000000013: 48 81 EC B0 01 00  sub         rsp,1B0h
+                    00
+  000000000000001A: F3 0F 10 01        movss       xmm0,dword ptr [rcx]
+  000000000000001E: 48 8B FA           mov         rdi,rdx
+  0000000000000021: F3 0F 10 49 04     movss       xmm1,dword ptr [rcx+4]
+  0000000000000026: 48 8D 55 E0        lea         rdx,[rbp-20h]
+  000000000000002A: F3 0F 10 51 08     movss       xmm2,dword ptr [rcx+8]
+  000000000000002F: 48 8B D9           mov         rbx,rcx
+  0000000000000032: 66 0F 6F 1D 00 00  movdqa      xmm3,xmmword ptr [__xmm@0000000000000000000000003f800000]
+                    00 00
+  000000000000003A: 48 83 C1 0C        add         rcx,0Ch
+  000000000000003E: 66 0F 6F 25 00 00  movdqa      xmm4,xmmword ptr [__xmm@00000000000000003f80000000000000]
+                    00 00
+  0000000000000046: 66 0F 6F 2D 00 00  movdqa      xmm5,xmmword ptr [__xmm@3f800000000000000000000000000000]
+                    00 00
+  000000000000004E: 0F 29 70 E8        movaps      xmmword ptr [rax-18h],xmm6
+  0000000000000052: 66 0F 6F 35 00 00  movdqa      xmm6,xmmword ptr [__xmm@000000003f8000000000000000000000]
+                    00 00
+  000000000000005A: 0F C6 F6 93        shufps      xmm6,xmm6,93h
+  000000000000005E: 0F C6 DB 93        shufps      xmm3,xmm3,93h
+  0000000000000062: F3 0F 10 F2        movss       xmm6,xmm2
+  0000000000000066: 0F C6 E4 93        shufps      xmm4,xmm4,93h
+  000000000000006A: F3 0F 10 D8        movss       xmm3,xmm0
+  000000000000006E: F3 0F 10 E1        movss       xmm4,xmm1
+  0000000000000072: 0F C6 F6 39        shufps      xmm6,xmm6,39h
+  0000000000000076: 0F C6 DB 39        shufps      xmm3,xmm3,39h
+  000000000000007A: 0F C6 E4 39        shufps      xmm4,xmm4,39h
+  000000000000007E: 0F 29 75 80        movaps      xmmword ptr [rbp-80h],xmm6
+  0000000000000082: 0F 29 5C 24 60     movaps      xmmword ptr [rsp+60h],xmm3
+  0000000000000087: 0F 29 64 24 70     movaps      xmmword ptr [rsp+70h],xmm4
+  000000000000008C: 0F 29 6D 90        movaps      xmmword ptr [rbp-70h],xmm5
+  0000000000000090: E8 00 00 00 00     call        ?toMat4@Quat@math@agi@@QEBA?AUMat4@23@XZ
+  0000000000000095: 4C 8B C0           mov         r8,rax
+  0000000000000098: 48 8D 55 20        lea         rdx,[rbp+20h]
+  000000000000009C: 48 8D 4C 24 60     lea         rcx,[rsp+60h]
+  00000000000000A1: E8 00 00 00 00     call        ??DMat4@math@agi@@QEBA?AU012@AEBU012@@Z
+  00000000000000A6: 66 0F 6F 25 00 00  movdqa      xmm4,xmmword ptr [__xmm@00000000000000003f80000000000000]
+                    00 00
+  00000000000000AE: 4C 8D 44 24 60     lea         r8,[rsp+60h]
+  00000000000000B3: F3 0F 10 4B 20     movss       xmm1,dword ptr [rbx+20h]
+  00000000000000B8: 48 8D 55 A0        lea         rdx,[rbp-60h]
+  00000000000000BC: F3 0F 10 53 24     movss       xmm2,dword ptr [rbx+24h]
+  00000000000000C1: 48 8B C8           mov         rcx,rax
+  00000000000000C4: 66 0F 6F 1D 00 00  movdqa      xmm3,xmmword ptr [__xmm@0000000000000000000000003f800000]
+                    00 00
+  00000000000000CC: F3 0F 10 43 1C     movss       xmm0,dword ptr [rbx+1Ch]
+  00000000000000D1: 66 0F 6F 2D 00 00  movdqa      xmm5,xmmword ptr [__xmm@3f800000000000000000000000000000]
+                    00 00
+  00000000000000D9: F3 0F 10 D8        movss       xmm3,xmm0
+  00000000000000DD: 66 0F 6F 35 00 00  movdqa      xmm6,xmmword ptr [__xmm@000000003f8000000000000000000000]
+                    00 00
+  00000000000000E5: 0F C6 E4 E1        shufps      xmm4,xmm4,0E1h
+  00000000000000E9: 0F C6 F6 D2        shufps      xmm6,xmm6,0D2h
+  00000000000000ED: F3 0F 10 E1        movss       xmm4,xmm1
+  00000000000000F1: F3 0F 10 F2        movss       xmm6,xmm2
+  00000000000000F5: 0F C6 E4 E1        shufps      xmm4,xmm4,0E1h
+  00000000000000F9: 0F C6 F6 C9        shufps      xmm6,xmm6,0C9h
+  00000000000000FD: 0F 29 64 24 70     movaps      xmmword ptr [rsp+70h],xmm4
+  0000000000000102: 0F 29 5C 24 60     movaps      xmmword ptr [rsp+60h],xmm3
+  0000000000000107: 0F 29 75 80        movaps      xmmword ptr [rbp-80h],xmm6
+  000000000000010B: 0F 29 6D 90        movaps      xmmword ptr [rbp-70h],xmm5
+  000000000000010F: E8 00 00 00 00     call        ??DMat4@math@agi@@QEBA?AU012@AEBU012@@Z
+  0000000000000114: 48 8D 55 60        lea         rdx,[rbp+60h]
+  0000000000000118: 48 8D 4D A0        lea         rcx,[rbp-60h]
+  000000000000011C: E8 00 00 00 00     call        ?inverse@Mat4@math@agi@@QEBA?AU123@XZ
+  0000000000000121: 48 C7 07 00 00 80  mov         qword ptr [rdi],3F800000h
+                    3F
+  0000000000000128: 48 8B D0           mov         rdx,rax
+  000000000000012B: 48 C7 47 14 00 00  mov         qword ptr [rdi+14h],3F800000h
+                    80 3F
+  0000000000000133: 33 C0              xor         eax,eax
+  0000000000000135: 48 89 47 08        mov         qword ptr [rdi+8],rax
+  0000000000000139: 89 47 10           mov         dword ptr [rdi+10h],eax
+  000000000000013C: 48 89 47 1C        mov         qword ptr [rdi+1Ch],rax
+  0000000000000140: 89 47 24           mov         dword ptr [rdi+24h],eax
+  0000000000000143: 48 C7 47 28 00 00  mov         qword ptr [rdi+28h],3F800000h
+                    80 3F
+  000000000000014B: 48 89 47 30        mov         qword ptr [rdi+30h],rax
+  000000000000014F: 89 47 38           mov         dword ptr [rdi+38h],eax
+  0000000000000152: C7 47 3C 00 00 80  mov         dword ptr [rdi+3Ch],3F800000h
+                    3F
+  0000000000000159: 8B 02              mov         eax,dword ptr [rdx]
+  000000000000015B: 89 07              mov         dword ptr [rdi],eax
+  000000000000015D: 8B 42 10           mov         eax,dword ptr [rdx+10h]
+  0000000000000160: 89 47 04           mov         dword ptr [rdi+4],eax
+  0000000000000163: 8B 42 20           mov         eax,dword ptr [rdx+20h]
+  0000000000000166: 89 47 08           mov         dword ptr [rdi+8],eax
+  0000000000000169: 8B 42 30           mov         eax,dword ptr [rdx+30h]
+  000000000000016C: 89 47 0C           mov         dword ptr [rdi+0Ch],eax
+  000000000000016F: 8B 42 04           mov         eax,dword ptr [rdx+4]
+  0000000000000172: 89 47 10           mov         dword ptr [rdi+10h],eax
+  0000000000000175: 8B 42 14           mov         eax,dword ptr [rdx+14h]
+  0000000000000178: 89 47 14           mov         dword ptr [rdi+14h],eax
+  000000000000017B: 8B 42 24           mov         eax,dword ptr [rdx+24h]
+  000000000000017E: 89 47 18           mov         dword ptr [rdi+18h],eax
+  0000000000000181: 8B 42 34           mov         eax,dword ptr [rdx+34h]
+  0000000000000184: 4C 8D 9C 24 B0 01  lea         r11,[rsp+1B0h]
+                    00 00
+  000000000000018C: 49 8B 5B 20        mov         rbx,qword ptr [r11+20h]
+  0000000000000190: 41 0F 28 73 F0     movaps      xmm6,xmmword ptr [r11-10h]
+  0000000000000195: 89 47 1C           mov         dword ptr [rdi+1Ch],eax
+  0000000000000198: 8B 42 08           mov         eax,dword ptr [rdx+8]
+  000000000000019B: 89 47 20           mov         dword ptr [rdi+20h],eax
+  000000000000019E: 48 8B C7           mov         rax,rdi
+  00000000000001A1: 8B 4A 18           mov         ecx,dword ptr [rdx+18h]
+  00000000000001A4: 89 4F 24           mov         dword ptr [rdi+24h],ecx
+  00000000000001A7: 8B 4A 28           mov         ecx,dword ptr [rdx+28h]
+  00000000000001AA: 89 4F 28           mov         dword ptr [rdi+28h],ecx
+  00000000000001AD: 8B 4A 38           mov         ecx,dword ptr [rdx+38h]
+  00000000000001B0: 89 4F 2C           mov         dword ptr [rdi+2Ch],ecx
+  00000000000001B3: 8B 4A 0C           mov         ecx,dword ptr [rdx+0Ch]
+  00000000000001B6: 89 4F 30           mov         dword ptr [rdi+30h],ecx
+  00000000000001B9: 8B 4A 1C           mov         ecx,dword ptr [rdx+1Ch]
+  00000000000001BC: 89 4F 34           mov         dword ptr [rdi+34h],ecx
+  00000000000001BF: 8B 4A 2C           mov         ecx,dword ptr [rdx+2Ch]
+  00000000000001C2: 89 4F 38           mov         dword ptr [rdi+38h],ecx
+  00000000000001C5: 8B 4A 3C           mov         ecx,dword ptr [rdx+3Ch]
+  00000000000001C8: 89 4F 3C           mov         dword ptr [rdi+3Ch],ecx
+  00000000000001CB: 49 8B 7B 28        mov         rdi,qword ptr [r11+28h]
+  00000000000001CF: 49 8B E3           mov         rsp,r11
+  00000000000001D2: 5D                 pop         rbp
+  00000000000001D3: C3                 ret
+
+?referenceWorldMatrix@Transform@agi@@QEBA?AUMat4@math@2@XZ (public: struct agi::math::Mat4 __cdecl agi::Transform::referenceWorldMatrix(void)const ):
+  0000000000000000: 48 8B C4           mov         rax,rsp
+  0000000000000003: 48 89 58 18        mov         qword ptr [rax+18h],rbx
+  0000000000000007: 48 89 78 20        mov         qword ptr [rax+20h],rdi
+  000000000000000B: 55                 push        rbp
+  000000000000000C: 48 8D 68 C8        lea         rbp,[rax-38h]
+  0000000000000010: 48 81 EC 30 01 00  sub         rsp,130h
+                    00
+  0000000000000017: F3 0F 10 01        movss       xmm0,dword ptr [rcx]
+  000000000000001B: 48 8B FA           mov         rdi,rdx
+  000000000000001E: F3 0F 10 49 04     movss       xmm1,dword ptr [rcx+4]
+  0000000000000023: 48 8D 55 A0        lea         rdx,[rbp-60h]
+  0000000000000027: F3 0F 10 51 08     movss       xmm2,dword ptr [rcx+8]
+  000000000000002C: 48 8B D9           mov         rbx,rcx
+  000000000000002F: 66 0F 6F 1D 00 00  movdqa      xmm3,xmmword ptr [__xmm@0000000000000000000000003f800000]
+                    00 00
+  0000000000000037: 48 83 C1 0C        add         rcx,0Ch
+  000000000000003B: 66 0F 6F 25 00 00  movdqa      xmm4,xmmword ptr [__xmm@00000000000000003f80000000000000]
+                    00 00
+  0000000000000043: 66 0F 6F 2D 00 00  movdqa      xmm5,xmmword ptr [__xmm@3f800000000000000000000000000000]
+                    00 00
+  000000000000004B: 0F 29 70 E8        movaps      xmmword ptr [rax-18h],xmm6
+  000000000000004F: 66 0F 6F 35 00 00  movdqa      xmm6,xmmword ptr [__xmm@000000003f8000000000000000000000]
+                    00 00
+  0000000000000057: 0F C6 F6 93        shufps      xmm6,xmm6,93h
+  000000000000005B: 0F C6 DB 93        shufps      xmm3,xmm3,93h
+  000000000000005F: F3 0F 10 F2        movss       xmm6,xmm2
+  0000000000000063: 0F C6 E4 93        shufps      xmm4,xmm4,93h
+  0000000000000067: F3 0F 10 D8        movss       xmm3,xmm0
+  000000000000006B: F3 0F 10 E1        movss       xmm4,xmm1
+  000000000000006F: 0F C6 F6 39        shufps      xmm6,xmm6,39h
+  0000000000000073: 0F C6 DB 39        shufps      xmm3,xmm3,39h
+  0000000000000077: 0F C6 E4 39        shufps      xmm4,xmm4,39h
+  000000000000007B: 0F 29 75 80        movaps      xmmword ptr [rbp-80h],xmm6
+  000000000000007F: 0F 29 5C 24 60     movaps      xmmword ptr [rsp+60h],xmm3
+  0000000000000084: 0F 29 64 24 70     movaps      xmmword ptr [rsp+70h],xmm4
+  0000000000000089: 0F 29 6D 90        movaps      xmmword ptr [rbp-70h],xmm5
+  000000000000008D: E8 00 00 00 00     call        ?toMat4@Quat@math@agi@@QEBA?AUMat4@23@XZ
+  0000000000000092: 4C 8B C0           mov         r8,rax
+  0000000000000095: 48 8D 55 E0        lea         rdx,[rbp-20h]
+  0000000000000099: 48 8D 4C 24 60     lea         rcx,[rsp+60h]
+  000000000000009E: E8 00 00 00 00     call        ??DMat4@math@agi@@QEBA?AU012@AEBU012@@Z
+  00000000000000A3: 66 0F 6F 25 00 00  movdqa      xmm4,xmmword ptr [__xmm@00000000000000003f80000000000000]
+                    00 00
+  00000000000000AB: 4C 8D 44 24 60     lea         r8,[rsp+60h]
+  00000000000000B0: F3 0F 10 4B 20     movss       xmm1,dword ptr [rbx+20h]
+  00000000000000B5: 48 8B D7           mov         rdx,rdi
+  00000000000000B8: F3 0F 10 53 24     movss       xmm2,dword ptr [rbx+24h]
+  00000000000000BD: 48 8B C8           mov         rcx,rax
+  00000000000000C0: 66 0F 6F 1D 00 00  movdqa      xmm3,xmmword ptr [__xmm@0000000000000000000000003f800000]
+                    00 00
+  00000000000000C8: F3 0F 10 43 1C     movss       xmm0,dword ptr [rbx+1Ch]
+  00000000000000CD: 66 0F 6F 2D 00 00  movdqa      xmm5,xmmword ptr [__xmm@3f800000000000000000000000000000]
+                    00 00
+  00000000000000D5: F3 0F 10 D8        movss       xmm3,xmm0
+  00000000000000D9: 66 0F 6F 35 00 00  movdqa      xmm6,xmmword ptr [__xmm@000000003f8000000000000000000000]
+                    00 00
+  00000000000000E1: 0F C6 E4 E1        shufps      xmm4,xmm4,0E1h
+  00000000000000E5: 0F C6 F6 D2        shufps      xmm6,xmm6,0D2h
+  00000000000000E9: F3 0F 10 E1        movss       xmm4,xmm1
+  00000000000000ED: F3 0F 10 F2        movss       xmm6,xmm2
+  00000000000000F1: 0F C6 E4 E1        shufps      xmm4,xmm4,0E1h
+  00000000000000F5: 0F C6 F6 C9        shufps      xmm6,xmm6,0C9h
+  00000000000000F9: 0F 29 64 24 70     movaps      xmmword ptr [rsp+70h],xmm4
+  00000000000000FE: 0F 29 5C 24 60     movaps      xmmword ptr [rsp+60h],xmm3
+  0000000000000103: 0F 29 75 80        movaps      xmmword ptr [rbp-80h],xmm6
+  0000000000000107: 0F 29 6D 90        movaps      xmmword ptr [rbp-70h],xmm5
+  000000000000010B: E8 00 00 00 00     call        ??DMat4@math@agi@@QEBA?AU012@AEBU012@@Z
+  0000000000000110: 4C 8D 9C 24 30 01  lea         r11,[rsp+130h]
+                    00 00
+  0000000000000118: 48 8B C7           mov         rax,rdi
+  000000000000011B: 49 8B 5B 20        mov         rbx,qword ptr [r11+20h]
+  000000000000011F: 49 8B 7B 28        mov         rdi,qword ptr [r11+28h]
+  0000000000000123: 41 0F 28 73 F0     movaps      xmm6,xmmword ptr [r11-10h]
+  0000000000000128: 49 8B E3           mov         rsp,r11
+  000000000000012B: 5D                 pop         rbp
+  000000000000012C: C3                 ret
+
+?toMat4@Quat@math@agi@@QEBA?AUMat4@23@XZ (public: struct agi::math::Mat4 __cdecl agi::math::Quat::toMat4(void)const ):
+  0000000000000000: 48 8B C4           mov         rax,rsp
+  0000000000000003: 53                 push        rbx
+  0000000000000004: 48 81 EC A0 00 00  sub         rsp,0A0h
+                    00
+  000000000000000B: 0F 29 70 E8        movaps      xmmword ptr [rax-18h],xmm6
+  000000000000000F: 48 8B DA           mov         rbx,rdx
+  0000000000000012: F3 0F 10 71 0C     movss       xmm6,dword ptr [rcx+0Ch]
+  0000000000000017: 0F 29 78 D8        movaps      xmmword ptr [rax-28h],xmm7
+  000000000000001B: F3 0F 10 79 08     movss       xmm7,dword ptr [rcx+8]
+  0000000000000020: 44 0F 29 40 C8     movaps      xmmword ptr [rax-38h],xmm8
+  0000000000000025: 0F 28 CF           movaps      xmm1,xmm7
+  0000000000000028: F3 44 0F 10 01     movss       xmm8,dword ptr [rcx]
+  000000000000002D: 44 0F 29 48 B8     movaps      xmmword ptr [rax-48h],xmm9
+  0000000000000032: 41 0F 28 C0        movaps      xmm0,xmm8
+  0000000000000036: F3 44 0F 10 49 04  movss       xmm9,dword ptr [rcx+4]
+  000000000000003C: F3 41 0F 59 C0     mulss       xmm0,xmm8
+  0000000000000041: 41 0F 28 D1        movaps      xmm2,xmm9
+  0000000000000045: F3 41 0F 59 D1     mulss       xmm2,xmm9
+  000000000000004A: 44 0F 29 50 A8     movaps      xmmword ptr [rax-58h],xmm10
+  000000000000004F: 44 0F 29 58 98     movaps      xmmword ptr [rax-68h],xmm11
+  0000000000000054: F3 0F 58 D0        addss       xmm2,xmm0
+  0000000000000058: F3 0F 59 CF        mulss       xmm1,xmm7
+  000000000000005C: 0F 28 C6           movaps      xmm0,xmm6
+  000000000000005F: 44 0F 29 60 88     movaps      xmmword ptr [rax-78h],xmm12
+  0000000000000064: F3 0F 59 C6        mulss       xmm0,xmm6
+  0000000000000068: F3 0F 58 D1        addss       xmm2,xmm1
+  000000000000006C: 44 0F 29 6C 24 20  movaps      xmmword ptr [rsp+20h],xmm13
+  0000000000000072: F3 0F 58 D0        addss       xmm2,xmm0
+  0000000000000076: 0F 57 C0           xorps       xmm0,xmm0
+  0000000000000079: 0F 2E C2           ucomiss     xmm0,xmm2
+  000000000000007C: 77 09              ja          0000000000000087
+  000000000000007E: 0F 57 DB           xorps       xmm3,xmm3
+  0000000000000081: F3 0F 51 DA        sqrtss      xmm3,xmm2
+  0000000000000085: EB 0B              jmp         0000000000000092
+  0000000000000087: 0F 28 C2           movaps      xmm0,xmm2
+  000000000000008A: E8 00 00 00 00     call        sqrtf
+  000000000000008F: 0F 28 D8           movaps      xmm3,xmm0
+  0000000000000092: F3 0F 10 0D 00 00  movss       xmm1,dword ptr [__real@358637bd]
+                    00 00
+  000000000000009A: 0F 2F CB           comiss      xmm1,xmm3
+  000000000000009D: F3 44 0F 10 2D 00  movss       xmm13,dword ptr [__real@3f800000]
+                    00 00 00
+  00000000000000A6: 41 0F 28 C5        movaps      xmm0,xmm13
+  00000000000000AA: 72 0E              jb          00000000000000BA
+  00000000000000AC: 45 0F 57 D2        xorps       xmm10,xmm10
+  00000000000000B0: 45 0F 57 E4        xorps       xmm12,xmm12
+  00000000000000B4: 45 0F 57 DB        xorps       xmm11,xmm11
+  00000000000000B8: EB 23              jmp         00000000000000DD
+  00000000000000BA: F3 0F 5E C3        divss       xmm0,xmm3
+  00000000000000BE: 44 0F 28 D0        movaps      xmm10,xmm0
+  00000000000000C2: 44 0F 28 E0        movaps      xmm12,xmm0
+  00000000000000C6: 44 0F 28 D8        movaps      xmm11,xmm0
+  00000000000000CA: F3 45 0F 59 D0     mulss       xmm10,xmm8
+  00000000000000CF: F3 45 0F 59 E1     mulss       xmm12,xmm9
+  00000000000000D4: F3 44 0F 59 DF     mulss       xmm11,xmm7
+  00000000000000D9: F3 0F 59 C6        mulss       xmm0,xmm6
+  00000000000000DD: 66 0F 6F 0D 00 00  movdqa      xmm1,xmmword ptr [__xmm@000000003f8000000000000000000000]
+                    00 00
+  00000000000000E5: 4C 8D 9C 24 A0 00  lea         r11,[rsp+0A0h]
+                    00 00
+  00000000000000ED: 66 0F 6F 1D 00 00  movdqa      xmm3,xmmword ptr [__xmm@0000000000000000000000003f800000]
+                    00 00
+  00000000000000F5: 41 0F 28 EB        movaps      xmm5,xmm11
+  00000000000000F9: 66 0F 6F 15 00 00  movdqa      xmm2,xmmword ptr [__xmm@00000000000000003f80000000000000]
+                    00 00
+  0000000000000101: 45 0F 28 C2        movaps      xmm8,xmm10
+  0000000000000105: 0F 11 1B           movups      xmmword ptr [rbx],xmm3
+  0000000000000108: 48 8B C3           mov         rax,rbx
+  000000000000010B: 0F 11 53 10        movups      xmmword ptr [rbx+10h],xmm2
+  000000000000010F: 0F 11 4B 20        movups      xmmword ptr [rbx+20h],xmm1
+  0000000000000113: F3 41 0F 59 EB     mulss       xmm5,xmm11
+  0000000000000118: 41 0F 28 E2        movaps      xmm4,xmm10
+  000000000000011C: F3 45 0F 59 C2     mulss       xmm8,xmm10
+  0000000000000121: 41 0F 28 FA        movaps      xmm7,xmm10
+  0000000000000125: F3 44 0F 59 D0     mulss       xmm10,xmm0
+  000000000000012A: 41 0F 28 F4        movaps      xmm6,xmm12
+  000000000000012E: F3 41 0F 59 FB     mulss       xmm7,xmm11
+  0000000000000133: 45 0F 28 CC        movaps      xmm9,xmm12
+  0000000000000137: F3 41 0F 59 F3     mulss       xmm6,xmm11
+  000000000000013C: 0F 28 CD           movaps      xmm1,xmm5
+  000000000000013F: F3 44 0F 59 D8     mulss       xmm11,xmm0
+  0000000000000144: F3 41 0F 58 E8     addss       xmm5,xmm8
+  0000000000000149: F3 45 0F 59 CC     mulss       xmm9,xmm12
+  000000000000014E: F3 41 0F 59 E4     mulss       xmm4,xmm12
+  0000000000000153: F3 44 0F 59 E0     mulss       xmm12,xmm0
+  0000000000000158: F3 0F 58 ED        addss       xmm5,xmm5
+  000000000000015C: 66 0F 6F 05 00 00  movdqa      xmm0,xmmword ptr [__xmm@3f800000000000000000000000000000]
+                    00 00
+  0000000000000164: F3 41 0F 58 C9     addss       xmm1,xmm9
+  0000000000000169: 0F 11 43 30        movups      xmmword ptr [rbx+30h],xmm0
+  000000000000016D: 41 0F 28 C5        movaps      xmm0,xmm13
+  0000000000000171: F3 45 0F 58 C8     addss       xmm9,xmm8
+  0000000000000176: 45 0F 28 43 D0     movaps      xmm8,xmmword ptr [r11-30h]
+  000000000000017B: F3 0F 58 C9        addss       xmm1,xmm1
+  000000000000017F: F3 45 0F 58 C9     addss       xmm9,xmm9
+  0000000000000184: F3 0F 5C C1        subss       xmm0,xmm1
+  0000000000000188: 0F 28 CC           movaps      xmm1,xmm4
+  000000000000018B: F3 41 0F 5C CB     subss       xmm1,xmm11
+  0000000000000190: F3 44 0F 58 DC     addss       xmm11,xmm4
+  0000000000000195: F3 0F 11 03        movss       dword ptr [rbx],xmm0
+  0000000000000199: 41 0F 28 C4        movaps      xmm0,xmm12
+  000000000000019D: F3 0F 58 C7        addss       xmm0,xmm7
+  00000000000001A1: F3 0F 58 C9        addss       xmm1,xmm1
+  00000000000001A5: F3 41 0F 5C FC     subss       xmm7,xmm12
+  00000000000001AA: 45 0F 28 63 90     movaps      xmm12,xmmword ptr [r11-70h]
+  00000000000001AF: F3 45 0F 58 DB     addss       xmm11,xmm11
+  00000000000001B4: F3 0F 58 C0        addss       xmm0,xmm0
+  00000000000001B8: F3 0F 11 4B 04     movss       dword ptr [rbx+4],xmm1
+  00000000000001BD: 0F 28 CE           movaps      xmm1,xmm6
+  00000000000001C0: F3 41 0F 5C CA     subss       xmm1,xmm10
+  00000000000001C5: F3 44 0F 58 D6     addss       xmm10,xmm6
+  00000000000001CA: F3 44 0F 11 5B 10  movss       dword ptr [rbx+10h],xmm11
+  00000000000001D0: 41 0F 28 73 F0     movaps      xmm6,xmmword ptr [r11-10h]
+  00000000000001D5: F3 0F 58 FF        addss       xmm7,xmm7
+  00000000000001D9: 45 0F 28 5B A0     movaps      xmm11,xmmword ptr [r11-60h]
+  00000000000001DE: F3 0F 11 43 08     movss       dword ptr [rbx+8],xmm0
+  00000000000001E3: 41 0F 28 C5        movaps      xmm0,xmm13
+  00000000000001E7: F3 45 0F 5C E9     subss       xmm13,xmm9
+  00000000000001EC: 45 0F 28 4B C0     movaps      xmm9,xmmword ptr [r11-40h]
+  00000000000001F1: F3 45 0F 58 D2     addss       xmm10,xmm10
+  00000000000001F6: F3 0F 5C C5        subss       xmm0,xmm5
+  00000000000001FA: F3 0F 11 7B 20     movss       dword ptr [rbx+20h],xmm7
+  00000000000001FF: 41 0F 28 7B E0     movaps      xmm7,xmmword ptr [r11-20h]
+  0000000000000204: F3 0F 58 C9        addss       xmm1,xmm1
+  0000000000000208: F3 44 0F 11 6B 28  movss       dword ptr [rbx+28h],xmm13
+  000000000000020E: 45 0F 28 6B 80     movaps      xmm13,xmmword ptr [r11-80h]
+  0000000000000213: F3 44 0F 11 53 24  movss       dword ptr [rbx+24h],xmm10
+  0000000000000219: 45 0F 28 53 B0     movaps      xmm10,xmmword ptr [r11-50h]
+  000000000000021E: F3 0F 11 43 14     movss       dword ptr [rbx+14h],xmm0
+  0000000000000223: F3 0F 11 4B 18     movss       dword ptr [rbx+18h],xmm1
+  0000000000000228: 49 8B E3           mov         rsp,r11
+  000000000000022B: 5B                 pop         rbx
+  000000000000022C: C3                 ret
+
+?worldAndNormalMatrices@Transform@agi@@QEBAXAEAUMat4@math@2@0@Z (public: void __cdecl agi::Transform::worldAndNormalMatrices(struct agi::math::Mat4 &,struct agi::math::Mat4 &)const ):
+  0000000000000000: 48 8B C4           mov         rax,rsp
+  0000000000000003: 48 89 58 20        mov         qword ptr [rax+20h],rbx
+  0000000000000007: 55                 push        rbp
+  0000000000000008: 56                 push        rsi
+  0000000000000009: 57                 push        rdi
+  000000000000000A: 48 8D 68 C8        lea         rbp,[rax-38h]
+  000000000000000E: 48 81 EC 20 01 00  sub         rsp,120h
+                    00
+  0000000000000015: 0F 29 70 D8        movaps      xmmword ptr [rax-28h],xmm6
+  0000000000000019: 48 8B DA           mov         rbx,rdx
+  000000000000001C: 0F 29 78 C8        movaps      xmmword ptr [rax-38h],xmm7
+  0000000000000020: 48 8D 54 24 60     lea         rdx,[rsp+60h]
+  0000000000000025: 44 0F 29 40 B8     movaps      xmmword ptr [rax-48h],xmm8
+  000000000000002A: 48 8B F9           mov         rdi,rcx
+  000000000000002D: 44 0F 29 48 A8     movaps      xmmword ptr [rax-58h],xmm9
+  0000000000000032: 48 83 C1 0C        add         rcx,0Ch
+  0000000000000036: 44 0F 29 50 98     movaps      xmmword ptr [rax-68h],xmm10
+  000000000000003B: 49 8B F0           mov         rsi,r8
+  000000000000003E: 44 0F 29 58 88     movaps      xmmword ptr [rax-78h],xmm11
+  0000000000000043: 44 0F 29 A0 78 FF  movaps      xmmword ptr [rax-88h],xmm12
+                    FF FF
+  000000000000004B: 44 0F 29 A8 68 FF  movaps      xmmword ptr [rax-98h],xmm13
+                    FF FF
+  0000000000000053: E8 00 00 00 00     call        ?toMat4@Quat@math@agi@@QEBA?AUMat4@23@XZ
+  0000000000000058: F3 0F 10 5C 24 60  movss       xmm3,dword ptr [rsp+60h]
+  000000000000005E: 4C 8D 4F 1C        lea         r9,[rdi+1Ch]
+  0000000000000062: F3 0F 10 64 24 64  movss       xmm4,dword ptr [rsp+64h]
+  0000000000000068: 0F 28 C3           movaps      xmm0,xmm3
+  000000000000006B: F3 0F 10 4F 20     movss       xmm1,dword ptr [rdi+20h]
+  0000000000000070: F3 0F 10 6C 24 68  movss       xmm5,dword ptr [rsp+68h]
+  0000000000000076: F3 44 0F 10 54 24  movss       xmm10,dword ptr [rsp+70h]
+                    70
+  000000000000007D: F3 0F 10 57 24     movss       xmm2,dword ptr [rdi+24h]
+  0000000000000082: F3 44 0F 10 44 24  movss       xmm8,dword ptr [rsp+74h]
+                    74
+  0000000000000089: F3 44 0F 10 4C 24  movss       xmm9,dword ptr [rsp+78h]
+                    78
+  0000000000000090: F3 44 0F 10 6D 80  movss       xmm13,dword ptr [rbp-80h]
+  0000000000000096: F3 44 0F 10 5D 84  movss       xmm11,dword ptr [rbp-7Ch]
+  000000000000009C: F3 0F 10 7F 04     movss       xmm7,dword ptr [rdi+4]
+  00000000000000A1: F3 44 0F 10 65 88  movss       xmm12,dword ptr [rbp-78h]
+  00000000000000A7: 0F C6 C0 E1        shufps      xmm0,xmm0,0E1h
+  00000000000000AB: F3 0F 10 C4        movss       xmm0,xmm4
+  00000000000000AF: F3 44 0F 11 65 80  movss       dword ptr [rbp-80h],xmm12
+  00000000000000B5: 0F C6 C0 C6        shufps      xmm0,xmm0,0C6h
+  00000000000000B9: F3 0F 10 C5        movss       xmm0,xmm5
+  00000000000000BD: F3 44 0F 59 E2     mulss       xmm12,xmm2
+  00000000000000C2: 0F C6 C0 27        shufps      xmm0,xmm0,27h
+  00000000000000C6: F3 41 0F 10 C2     movss       xmm0,xmm10
+  00000000000000CB: 0F C6 C0 39        shufps      xmm0,xmm0,39h
+  00000000000000CF: 0F 11 44 24 20     movups      xmmword ptr [rsp+20h],xmm0
+  00000000000000D4: 0F 11 44 24 60     movups      xmmword ptr [rsp+60h],xmm0
+  00000000000000D9: 41 0F 28 C0        movaps      xmm0,xmm8
+  00000000000000DD: F3 44 0F 59 C1     mulss       xmm8,xmm1
+  00000000000000E2: 0F C6 C0 E1        shufps      xmm0,xmm0,0E1h
+  00000000000000E6: F3 41 0F 10 C1     movss       xmm0,xmm9
+  00000000000000EB: F3 44 0F 59 CA     mulss       xmm9,xmm2
+  00000000000000F0: 0F C6 C0 C6        shufps      xmm0,xmm0,0C6h
+  00000000000000F4: F3 41 0F 10 C5     movss       xmm0,xmm13
+  00000000000000F9: 0F C6 C0 27        shufps      xmm0,xmm0,27h
+  00000000000000FD: F3 41 0F 10 C3     movss       xmm0,xmm11
+  0000000000000102: F3 44 0F 59 D9     mulss       xmm11,xmm1
+  0000000000000107: 0F C6 C0 39        shufps      xmm0,xmm0,39h
+  000000000000010B: 0F 11 44 24 30     movups      xmmword ptr [rsp+30h],xmm0
+  0000000000000110: 0F 11 44 24 70     movups      xmmword ptr [rsp+70h],xmm0
+  0000000000000115: F3 41 0F 10 01     movss       xmm0,dword ptr [r9]
+  000000000000011A: F3 44 0F 59 D0     mulss       xmm10,xmm0
+  000000000000011F: 0F 28 F0           movaps      xmm6,xmm0
+  0000000000000122: F3 0F 59 F3        mulss       xmm6,xmm3
+  0000000000000126: 0F 28 D9           movaps      xmm3,xmm1
+  0000000000000129: 66 0F 6F 0D 00 00  movdqa      xmm1,xmmword ptr [__xmm@3f800000000000000000000000000000]
+                    00 00
+  0000000000000131: 45 0F C6 D2 E1     shufps      xmm10,xmm10,0E1h
+  0000000000000136: 0F C6 F6 E1        shufps      xmm6,xmm6,0E1h
+  000000000000013A: F3 45 0F 10 D0     movss       xmm10,xmm8
+  000000000000013F: 45 0F C6 D2 C6     shufps      xmm10,xmm10,0C6h
+  0000000000000144: F3 0F 59 DC        mulss       xmm3,xmm4
+  0000000000000148: F3 45 0F 10 D1     movss       xmm10,xmm9
+  000000000000014D: 45 0F C6 D2 27     shufps      xmm10,xmm10,27h
+  0000000000000152: 0F 28 E2           movaps      xmm4,xmm2
+  0000000000000155: F3 0F 59 E5        mulss       xmm4,xmm5
+  0000000000000159: F3 44 0F 10 D7     movss       xmm10,xmm7
+  000000000000015E: F3 0F 10 2F        movss       xmm5,dword ptr [rdi]
+  0000000000000162: F3 0F 10 F3        movss       xmm6,xmm3
+  0000000000000166: 0F C6 F6 C6        shufps      xmm6,xmm6,0C6h
+  000000000000016A: F3 0F 10 F4        movss       xmm6,xmm4
+  000000000000016E: F3 44 0F 59 E8     mulss       xmm13,xmm0
+  0000000000000173: F3 0F 10 47 08     movss       xmm0,dword ptr [rdi+8]
+  0000000000000178: 0F C6 F6 27        shufps      xmm6,xmm6,27h
+  000000000000017C: F3 0F 10 F5        movss       xmm6,xmm5
+  0000000000000180: 45 0F C6 D2 39     shufps      xmm10,xmm10,39h
+  0000000000000185: 0F C6 F6 39        shufps      xmm6,xmm6,39h
+  0000000000000189: 0F 11 74 24 20     movups      xmmword ptr [rsp+20h],xmm6
+  000000000000018E: 0F 11 33           movups      xmmword ptr [rbx],xmm6
+  0000000000000191: 44 0F 11 54 24 30  movups      xmmword ptr [rsp+30h],xmm10
+  0000000000000197: 45 0F C6 ED E1     shufps      xmm13,xmm13,0E1h
+  000000000000019C: 48 8D 54 24 60     lea         rdx,[rsp+60h]
+  00000000000001A1: F3 45 0F 10 EB     movss       xmm13,xmm11
+  00000000000001A6: 48 8D 4C 24 20     lea         rcx,[rsp+20h]
+  00000000000001AB: 45 0F C6 ED C6     shufps      xmm13,xmm13,0C6h
+  00000000000001B0: 4C 8B C7           mov         r8,rdi
+  00000000000001B3: F3 45 0F 10 EC     movss       xmm13,xmm12
+  00000000000001B8: 44 0F 11 53 10     movups      xmmword ptr [rbx+10h],xmm10
+  00000000000001BD: 45 0F C6 ED 27     shufps      xmm13,xmm13,27h
+  00000000000001C2: F3 44 0F 10 E8     movss       xmm13,xmm0
+  00000000000001C7: 45 0F C6 ED 39     shufps      xmm13,xmm13,39h
+  00000000000001CC: 44 0F 11 6B 20     movups      xmmword ptr [rbx+20h],xmm13
+  00000000000001D1: 0F 11 4B 30        movups      xmmword ptr [rbx+30h],xmm1
+  00000000000001D5: 44 0F 11 6C 24 40  movups      xmmword ptr [rsp+40h],xmm13
+  00000000000001DB: E8 00 00 00 00     call        ?composeNormal@?A0xf5a05ba2@agi@@YA?AUMat4@math@2@AEBURotation3@12@AEBUVec3@42@1@Z
+  00000000000001E0: 4C 8D 9C 24 20 01  lea         r11,[rsp+120h]
+                    00 00
+  00000000000001E8: 49 8B 5B 38        mov         rbx,qword ptr [r11+38h]
+  00000000000001EC: 41 0F 28 73 F0     movaps      xmm6,xmmword ptr [r11-10h]
+  00000000000001F1: 0F 10 00           movups      xmm0,xmmword ptr [rax]
+  00000000000001F4: 0F 10 48 10        movups      xmm1,xmmword ptr [rax+10h]
+  00000000000001F8: 0F 10 50 20        movups      xmm2,xmmword ptr [rax+20h]
+  00000000000001FC: 0F 10 58 30        movups      xmm3,xmmword ptr [rax+30h]
+  0000000000000200: 41 0F 28 7B E0     movaps      xmm7,xmmword ptr [r11-20h]
+  0000000000000205: 45 0F 28 43 D0     movaps      xmm8,xmmword ptr [r11-30h]
+  000000000000020A: 45 0F 28 4B C0     movaps      xmm9,xmmword ptr [r11-40h]
+  000000000000020F: 45 0F 28 53 B0     movaps      xmm10,xmmword ptr [r11-50h]
+  0000000000000214: 45 0F 28 5B A0     movaps      xmm11,xmmword ptr [r11-60h]
+  0000000000000219: 45 0F 28 63 90     movaps      xmm12,xmmword ptr [r11-70h]
+  000000000000021E: 45 0F 28 6B 80     movaps      xmm13,xmmword ptr [r11-80h]
+  0000000000000223: 0F 11 06           movups      xmmword ptr [rsi],xmm0
+  0000000000000226: 0F 11 4E 10        movups      xmmword ptr [rsi+10h],xmm1
+  000000000000022A: 0F 11 56 20        movups      xmmword ptr [rsi+20h],xmm2
+  000000000000022E: 0F 11 5E 30        movups      xmmword ptr [rsi+30h],xmm3
+  0000000000000232: 49 8B E3           mov         rsp,r11
+  0000000000000235: 5F                 pop         rdi
+  0000000000000236: 5E                 pop         rsi
+  0000000000000237: 5D                 pop         rbp
+  0000000000000238: C3                 ret
+
+?worldMatrix@Transform@agi@@QEBA?AUMat4@math@2@XZ (public: struct agi::math::Mat4 __cdecl agi::Transform::worldMatrix(void)const ):
+  0000000000000000: 48 8B C4           mov         rax,rsp
+  0000000000000003: 48 89 58 08        mov         qword ptr [rax+8],rbx
+  0000000000000007: 57                 push        rdi
+  0000000000000008: 48 81 EC D0 00 00  sub         rsp,0D0h
+                    00
+  000000000000000F: 0F 29 70 E8        movaps      xmmword ptr [rax-18h],xmm6
+  0000000000000013: 48 8B FA           mov         rdi,rdx
+  0000000000000016: 0F 29 78 D8        movaps      xmmword ptr [rax-28h],xmm7
+  000000000000001A: 48 8D 54 24 20     lea         rdx,[rsp+20h]
+  000000000000001F: 44 0F 29 40 C8     movaps      xmmword ptr [rax-38h],xmm8
+  0000000000000024: 48 8B D9           mov         rbx,rcx
+  0000000000000027: 44 0F 29 48 B8     movaps      xmmword ptr [rax-48h],xmm9
+  000000000000002C: 48 83 C1 0C        add         rcx,0Ch
+  0000000000000030: 44 0F 29 50 A8     movaps      xmmword ptr [rax-58h],xmm10
+  0000000000000035: 44 0F 29 58 98     movaps      xmmword ptr [rax-68h],xmm11
+  000000000000003A: 44 0F 29 60 88     movaps      xmmword ptr [rax-78h],xmm12
+  000000000000003F: E8 00 00 00 00     call        ?toMat4@Quat@math@agi@@QEBA?AUMat4@23@XZ
+  0000000000000044: F3 0F 10 43 1C     movss       xmm0,dword ptr [rbx+1Ch]
+  0000000000000049: 4C 8D 9C 24 D0 00  lea         r11,[rsp+0D0h]
+                    00 00
+  0000000000000051: F3 0F 10 4B 20     movss       xmm1,dword ptr [rbx+20h]
+  0000000000000056: 48 8B C7           mov         rax,rdi
+  0000000000000059: F3 0F 10 53 24     movss       xmm2,dword ptr [rbx+24h]
+  000000000000005E: 0F 28 F1           movaps      xmm6,xmm1
+  0000000000000061: F3 44 0F 10 4B 04  movss       xmm9,dword ptr [rbx+4]
+  0000000000000067: 0F 28 D9           movaps      xmm3,xmm1
+  000000000000006A: F3 0F 10 2B        movss       xmm5,dword ptr [rbx]
+  000000000000006E: 0F 28 FA           movaps      xmm7,xmm2
+  0000000000000071: F3 44 0F 10 44 24  movss       xmm8,dword ptr [rsp+20h]
+                    20
+  0000000000000078: 0F 28 E2           movaps      xmm4,xmm2
+  000000000000007B: F3 44 0F 10 54 24  movss       xmm10,dword ptr [rsp+30h]
+                    30
+  0000000000000082: F3 44 0F 10 64 24  movss       xmm12,dword ptr [rsp+40h]
+                    40
+  0000000000000089: F3 0F 59 74 24 34  mulss       xmm6,dword ptr [rsp+34h]
+  000000000000008F: F3 0F 59 7C 24 38  mulss       xmm7,dword ptr [rsp+38h]
+  0000000000000095: 66 44 0F 6F 1D 00  movdqa      xmm11,xmmword ptr [__xmm@3f800000000000000000000000000000]
+                    00 00 00
+  000000000000009E: F3 0F 59 5C 24 24  mulss       xmm3,dword ptr [rsp+24h]
+  00000000000000A4: F3 0F 59 64 24 28  mulss       xmm4,dword ptr [rsp+28h]
+  00000000000000AA: F3 44 0F 59 C0     mulss       xmm8,xmm0
+  00000000000000AF: F3 44 0F 59 D0     mulss       xmm10,xmm0
+  00000000000000B4: F3 44 0F 59 E0     mulss       xmm12,xmm0
+  00000000000000B9: F3 0F 10 44 24 44  movss       xmm0,dword ptr [rsp+44h]
+  00000000000000BF: 45 0F C6 C0 E1     shufps      xmm8,xmm8,0E1h
+  00000000000000C4: 45 0F C6 D2 E1     shufps      xmm10,xmm10,0E1h
+  00000000000000C9: F3 44 0F 10 C3     movss       xmm8,xmm3
+  00000000000000CE: 45 0F C6 E4 E1     shufps      xmm12,xmm12,0E1h
+  00000000000000D3: F3 44 0F 10 D6     movss       xmm10,xmm6
+  00000000000000D8: 41 0F 28 73 F0     movaps      xmm6,xmmword ptr [r11-10h]
+  00000000000000DD: 45 0F C6 C0 C6     shufps      xmm8,xmm8,0C6h
+  00000000000000E2: 45 0F C6 D2 C6     shufps      xmm10,xmm10,0C6h
+  00000000000000E7: F3 44 0F 10 C4     movss       xmm8,xmm4
+  00000000000000EC: F3 44 0F 10 D7     movss       xmm10,xmm7
+  00000000000000F1: F3 0F 59 C1        mulss       xmm0,xmm1
+  00000000000000F5: F3 0F 10 4C 24 48  movss       xmm1,dword ptr [rsp+48h]
+  00000000000000FB: 41 0F 28 7B E0     movaps      xmm7,xmmword ptr [r11-20h]
+  0000000000000100: F3 44 0F 10 E0     movss       xmm12,xmm0
+  0000000000000105: 45 0F C6 C0 27     shufps      xmm8,xmm8,27h
+  000000000000010A: 45 0F C6 E4 C6     shufps      xmm12,xmm12,0C6h
+  000000000000010F: F3 44 0F 10 C5     movss       xmm8,xmm5
+  0000000000000114: 45 0F C6 D2 27     shufps      xmm10,xmm10,27h
+  0000000000000119: F3 45 0F 10 D1     movss       xmm10,xmm9
+  000000000000011E: F3 0F 59 CA        mulss       xmm1,xmm2
+  0000000000000122: F3 0F 10 53 08     movss       xmm2,dword ptr [rbx+8]
+  0000000000000127: 49 8B 5B 10        mov         rbx,qword ptr [r11+10h]
+  000000000000012B: 45 0F 28 4B C0     movaps      xmm9,xmmword ptr [r11-40h]
+  0000000000000130: F3 44 0F 10 E1     movss       xmm12,xmm1
+  0000000000000135: 45 0F C6 E4 27     shufps      xmm12,xmm12,27h
+  000000000000013A: 45 0F C6 C0 39     shufps      xmm8,xmm8,39h
+  000000000000013F: F3 44 0F 10 E2     movss       xmm12,xmm2
+  0000000000000144: 44 0F 11 07        movups      xmmword ptr [rdi],xmm8
+  0000000000000148: 45 0F 28 43 D0     movaps      xmm8,xmmword ptr [r11-30h]
+  000000000000014D: 45 0F C6 D2 39     shufps      xmm10,xmm10,39h
+  0000000000000152: 44 0F 11 57 10     movups      xmmword ptr [rdi+10h],xmm10
+  0000000000000157: 45 0F 28 53 B0     movaps      xmm10,xmmword ptr [r11-50h]
+  000000000000015C: 45 0F C6 E4 39     shufps      xmm12,xmm12,39h
+  0000000000000161: 44 0F 11 67 20     movups      xmmword ptr [rdi+20h],xmm12
+  0000000000000166: 45 0F 28 63 90     movaps      xmm12,xmmword ptr [r11-70h]
+  000000000000016B: 44 0F 11 5F 30     movups      xmmword ptr [rdi+30h],xmm11
+  0000000000000170: 45 0F 28 5B A0     movaps      xmm11,xmmword ptr [r11-60h]
+  0000000000000175: 49 8B E3           mov         rsp,r11
+  0000000000000178: 5F                 pop         rdi
+  0000000000000179: C3                 ret
+
+  Summary
+
+         148 .chks64
+          AC .debug$S
+          C2 .drectve
+          78 .pdata
+          6C .rdata
+        166A .text$mn
+         138 .xdata
