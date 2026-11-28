@@ -6,6 +6,8 @@
 // out or starts to move, gravity changes, something active touches it, or a
 // force pulls a body out of its pile.
 //
+// Solver: restitution is read before any warm start (chain crush).
+//
 // --bench prints a short timing of a resting scene (no assertions).
 #include "agi/Engine.hpp"
 #include <algorithm>
@@ -438,6 +440,36 @@ void testSleepIsTheSameInEveryBroadphaseMode() {
 }
 
 // ---------------------------------------------------------------------------
+// Solver
+// ---------------------------------------------------------------------------
+
+// P1-01: pusher -> crate -> crate -> crate -> wall. Compressed contacts are
+// not impacts; nothing leaves much faster than the pusher (2.5 m/s).
+void testChainCrushHasNoSpuriousRestitution() {
+    PhysicsWorld world{};
+    addFloor(world);
+    addBox(world, BodyType::Static, {0.5f, 3.0f, 6.0f}, {6.0f, 3.0f, 0.0f}, PhysicsMaterial::stone());
+    addBox(world, BodyType::Dynamic, {0.4f, 0.4f, 0.4f}, {2.0f, 0.4f, 0.0f});
+    addBox(world, BodyType::Dynamic, {0.4f, 0.4f, 0.4f}, {3.0f, 0.4f, 0.05f});
+    addBox(world, BodyType::Dynamic, {0.25f, 0.25f, 0.25f}, {4.0f, 0.25f, -0.05f});
+    const BodyHandle pusher = addBox(world, BodyType::Kinematic, {0.5f, 0.6f, 2.0f}, {0.0f, 0.65f, 0.0f}, PhysicsMaterial::metal());
+    f32 maxSpeed = 0.0f;
+    for (int s = 0; s < 720; ++s) {
+        const RigidBody* p = world.getBody(pusher);
+        world.getBodyMut(pusher)->linearVelocity = {p->position.x < 5.6f ? 2.5f : 0.0f, 0.0f, 0.0f};
+        world.stepFixed(kDt);
+        for (const RigidBody& b : world.bodies()) {
+            if (b.type == BodyType::Dynamic) maxSpeed = std::max(maxSpeed, b.linearVelocity.length());
+        }
+    }
+    std::cout << "chain crush: max speed " << maxSpeed << " m/s\n";
+    AGI_EXPECT(maxSpeed < 6.0f);
+    for (const RigidBody& b : world.bodies()) {
+        if (b.type == BodyType::Dynamic) AGI_EXPECT(b.position.x < 5.55f && b.position.y > -0.05f);
+    }
+}
+
+// ---------------------------------------------------------------------------
 // --bench: a resting scene (village props asleep, a few things moving)
 // ---------------------------------------------------------------------------
 void bench() {
@@ -534,6 +566,8 @@ int main(int argc, char** argv) {
     testCcdAndFiltersWithSleepingBodies();
     testHandlesAcrossSleepAndRemoval();
     testSleepIsTheSameInEveryBroadphaseMode();
+
+    testChainCrushHasNoSpuriousRestitution();
 
     if (g_failures != 0) {
         std::cerr << g_failures << " sleep/solver test failure(s)\n";

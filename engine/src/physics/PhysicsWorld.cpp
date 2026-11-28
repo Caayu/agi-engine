@@ -1350,9 +1350,16 @@ void PhysicsWorld::preStepConstraints(f32 dt) {
     if (m_kinematicManifolds != 0u) {
         limitKinematicPush(dt);
     }
+    // Pass 1 (v0.5.1, backlog P11): everything that reads body velocities is
+    // decided for every manifold before any warm-start impulse is applied.
+    // In a single loop the second manifold of a body saw the velocity its
+    // first manifold had just warm started, without the opposing warm start
+    // of the manifolds still to come: a compressed, resting contact then
+    // looked like an impact (spurious restitution) or like a separation (its
+    // cached impulses were thrown away every step).
     for (ContactManifold& m : m_manifolds) {
-        RigidBody& a = m_bodies.atDense(m.indexA);
-        RigidBody& b = m_bodies.atDense(m.indexB);
+        const RigidBody& a = m_bodies.atDense(m.indexA);
+        const RigidBody& b = m_bodies.atDense(m.indexB);
 
         // Gravity normal delta added during Phase 1 (removed from bounce velocity to preserve exact energy)
         const f32 gravScaleDiff = (b.hasFiniteMass() ? b.gravityScale : 0.0f) -
@@ -1372,7 +1379,7 @@ void PhysicsWorld::preStepConstraints(f32 dt) {
             cp.tangentMass1 = (invKt1 > 1.0e-8f) ? (1.0f / invKt1) : 0.0f;
             cp.tangentMass2 = (invKt2 > 1.0e-8f) ? (1.0f / invKt2) : 0.0f;
 
-            // Compute impact velocity BEFORE warm-start impulses are applied
+            // Impact velocity after integration, before any warm start
             const math::Vec3 vRel = b.velocityAtPoint(cp.position) - a.velocityAtPoint(cp.position);
             const f32 vRelN       = math::Vec3::dot(vRel, m.normal);
 
@@ -1393,27 +1400,32 @@ void PhysicsWorld::preStepConstraints(f32 dt) {
                 }
             }
         }
+    }
 
-        // Apply Warm-Start cached impulses
-        if (m_config.enableWarmStarting) {
-            for (u32 i = 0; i < m.pointCount; ++i) {
-                const ContactPoint& cp = m.points[i];
-                const math::Vec3 warmImpulse =
-                    m.normal * cp.normalImpulse +
-                    m.tangent1 * cp.tangentImpulse1 +
-                    m.tangent2 * cp.tangentImpulse2;
+    // Pass 2: apply the warm-start impulses that survived pass 1.
+    if (!m_config.enableWarmStarting) {
+        return;
+    }
+    for (const ContactManifold& m : m_manifolds) {
+        RigidBody& a = m_bodies.atDense(m.indexA);
+        RigidBody& b = m_bodies.atDense(m.indexB);
+        for (u32 i = 0; i < m.pointCount; ++i) {
+            const ContactPoint& cp = m.points[i];
+            const math::Vec3 warmImpulse =
+                m.normal * cp.normalImpulse +
+                m.tangent1 * cp.tangentImpulse1 +
+                m.tangent2 * cp.tangentImpulse2;
 
-                if (a.hasFiniteMass() && !a.isSleeping) {
-                    a.linearVelocity -= warmImpulse * a.invMass;
-                    if (!a.lockRotation) {
-                        a.angularVelocity -= a.worldInvInertia * math::Vec3::cross(cp.rA, warmImpulse);
-                    }
+            if (a.hasFiniteMass() && !a.isSleeping) {
+                a.linearVelocity -= warmImpulse * a.invMass;
+                if (!a.lockRotation) {
+                    a.angularVelocity -= a.worldInvInertia * math::Vec3::cross(cp.rA, warmImpulse);
                 }
-                if (b.hasFiniteMass() && !b.isSleeping) {
-                    b.linearVelocity += warmImpulse * b.invMass;
-                    if (!b.lockRotation) {
-                        b.angularVelocity += b.worldInvInertia * math::Vec3::cross(cp.rB, warmImpulse);
-                    }
+            }
+            if (b.hasFiniteMass() && !b.isSleeping) {
+                b.linearVelocity += warmImpulse * b.invMass;
+                if (!b.lockRotation) {
+                    b.angularVelocity += b.worldInvInertia * math::Vec3::cross(cp.rB, warmImpulse);
                 }
             }
         }

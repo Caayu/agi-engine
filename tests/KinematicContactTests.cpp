@@ -28,8 +28,11 @@ void check(bool condition, const char* expr, const char* file, int line) {
 constexpr f32 kDt = 1.0f / 120.0f;
 // Before the fix these scenes reached 1,300 to 2,000 m/s (v0.4) and saturated
 // the 16 CCD substeps. With bounded kinematic pushes the fastest body is a
-// crate rattling in a jam (about 11 m/s) or a rubber ball between closing walls.
+// rubber ball between closing walls (about 17 m/s). Crates in a jam reached
+// 13 m/s in v0.5.0 from restitution read after warm start; since v0.5.1 they
+// stay near the pusher's speed (see kChainSpeed and agi_sleep_solver_tests).
 constexpr f32 kBoundedSpeed = 25.0f;
+constexpr f32 kChainSpeed   = 6.0f; // pusher at 2.5 m/s, crates only
 
 struct RunStats {
     f32 maxSpeed{0.0f};        // fastest dynamic body over the whole run (m/s)
@@ -192,7 +195,7 @@ void testChainCrush() {
     }
     report("chain crush", stats);
     AGI_EXPECT(stats.finite);
-    AGI_EXPECT(stats.maxSpeed < kBoundedSpeed);
+    AGI_EXPECT(stats.maxSpeed < kChainSpeed);
     AGI_EXPECT(stats.maxCcdSubSteps <= 4u);
 }
 
