@@ -609,6 +609,27 @@ void testMovingPlatforms() {
         }
         AGI_EXPECT(sim.character->isGrounded() && sim.character->groundBody() == plat);
     }
+    // Standing on the rim of a low moving platform (axis just outside it,
+    // floor one step below): carried the same way, without rolling off.
+    {
+        Sim sim;
+        addFloor(sim.world);
+        const BodyHandle plat = addBox(sim.world, {2.0f, 0.125f, 2.0f}, {0.0f, 0.125f, 0.0f}, math::Quat::identity(), BodyType::Kinematic);
+        sim.character->teleport({-2.0f - 0.15f, 0.3f, 0.0f}); // 15 cm outside the -x edge
+        sim.settle(60);
+        AGI_EXPECT(sim.character->isGrounded() && sim.character->groundBody() == plat);
+        const Vec3 offset = sim.character->position() - sim.world.getBody(plat)->position;
+        f32 time = 0.0f, worst = 0.0f;
+        sim.airTicks = 0;
+        for (int i = 0; i < 960; ++i) {
+            time += kDt;
+            sim.world.getBodyMut(plat)->linearVelocity = {3.0f * std::sin(1.3f * time), 0.0f, 0.0f};
+            sim.tick(CharacterInput{});
+            worst = std::max(worst, ((sim.character->position() - sim.world.getBody(plat)->position) - offset).length());
+        }
+        AGI_EXPECT(worst < 0.005f && sim.airTicks == 0u);
+        std::cout << "rim of a moving platform: worst slip " << worst << " m\n";
+    }
     // Elevator: up and down faster than gravity would let a body follow.
     {
         Sim sim;

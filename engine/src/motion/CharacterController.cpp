@@ -266,9 +266,9 @@ f32 CharacterController::sweepMove(Vec3& feet, const Vec3& direction, f32 distan
 // leans although the surface is flat, and may lean little enough to pass
 // the slope limit while the capsule is in fact rolling off. A rim therefore
 // counts as ground only when the surface beside the contact is walkable and
-// something walkable lies under the capsule axis within a step (stairs, a
-// curb). Over a real drop the capsule merely hangs on the rim: it is not
-// ground, and the character slides off it and falls.
+// the riser under the rim is no taller than a step (stairs, a curb). The
+// rim of anything taller, or of a ledge over a drop, is not ground: the
+// capsule merely hangs on it, slides off and falls.
 CharacterController::Surface CharacterController::classifySurface(const SweepHit& hit) const {
     Surface result{};
     result.normal   = hit.normal;
@@ -285,7 +285,8 @@ CharacterController::Surface CharacterController::classifySurface(const SweepHit
     const QueryFilter filter = queryFilter();
     const Vec3 origin        = hit.point + m_up * 0.05f + toContact * (0.02f / reach);
     const RaycastHit surface = m_world->raycast(origin, m_up * -1.0f, 0.12f, filter);
-    if (!surface.hit || Vec3::dot(surface.normal, hit.normal) > 0.9995f) {
+    // A ray that starts inside a body reports distance 0 and no real face.
+    if (!surface.hit || !(surface.distance > 1.0e-4f) || Vec3::dot(surface.normal, hit.normal) > 0.9995f) {
         result.walkable = isWalkableNormal(hit.normal); // a face (or nothing to compare with): the slope decides
         return result;
     }
@@ -293,11 +294,13 @@ CharacterController::Surface CharacterController::classifySurface(const SweepHit
     if (!isWalkableNormal(surface.normal)) {
         return result;
     }
-    const f32 r           = m_config.radius;
-    const Vec3 axisBottom = hit.point + hit.normal * r - m_up * r;
-    const RaycastHit under =
-        m_world->raycast(axisBottom + m_up * 0.05f, m_up * -1.0f, 0.10f + std::max(m_config.stepHeight, 0.0f), filter);
-    if (under.hit && isWalkableNormal(under.normal)) {
+    // How tall is the riser under this rim? A ray just outside the rim, on
+    // the capsule's side, must find something walkable within a step. The
+    // step is measured from the rim, not from the feet: a capsule hanging
+    // low on the rim of a taller ledge is no closer to standing on it.
+    const Vec3 rayStart    = hit.point - toContact * (0.03f / reach) + m_up * 0.02f;
+    const RaycastHit under = m_world->raycast(rayStart, m_up * -1.0f, 0.04f + std::max(m_config.stepHeight, 0.0f), filter);
+    if (under.hit && under.distance > 1.0e-4f && isWalkableNormal(under.normal)) {
         result.walkable = true;
         result.normal   = surface.normal;
     }
@@ -312,9 +315,33 @@ CharacterController::GroundProbe CharacterController::probeGround(const Vec3& fe
     GroundProbe ground{};
     const f32 r    = m_config.radius;
     const f32 lift = std::min(kProbeLift, std::max(m_height - 2.0f * r, 0.0f));
+    const Vec3 start = feet + m_up * (r + lift);
+    const f32 reach  = lift + std::max(maxDrop, 0.0f) + 0.005f;
     SweepHit hit{};
-    if (!sweep(Capsule::sphere(feet + m_up * (r + lift), r), m_up * -1.0f, lift + std::max(maxDrop, 0.0f) + 0.005f, hit)) {
+    if (!sweep(Capsule::sphere(start, r), m_up * -1.0f, reach, hit)) {
         return ground;
+    }
+    // A moving body is probed where it will be: the cast is repeated from the
+    // position the character has relative to the body after the step. On a
+    // flat top this only changes the height; on a rim the sideways motion
+    // changes the contact itself.
+    bool predicted = false;
+    Vec3 shift{};
+    if (predictDt > 0.0f && hit.bodyType != BodyType::Static) {
+        if (const RigidBody* body = m_world->getBody(hit.body)) {
+            const Vec3 motion = body->velocityAtPoint(hit.point) * predictDt;
+            if (isFinite(motion) && motion.lengthSquared() > 1.0e-12f) {
+                SweepHit future{};
+                if (sweep(Capsule::sphere(start - motion, r), m_up * -1.0f, reach + std::fabs(Vec3::dot(motion, m_up)), future) &&
+                    future.body == hit.body) {
+                    hit       = future; // expressed against the body as it stands now
+                    shift     = motion;
+                    predicted = true;
+                }
+            } else {
+                predicted = true; // at rest: nothing to predict
+            }
+        }
     }
     ground.hit      = true;
     ground.point    = hit.point;
@@ -326,7 +353,9 @@ CharacterController::GroundProbe CharacterController::probeGround(const Vec3& fe
     ground.walkable       = surface.walkable;
     ground.edge           = surface.edge;
     ground.normal         = surface.normal;
-    if (predictDt > 0.0f && hit.bodyType != BodyType::Static) {
+    ground.point          = hit.point + shift; // where the contact will be in the world
+    if (predictDt > 0.0f && hit.bodyType != BodyType::Static && !predicted) {
+        // The repeated cast found something else: fall back to the vertical part.
         if (const RigidBody* body = m_world->getBody(hit.body)) {
             const f32 rise = Vec3::dot(body->velocityAtPoint(hit.point), m_up) * predictDt;
             if (std::isfinite(rise)) {
@@ -788,8 +817,24 @@ CharacterController::SlideResult CharacterController::slideAir(Vec3& feet, const
             }
         }
         result.blocked = true;
+        // Sliding along a leaning surface would turn speed into height: the
+        // rim of a ledge or a steep slope would carry the character above
+        // what its jump reaches. When the deflection would lift it, the
+        // surface acts as a wall instead (its normal flattened).
+        Vec3 plane = hit.normal;
+        if (upDot > kMinEdgeUp) {
+            const f32 upBefore = Vec3::dot(v, m_up);
+            const Vec3 trial   = clipVelocity(v, &plane, 1);
+            if (Vec3::dot(trial, m_up) > std::max(upBefore, 0.0f) + 1.0e-4f) {
+                const Vec3 wall = horizontal(hit.normal);
+                const f32 flat  = wall.length();
+                if (flat > 1.0e-3f) {
+                    plane = wall / flat;
+                }
+            }
+        }
         if (planeCount < kMaxPlanes) {
-            result.planes[planeCount++] = hit.normal;
+            result.planes[planeCount++] = plane;
         }
         v = clipVelocity(v, result.planes.data(), planeCount);
         if (Vec3::dot(v, original) <= 0.0f) {
