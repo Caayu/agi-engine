@@ -547,6 +547,19 @@ struct GraphicsDevice::Impl {
     u32                                       frameIndex{0};
     u32                                       lastRenderedFrameIndex{0};
     bool                                      isFrameOpen{false};
+
+    // Input-assembler state already recorded on the open frame command list.
+    // ID3D12GraphicsCommandList::Reset() clears all bindings, so beginFrame()
+    // clears this too; a zero buffer address never equals a live view. Every
+    // IASet* call on the frame command list must go through
+    // bindTriangleGeometry() or this mirror goes stale.
+    struct FrameGeometryBindings {
+        D3D12_VERTEX_BUFFER_VIEW vertexBuffer{};
+        D3D12_INDEX_BUFFER_VIEW  indexBuffer{};
+        bool                     triangleList{false};
+        u32                      geometryBinds{0}; // vertex+index buffer bindings actually sent this frame
+    };
+    FrameGeometryBindings                     frameGeometry{};
     bool                                      allowTearing{false};
     UINT                                      swapChainFlags{0};
 
@@ -775,6 +788,36 @@ struct GraphicsDevice::Impl {
             }
         }
         deferredDeletions.resize(writeIdx);
+    }
+
+    // Binds topology and buffers for an indexed triangle-list draw, skipping
+    // whatever the open command list already has. Views are compared by value
+    // (address, size, stride/format), not by owner pointer, so a mesh that is
+    // re-uploaded or replaced at the same heap address can never alias.
+    void bindTriangleGeometry(const D3D12_VERTEX_BUFFER_VIEW& vb, const D3D12_INDEX_BUFFER_VIEW& ib) noexcept {
+        FrameGeometryBindings& bound = frameGeometry;
+        if (!bound.triangleList) {
+            commandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            bound.triangleList = true;
+        }
+        const bool sameVb = bound.vertexBuffer.BufferLocation == vb.BufferLocation &&
+                            bound.vertexBuffer.SizeInBytes == vb.SizeInBytes &&
+                            bound.vertexBuffer.StrideInBytes == vb.StrideInBytes;
+        const bool sameIb = bound.indexBuffer.BufferLocation == ib.BufferLocation &&
+                            bound.indexBuffer.SizeInBytes == ib.SizeInBytes &&
+                            bound.indexBuffer.Format == ib.Format;
+        if (sameVb && sameIb) {
+            return;
+        }
+        if (!sameVb) {
+            commandList->IASetVertexBuffers(0, 1, &vb);
+            bound.vertexBuffer = vb;
+        }
+        if (!sameIb) {
+            commandList->IASetIndexBuffer(&ib);
+            bound.indexBuffer = ib;
+        }
+        ++bound.geometryBinds;
     }
 
     void bindMainRenderTargets() const {

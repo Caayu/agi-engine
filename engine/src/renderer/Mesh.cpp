@@ -213,12 +213,12 @@ void Mesh::draw(GraphicsDevice& device) const {
         return;
     }
 
-    if (!device.impl()->ready() || !device.impl()->isFrameOpen || m_impl->ownerGeneration != device.impl()->generation) return;
-    ID3D12GraphicsCommandList* cmdList = device.impl()->commandList.Get();
-    cmdList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    cmdList->IASetVertexBuffers(0, 1, &m_impl->vbView);
-    cmdList->IASetIndexBuffer(&m_impl->ibView);
-    cmdList->DrawIndexedInstanced(m_indexCount, 1, 0, 0, 0);
+    GraphicsDevice::Impl* dev = device.impl();
+    if (!dev->ready() || !dev->isFrameOpen || m_impl->ownerGeneration != dev->generation) return;
+    // Topology and buffers are sent only when they differ from what this
+    // command list already has (consecutive draws of the same mesh).
+    dev->bindTriangleGeometry(m_impl->vbView, m_impl->ibView);
+    dev->commandList->DrawIndexedInstanced(m_indexCount, 1, 0, 0, 0);
 }
 
 } // namespace agi

@@ -2,7 +2,10 @@
 #include "BuiltinShaders.hpp"
 #include "D3D12Internal.hpp"
 #include <cmath>
+#include <cstring>
+#include <new>
 #include <span>
+#include <type_traits>
 #include <vector>
 
 namespace agi {
@@ -22,14 +25,21 @@ struct alignas(16) PerFrameCBData {
     math::Vec3 fogColor;           f32 shadowTexelSize;
 };
 
+// b1 layout shared by ShadowDepth and LitForward. Plain floats without default
+// initializers: the struct is created directly inside the frame upload arena
+// (write-combined memory), where every byte is written once, in ascending
+// order, and never read back.
 struct alignas(16) PerObjectCBData {
-    math::Mat4 world;
-    math::Mat4 normalMatrix;
-    math::Vec4 baseColor;
-    math::Vec2 uvScale;
-    f32        specularStrength;
-    f32        shininess;
+    f32 world[4][4];
+    f32 normalMatrix[4][4];
+    f32 baseColor[4];
+    f32 uvScale[2];
+    f32 specularStrength;
+    f32 shininess;
 };
+static_assert(sizeof(PerObjectCBData) == 160u, "must match cbuffer PerObjectCB");
+static_assert(std::is_trivially_default_constructible_v<PerObjectCBData>, "placement must not write");
+static_assert(sizeof(math::Vec4) == sizeof(f32[4]) && sizeof(math::Vec2) == sizeof(f32[2]));
 
 math::Mat4 computeLightViewProj(const DirectionalLight& light, const math::Vec3& focusPoint) {
     const math::Vec3 lightDir = light.direction.normalized();
@@ -350,6 +360,7 @@ void Renderer::renderScene(GraphicsDevice& device, const Scene& scene, const mat
     if (!devImpl || !devImpl->ready() || !devImpl->isFrameOpen || m_impl->ownerGeneration != devImpl->generation) return;
     ID3D12GraphicsCommandList* cmdList = devImpl->commandList.Get();
     FrameUploadArena& arena            = devImpl->uploadArenas[devImpl->frameIndex];
+    const u32 geometryBindsBefore      = devImpl->frameGeometry.geometryBinds;
 
     const DirectionalLight& dirLight = scene.directionalLight();
     const PointLight& ptLight        = scene.pointLight();
@@ -420,15 +431,7 @@ void Renderer::renderScene(GraphicsDevice& device, const Scene& scene, const mat
             if (!entity.visible || !entity.mesh) {
                 continue;
             }
-            PerObjectCBData objData{};
-            entity.transform.worldAndNormalMatrices(objData.world, objData.normalMatrix);
-            objData.baseColor        = entity.material.baseColor;
-            objData.uvScale          = entity.material.uvScale;
-            objData.specularStrength = entity.material.specularStrength;
-            objData.shininess        = entity.material.shininess;
-            ++m_stats.transformBuilds;
-
-            const FrameUploadAllocation objCbAlloc = arena.allocateConstant(objData);
+            const FrameUploadAllocation objCbAlloc = arena.allocate(sizeof(PerObjectCBData));
             if (!objCbAlloc.isValid()) {
                 // Same accounting as v0.2: one dropped draw per pass it would join.
                 ++m_stats.droppedDraws;
@@ -437,6 +440,14 @@ void Renderer::renderScene(GraphicsDevice& device, const Scene& scene, const mat
                 }
                 continue;
             }
+            // Built in place: no stack copy and no memcpy into the arena.
+            PerObjectCBData* objData = new (objCbAlloc.cpuPtr) PerObjectCBData;
+            entity.transform.worldAndNormalMatrices(objData->world, objData->normalMatrix);
+            std::memcpy(objData->baseColor, &entity.material.baseColor, sizeof(objData->baseColor));
+            std::memcpy(objData->uvScale, &entity.material.uvScale, sizeof(objData->uvScale));
+            objData->specularStrength = entity.material.specularStrength;
+            objData->shininess        = entity.material.shininess;
+            ++m_stats.transformBuilds;
             ++m_stats.objectConstantUploads;
             m_stats.objectConstantBytes += objCbAlloc.alignedBytes;
             objectCb[i] = objCbAlloc.gpuAddress;
@@ -478,6 +489,11 @@ void Renderer::renderScene(GraphicsDevice& device, const Scene& scene, const mat
         cmdList->SetPipelineState(m_impl->litPso.Get());
         cmdList->SetGraphicsRootDescriptorTable(3, m_impl->shadowMap.impl()->srvHandle.gpu);
 
+        // Albedo table currently bound to root parameter 2 in this pass. The
+        // root signature was set on this command list above, so nothing is
+        // bound yet; 0 is never a valid descriptor handle.
+        u64 boundAlbedo = 0;
+
         for (usize i = 0; i < entities.size(); ++i) {
             const Entity& entity = entities[i];
             if (!entity.visible || !entity.mesh || objectCb[i] == 0) {
@@ -490,7 +506,12 @@ void Renderer::renderScene(GraphicsDevice& device, const Scene& scene, const mat
                                     entity.material.albedoTexture->impl()->ownerGeneration == devImpl->generation)
                 ? entity.material.albedoTexture.get()
                 : m_impl->whiteTexture.get();
-            cmdList->SetGraphicsRootDescriptorTable(2, tex->impl()->srvHandle.gpu);
+            const D3D12_GPU_DESCRIPTOR_HANDLE albedo = tex->impl()->srvHandle.gpu;
+            if (albedo.ptr != boundAlbedo) {
+                cmdList->SetGraphicsRootDescriptorTable(2, albedo);
+                boundAlbedo = albedo.ptr;
+                ++m_stats.textureBinds;
+            }
 
             entity.mesh->draw(device);
             ++m_stats.drawCalls;
@@ -499,6 +520,7 @@ void Renderer::renderScene(GraphicsDevice& device, const Scene& scene, const mat
 
         devImpl->endGpuPass(GpuPassId::ForwardPass);
     }
+    m_stats.geometryBinds = devImpl->frameGeometry.geometryBinds - geometryBindsBefore;
 }
 
 } // namespace agi

@@ -20,6 +20,9 @@ struct RenderStats {
     u32 transformBuilds{0};       // world+normal pairs computed this frame
     u32 objectConstantUploads{0}; // PerObjectCB allocations this frame
     u64 objectConstantBytes{0};   // aligned upload bytes for PerObjectCB
+    // v0.3.0 closure: state that is already bound is not sent again.
+    u32 geometryBinds{0};         // vertex+index buffer bindings sent (<= draws)
+    u32 textureBinds{0};          // albedo descriptor tables sent (<= forward draws)
 };
 
 class Renderer final : public NonCopyable {

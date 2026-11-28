@@ -544,6 +544,7 @@ bool GraphicsDevice::beginFrame(const math::Vec4& clearColor) {
     if (!m_impl->checked(GraphicsFault::AllocatorReset, [&] { return m_impl->commandAllocators[idx]->Reset(); }) ||
         !m_impl->checked(GraphicsFault::ListReset, [&] { return m_impl->commandList->Reset(m_impl->commandAllocators[idx].Get(), nullptr); })) return false;
     m_impl->isFrameOpen = true;
+    m_impl->frameGeometry = {}; // Reset() dropped every input-assembler binding
 
     m_impl->beginGpuPass(GpuPassId::TotalFrame);
     m_impl->beginGpuPass(GpuPassId::ClearAndSetup);
