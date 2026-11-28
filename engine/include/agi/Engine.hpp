@@ -81,6 +81,7 @@ inline constexpr std::string_view kEngineVersion  = "0.6.0";
 #include "agi/assets/GltfAsset.hpp"
 #include "agi/assets/SceneManifest.hpp"
 
-// Gameplay foundations (v0.6): systemic magic and melee
+// Gameplay foundations (v0.6): systemic magic and melee; (v0.6.1) the RPG core
 #include "agi/arcana/Arcana.hpp"
 #include "agi/combat/SwordCombat.hpp"
+#include "agi/rpg/RpgWorld.hpp"

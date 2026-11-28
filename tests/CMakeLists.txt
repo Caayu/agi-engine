@@ -162,6 +162,14 @@ target_link_libraries(agi_sword_combat_tests PRIVATE agi_engine agi_project_warn
 agi_apply_optimization_policy(agi_sword_combat_tests)
 add_test(NAME agi_sword_combat_tests COMMAND agi_sword_combat_tests)
 
+# v0.6.1 RPG Core: combatants, attributes, resources, temporary effects and
+# the shared damage pipeline (agi::rpg::RpgWorld). `--report` prints the
+# measurements.
+add_executable(agi_rpg_core_tests RpgCoreTests.cpp)
+target_link_libraries(agi_rpg_core_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_rpg_core_tests)
+add_test(NAME agi_rpg_core_tests COMMAND agi_rpg_core_tests)
+
 # v0.6: Arcana and sword combat played in the real village without a window,
 # through the game logic the executable runs (sandbox/src/arcana/ArcanaGame.cpp),
 # plus a Playground rebuild. `--report` prints the measurements.
