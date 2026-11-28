@@ -32,3 +32,16 @@ add_executable(agi_audit_tests AuditTests.cpp)
 target_link_libraries(agi_audit_tests PRIVATE agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_audit_tests)
 add_test(NAME agi_audit_tests COMMAND agi_audit_tests)
+
+add_executable(agi_gpu_failure_tests GpuFailureTests.cpp)
+target_link_libraries(agi_gpu_failure_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_gpu_failure_tests)
+add_test(NAME agi_gpu_failure_tests COMMAND agi_gpu_failure_tests)
+
+add_test(NAME agi_gpu_diagnostics COMMAND agi_gpu_failure_tests --require-diagnostics)
+set_tests_properties(agi_gpu_diagnostics PROPERTIES SKIP_RETURN_CODE 77)
+
+add_executable(agi_profiler_publication_tests ProfilerPublicationTests.cpp)
+target_link_libraries(agi_profiler_publication_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_profiler_publication_tests)
+add_test(NAME agi_profiler_publication_tests COMMAND agi_profiler_publication_tests)
