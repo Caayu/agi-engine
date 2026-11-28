@@ -40,6 +40,18 @@ na leitura operacional que as skills usam, com a fonte de cada um.
 | Evidências verificáveis | Medido, derivado, hipótese e proposta sempre rotulados | `agi-performance`, `agi-delivery` | `docs/ENGINE_PRINCIPLES.md` (seção 1) |
 | Autoria humana | Sensação de jogo, arte, escopo e exceções são decididos por uma pessoa; o agente propõe e mede | `agi-delivery`, `agi-responsive-gameplay`, `agi-assets` | `AGENTS.md` ("não declare playtest"), `docs/MASTER_ROADMAP.md` (Fase 11) |
 
+## Como ler as skills
+
+- **Elas descrevem o código de hoje.** "Não existe" e "como está implementado"
+  são estado atual. Contratos aprovados (`AGENTS.md`, ADRs aceitas, pilares de
+  design, roadmap) não são revogados pelo que o código faz: divergência é
+  defeito ou dívida a registrar, e mudar contrato é decisão do responsável.
+- **Números têm contexto.** Cada medição vale para o commit, a cena, o perfil e
+  a máquina citados; serve para notar regressão, não como orçamento nem meta.
+- **Aproximações são permitidas quando justificadas e validadas** (colisores,
+  por exemplo): o motivo e a diferença medida ficam registrados.
+- **A validação é proporcional ao risco da mudança** (tabela em `agi-testing`).
+
 ## Como cada agente encontra as skills
 
 Conferido em 2026-11-28 nas versões instaladas na máquina do projeto.

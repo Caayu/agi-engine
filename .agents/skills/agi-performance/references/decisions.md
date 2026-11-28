@@ -5,7 +5,8 @@ v0.3.0 (`docs/releases/v0.3.0_CLOSURE_REPORT.md`, seção 11), campanha da v0.4
 (`benchmarks/baselines/v0.4.0/ryzen5800x-rx7700xt/README.md`), evidência da
 v0.5.1 (`docs/releases/evidence/v0.5.1/README.md`) e
 `docs/PERFORMANCE_BACKLOG.md`. Máquina de todas as medições: Ryzen 7 5800X +
-Radeon RX 7700 XT. Outra CPU pode mudar limiares.
+Radeon RX 7700 XT. Outra CPU pode mudar limiares, e cada número vale para o
+commit e a cena da sua linha: é histórico com contexto, não orçamento.
 
 ## Ganhos que se sustentaram (Release, medianas)
 

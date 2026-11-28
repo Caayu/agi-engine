@@ -1,7 +1,7 @@
 # Testes CTest da AGI Engine (v0.5.3)
 
-Fonte: `tests/CMakeLists.txt`. São 17 executáveis e 18 testes CTest em `tests/`
-(um executável é registrado duas vezes), mais o smoke do benchmark: 19 no
+Fonte: `tests/CMakeLists.txt`. São 18 executáveis e 19 testes CTest em `tests/`
+(um executável é registrado duas vezes), mais o smoke do benchmark: 20 no
 total com `AGI_BUILD_BENCHMARKS=ON`. Rodar um só: `ctest --test-dir build/<dir> -C Release -R <nome> --output-on-failure`.
 Os executáveis ficam em `build/<dir>/tests/<Config>/`.
 
@@ -21,6 +21,7 @@ Os executáveis ficam em `build/<dir>/tests/<Config>/`.
 | `agi_sleep_solver_tests` | `SleepAndSolverTests.cpp` | Sono por ilha, todos os casos de wake-up, restituição, prensa lenta, rolamento. `--bench`, `--trace` |
 | `agi_character_tests` | `CharacterControllerTests.cpp` | Paredes, rampas, escadas, salto, bordas, agachar, plataformas, dinâmicos, gravidade/`up`, determinismo, 60/120/240 Hz |
 | `agi_input_camera_tests` | `InputAndCameraTests.cpp` | Zonas mortas, ações, buffer, foco, remapeamento, 1ª/3ª pessoa, colisão da câmera |
+| `agi_input_tap_tests` | `InputTapTests.cpp` | Input que começa e termina entre dois frames: toque, soltar e apertar de novo, troca de fonte, foco, eventos aleatórios contra a definição, um toque = um salto de 15 a 240 FPS pelo laço de tick fixo, antecedência do salto antes de pousar. `--report` |
 | `agi_playground_level_tests` | `PlaygroundLevelTests.cpp` + `PlaygroundLevel.cpp` | O personagem percorre o nível real do Playground; prensa; 100 s de caminhada aleatória |
 | `agi_asset_scene_tests` | `AssetAndSceneTests.cpp` + `VillageAssetBuilder.cpp` | Round-trip GLB, hierarquia, assets CC0 reais, deduplicação do `AssetCache`, frustum culling, hot-swap |
 | `agi_village_level_tests` | `VillageLevelTests.cpp` + builder | 8 rotas a pé pelo `.scene` real; bloqueios conferidos pelo nome do colisor |
@@ -40,6 +41,6 @@ presente quando `AGI_BUILD_BENCHMARKS=ON`.
 
 ## Contagens registradas por entrega
 
-v0.3.0: 10 · v0.4.0: 11 · v0.5.0: 15 · v0.5.1: 16 · v0.5.2: 18 (por perfil).
+v0.3.0: 10 · v0.4.0: 11 · v0.5.0: 15 · v0.5.1: 16 · v0.5.2: 18 · v0.5.3: 19, e 20 com `agi_input_tap_tests` (por perfil).
 Sob ASan os benchmarks ficam de fora (um a menos). Ao relatar, dê a contagem
 que **você** obteve; não copie a de um handoff.

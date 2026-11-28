@@ -42,6 +42,9 @@ o personagem usa são de `agi-physics`.
 - **por frame:** `alpha = acumulador / dt`; personagem e corpos dinâmicos são
   desenhados interpolados entre os dois últimos ticks; a câmera roda sobre o
   personagem interpolado;
+- **input por eventos:** `InputSystem` guarda cada mudança de tecla e botão do
+  frame em ordem de chegada (`frameEvents()`) e `InputMap::update` reproduz o
+  frame por ação, então apertar e soltar entre dois frames é um press e um release;
 - o salto é consumido no tick com `InputMap::consumePress(ação, janela)`: um
   toque vale exatamente uma vez, haja zero ou vários ticks naquele frame.
 
@@ -54,6 +57,9 @@ o personagem usa são de `agi-physics`.
 - **Nada assume `+Y` nem gravidade constante** no controlador: use `up()` e
   `gravity()`. A vista da câmera ainda assume `+Y` (limitação registrada).
 - **Mouse é deslocamento, analógico é taxa.** Só o analógico multiplica por `dt`.
+- **Borda de input nunca vem de comparar dois níveis:** a taxa de quadros
+  decide quando um toque é visto, nunca se. Limites em `InputMap.hpp`: um press
+  por ação por frame; gamepad por polling (toque mais curto que um frame some).
 - **Perder o foco** libera o cursor e solta todas as teclas; a captura só volta
   por decisão da aplicação.
 - **Paridade 1ª/3ª pessoa:** uma direção de olhar serve às duas vistas; alternar
@@ -81,6 +87,10 @@ o personagem usa são de `agi-physics`.
 
 - Aplicar força ou ler input uma vez por frame de render: some depois de um
   tick ou se repete em frames com vários ticks.
+- Achar o toque amostrando o nível da tecla uma vez por frame: descida e
+  subida no mesmo `pollEvents` não deixavam borda. Medido antes da correção:
+  68 de 256 toques de 4 a 80 ms perdidos (19/32 a 15 FPS, 4/32 a 120 FPS). O
+  teste antigo injetava `jumpPressed` no tick e não passava por esse caminho.
 - Suavizar a posição do personagem no tick para "tirar o tremor": o tremor vem
   de desenhar sem interpolar; suavizar no tick vira latência.
 - Medir `stepHeight` até os pés: um obstáculo mais alto era escalado em duas
@@ -101,16 +111,18 @@ o personagem usa são de `agi-physics`.
 
 ## Performance
 
-`CharacterController::update` custa ≈ 7 a 8 µs por tick (Release, Playground e
-vilarejo). `CharacterDebugInfo::sweeps` conta as varreduras do tick. Sem
-alocação por tick: os resultados de consulta reutilizam `m_scratch`. Reaproveitar
-candidatos entre varreduras é o item P13 do backlog e só importa com dezenas
-de personagens.
+`CharacterController::update` custou ≈ 7 a 8 µs por tick nas medições de uso
+da v0.5.0 à v0.5.2 (Release, Ryzen 5800X): serve para notar regressão, não é
+orçamento. `CharacterDebugInfo::sweeps` conta as varreduras; não há alocação
+por tick (`m_scratch`). Reaproveitar candidatos entre varreduras é o P13 do
+backlog e só importa com dezenas de personagens.
 
 ## Validação
 
 - `agi_character_tests`, `agi_input_camera_tests`, `agi_playground_level_tests`,
   `agi_village_level_tests`, `agi_kinematic_contact_tests`.
+- Input: `agi_input_tap_tests` leva eventos pelo laço real (um toque = um
+  comando de 15 a 240 FPS, foco, troca de fonte); `--report` lista os perdidos.
 - Independência de taxa: os testes rodam o tick em 60/120/240 Hz (ápice do
   salto 1,14984 / 1,14990 / 1,15000 m) e a câmera com frames de 1/144, 1/37 e
   1/61 s alternados. Uma regra nova de movimento precisa do mesmo tipo de prova.
@@ -132,7 +144,7 @@ de personagens.
 ## Referências
 
 - `engine/include/agi/motion/CharacterController.hpp` (ordem por tick, contrato), `CharacterCamera.hpp`
-- `engine/include/agi/input/InputMap.hpp`, `engine/include/agi/platform/Gamepad.hpp`, `Window.hpp`
+- `engine/include/agi/input/InputMap.hpp`, `engine/include/agi/platform/Input.hpp`, `Gamepad.hpp`, `Window.hpp`; `tests/InputTapTests.cpp`
 - `sandbox/src/playground/PlaygroundApp.cpp`, `sandbox/src/village/VillageApp.cpp`, `sandbox/src/common/CollisionDebugView.hpp`
 - `docs/V0_5_CHARACTER_AND_PLAYGROUND.md`, `docs/ARCANA_READINESS.md` (seções A, C, G)
 - `docs/vision/GAME_DESIGN.md` (Pilar 1: resposta e paridade 1ª/3ª pessoa)

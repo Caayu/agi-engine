@@ -44,6 +44,9 @@ Reescreva quando encontrar um destes no seu texto:
 - "integrado à `main`" escrito antes de a integração existir (confira com
   `git branch --contains` ou `git log main`);
 - hipótese no indicativo ("a causa é o cache") sem medição;
+- número histórico citado sem versão, cena e máquina, ou usado como orçamento;
+- "é assim que o código funciona" como resposta a um contrato aprovado que o
+  código contraria: isso é defeito ou dívida a registrar, não contrato novo;
 - recurso do roadmap descrito como existente;
 - lista do que foi feito sem nenhuma linha do que não foi;
 - teste pulado contado como aprovado;
@@ -54,8 +57,9 @@ Reescreva quando encontrar um destes no seu texto:
 1. **Estado do repositório.** `git status`, `git log -1`, `git worktree list`,
    versão em `CMakeLists.txt`. Há alterações que não são suas? Elas ficam como
    estão e fora dos seus commits.
-2. **Validação direcionada** para o que mudou (tabela em `agi-testing`); os
-   quatro perfis e ASan se for fechamento de milestone.
+2. **Validação proporcional ao risco** do que mudou (tabela em `agi-testing`):
+   dos testes da área em Release até os quatro perfis e ASan num fechamento.
+   O relato diz o que rodou e o que ficou de fora.
 3. **Commits pequenos**, um assunto cada, `tipo(escopo): descrição`. Se um
    commit deixa a suíte quebrada até outro (como os três commits de física da
    v0.5.1 até a regeneração dos golden), diga isso no handoff.

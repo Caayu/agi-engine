@@ -6,8 +6,10 @@ description: "Física de corpos rígidos da AGI Engine: PhysicsWorld, RigidBody,
 # AGI — física
 
 Caminhos relativos à raiz do repositório. Contratos completos estão nos
-comentários de `engine/include/agi/physics/PhysicsWorld.hpp`; em divergência, o
-cabeçalho vence.
+comentários de `engine/include/agi/physics/PhysicsWorld.hpp`; para o que o
+código faz hoje, o cabeçalho vence um guia. Ele não revoga contrato aprovado
+(ADR aceita, `AGENTS.md`, pilar de design): divergência é defeito ou dívida a
+registrar.
 
 ## Escopo
 
@@ -93,15 +95,17 @@ Resumo; diagnóstico completo em [references/lessons.md](references/lessons.md).
 ## Performance
 
 Ordem de grandeza medida (Release, Ryzen 5800X): vilarejo andando ≈ 26 µs por
-tick com 173 corpos; Playground 39 µs com 436; cena de 1.503 corpos toda
-adormecida 3,4 µs; consulta espacial 1 a 2 µs em 8 mil corpos. Um passo que
-fuja muito disso em cena parecida é regressão a investigar. Itens abertos
+tick com 173 corpos (v0.5.3); Playground 39 µs com 436 e cena de 1.503 corpos
+toda adormecida 3,4 µs (v0.5.1); consulta espacial 1 a 2 µs em 8 mil corpos
+(v0.4). Cada número vale para a cena, o commit e a máquina em que foi medido:
+serve para notar regressão em cena parecida, não é orçamento nem meta do jogo. Itens abertos
 (P2, P9, P10, P13 a P17) em `docs/PERFORMANCE_BACKLOG.md`; não os resolva de
 passagem.
 
 ## Validação
 
-Sempre: `agi_sleep_solver_tests`, `agi_kinematic_contact_tests`,
+Proporcional ao risco (tabela em `agi-testing`). Para mudança que toca o
+passo: `agi_sleep_solver_tests`, `agi_kinematic_contact_tests`,
 `agi_spatial_physics_tests`, `agi_golden_physics_tests`,
 `agi_data_foundation_tests`, `agi_engine_tests`. Se contato ou movimento
 mudou, também `agi_character_tests`, `agi_playground_level_tests` e os dois

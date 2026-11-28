@@ -17,7 +17,8 @@ pontual, ambiente hemisférico, neblina linear e, no próprio `LitForward`, tone
 mapping ACES com correção de gama por `pow` 2,2. **Não existem:** cascatas de
 sombra, instancing, ordenação de draws, render graph, bindless, PBR completo,
 texto/2D no renderer. Não os descreva como disponíveis e não os introduza sem
-requisito (`AGENTS.md`).
+requisito (`AGENTS.md`). Isso é o estado do código hoje, não uma decisão contra
+o que o roadmap e as ADRs aprovaram.
 
 ## O frame, na ordem real
 
@@ -91,13 +92,15 @@ Detalhe e números em [references/shadows.md](references/shadows.md).
   `geometryBinds`, `textureBinds`, `culledDraws`) é o que prova isso.
 - Sem alocação de heap por frame em regime estacionário.
 - Referência do vilarejo: 77 a 101 draws andando, ≈ 550 com a visão de
-  colisores. Upload síncrono de malhas e texturas (`waitForGpuIdle`) e ausência
+  colisores (smoke da v0.5.3, culling ligado, naquele cenário; muda com o conteúdo). Upload síncrono de malhas e texturas (`waitForGpuIdle`) e ausência
   de ordenação/instancing são itens abertos (P18, P19 em
   `docs/PERFORMANCE_BACKLOG.md`), não regressões.
 - Medir: `render.submission_cpu_*` e `render.offscreen_frame_*` em
   `agi_benchmarks`, sempre offscreen (`agi-performance`).
 
 ## Validação
+
+Proporcional ao risco (tabela em `agi-testing`); para mudança no renderer ou em shader:
 
 1. `scripts/check-shader-parity.ps1` se algum shader mudou.
 2. `agi_gpu_validation` (Debug Layer + validação GPU sobre 8 cenários do

@@ -47,11 +47,35 @@ Foram escolhidos por análise, não por playtest.
 - Ações e eixos são números do jogo ligados a até quatro fontes; remapear é
   `clearAction` + `bindAction`. Ligações são dados.
 - `consumePress(ação, janela)` entrega um toque uma vez dentro da janela.
+- Bordas vêm dos eventos, não de dois níveis: `InputSystem::frameEvents()`
+  guarda até 64 mudanças por frame em ordem e `InputMap::update` reproduz o
+  frame por ação (fontes como estavam no início, eventos em ordem, gamepad
+  por último). Ação ligada a várias fontes fica ativa enquanto alguma estiver
+  apertada: toque de uma enquanto outra segura não é press; soltar uma e
+  depois apertar outra é, e a ordem dentro do frame decide.
 - Gamepad XInput: zona morta radial com reescala (sem salto na borda); slot
   vazio é sondado ≈ 1 vez por segundo.
 - `setCursorCaptured` esconde e confina o cursor e usa movimento bruto (`WM_INPUT`).
 - O caminho XInput foi exercitado só por testes com estado sintético: nunca
   houve teste com controle físico.
+
+## Input: o que foi medido (v0.5.3, `tests/InputTapTests.cpp`)
+
+| Medida | Resultado |
+| --- | --- |
+| Toques de 4 a 80 ms, 8 fases, de 15 a 240 FPS, antes da correção | 68 de 256 perdidos: 19/32 a 15 FPS, 16 a 20, 13 a 30, 8 a 60, 5 a 90, 4 a 120, 3 a 144, 0 a 240. Nenhum duplicado |
+| Os mesmos, depois | 0 perdidos, 0 duplicados; cada toque é um salto |
+| 1.500 eventos aleatórios em 3 fontes, de 10 a 1.000 FPS, contra a definição | 0 divergências, quadro a quadro |
+| Apertar antes de pousar (buffer de 120 ms) | Garantido até 74 ms a 20 FPS, 90 a 30, 108 a 60, 116 a 120 e 240 |
+
+A última linha não é perda de input: o toque é entregue ao primeiro tick do
+frame que o vê, que simula um instante que o relógio já passou, então a
+antecedência tolerada encolhe até um frame. Igualar isso entre taxas exigiria
+carimbo de tempo nos eventos e mexe em valor de jogo: decisão do responsável.
+
+Limites que ficaram: um press por ação por frame; gamepad por polling (toque
+de botão mais curto que um frame não é visto; nunca testado com controle
+físico); a duração de uma tecla segurada é contada em frames (análise, não medido).
 
 ## Defeitos de sandbox já corrigidos (não reintroduza)
 

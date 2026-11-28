@@ -16,12 +16,17 @@ Caminhos relativos à raiz do repositório. Visão geral do que a fundação ent
 glTF/GLB estático, cache de recursos, cenário declarativo em texto.
 **Não existem:** skinning, animação, mapas além de `baseColor`, formato binário
 próprio (`.agimesh` e afins são só recomendação de uma avaliação), editor,
-streaming, LOD, geração de colisor por malha. Não os descreva como disponíveis.
+streaming, LOD, geração de colisor por malha. Não os descreva como disponíveis;
+é o estado do código hoje, não uma decisão contra o que o roadmap prevê.
 
 ## Regra central (v0.5.3)
 
-**O que colide é o que se vê.** Todo defeito do playtest do vilarejo veio de
-física escrita sem olhar o modelo:
+**O que colide corresponde ao que se vê, dentro de uma tolerância medida.**
+Colisor é sempre uma aproximação do modelo (uma caixa para um barril, poucas
+caixas para uma casa). Aproximar é permitido quando há motivo (custo,
+estabilidade, jogabilidade) e a diferença foi medida e registrada. O que não se
+aceita é física escrita sem olhar o modelo, origem de todo defeito do playtest
+do vilarejo:
 
 - colisores de 20 arquétipos digitados à mão ficavam até 0,96 m fora do modelo
   (bancas), perpendiculares a ele (cerca) ou eram uma caixa invisível de
@@ -91,7 +96,7 @@ referenciadas como `baseColorTexture` são decodificadas e enviadas.
   mão esquerda. A conversão está em `GltfAsset.cpp`; não reconverta fora dele.
 - **Recarregar não vaza:** N recargas voltam às mesmas contagens de entidades,
   corpos, vínculos, malhas e texturas GPU (`agi_village --reload-check N`).
-- **256 SRVs no total.** O vilarejo usa 44 texturas e 64 malhas GPU.
+- **256 SRVs no total.** O vilarejo da v0.5.3 usa 44 texturas e 64 malhas GPU.
 
 ## Erros conhecidos
 
@@ -103,7 +108,7 @@ referenciadas como `baseColorTexture` são decodificadas e enviadas.
 - Peça modular com pivô na borda do ladrilho (cercas da Kenney): a física segue
   o desenho; reposicionar é decisão de arte, não correção de física.
 - Barril dinâmico é uma caixa (até ≈ 11 cm de canto além da curva) e rola como
-  caixa: limitação registrada, não defeito a "corrigir" de passagem.
+  caixa: aproximação aceita, medida e registrada, não defeito a "corrigir" de passagem.
 - Estandartes e pás do moinho são `decor`: desenhados, não sólidos, de propósito.
 
 ## Performance
@@ -128,7 +133,9 @@ caixas que caibam no modelo a muitas que o contornem.
 
 - os três testes acima passam e o `--report` não mostra objeto fora da tolerância;
 - todo asset novo está em `assets/LICENSES.md`;
-- nenhum colisor declarado sai do modelo e nenhum dinâmico nasce em sobreposição;
+- nenhum colisor sai do modelo além da tolerância do teste, toda aproximação
+  maior que isso está justificada no documento da entrega, e nenhum dinâmico
+  nasce em sobreposição;
 - o que mudou no cenário está no documento da entrega, com captura quando visual.
 
 ## Referências

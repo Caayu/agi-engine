@@ -41,7 +41,9 @@ memória e GPU. Medição de performance é `agi-performance`.
 3. **Mede o que o jogador vê, não o que o autor supôs.** O teste headless do
    vilarejo passava enquanto o jogo tinha obstáculos invisíveis, porque
    `instantiatePhysicsOnly()` não criava os mesmos corpos de `instantiate()`.
-   Garanta que o caminho testado é o caminho do executável.
+   O teste do buffer de salto injetava `jumpPressed` direto no tick e nunca
+   viu os toques que se perdiam antes dele. Garanta que o caminho testado é o
+   caminho do executável.
 4. **Afirma comportamento, não só um hash.** Um golden diz "igual a quando foi
    gravado"; ao lado dele fica o invariante que mostra que está certo.
 5. **Tolerância com origem.** Limites numéricos vêm de uma medição ou de uma
@@ -58,14 +60,23 @@ Tabela completa dos testes CTest, com opções:
 | Mexeu em | Rode pelo menos |
 | --- | --- |
 | Física (solver, contatos, sono, broadphase, consultas) | `agi_sleep_solver_tests`, `agi_kinematic_contact_tests`, `agi_spatial_physics_tests`, `agi_golden_physics_tests`, `agi_data_foundation_tests`, depois personagem e níveis |
-| Personagem, câmera, input | `agi_character_tests`, `agi_input_camera_tests`, `agi_playground_level_tests`, `agi_village_level_tests` |
+| Personagem, câmera, input | `agi_character_tests`, `agi_input_camera_tests`, `agi_input_tap_tests`, `agi_playground_level_tests`, `agi_village_level_tests` |
 | `.scene`, modelos, importador | `agi_village_collision_tests`, `agi_village_level_tests`, `agi_asset_scene_tests` |
 | Renderer, shaders, device | `agi_gpu_validation`, `agi_gpu_failure_tests`, `agi_gpu_diagnostics`, `agi_engine_tests` |
 | `SlotMap`, cena, sincronização | `agi_data_foundation_tests`, `agi_audit_tests`, `agi_engine_tests` |
 | Profiler | `agi_profiler_publication_tests`, `agi_dist_strip_tests` |
 
-Durante o trabalho: Release e os testes direcionados. No fechamento: os quatro
-perfis e ASan (receita em `docs/QUALITY_GATES.md`).
+**Quanto validar é proporcional ao risco da mudança**, não um ritual fixo:
+
+| Mudança | Validação |
+| --- | --- |
+| Só documentação, comentário ou skill | Links e caminhos (`.agents/check-skills.ps1` para skills); nenhum build |
+| Local, sem mudar contrato nem resultado numérico | Release e os testes da área |
+| Contrato de API, input, física, caminho quente | Release e Debug com a suíte inteira, mais o smoke do executável afetado |
+| Memória, identidade, concorrência, recurso GPU | O anterior, mais ASan e os gates de GPU |
+| Fechamento de milestone ou versão declarada | Os quatro perfis, ASan e os gates de `docs/QUALITY_GATES.md` |
+
+Na dúvida suba um degrau, e diga no relato o que rodou e o que ficou de fora.
 
 ## Invariantes
 

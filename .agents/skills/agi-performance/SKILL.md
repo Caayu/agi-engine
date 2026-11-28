@@ -52,6 +52,11 @@ TSan/UBSan no MSVC, captura PIX/RGP. Não cite resultados deles.
   triângulos) e imagem equivalentes. Reduzir carga para ganhar número é fraude.
 - **Baselines são históricas e imutáveis** (`benchmarks/baselines/<versão>/`).
   Resultado novo vai para `build/` ou para um diretório de versão novo.
+- **Número histórico leva o contexto junto.** Toda medição citada em skill,
+  handoff ou baseline vale para o commit, a cena, o perfil e a máquina em que
+  foi feita. Serve para dimensionar e para notar regressão em cena parecida;
+  não é orçamento, meta, nem previsão para outro hardware. Para comparar, meça
+  os dois lados de novo.
 - **Sem build, teste ou outro benchmark em paralelo** enquanto mede.
 - **Estado epistêmico separado:** medição direta, extrapolação, hipótese e
   proposta são rotuladas como tal em qualquer texto.

@@ -17,8 +17,12 @@ todos os domínios compartilham. Fora daqui: `agi-physics`, `agi-rendering`,
 
 ## Antes de escrever
 
-1. Leia o cabeçalho público do que vai tocar: os contratos estão nos comentários
-   dos `.hpp`, e em caso de divergência com um documento o cabeçalho vence.
+1. Leia o cabeçalho público do que vai tocar: os contratos de API estão nos
+   comentários dos `.hpp`, e para saber o que o código faz hoje o cabeçalho
+   vence um guia ou handoff. O código descreve a implementação atual; ele não
+   revoga um contrato aprovado (`AGENTS.md`, ADR aceita, pilar de design).
+   Onde os dois divergem, o código é o defeito ou a dívida a registrar, e mudar
+   o contrato é decisão do responsável.
 2. Procure uma função que já faça o que você precisa (`rg` em `engine/include/agi`).
    Uma segunda implementação da mesma coisa é o defeito mais comum de código
    gerado; a v0.5.3 removeu uma cópia do cenário embutida no executável que já
@@ -91,6 +95,9 @@ overflow antes de converter para inteiro, comentar o porquê e não o quê.
   avaliação externa descreviam código que não existia (`SlotMap::clear()`
   reiniciando gerações, falta de `gravityScale`, solver movendo adormecidos).
   Abra o código e reproduza antes de corrigir.
+- **Comportamento atual tratado como contrato.** Amostrar o teclado uma vez
+  por frame era "como o código faz" e contrariava o pilar de resposta: toques
+  curtos se perdiam até alguém conferir contra o pilar, não contra o código.
 - **Arquivo com BOM ou fim de linha trocado.** A cópia de trabalho é CRLF
   (`core.autocrlf=true`, sem `.gitattributes`). No PowerShell 5.1,
   `Set-Content -Encoding utf8` grava BOM; substituição de texto multilinha por
@@ -108,8 +115,10 @@ medição: `agi-performance`.
 
 ## Validação
 
-Build sem warnings e CTest em Release no mínimo; os quatro perfis e ASan quando
-a mudança toca memória, identidade ou lifetime (`agi-testing`).
+Proporcional ao risco (tabela em `agi-testing`): build sem warnings e os testes
+da área em Release para mudança local; a suíte em Release e Debug quando muda
+contrato; ASan quando toca memória, identidade ou lifetime; os quatro perfis
+em fechamento.
 
 ## Pronto quando
 
