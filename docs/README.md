@@ -1,11 +1,12 @@
 # Documentação da AGI Engine
 
 A versão declarada é **0.3.0** (*Data-Oriented Foundation*), na branch
-`claude/v0.3.0-data-foundation` (a partir de `codex/v0.2.2-hardening`), sem tag de release. O código implementa a fundação,
+`claude/v0.3.0-data-foundation` (a partir de `codex/v0.2.2-hardening`), sem tag de release e sem push:
+**encerrada em 2026-11-28 com uma exceção explícita** (gate de cauda P95/P99 adiado por autorização do responsável; demais gates satisfeitos no escopo testado — [encerramento](releases/v0.3.0_CLOSURE_REPORT.md), seção 11; commit de código `9277781`). O código implementa a fundação,
 física rígida e renderer DX12. O RPG e os laboratórios do HTML são visão e
 protótipos independentes. Leia primeiro a [auditoria independente](audits/2026-11-27-engineering-audit.md)
 e os encerramentos da [v0.2.2](releases/v0.2.2_CLOSURE_REPORT.md) e da
-[v0.3.0](releases/v0.3.0_CLOSURE_REPORT.md), que dizem quais gates continuam abertos.
+[v0.3.0](releases/v0.3.0_CLOSURE_REPORT.md) (a seção 11 é o relatório final). A v0.4 não foi iniciada.
 
 ## Fontes de verdade e navegação
 
@@ -23,7 +24,7 @@ e os encerramentos da [v0.2.2](releases/v0.2.2_CLOSURE_REPORT.md) e da
 | O que é pesquisa ainda incerta? | [Research Backlog](RESEARCH_BACKLOG.md) |
 | Por que uma decisão foi tomada? | [ADRs](adr/README.md) |
 | Como medir e interpretar? | [Metodologia](BENCHMARK_METHODOLOGY.md) |
-| Onde estão os resultados originais? | [Baseline comentada](PERFORMANCE_BASELINE.md), [v0.2.0](../benchmarks/baselines/v0.2.0/ryzen5800x-rx7700xt/README.md), [v0.2.1](../benchmarks/baselines/v0.2.1/ryzen5800x-rx7700xt/README.md), [v0.2.2](../benchmarks/baselines/v0.2.2/ryzen5800x-rx7700xt/README.md), [v0.3.0](../benchmarks/baselines/v0.3.0/ryzen5800x-rx7700xt/README.md) |
+| Onde estão os resultados originais? | [Baseline comentada](PERFORMANCE_BASELINE.md), [v0.2.0](../benchmarks/baselines/v0.2.0/ryzen5800x-rx7700xt/README.md), [v0.2.1](../benchmarks/baselines/v0.2.1/ryzen5800x-rx7700xt/README.md), [v0.2.2](../benchmarks/baselines/v0.2.2/ryzen5800x-rx7700xt/README.md), [v0.3.0](../benchmarks/baselines/v0.3.0/ryzen5800x-rx7700xt/README.md), [fechamento da v0.3.0](../benchmarks/baselines/v0.3.0-closure/ryzen5800x-rx7700xt/README.md) |
 | O que foi reportado em uma entrega? | [Encerramento v0.3.0](releases/v0.3.0_CLOSURE_REPORT.md), [v0.2.2](releases/v0.2.2_CLOSURE_REPORT.md), [histórico v0.2.1](releases/v0.2.1_CLOSURE_REPORT.md) |
 | Como continuar um trabalho interrompido? | [Handoff v0.3.0](handoffs/v0.3.0.md), [v0.2.2](handoffs/v0.2.2.md) |
 | Como estudar os fundamentos? | [Formação técnica](learning/README.md) |

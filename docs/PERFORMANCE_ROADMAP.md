@@ -28,6 +28,8 @@ flowchart LR
 
 ## Fase 1 Tática — `v0.3.0`: Eliminação de Alocações no Hot Path, Matemática TRS Direta e Indexação $O(1)$
 
+> **Status (2026-11-28):** fase entregue e encerrada com exceção explícita para o gate de cauda — resultados, metas e decisões no [encerramento v0.3.0](releases/v0.3.0_CLOSURE_REPORT.md), seção 11. O texto abaixo é a proposta original, preservada; os valores dela são da v0.2.x.
+
 **Prioridade Máxima — Maior retorno por linha de código, zero quebra de modelo mental.**
 
 ### 1.1. Zero Alocações Dinâmicas na Física (`Narrowphase` e `PhysicsWorld`)

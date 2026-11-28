@@ -6,17 +6,17 @@ Cada entrega deve registrar commit/diff, comando, ambiente, resultado e caminho
 da evidência. Falha ou teste pulado não equivale a aprovação. Exceção precisa
 de decisão explícita do responsável, justificativa e prazo no relatório.
 
-| Gate obrigatório | Critério verificável | Auditoria 2026-11-27 (v0.2.1) | v0.2.2 (`e7704a8`) | v0.3.0 (`e7fbff1`) |
+| Gate obrigatório | Critério verificável | Auditoria 2026-11-27 (v0.2.1) | v0.2.2 (`e7704a8`) | v0.3.0 (fechamento, `9277781`) |
 | --- | --- | --- | --- | --- |
-| Compilação | Configure limpo e build completo Debug/Release/Profiling/Distribution, sem novos warnings, com SDK/compilador registrados | Passou (diretório reconfigurado; ver v0.2.2) | **Aprovado**: configure limpo corrigido (`30dd20c`), 4 perfis, 0 warnings | **Aprovado**: configure limpo `build/v030-final`, 4 perfis, 0 warnings |
-| Testes | Todos os testes CTest passam nos quatro perfis; nenhuma condição ignorada silenciosamente | 4/4 em cada perfil | 6/6 em cada perfil; `agi_gpu_diagnostics` **pulado** (não é aprovação) | **Aprovado**: 10/10 por perfil, **nenhum pulado** (Graphics Tools instalado); 3 testes novos (golden, data foundation, GPU validation) |
-| Regressões | Caso que falhava antes, passa após correção e verifica comportamento observável | Força/torque CCD e dt inválido reproduzidos; inversa geral coberta | **Aprovado**: antigos preservados; publish/ack concorrente e geração de backend (mutante detectado) | **Aprovado**: golden hashes bit-exatos vs v0.2.2 (narrowphase + 4 trajetórias); asserts de arena atualizados por mudança intencional (ADR 0005) |
+| Compilação | Configure limpo e build completo Debug/Release/Profiling/Distribution, sem novos warnings, com SDK/compilador registrados | Passou (diretório reconfigurado; ver v0.2.2) | **Aprovado**: configure limpo corrigido (`30dd20c`), 4 perfis, 0 warnings | **Aprovado**: configure limpo `build/v030-closure`, 4 perfis, 0 warnings |
+| Testes | Todos os testes CTest passam nos quatro perfis; nenhuma condição ignorada silenciosamente | 4/4 em cada perfil | 6/6 em cada perfil; `agi_gpu_diagnostics` **pulado** (não é aprovação) | **Aprovado**: 10/10 por perfil, **nenhum pulado**; no fechamento: TRS bit a bit, bindings do renderer e pares da broadphase contra oráculos escalares |
+| Regressões | Caso que falhava antes, passa após correção e verifica comportamento observável | Força/torque CCD e dt inválido reproduzidos; inversa geral coberta | **Aprovado**: antigos preservados; publish/ack concorrente e geração de backend (mutante detectado) | **Aprovado**: golden hashes bit-exatos vs v0.2.2 (narrowphase + 4 trajetórias) também após o fechamento; mutantes detectados por testes e Debug Layer |
 | Memória CPU | ASan em build isolado otimizado com símbolos; zero diagnósticos nos testes e fluxos adversariais relevantes | Suíte 4/4 passou com hooks/profiler desligados; não cobre todas as cargas | **Aprovado no escopo testado**: Release ASan com profiling OFF e ON, 6/6 cada, 0 relatórios; teste do profiler 50× sob ASan. Não prova ausência de races/leaks | **Aprovado no escopo testado**: ASan Release profiling OFF e ON, 10/10 cada (inclui os gates GPU com Debug Layer + GBV), 0 relatórios; stress 20× sob ASan. Não prova ausência de races/leaks |
 | Concorrência | Sem races e com invariantes de publicação: contagem, duração, extremos, epoch e lifetime; schedule adversarial reproduzível | Pendente: publicação concorrente não coerente | **Aprovado no escopo testado** ([ADR 0002](adr/0002-profiler-publication.md)); 200× por perfil sem falhas; sem TSan | Sem mudança de concorrência (tudo em thread única); profiler 50× Release/Profiling/Debug, 0 falhas |
 | D3D12 | Debug Layer/InfoQueue confirmados ativos, zero mensagens ERROR/CORRUPTION; validação GPU separada de performance | Não certificado | **Aberto (bloqueado)**: `D3D12SDKLayers.dll` ausente; teste retorna 77 | **Aprovado no escopo testado**: Debug Layer + InfoQueue + GPU-based validation ativos nos 4 perfis; `agi_gpu_diagnostics` e `agi_gpu_validation` (8 cenários do renderer) com 0 ERROR/CORRUPTION e 0 mensagens descartadas; mutante sem barreira da shadow map detectado (321 erros) ([evidência](releases/evidence/v0.3.0/d3d12-validation/README.md)) |
 | Falhas GPU | Reset/Close/Signal/SetEvent/Wait/Present verificados; device removed não libera recursos como se fence tivesse concluído | Pendente | **Aprovado por injeção controlada** ([GPU_LIFETIME](GPU_LIFETIME.md)); sem device removal real/DRED | **Aprovado por injeção controlada**: `agi_gpu_failure_tests` nos 4 perfis + ASan; sem device removal real |
-| Benchmark | Trabalho equivalente/observável, registros completos, ≥5 repetições por variante e investigação de regressões | 15 execuções arquivadas; DCE e janela GPU pendentes | **Aprovado para medianas/integridade**: 30 processos, amostras brutas, `_v2`, regressão de submissão investigada e corrigida; **cauda inconclusiva** (interferência do ambiente) | **Aprovado para medianas e integridade** (5×3 before/after + A/B intercalado 5×, amostras brutas, regressões de mediana investigadas); **cauda não aprovada**: P99 > +10% também em workloads cujo código não mudou (controle), ambiente interativo ([encerramento](releases/v0.3.0_CLOSURE_REPORT.md)) |
-| Documentação | Links locais válidos, status implementado/proposto explícito, ADRs, hashes históricos e HTML preservados | Ver auditoria e manifestos | **Aprovado**; ver [encerramento v0.2.2](releases/v0.2.2_CLOSURE_REPORT.md) | **Aprovado**: ADR 0003–0005, plano v0.4, handoff, módulo 02; HTML e baselines preservados |
+| Benchmark | Trabalho equivalente/observável, registros completos, ≥5 repetições por variante e investigação de regressões | 15 execuções arquivadas; DCE e janela GPU pendentes | **Aprovado para medianas/integridade**: 30 processos, amostras brutas, `_v2`, regressão de submissão investigada e corrigida; **cauda inconclusiva** (interferência do ambiente) | **Medianas e integridade: aprovado com ressalva** — controle A/A, amostras brutas, regressões de mediana investigadas (broadphase corrigida; `lookup_missing` classificada como layout e aberta); 7 processos por variante em `0f20e6a`, **4 rodadas completas** no commit final (campanha interrompida). **Cauda: não aprovada — exceção explícita**: resolução adiada para uma milestone de performance por autorização do responsável em 2026-11-28 ([encerramento](releases/v0.3.0_CLOSURE_REPORT.md), 11.6) |
+| Documentação | Links locais válidos, status implementado/proposto explícito, ADRs, hashes históricos e HTML preservados | Ver auditoria e manifestos | **Aprovado**; ver [encerramento v0.2.2](releases/v0.2.2_CLOSURE_REPORT.md) | **Aprovado**: ADR 0003–0006, plano v0.4, handoff, módulo 02; HTML e baselines preservados |
 
 ## Build e memória (PowerShell)
 
@@ -86,6 +86,15 @@ quando candidatos de release, exigem nova matriz de validação própria.
   world; limite de erro derivado para normal), escalas negativas/não uniformes/
   singulares, quaternion não unitário, layout HLSL; imagens comparadas com
   tolerância definida e mesmas contagens de draw/triângulos.
+- **Caminho dos dados e estado redundante (fechamento da v0.3):** quando uma
+  reescrita promete o mesmo resultado, exigir igualdade **bit a bit** contra um
+  oráculo escalar preservado no teste, em entradas finitas e degeneradas (±0,
+  denormais, valores que estouram, ±inf, NaN; NaN compara por posição, não por
+  payload); destino só de escrita totalmente sobrescrito; golden hashes da
+  física inalterados. Para estado de command list espelhado em CPU: contagens
+  de bindings, imagem independente da ordem de desenho, reenvio após `Reset`,
+  recurso recriado entre frames, e pelo menos um mutante registrado que os
+  testes e o Debug Layer detectem.
 
 ## Performance e decisão de aprovação
 
@@ -94,6 +103,22 @@ mediana ou >10% de P95/P99, sem supor causalidade térmica. Exigir equivalência
 de imagem, contagens e trabalho, incerteza entre execuções e ≥1.000 frames por
 repetição para gates de cauda. Estes limiares são triagem; o orçamento de cada
 cena define aceitação. Não somar isoladamente metas CPU/GPU que se sobrepõem.
+
+**Estacionariedade e cauda (acrescentado no fechamento da v0.3.0; torna o
+critério mais estrito, não substitui a investigação):**
+
+- Inspecionar a série de amostras dentro do processo antes de comparar
+  medianas. Workload cujo conjunto de trabalho excede o L2 precisa de warmup em
+  tempo (milissegundos); usar os IDs `_v2` de iteração densa. Mediana tirada
+  dentro de um transiente não é evidência de regressão nem de ganho.
+- Toda comparação de P95/P99 exige um **controle A/A** na mesma campanha: o
+  binário base executado como variante adicional, intercalado, com ≥ 1.000
+  amostras por processo e ≥ 5 processos por variante. Uma diferença acima de
+  10% é atribuída ao código somente se exceder também a diferença
+  controle × base do mesmo workload; nos dois casos a linha marcada é
+  investigada e classificada no relatório.
+- Registrar o controle de ambiente usado (prioridade, afinidade, plano de
+  energia) e o que não pôde ser medido (frequência, temperatura, interrupções).
 
 Zero-alloc precisa indicar capacidade, fase estacionária, caminhos cobertos e
 política de overflow. Memória deve estabilizar após warmup em ciclos repetidos

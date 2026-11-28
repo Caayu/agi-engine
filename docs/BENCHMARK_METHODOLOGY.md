@@ -150,3 +150,48 @@ cmake --build build-pgo --config Release
 LTO/PGO são opções disponíveis, ainda não validadas nesta auditoria. Treino PGO
 precisa representar o jogo e separar corpus de treino/avaliação. Nenhuma taxa
 de microbenchmark equivale ao FPS de Northern Valley.
+
+## 7. Estacionariedade, controle A/A e ambiente (fechamento da v0.3.0)
+
+Três lições do fechamento da v0.3.0, com a evidência em
+[`dense-iteration.md`](releases/evidence/v0.3.0/closure/dense-iteration.md) e na
+[campanha de fechamento](../benchmarks/baselines/v0.3.0-closure/ryzen5800x-rx7700xt/README.md).
+
+1. **Verifique estacionariedade antes de comparar medianas.** Uma série de
+   amostras dentro do processo deve ser plana. Em `scene.iterate_dense_32768_v1`
+   (3 passes de warmup + 20 amostras, ~1 ms no total) as amostras começam num
+   patamar ~1,5× mais lento e caem de uma vez para o patamar estável num ponto
+   que varia de processo para processo; a mediana de 20 amostras mede onde o
+   degrau caiu, não o custo do laço. O patamar lento aparece com qualquer
+   versão do código, qualquer stride de 64 a 160 B, com ou sem crescimento do
+   vetor, com espera de 8 ms antes de medir e com o processo fixado num núcleo;
+   some quando o mesmo núcleo percorre antes outro buffer do mesmo tamanho.
+   Um relógio de referência (laço inteiro limitado por latência, medido a cada
+   amostra) não muda no degrau: não é frequência. O mecanismo de hardware não
+   foi identificado (sem contadores). Workloads cujo conjunto de trabalho
+   excede o L2 precisam de warmup em **tempo** (alguns milissegundos), não em
+   número fixo pequeno de iterações: use os IDs `_v2`. Os IDs `_v1` ficam como
+   histórico e não servem de gate.
+2. **Toda afirmação sobre cauda precisa de um controle A/A.** Execute o mesmo
+   binário como uma variante a mais, intercalada com as outras. Se "controle
+   contra base" excede o limiar de triagem (10% em P95/P99), o ambiente não
+   resolve esse limiar para aquele workload, e a diferença "candidato contra
+   base" só é atribuível ao código se exceder também o controle.
+   `control_noise.csv` registra essa diferença por workload. O controle não
+   substitui a investigação das linhas marcadas; ele diz quais marcas
+   distinguem código de ambiente.
+3. **Controle o que for possível e registre o resto.** Sem privilégio de
+   administrador: classe de prioridade *High* e máscara de afinidade fixa
+   (`start /high /affinity`), plano "Alto desempenho", nenhum build/teste em
+   paralelo. Para kernels de uma thread, fixar um único núcleo lógico reduz a
+   variação entre processos a ~0,5%; para workloads com threads do driver ou
+   workers use uma máscara de vários núcleos. Frequência, temperatura,
+   interrupções e preempções continuam não medidas sem ETW/uProf; declare isso.
+   Rajadas de atividade do desktop ainda ocorrem (um processo inteiro 1,8×
+   mais lento): por isso ≥ 5 processos por variante, ordem contrabalanceada e
+   mediana das medianas.
+
+Regra de leitura de código gerado (ADR 0006): em laços quentes, um agregado
+construído com muitos stores pequenos e copiado logo depois em blocos de 16 B
+custa mais que a aritmética que o preencheu. Confirme na listagem `/FAs` antes
+de atribuir o tempo a divisões, raízes ou chamadas.

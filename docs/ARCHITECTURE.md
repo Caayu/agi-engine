@@ -101,7 +101,7 @@ Seja $E$ o número de entidades na `Scene`, $B$ o número total de `RigidBody`, 
    - Executa `m_manifoldCache.clear()` + reinserções em `std::unordered_map` e aloca `std::vector<LocalSurfaceAnchor>` a cada substep (`379,2` alocações / `36.349 B` por step em `physics.world_pyramid_stack_66`).
 
 ### 3.5. [RESOLVIDO na `v0.3.0` (itens 1–3)] Trabalho Matemático Redundante em `Transform` e `Renderer`
-> v0.3.0: TRS direta e um build/upload por objeto por frame ([ADR 0005](adr/0005-direct-trs-and-per-frame-object-constants.md)). O item 4 (inércia) segue aberto. Texto abaixo é o diagnóstico histórico.
+> v0.3.0: TRS direta e um build/upload por objeto por frame ([ADR 0005](adr/0005-direct-trs-and-per-frame-object-constants.md)); no fechamento, a TRS passou a linhas SSE2 inline em `Transform.hpp` e o `PerObjectCB` é escrito direto na arena ([ADR 0006](adr/0006-store-forwarding-and-redundant-state.md)). O item 4 (inércia) segue aberto: um `Mat3::fromQuat` direto foi medido e **rejeitado** (−0,7% no OBB, +5% a +12% na broadphase). Texto abaixo é o diagnóstico histórico; os links de linha apontam para o código da época.
 1. **`Transform::worldMatrix()` ([Transform.cpp](../engine/src/scene/Transform.cpp#L5-L10)):** Constrói três matrizes `Mat4` e executa duas multiplicações $4 \times 4$ completas em vez de composição afim TRS direta.
 2. **`Transform::normalMatrix()` ([Transform.cpp](../engine/src/scene/Transform.cpp#L12-L14)):** Recalcula `worldMatrix()` e executa inversão geral $4 \times 4$ por cofatores (`Mat4::inverse()`) + transposição, em vez de $\mathbf{R} \cdot \text{diag}(s_x^{-1}, s_y^{-1}, s_z^{-1})$.
 3. **Duplicação entre `ShadowPass` e `ForwardPass` ([Renderer.cpp](../engine/src/renderer/Renderer.cpp#L410-L416), [L448-L454](../engine/src/renderer/Renderer.cpp#L448-L454)):**
@@ -110,7 +110,8 @@ Seja $E$ o número de entidades na `Scene`, $B$ o número total de `RigidBody`, 
 
 ### 3.6. [LAYOUT OBSERVADO; IMPACTO A MEDIR] Cache Locality (AoS e Indireções)
 - **`Entity` (`~144 B` em x64)** e **`RigidBody` (`~240 B` em x64)** misturam dados quentes (transformações, velocidades, tensores) com metadados frios (`std::string name`, smart pointers), aumentando o volume percorrido. O custo efetivo em misses/banda requer contadores de hardware; os tamanhos devem ser reconfirmados no ABI alvo antes de decisões SoA.
-- **`entity.mesh->draw(device)`** atravessa `shared_ptr<Mesh>` $\rightarrow$ `unique_ptr<Mesh::Impl>` e reemite topologia IA a cada objeto.
+- **`entity.mesh->draw(device)`** atravessa `shared_ptr<Mesh>` $\rightarrow$ `unique_ptr<Mesh::Impl>` e reemitia topologia e buffers IA a cada objeto. **Resolvido no fechamento da v0.3.0:** o device espelha o estado IA da command list do frame e envia só o que muda ([ADR 0006](adr/0006-store-forwarding-and-redundant-state.md)).
+- **Medido no fechamento da v0.3.0** ([evidência](releases/evidence/v0.3.0/closure/dense-iteration.md)): em regime, iterar 32.768 registros custa 28,2 µs com 112 B (sem `name`), 28,8 µs com 144 B (atual) e 31,0 µs com 152 B (v0.2); o piso do laço escalar é 21,9 µs. A separação hot/cold de `Entity` renderia ~2% e **não foi feita**.
 
 ### 3.7. [COMPROVADO — Alvo `v0.4.0`] Upload Síncrono de Assets e Limites Fixos D3D12
 - **`GraphicsDevice::Impl::executeUpload` ([D3D12Internal.hpp](../engine/src/renderer/D3D12Internal.hpp#L872-L890)):** Submete na fila `DIRECT` e chama `waitForGpuIdle()` bloqueante.

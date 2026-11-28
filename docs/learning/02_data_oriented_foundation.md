@@ -183,10 +183,12 @@ precisa**: a inversa por cofatores cancela termos grandes quando a translação 
 grande e a escala pequena (erro até 32.000× o limite de float no bloco 3×3); a
 fórmula direta fica abaixo de 0,25× do limite.
 
-**Sobre SIMD:** o assembly mostrou que o compilador já agrupa as linhas em
-registradores de 128 bits. A hipótese de que a chamada `toMat4` dominava foi
-testada (versão inline) e **rejeitada** — ficou mais lenta. Sem medição a favor,
-intrinsics só trariam complexidade.
+**Sobre SIMD (primeira leitura, corrigida na seção 8):** o assembly mostrou que
+o compilador já agrupa as linhas em registradores de 128 bits. A hipótese de
+que a chamada `toMat4` dominava foi testada (versão inline) e **rejeitada** —
+ficou mais lenta. A conclusão "intrinsics só trariam complexidade" estava
+errada pelo motivo errado: o custo não era a chamada nem a conta, era o caminho
+dos dados entre elas.
 
 ---
 
@@ -205,7 +207,67 @@ reconstruído a cada frame.
 
 ---
 
-## 8. Exercícios
+## 8. O caminho dos dados custa mais que a conta (fechamento da v0.3.0)
+
+A TRS direta fazia ~60 operações de ponto flutuante e levava ~13,6 ns por
+matriz world, cerca de 60 ciclos. Operações quase todas independentes entre si
+caberiam em uma fração disso. Onde estava o resto?
+
+A listagem `/FAs` do kernel mostrou o padrão: a rotação voltava da função em
+memória, gravada **float a float** (`movss`, 4 B), e era relida logo depois em
+**blocos de 16 B** (`movups`). O processador encaminha um store recente para
+uma leitura seguinte (*store-to-load forwarding*) quando a leitura cabe dentro
+de **um** store; uma leitura de 16 B sobre quatro stores de 4 B precisa esperar
+os quatro chegarem ao cache. O mesmo padrão existia em `collide()`
+(`ContactManifold{}` de 350 B montado na pilha e copiado) e em `addPoint`.
+
+Como testar a hipótese e não só acreditar nela:
+
+| Variante | O que muda | world + normal ×1.000 |
+| --- | --- | ---: |
+| v0.3.0 | — | 34,8 µs |
+| A: mesmo código escalar, inline | remove a chamada, mantém stores de 4 B | 32,8 µs |
+| B: linhas SSE2 | mesma aritmética, stores de 16 B | **16,3 µs** |
+
+A elimina a explicação "é a chamada"; B confirma que o tamanho dos stores era o
+problema. E B é **bit a bit idêntica**: cada lane faz a mesma operação IEEE na
+mesma ordem (`x + x` é `2·x` exato, multiplicação comuta), então SIMD aqui
+não troca precisão por velocidade — troca só o trajeto dos valores.
+
+Na física, copiar o manifold default de dados constantes em vez de montá-lo na
+pilha tirou 27% de **esfera–esfera** (33,0 → 24,1 µs por 500 pares): o teste em
+si era barato; caro era o reset.
+
+**Regra prática:** em laço quente, não monte um agregado com muitos campos
+pequenos para copiá-lo em seguida. Escreva no destino, ou copie de dados
+constantes. E confirme na listagem antes de culpar `sqrt` e divisões.
+
+**O contraexemplo que mantém a humildade:** reescrever `Mat3::fromQuat` "do
+jeito certo" (sem a `Mat4` temporária) deu 0,7% no OBB e **piorou** a
+broadphase em 5–12% — mudou decisões de inlining num cabeçalho usado por toda a
+física. Foi revertido. Raciocínio microarquitetural gera hipóteses; só a
+medição intercalada decide.
+
+## 9. Medir o que está parado: estacionariedade e controle A/A
+
+A "regressão de 38%" na iteração densa de 32.768 entidades não existia. As
+amostras de cada processo começam ~1,5× mais lentas e caem de uma vez para o
+valor estável depois de ~1 ms; o benchmark tirava 20 amostras (~1 ms) e a
+mediana dependia de onde o degrau caía. Três perguntas resolveram o caso:
+
+1. *A série dentro do processo é plana?* Não: dois patamares.
+2. *O patamar lento depende do que mudou?* Não: aparece com o código antigo e o
+   novo, com stride de 64 a 160 B, com ou sem realocações, com o processo
+   fixado num núcleo, e some quando o núcleo percorre antes outro buffer.
+3. *Em regime, qual é o custo?* 28,8 µs com 144 B (v0.3) contra 31,0 µs com
+   152 B (v0.2): a v0.3 é mais rápida.
+
+Para caudas (P95/P99), a ferramenta é o **controle A/A**: rodar o mesmo binário
+duas vezes, intercalado, como se fossem variantes. Se as duas amostras do mesmo
+código diferem mais que o limiar de triagem, o ambiente não resolve aquele
+limiar, e só diferenças maiores que as do controle dizem algo sobre o código.
+
+## 10. Exercícios
 
 1. Calcule o tamanho do sparse e do denso de `Scene` para 1 milhão de entidades
    vivas e explique por que paginar o sparse não reduziria memória aqui.
@@ -215,3 +277,7 @@ reconstruído a cada frame.
    vértices de saída, atingindo o limite n + ⌊n/2⌋.
 4. Rode `agi_benchmarks --filter scene.physics_sync_8192` e trace a curva de
    custo por razão de mudança. Onde a cópia total passaria a vencer?
+5. Rode `agi_benchmarks --filter scene.iterate_dense_32768 --samples 300` e
+   plote as amostras em ordem. Em que amostra o degrau cai? Repita cinco vezes.
+6. Na listagem `MathWorkloads.asm`, conte os `movups` de saída por matriz no
+   kernel `transformWorld` e explique por que não há nenhuma leitura do destino.
