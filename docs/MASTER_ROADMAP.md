@@ -10,6 +10,8 @@
 
 ## 1. Arquitetura Evolutiva em 16 Fases
 
+As setas indicam ordem preferencial de integração, não exigem implementar toda pesquisa anterior. Fase 13 é opcional; Fase 16 não bloqueia as demos. SIMD, GPU-driven, RT e bibliotecas por subsistema dependem de evidência, não do número da fase. A revisão atual não inicia gameplay nem a v0.3.0.
+
 ```mermaid
 flowchart TD
     subgraph T1["Bloco I — Fundação Orientada a Dados & Física Escalável"]
@@ -41,7 +43,8 @@ flowchart TD
         P14["14. Living Village (1ª Demo Integrada)"]
         P15["15. The Northern Valley"]
         P16["16. Advanced Research"]
-        P13 --> P14 --> P15 --> P16
+        P12 --> P14 --> P15 --> P16
+        P13 -. "opcional" .-> P14
     end
 ```
 
@@ -49,11 +52,11 @@ flowchart TD
 
 ## 2. Alinhamento com o `PERFORMANCE_ROADMAP.md` Existente
 
-O documento [PERFORMANCE_ROADMAP.md](PERFORMANCE_ROADMAP.md) permanece integralmente válido como especificação quantitativa das próximas entregas imediatas de código, mapeando-se diretamente nas fases iniciais deste Master Roadmap:
+O documento [PERFORMANCE_ROADMAP.md](PERFORMANCE_ROADMAP.md) é um conjunto de propostas quantitativas a revalidar, subordinado aos [Quality Gates](QUALITY_GATES.md), e serve como detalhamento das próximas entregas imediatas de código, mapeando-se diretamente nas fases iniciais deste Master Roadmap:
 
 | Ciclo no `PERFORMANCE_ROADMAP.md` | Correspondência no Master Roadmap | Escopo Técnico Principal |
 | :--- | :--- | :--- |
-| **`v0.2.0` / `v0.2.1`** (*Concluídas*) | **Fase 1 — Performance Foundation** | Profilers lock-free CPU/GPU, telemetria de memória/VRAM, upload arena segura, suíte `agi_benchmarks` e validação científica da baseline. |
+| **`v0.2.0` / `v0.2.1`** (*Entregas históricas; aceitação independente pendente*) | **Fase 1 — Performance Foundation** | Profiler CPU com acumuladores atômicos, timestamps GPU assíncronos, telemetria de memória/VRAM, upload arena, suíte `agi_benchmarks` e baselines arquivadas; garantias limitadas pela auditoria. |
 | **`v0.3.0`** (*Próxima entrega após revisão*) | **Fase 2 — Data-Oriented Core** (Etapa inicial) | Zero alocações no hot path da física, matemática TRS direta + cache por frame e indexação $O(1)$ com handles geracionais. |
 | **`v0.4.0`** | **Fase 3 — Scalable Physics** & base **Fase 6** | Broadphase espacial (BVH/SAP), frustum culling, ordenação de draws, subalocação `ID3D12Heap` e fila `COPY` assíncrona. |
 | **`v0.5.0+`** | **Fase 2 (SoA/SIMD)**, **Fase 5 (Parallel Runtime)** & **Fase 6 (GPU-Driven)** | Separação quente/frio SoA + SIMD `AVX2`, Job System *work-stealing* e submissão *bindless* / `ExecuteIndirect`. |
@@ -65,7 +68,7 @@ O documento [PERFORMANCE_ROADMAP.md](PERFORMANCE_ROADMAP.md) permanece integralm
 ### Fase 1 — Performance Foundation (`v0.2.0` – `v0.2.1`)
 - **Subsistemas:** `AGI Performance Lab`, base `AGI Core`, `AGI Render` inicial, `AGI Physics` inicial.
 - **Escopo:** Instrumentação de baixo overhead (CPU `thread_local` com publicação atômica lock-free + timestamps assíncronos D3D12), rastreamento de heap/VRAM/descriptors, correção de lifetimes D3D12 em voo, suíte determinística `agi_benchmarks` e preservação imutável de baselines históricas.
-- **Critério de Conclusão:** Suíte de testes e concorrência 100% verde em `Debug`, `Profiling`, `Release` e `Distribution`; baselines `v0.2.0` e `v0.2.1` arquivadas e auditadas. (**Status: Concluída em `v0.2.1`**).
+- **Critério de Conclusão:** Suíte de testes e concorrência 100% verde em `Debug`, `Profiling`, `Release` e `Distribution`; baselines `v0.2.0` e `v0.2.1` arquivadas e auditadas. (**Status: entrega histórica em `v0.2.1`; aprovação independente condicionada às pendências da auditoria**). Testes verdes não encerram snapshot concorrente, falhas de fence/device removal ou validade dos benchmarks. Antes de promover a próxima release, cumprir [Quality Gates](QUALITY_GATES.md) e [plano de correção](audits/2026-11-27-engineering-audit.md).
 
 ### Fase 2 — Data-Oriented Core (`v0.3.0+`)
 - **Subsistemas:** `AGI Core`, refatoração estrutural de dados em cena e matemática.

@@ -8,11 +8,15 @@
 
 ---
 
+## Pré-condições da próxima entrega
+
+A [auditoria de 2026-11-27](audits/2026-11-27-engineering-audit.md) precede as otimizações: fechar tratamento de falhas/fences DX12, definir publicação coerente do profiler antes de jobs e corrigir a identidade/amostragem dos benchmarks. Aplicar os [Quality Gates](QUALITY_GATES.md). Metas abaixo são hipóteses de orçamento, não garantias de ganho; zero-alloc deve especificar capacidade reservada, warmup e comportamento de overflow. Broadphase espacial requer oracle exaustivo sem falsos negativos, inclusive em teleportes e mudanças de tamanho/campo.
+
 ## Visão Geral das Fases Táticas
 
 ```mermaid
 flowchart LR
-    V02["v0.2.0 / v0.2.1 (Concluídas)\nPerformance Foundation:\nProfilers Lock-Free CPU/GPU,\nUpload Arena, Fence GC & Baselines"]
+    V02["v0.2.0 / v0.2.1 (Entregues; gates pendentes)\nPerformance Foundation:\nProfilers CPU/GPU,\nUpload Arena, Fence GC & Baselines"]
     V03["v0.3.0 (Próximo Passo)\nZero-Alloc Hot Paths,\nTRS Direta & Cache por Frame,\nHandles O(1) Scene/Physics"]
     V04["v0.4.0\nBroadphase Espacial (BVH/SAP),\nFrustum Culling & Draw Sorting,\nD3D12 Heap Suballocation & Async Copy"]
     V05["v0.5.0+\nLayouts SoA + SIMD AVX2,\nJob System Multi-Core,\nBindless & GPU-Driven Rendering"]

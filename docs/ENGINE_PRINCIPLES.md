@@ -42,7 +42,7 @@ Este documento define os princípios inegociáveis de engenharia de sistemas que
 
 1. **Contratos explícitos de sincronização entre threads:** Estruturas `thread_local` lidas por outras threads (como `CpuProfiler`) devem publicar métricas por protocolos atômicos lock-free explícitos, evitando locks em cada escopo e eliminando *data races* sob o modelo de memória do C++20.
 2. **Pipelines CPU-GPU desacoplados:** A CPU grava listas de comandos do frame $N$ enquanto a GPU executa o frame $N-1$. A sincronização por frame aguarda estritamente o fence do slot correspondente ($N - \text{kFrameCount}$), nunca esvaziando toda a fila com `waitIdle()` em execução contínua.
-3. **Telemetria não-intrusiva e custo zero em Distribuição:** Timestamps de GPU (`D3D12_QUERY_HEAP_TYPE_TIMESTAMP`) são resolvidos em anel `READBACK` sem waits extras, e toda instrumentação compila para `((void)0)` quando `AGI_ENABLE_PROFILING=0` (`Distribution`).
+3. **Telemetria com custo conhecido e removível:** Macros de escopo são desativadas com `AGI_ENABLE_PROFILING=0` (`Distribution`). Isso não prova custo binário total zero: APIs explícitas e demais consultas precisam de inspeção. Timestamps GPU usam READBACK após fence, sem espera global adicional para coletar. Atomicidade por campo não garante snapshot coerente; seguir o [ADR 0002](adr/0002-profiler-publication.md) antes de jobs e medir overhead em experimento controlado.
 
 ---
 

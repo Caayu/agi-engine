@@ -1,0 +1,13 @@
+Test project C:/Users/kaio-/workspace/ag-engine/build/audit
+    Start 1: agi_engine_tests
+1/4 Test #1: agi_engine_tests .................   Passed    1.02 sec
+    Start 2: agi_dist_strip_tests
+2/4 Test #2: agi_dist_strip_tests .............   Passed    0.03 sec
+    Start 3: agi_audit_tests
+3/4 Test #3: agi_audit_tests ..................   Passed    0.03 sec
+    Start 4: agi_benchmarks_smoke
+4/4 Test #4: agi_benchmarks_smoke .............   Passed    0.15 sec
+
+100% tests passed, 0 tests failed out of 4
+
+Total Test time (real) =   1.32 sec

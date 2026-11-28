@@ -35,6 +35,8 @@ class MemoryTracker {
 public:
     [[nodiscard]] static constexpr bool isEnabled() noexcept { return kProfilingEnabled; }
 
+    // Frame lifecycle and lastFrameStats() are coordinator-thread-only.
+    // captureSnapshot() is race-free but not a transactional multi-field snapshot.
     static void beginFrame() noexcept;
     static void endFrame() noexcept;
     static void resetPeak() noexcept;

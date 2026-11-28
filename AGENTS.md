@@ -1,0 +1,66 @@
+# AGI Engine — instruções de engenharia
+
+AGI é uma engine C++20/Win32/Direct3D 12 especializada em RPGs sistêmicos de
+mundo aberto. *The Northern Valley* orienta o design; experiência offline,
+simulação persistente e eficiência são objetivos. A maior parte dessa visão
+ainda não está implementada. Comece por [docs/README.md](docs/README.md).
+
+## Escopo e convenções
+
+- Confirme `git status`, commit, branches e versão no CMake antes de trabalhar.
+  Preserve modificações locais e arquivos desconhecidos. Não resete, descarte,
+  reescreva histórico, mova o HTML ou sobrescreva baselines históricas.
+- Siga o C++ existente: namespace `agi`, tipos em `core/Types.hpp`, RAII,
+  cabeçalhos públicos em `engine/include/agi`, implementações em `engine/src`.
+  Matrizes usam armazenamento row-major, vetores-coluna e `mul(M, v)` no HLSL.
+- Prefira estruturas simples e dados contíguos. Justifique mudanças por
+  correção, evidência de performance ou requisito concreto. Não introduza
+  gameplay, jobs, GPU-driven rendering, render graph ou dependências por iniciativa
+  de uma tarefa de auditoria. Não crie infraestrutura de agentes sem necessidade.
+- CMake é a definição do build. Não edite projetos gerados. Shaders externos e
+  `BuiltinShaders.hpp` precisam manter o mesmo comportamento.
+
+## Build e validação (PowerShell, raiz)
+
+Requer VS 2022 C++ x64 + Windows SDK; presets requerem CMake 3.25+.
+Use diretório isolado quando houver build existente de outro trabalho:
+
+```powershell
+cmake -S . -B build/audit -G "Visual Studio 17 2022" -A x64
+cmake --build build/audit --config Release --parallel 1 -- /nr:false
+ctest --test-dir build/audit -C Release --output-on-failure --timeout 90
+# Repetir build/test com Debug, Profiling e Distribution para fechamento de release.
+.\build\audit\benchmarks\Profiling\agi_benchmarks.exe --json build/results/run.json --csv build/results/run.csv
+```
+
+O fluxo normal também aceita `cmake --preset msvc-x64`, `cmake --build --preset
+release` e `ctest --preset release`. MSBuild serial com `/nr:false` foi o caminho
+funcional nesta auditoria. Use [Quality Gates](docs/QUALITY_GATES.md) para
+regressões adversariais, ASan e validação D3D12. Um teste pulado não é aprovação.
+
+## Memória, concorrência e medição
+
+- Ponteiros/referências de `Scene`/`PhysicsWorld` expiram com crescimento/remoção
+  dos vetores. Guarde IDs e readquira; IDs atuais ainda não são geracionais.
+  Recursos GPU e descriptors só podem ser reciclados após fence válida.
+- Verifique limites, overflow antes de casts, alinhamento e lifetime. Não
+  esconda falhas de HRESULT nem confunda device removal com conclusão de fence.
+  Função `noexcept` que aloca pode terminar o processo em OOM.
+- Cena, física, renderer e métricas de frame de memória são de uma thread
+  coordenadora. Atomicidade por campo não implica snapshot coerente.
+  Workers do profiler atual devem fechar todos os escopos antes da coleta;
+  leia [ADR de publicação](docs/adr/0002-profiler-publication.md) antes de jobs.
+- Preserve seed, workload, qualidade, warmup e amostras. Execute benchmarks
+  sem builds/testes concorrentes; registre hardware real, configuração e diff.
+  Zero em Distribution significa contador desativado, não zero alocações.
+  Separe medição, extrapolação, hipótese e proposta. Não atribua causalidade a
+  uma única execução; siga [metodologia](docs/BENCHMARK_METHODOLOGY.md).
+
+## Entrega e commits
+
+Relate o que mudou, evidência, limitações e pendências. Não declare release
+aprovada com gates obrigatórios pendentes. Commits devem ser pequenos e coerentes,
+com assunto `tipo(escopo): descrição`, sem incluir alterações do usuário ou
+artefatos gerados. Crie commits somente quando solicitados; não faça push,
+tag ou publicação implicitamente. Consulte [auditoria](docs/audits/2026-11-27-engineering-audit.md),
+[arquitetura](docs/ARCHITECTURE.md) e [princípios](docs/ENGINE_PRINCIPLES.md).

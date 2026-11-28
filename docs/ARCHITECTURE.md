@@ -5,6 +5,8 @@ Este documento descreve a arquitetura real implementada na **AGI Engine `v0.2.1`
 > [!IMPORTANT]
 > Em conformidade com os princípios da engine, este documento diferencia rigorosamente **Funcionalidades Existentes**, **Problemas Comprovados** (com localização exata no código e confirmação empírica), **Estimativas Extrapoladas**, **Hipóteses Técnicas** e **Propostas Futuras**.
 
+A revisão corrente está na [auditoria independente de 2026-11-27](audits/2026-11-27-engineering-audit.md). Ela distingue correções locais, problemas ainda abertos e validação executada. Links de linhas abaixo são referências históricas; prefira o símbolo nomeado ao navegar após mudanças.
+
 ---
 
 ## 1. Visão Geral dos Módulos Implementados
@@ -35,13 +37,13 @@ flowchart TD
 
 ### Subsistemas Implementados em `v0.2.1`
 - **`agi::core`** ([Application.hpp](../engine/include/agi/core/Application.hpp), [Profiler.hpp](../engine/include/agi/core/Profiler.hpp), [MemoryStats.hpp](../engine/include/agi/core/MemoryStats.hpp), [Time.hpp](../engine/include/agi/core/Time.hpp), [Log.hpp](../engine/include/agi/core/Log.hpp)):
-  - Ciclo de vida da aplicação, relógio monotônico com clamp de `deltaTime` (`100 ms`), logging thread-safe, profiler RAII `thread_local` de 11 zonas com publicação atômica lock-free (`AtomicZoneAccumulator` alinhado em `64 B`) e custo zero em `Distribution`, além de rastreador atômico de alocações via `operator new`/`delete`.
+  - Ciclo de vida da aplicação, relógio monotônico com clamp de `deltaTime` (`100 ms`), logging thread-safe, profiler RAII `thread_local` de 11 zonas com publicação atômica lock-free (`AtomicZoneAccumulator` alinhado em `64 B`) e macros de instrumentação desativadas em `Distribution`, além de rastreador atômico de alocações via `operator new`/`delete`.
 - **`agi::math`** ([Vec2.hpp](../engine/include/agi/math/Vec2.hpp), [Vec3.hpp](../engine/include/agi/math/Vec3.hpp), [Vec4.hpp](../engine/include/agi/math/Vec4.hpp), [Mat3.hpp](../engine/include/agi/math/Mat3.hpp), [Mat4.hpp](../engine/include/agi/math/Mat4.hpp), [Quat.hpp](../engine/include/agi/math/Quat.hpp)):
   - Álgebra linear escalar `float` (*row-major*, convenção de vetor-coluna compatível sem transposição com HLSL `row_major float4x4`), projeções *left-handed* Direct3D (`z` em `[0, 1]`) e quaternions.
 - **`agi::scene`** ([Scene.hpp](../engine/include/agi/scene/Scene.hpp), [Entity.hpp](../engine/include/agi/scene/Entity.hpp), [Transform.hpp](../engine/include/agi/scene/Transform.hpp), [Camera.hpp](../engine/include/agi/scene/Camera.hpp)):
   - Contêiner plano `std::vector<Entity>`, câmera perspectiva orbital/livre, luz direcional com parâmetros ortográficos de sombra, luz pontual e neblina atmosférica.
 - **`agi::physics`** ([PhysicsWorld.hpp](../engine/include/agi/physics/PhysicsWorld.hpp), [Narrowphase.hpp](../engine/include/agi/physics/Narrowphase.hpp), [RigidBody.hpp](../engine/include/agi/physics/RigidBody.hpp)):
-  - Simulação determinística em passo fixo (`120 Hz`) com sub-passos adaptativos de CCD (até `16` sub-passos), detecção exata Esfera-Esfera, Esfera-OBB e OBB-OBB (SAT de 15 eixos + recorte Sutherland-Hodgman com redução para 4 contatos), solver iterativo Sequential Impulse (`16` iterações de velocidade + `5` iterações posicionais Split-Impulse NGS), cone de atrito estático/dinâmico de Coulomb, *warm-starting* e *sleeping*.
+  - Simulação em passo fixo, reproduzível no mesmo build e ordem de execução (`120 Hz`) com sub-passos adaptativos de CCD (até `16` sub-passos), detecção em ponto flutuante Esfera-Esfera, Esfera-OBB e OBB-OBB (SAT de 15 eixos + recorte Sutherland-Hodgman com redução para 4 contatos), solver iterativo Sequential Impulse (`16` iterações de velocidade + `5` iterações posicionais Split-Impulse NGS), cone de atrito estático/dinâmico de Coulomb, *warm-starting* e *sleeping*.
 - **`agi::renderer`** ([GraphicsDevice.hpp](../engine/include/agi/renderer/GraphicsDevice.hpp), [Renderer.hpp](../engine/include/agi/renderer/Renderer.hpp), [D3D12Internal.hpp](../engine/src/renderer/D3D12Internal.hpp)):
   - Backend explícito Direct3D 12 com suporte *windowed* (`DXGI_SWAP_EFFECT_FLIP_DISCARD` + `DXGI_PRESENT_ALLOW_TEARING` quando VSync desligado) e *headless/offscreen*, `kFrameCount = 2` frames em voo, arenas de upload multi-página alinhadas em `256 B`, fila de destruição diferida por fence, timestamp queries assíncronas de GPU e pipeline forward de 2 passagens (`ShadowDepth` + `LitForward`).
 
@@ -85,8 +87,8 @@ Seja $E$ o número de entidades na `Scene`, $B$ o número total de `RigidBody`, 
 - **Problema identificado na revisão da `v0.2.0`:** Embora `ProfilerRegistry::mutex` serializasse o vetor `activeThreads`, `CpuProfiler::beginFrame()` e `endFrame()` liam e zeravam diretamente acumuladores não-atômicos (`RawZoneAccumulator`) enquanto as threads proprietárias podiam executar `enterZone()`/`exitZone()` sem lock, configurando *data race* (UB em C++20) e risco de corrupção de `recursionDepth` e perda de contagens.
 - **Correção aplicada em `v0.2.1`** ([Profiler.hpp](../engine/include/agi/core/Profiler.hpp#L67-L98), [Profiler.cpp](../engine/src/core/Profiler.cpp#L40-L280)):
   - Separação estrita entre estado hierárquico exclusivo da thread (`localActiveZone` e `localRecursionDepth`, nunca tocados por `beginFrame`/`endFrame`) e publicação lock-free em acumuladores atômicos alinhados em linha de cache (`alignas(64) AtomicZoneAccumulator`).
-  - `endFrame()` e `~ThreadLocalProfilerState()` colhem métricas via `exchange()` atômico (`acquire`/`release` em `callCount`), eliminando *data races* sem introduzir locks por escopo e preservando `0` perda de chamadas entre colheitas consecutivas.
-  - **Limitações conhecidas e documentadas:** Threads assíncronas livres que atravessam `beginFrame()`/`endFrame()` sem barreira de frame têm escopos atribuídos ao frame em que `exitZone()` termina; saídas em voo no exato instante de `endFrame()` podem dividir campos atômicos entre frames adjacentes ($N$ e $N+1$), e `beginFrame()` descarta acúmulos inter-frame anteriores à abertura da janela.
+  - `endFrame()` e `~ThreadLocalProfilerState()` colhem métricas via `exchange()` atômico (`acquire`/`release` em `callCount`), eliminando a race original nesses campos sem mutex por escopo após registro. O registro, carryover e histórico ainda usam mutex; não há transação entre campos.
+  - **Limitações conhecidas e documentadas:** Threads assíncronas não têm atribuição coerente de amostras ao frame de término. Saídas durante a coleta podem separar contagem, duração e extremos; `beginFrame()` pode descartar acúmulos. Recursão mútua também pode subcontar tempo exclusivo. Exigir quiescência dos produtores e seguir o [ADR 0002](adr/0002-profiler-publication.md) antes de jobs.
 
 ### 3.4. [COMPROVADO — Alvo `v0.3.0`] Alocações Dinâmicas de Heap nos Hot Paths da Física
 1. **`Narrowphase::collideBoxBox` ([Narrowphase.cpp](../engine/src/physics/Narrowphase.cpp#L44-L82), [L487-L501](../engine/src/physics/Narrowphase.cpp#L487-L501)):**
@@ -103,8 +105,8 @@ Seja $E$ o número de entidades na `Scene`, $B$ o número total de `RigidBody`, 
    - Recalcula `worldMatrix()` e `normalMatrix()` no `ShadowPass` (embora [ShadowDepth.hlsl](../shaders/ShadowDepth.hlsl) não leia `uNormalMatrix`) e repete ambos no `ForwardPass`. Por extrapolação linear do microbenchmark `math.transform_world_and_normal_1k` (`110,57 µs` / `1.000` pares), essas `3.000` avaliações em `1.500` entidades são estimadas em `~331,7 µs` (`~49,8%` do tempo de CPU do frame, estimativa que será verificada diretamente por teste A/B na `v0.3.0`).
 4. **Inércia e Rotações na Física ([Mat3.hpp](../engine/include/agi/math/Mat3.hpp#L38-L47), [RigidBody.cpp](../engine/src/physics/RigidBody.cpp#L51-L60)):** `Mat3::fromQuat` passa por `Mat4` intermediário e `updateWorldInertia()` é recalculado redundantemente.
 
-### 3.6. [COMPROVADO — Alvo `v0.3.0`/`v0.4.0`] Cache Locality (AoS Gordo e Indireções)
-- **`Entity` (`~144 B` em x64)** e **`RigidBody` (`~240 B` em x64)** misturam dados quentes (transformações, velocidades, tensores) com metadados frios (`std::string name`, smart pointers), desperdiçando banda de cache L1d (`32 KB`).
+### 3.6. [LAYOUT OBSERVADO; IMPACTO A MEDIR] Cache Locality (AoS e Indireções)
+- **`Entity` (`~144 B` em x64)** e **`RigidBody` (`~240 B` em x64)** misturam dados quentes (transformações, velocidades, tensores) com metadados frios (`std::string name`, smart pointers), aumentando o volume percorrido. O custo efetivo em misses/banda requer contadores de hardware; os tamanhos devem ser reconfirmados no ABI alvo antes de decisões SoA.
 - **`entity.mesh->draw(device)`** atravessa `shared_ptr<Mesh>` $\rightarrow$ `unique_ptr<Mesh::Impl>` e reemite topologia IA a cada objeto.
 
 ### 3.7. [COMPROVADO — Alvo `v0.4.0`] Upload Síncrono de Assets e Limites Fixos D3D12

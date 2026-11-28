@@ -1,0 +1,43 @@
+# Documentação da AGI Engine
+
+A versão declarada é **0.2.1**; o ponto de partida desta consolidação é
+`1904cc4` em `main`, sem tag de release. O código implementa a fundação,
+física rígida e renderer DX12. O RPG e os laboratórios do HTML são visão e
+protótipos independentes. Leia primeiro a [auditoria independente](audits/2026-11-27-engineering-audit.md)
+para os limites da validação anterior.
+
+## Fontes de verdade e navegação
+
+| Pergunta | Documento responsável |
+| --- | --- |
+| Como contribuir e validar? | [AGENTS.md](../AGENTS.md), [Quality Gates](QUALITY_GATES.md) |
+| Qual experiência estamos construindo? | [Game Design](vision/GAME_DESIGN.md) |
+| Que responsabilidades técnicas serão necessárias? | [Visão técnica](vision/TECHNICAL_VISION.md) |
+| O que existe no código hoje? | [Arquitetura](ARCHITECTURE.md) e evidências da auditoria |
+| Quais princípios governam mudanças? | [Princípios de engenharia](ENGINE_PRINCIPLES.md) |
+| Qual a ordem de evolução? | [Master Roadmap](MASTER_ROADMAP.md) |
+| Como detalhar as primeiras entregas de performance? | [Roadmap de performance](PERFORMANCE_ROADMAP.md), subordinado ao Master Roadmap |
+| O que é pesquisa ainda incerta? | [Research Backlog](RESEARCH_BACKLOG.md) |
+| Por que uma decisão foi tomada? | [ADRs](adr/README.md) |
+| Como medir e interpretar? | [Metodologia](BENCHMARK_METHODOLOGY.md) |
+| Onde estão os resultados originais? | [Baseline comentada](PERFORMANCE_BASELINE.md), [v0.2.0](../benchmarks/baselines/v0.2.0/ryzen5800x-rx7700xt/README.md), [v0.2.1](../benchmarks/baselines/v0.2.1/ryzen5800x-rx7700xt/README.md) |
+| O que foi reportado em uma entrega? | [Encerramento histórico v0.2.1](releases/v0.2.1_CLOSURE_REPORT.md) |
+| Como estudar os fundamentos? | [Formação técnica](learning/README.md) |
+| Onde explorar a visão interativamente? | [Design Bible HTML](vision/AGI_Master_Roadmap.html) |
+
+## Preservação e atualização
+
+O HTML já está em `docs/vision/`; não existe uma segunda cópia na raiz. Ele
+contém alterações locais anteriores a esta auditoria e permanece integralmente
+preservado. Seus checkboxes são progresso de navegador, sem relação com Git.
+Desenhos, fórmulas e som Web Audio não provam implementação no runtime C++.
+Os Markdown de visão incorporam as decisões e perguntas relevantes do HTML;
+status corrente e critérios de aprovação ficam no roadmap/gates, não no HTML.
+
+Relatórios de release e arquivos de baseline são registros históricos. Corrija
+interpretações em documentos vivos ou em uma errata datada, sem reescrever os
+resultados originais. Nesta revisão não foi necessário mover arquivos: a
+estrutura existente já separava visão, formação, releases e baselines.
+Não foram encontrados `GEMINI.md`, `CLAUDE.md` ou `AGENTS.md` anteriores no
+repositório. A atribuição “Gemini implementa” no HTML é contexto histórico;
+as instruções operacionais atuais estão no AGENTS da raiz.

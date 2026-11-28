@@ -1,0 +1,13 @@
+Versão do MSBuild 17.14.40+3e7442088 para .NET Framework
+
+  1>Checking Build System
+  agi_memory_hooks.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\audit-asan\engine\agi_memory_hooks.dir\Release\agi_memory_hooks.lib
+  agi_engine.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\audit-asan\engine\Release\agi_engine.lib
+  agi_audit_tests.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\audit-asan\tests\Release\agi_audit_tests.exe
+  agi_benchmarks.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\audit-asan\benchmarks\Release\agi_benchmarks.exe
+  Copying HLSL shaders to agi_benchmarks output directory
+  agi_sandbox.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\audit-asan\sandbox\Release\agi_sandbox.exe
+  Copying HLSL shaders to agi_sandbox output directory
+  agi_tests.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\audit-asan\tests\Release\agi_tests.exe
+  agi_tests_dist_strip.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\audit-asan\tests\Release\agi_tests_dist_strip.exe
+  Building Custom Rule C:/Users/kaio-/workspace/ag-engine/CMakeLists.txt

@@ -75,7 +75,84 @@ Antes da construção completa de *The Northern Valley* (Fase 15), toda a tese s
 
 ---
 
-## 5. Documentos Relacionados
+## 5. Contratos de experiência e perguntas de design (consolidação do HTML)
+
+O [Design Bible interativo](AGI_Master_Roadmap.html) amplia esta visão com
+referências a Lofoten, Jotunheimen, Telemark, Tromsø e Bergen. A intenção é
+traduzir geografia, luz e materiais em uma linguagem própria: silhuetas legíveis
+sob neblina, madeira úmida, contraste contido e silêncio entre eventos. Arte em
+SVG e laboratórios em JavaScript são estudos de intenção, não capturas da engine.
+
+### Magia compreensível e composável
+
+A gramática proposta combina **princípio, forma de entrega, intensidade,
+duração e custo**. As doze escolas exploradas no HTML organizam o repertório;
+não exigem doze implementações independentes. Um jogador pode usar uma magia
+simples e eficaz, enquanto outro combina gelo, impulso e terreno. A mesma regra
+deve explicar efeitos sobre personagem, objeto e ambiente, com limites visíveis
+de massa, alcance, energia e concentração. Interações precisam de sinais claros
+antes de causar dano e de limites para evitar ciclos de energia ilimitada.
+
+Gravimancia modifica campos locais; telecinese manipula objetos relevantes com
+limites físicos e reação previsível; calor, frio, eletricidade, água e vento
+compartilham propriedades materiais. **Antimagia** é uma proposta de interrupção,
+dissipação ou supressão dessas influências. Ainda é necessário decidir se remove
+apenas a fonte ativa ou também efeitos sustentados. Consequências físicas já
+produzidas, como uma ponte quebrada, não devem ser restauradas implicitamente.
+Custos, resistência, prioridade de campos sobrepostos e contrajogo exigem um
+laboratório próprio antes de entrar no mundo persistente. Manipulação temporal
+e espacial continua pesquisa de fronteira da Fase 16.
+
+Física detalhada será aplicada a objetos relevantes para interação, combate,
+som ou consequências. Vegetação distante e decoração não precisam ser corpos
+rígidos ativos. A transição entre representações deve preservar identidade e
+consequências sem simular cada pedra a 120 Hz.
+
+### Sociedade, memória e identidade
+
+Personalidade influencia preferências; percepção determina o que o NPC pode
+saber; memória retém eventos relevantes; rotinas e necessidades orientam ações.
+Um roubo pode afetar estoque, preço, trabalho, testemunhas e relações sem exigir
+uma cadeia de scripts exclusiva. Rumores devem ter origem, alcance e incerteza.
+
+Quatro conceitos permanecem distintos: **karma** descreve escolhas em eixos
+morais/culturais; **identidade comportamental** resume padrões praticados;
+**reputação** representa o que cada pessoa/comunidade acredita; **proficiência**
+representa capacidade aprendida. Nenhum deles deve virar uma barra universal
+de “bem/mal” nem conceder onisciência às facções. Pesos, decaimento, evidência e
+possibilidade de reparação são perguntas abertas a validar com jogadores.
+
+Persistência significa salvar estado e consequências e simular regiões fora
+da presença do jogador em menor detalhe. **Avançar tempo com o aplicativo
+fechado ainda não é decisão tomada**: custo, consentimento, pausa e causalidade
+devem ser definidos antes. Diálogo generativo é opcional e sem autoridade para
+alterar inventários, fatos, missões ou decisões; templates oferecem o caminho
+offline completo. O Forge assiste autoria e variação de conteúdo, com curadoria
+humana, validação de orçamento e procedência antes de exportar qualquer ativo.
+
+### Escala, clima e prova de integração
+
+Chuva, neblina, neve, nevascas, tempestades e estações devem mudar visibilidade,
+som, deslocamento, abrigo e produção. Iluminação e sombras preservam leitura
+artística e furtividade entre qualidades; RT não é obrigatório. Áudio procedural
+deriva de impacto, material, ressonância e propagação, com aproximações limitadas
+por orçamento, não uma promessa de simulação acústica integral.
+
+Antes de Living Village, um laboratório de combate deve validar latência,
+alcance, resposta e leitura em primeira e terceira pessoa com abordagens
+violentas, furtivas, diplomáticas e ambientais viáveis. A criatividade amplia
+opções; não deve se tornar requisito para vencer encontros comuns.
+
+O HTML propõe Living Village em cerca de **500 m e 20 NPCs**; a faixa **20–40**
+acima é envelope de investigação, não expansão já aprovada. Para Northern Valley,
+**2 km, 30–50 NPCs e 3–5 horas** são hipóteses de recorte, não promessa de mapa ou
+conteúdo. A ambição de **1440p/120 Hz** precisa de cena representativa, perfil de
+qualidade e orçamento conjunto CPU/GPU; microbenchmarks não a demonstram.
+Os laboratórios de streaming, economia, IA, áudio e magia preservam perguntas
+de design. Só serão promovidos a requisitos fechados após experimentos do
+[Research Backlog](../RESEARCH_BACKLOG.md) e decisões registradas em ADR.
+
+## 6. Documentos Relacionados
 
 - [Visão Técnica e Subsistemas (`TECHNICAL_VISION.md`)](TECHNICAL_VISION.md)
 - [Master Roadmap Integrado (`../MASTER_ROADMAP.md`)](../MASTER_ROADMAP.md)

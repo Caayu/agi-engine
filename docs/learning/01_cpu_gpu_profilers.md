@@ -9,6 +9,8 @@
 
 ---
 
+> Revisão de 2026-11-27: atomicidade individual não garante snapshot coerente. Leia o [ADR 0002](../adr/0002-profiler-publication.md) e a [metodologia corrigida](../BENCHMARK_METHODOLOGY.md). Os tempos históricos são observações de workload; custos por instrução/escopo precisam de experimento controlado.
+
 ## 1. Por que Construir o Profiler Antes de Otimizar?
 
 Em sistemas corporativos ou serviços web de I/O, um *profiler* externo ocasional costuma bastar. Em uma **engine de tempo real** operando com orçamento rígido de `16,67 ms` (`60 Hz`) ou `8,33 ms` (`120 Hz`), você enfrenta simultaneamente **dois processadores assíncronos acoplados por filas** (CPU multi-core + GPU massivamente paralela):
@@ -39,7 +41,7 @@ Na estação da baseline:
 - **CPU (`QPC`):** $f_{\text{CPU}} = 10.000.000\text{ Hz} \implies \epsilon_{q,\text{CPU}} = 0,10\;\mu\text{s} = 100\text{ ns}$.
 - **GPU (`D3D12 DIRECT`):** $f_{\text{GPU}} = 100.000.000\text{ Hz} \implies \epsilon_{q,\text{GPU}} = 0,01\;\mu\text{s} = 10\text{ ns}$.
 
-Se uma função pura como `Mat4 * Mat4` custa $t_{\text{op}} \approx 8,4\text{ ns}$, medi-la individualmente com `QPC` retornará `0 ticks` em ~92% das vezes e `1 tick` (`100 ns`) em ~8% das vezes — um erro relativo instantâneo superior a `1.000%`! Para limitar o erro relativo de quantização a no máximo $\delta_{\max}$ (por exemplo, $1\% = 0,01$), uma amostra deve agrupar $K$ operações consecutivas tal que:
+Em um modelo idealizado que ignora overhead do timer e escalonamento, se uma função custa $t_{\text{op}} \approx 8,4\text{ ns}$, medi-la individualmente com `QPC` retornará `0 ticks` em ~92% das vezes e `1 tick` (`100 ns`) em ~8% das vezes — um erro relativo instantâneo superior a `1.000%`! Para limitar o erro relativo de quantização a no máximo $\delta_{\max}$ (por exemplo, $1\% = 0,01$), uma amostra deve agrupar $K$ operações consecutivas tal que:
 
 $$\frac{\epsilon_q}{K \cdot t_{\text{op}}} \le \delta_{\max} \implies K \ge \frac{\epsilon_q}{\delta_{\max} \cdot t_{\text{op}}}$$
 
@@ -47,7 +49,7 @@ Para $t_{\text{op}} = 8,4\text{ ns}$, $\epsilon_q = 100\text{ ns}$ e $\delta_{\m
 
 $$K \ge \frac{100}{0,01 \cdot 8,4} \approx 1.190$$
 
-É exatamente por essa razão matemática que `math.mat4_multiply_1k` no [../../benchmarks/src/main.cpp](../../benchmarks/src/main.cpp) mede lotes de $K = 1.000$ multiplicações (`~8,30 µs` = `83 ticks`, erro de quantização $\approx 1,2\%$).
+O exemplo explica a utilidade de lotes. No entanto, a cobertura dos componentes consumidos ainda precisa de inspeção de assembly; `math.mat4_multiply_1k` no [../../benchmarks/src/main.cpp](../../benchmarks/src/main.cpp) mede lotes de $K = 1.000$ multiplicações (`~8,30 µs` = `83 ticks`, erro de quantização $\approx 1,2\%$).
 
 ---
 
@@ -67,7 +69,7 @@ Dois casos sutis precisam ser tratados matematicamente para não gerar métricas
 
 $$T_{\text{self}}(z) = \max\bigl(0,\; T_{\text{total}}(z) - T_{\text{child}}(z)\bigr)$$
 
-A cláusula $\max(0, \cdot)$ (`totalTicks >= childTicks ? totalTicks - childTicks : 0`) é indispensável por dois motivos: (a) se $z$ chamar outra zona $c$ que por sua vez chama $z$ recursivamente ($z \to c \to z$), ou (b) se uma thread assíncrona iniciar um escopo pai no Frame $N$ (onde os filhos terminam) e só fechar o pai no Frame $N+1$.
+O clamp evita underflow, mas não corrige a decomposição. Em A(100) → B(60) → A(20), o exclusivo de A deveria ser 60; subtrair toda a duração de B do A externo produz 40. É preciso definir semântica por instância/união e acumular filhos na pilha privada. Escopos atravessando frames exigem também uma política explícita de epoch.
 
 ---
 
@@ -89,18 +91,18 @@ Tempos de execução em sistemas operacionais multitarefa seguem distribuições
 ### 3.1. CPU: `QueryPerformanceCounter`, `thread_local` e Coerência de Cache MESI
 
 1. **O que `QueryPerformanceCounter` realmente executa no Windows moderno x64?**
-   Em CPUs modernas (como o `AMD Ryzen 7 5800X` Zen 3), o hardware possui um **Invariant TSC** (*Time Stamp Counter*): um registrador de 64 bits que incrementa a taxa constante independentemente de variações de clock (*Turbo Boost* ou economia de energia P-states) e sincronizado entre todos os núcleos físicos do pacote. No Windows 10/11, `QueryPerformanceCounter` **não faz uma chamada de sistema ao kernel** (*syscall*): ele lê o TSC diretamente em *user-mode* (`RDTSCP` ou barreira + `RDTSC`) e aplica os fatores de escala mapeados pelo kernel na página somente-leitura `KUSER_SHARED_DATA`. Custo típico: **`~20–25 ns`**.
+   Em CPUs modernas (como o `AMD Ryzen 7 5800X` Zen 3), o hardware possui um **Invariant TSC** (*Time Stamp Counter*): um registrador de 64 bits que incrementa a taxa constante independentemente de variações de clock (*Turbo Boost* ou economia de energia P-states) e sincronizado entre todos os núcleos físicos do pacote. O Windows escolhe uma fonte adequada: pode usar TSC com acesso em user-mode ou um contador de plataforma. Não inferir instruções nem custo fixo sem inspecionar/medir o ambiente. Frequência QPC deve ser consultada e não representa boost da CPU. [Fonte: Microsoft](https://learn.microsoft.com/en-us/windows/win32/sysinfo/acquiring-high-resolution-time-stamps).
 
 2. **Como funciona `thread_local` no ABI Windows x64?**
    No executável PE64, cada thread possui um *Thread Environment Block* (`TEB`) apontado pelo registrador de segmento `GS`. `threadState()` resolve o endereço de `ThreadLocalProfilerState` lendo o ponteiro do array TLS em `GS:[0x58]` indexado por `_tls_index` — apenas algumas instruções de carga em L1d, sem qualquer chamada ao sistema operacional após a inicialização da thread.
 
 3. **Protocolo MESI, *False Sharing* e Instruções Atômicas em x86-64:**
    O cache de dados L1d do Zen 3 (`32 KB` por núcleo) transfere memória em blocos indivisíveis de **`64 bytes`** (*cache lines*). Cada linha está em um dos estados **MESI** (*Modified*, *Exclusive*, *Shared*, *Invalid*):
-   - Se duas threads diferentes escrevem em variáveis distintas que caem na **mesma linha de 64 bytes** (*false sharing*), os núcleos invalidam repetidamente a linha um do outro através do *Infinity Fabric* / L3, elevando uma escrita de `~1 ns` para `~40–80 ns`!
+   - Se duas threads diferentes escrevem em variáveis distintas que caem na **mesma linha de 64 bytes** (*false sharing*), os núcleos invalidam repetidamente a linha um do outro através do *Infinity Fabric* / L3, elevando o custo, cuja magnitude depende do hardware e da contenção.
    - Em `Profiler.cpp`, declaramos `struct alignas(64) AtomicZoneAccumulator` com `sizeof == 64` bytes exatos. Assim:
      - Cada acumulador de cada thread ocupa **exatamente uma linha de cache inteira e exclusiva**;
-     - Durante todo o frame, apenas a thread dona escreve naquela linha, mantendo-a no estado **`M` (*Modified*)** dentro do seu próprio L1d privado!
-     - Em x86-64 (modelo de memória forte **TSO — Total Store Order**), leituras `acquire` e escritas `release` compilam para instruções `MOV` comuns (apenas barreira de compilador, `0` custo extra de silício), enquanto `fetch_add` (`LOCK XADD`) sobre uma linha já exclusiva em L1d custa apenas a drenagem do *store buffer* local (`~12–15 ciclos`, ou `~3 ns`), sendo lida por outra thread apenas **uma única vez ao final do frame** em `endFrame()`.
+     - A thread dona publica; o coletor também escreve por `exchange` e reset. Portanto, há compartilhamento real durante coleta concorrente, apesar do padding entre zonas.
+     - Em x86-64 (modelo de memória forte **TSO — Total Store Order**), leituras `acquire` e escritas `release` compilam para instruções `MOV` comuns (apenas barreira de compilador, `0` custo extra de silício), enquanto operações RMW como `fetch_add` e `exchange` ainda exigem atomicidade e coerência. A instrução emitida e seu custo precisam de assembly e medição; acquire/release não cria atomicidade entre campos.
 
 ---
 
@@ -173,7 +175,7 @@ Abra [../../engine/src/core/Profiler.cpp](../../engine/src/core/Profiler.cpp) e 
 
 1. **Particionamento entre Estado Privado da Thread e Estado Publicado (`ThreadLocalProfilerState`):**
    `localActiveZone` e `localRecursionDepth` só interessam à própria thread que está empilhando/desempilhando funções. `beginFrame()` e `endFrame()` **jamais precisam tocá-los**! Ao movê-los para arrays locais privados nunca lidos por outras threads:
-   - `CpuProfiler::enterZone()` permanece **100% não-atômico** (3 instruções em registradores/L1d);
+   - `CpuProfiler::enterZone()` permanece privado à thread no estado hierárquico (o primeiro acesso também registra/aloca estado);
    - `localRecursionDepth` jamais pode ser corrompido por `beginFrame()` ou `endFrame()`.
 
 2. **Acumulador Atômico Isolado em Linha de Cache (`AtomicZoneAccumulator`):**
@@ -188,7 +190,7 @@ Abra [../../engine/src/core/Profiler.cpp](../../engine/src/core/Profiler.cpp) e 
    Repare na simpatia mecânica: após as primeiras chamadas do frame estabelecerem o mínimo e o máximo típicos, `elapsedTicks < curMin` e `elapsedTicks > curMax` avaliam como `false` na imensa maioria das iterações, executando apenas um `MOV` simples sem instrução `LOCK CMPXCHG`!
 
 3. **Colheita Atômica Conservativa via `exchange` (`exchangeAndReset`):**
-   Em `endFrame()`, cada contador é extraído e zerado indivisivelmente por `exchange(0)`. Mesmo que 6 threads martelem `exitZone()` exatamente durante `endFrame()` (como verificado pelo teste `testCpuProfilerConcurrentPublicationAndBoundaries` em [../../tests/EngineTests.cpp](../../tests/EngineTests.cpp)), a soma algébrica de `fetch_add` contra `exchange(0)` conserva **100% das chamadas e ticks** entre colheitas consecutivas, e a guarda `raw.minTicks != kUnsetMinTicks` impede que o sentinela `UINT64_MAX` vaze caso uma saída seja fatiada exatamente na fronteira entre dois frames.
+   Em `endFrame()`, cada contador é extraído e zerado indivisivelmente por `exchange(0)`. Mesmo que 6 threads martelem `exitZone()` exatamente durante `endFrame()` (como verificado pelo teste `testCpuProfilerConcurrentPublicationAndBoundaries` em [../../tests/EngineTests.cpp](../../tests/EngineTests.cpp)), a soma de cada contador é conservada apenas entre exchanges sem resets destrutivos. O teste de contagem usa um único begin seguido de vários ends; não prova o loop real begin/end nem coerência da tupla. A guarda do sentinela evita um valor absurdo, mas não recupera o mínimo perdido ou a associação correta. Um release em callCount não impede que o produtor escreva a próxima amostra enquanto outros campos são colhidos.
 
 ---
 
@@ -198,10 +200,10 @@ Como engines comerciais (Unreal Insights, Tracy, RAD Telemetry, Frostbite) resol
 
 | Arquitetura | Como Funciona | Overhead por Escopo | Memória por Thread | Preserva Timeline Exata? | Quando Escolher |
 | :--- | :--- | :---: | :---: | :---: | :--- |
-| **1. Acumuladores Atômicos por Zona (`AGI v0.2.1`)** | Array fixo `thread_local` de `AtomicZoneAccumulator` (`64 B` por ID de zona) colhido 1x/frame via `exchange`. | **Muito baixo** (`~45–55 ns` c/ 2x QPC; `0` alocações) | Fixa e mínima (`11 × 64 B = 704 B`) | **Não** (apenas soma, contagem, min, max por frame) | Telemetria contínua sempre ativa em runtime, HUD in-game e regressão automática em benchmarks. |
-| **2. Fila Circular SPSC de Eventos (*Tracy / Insights*)** | Cada thread grava structs compactas `(zoneId, timestamp, type)` (`16 B`) em um ring buffer *Single-Producer Single-Consumer*; uma thread dedicada drena e comprime em background. | **Baixo** (`~30–45 ns`), mas sofre se o buffer encher | Alta (`1 MB – 16 MB` por thread) | **Sim** (gráfico de chama / *flamegraph* completo nano a nano) | Diagnóstico visual profundo de *frame spikes*, contendas de locks e escalonamento de jobs. |
-| **3. TLS Duplo-Bufferizado por Época (*Bank Ping-Pong*)** | Duas bancadas `banks[2]` por thread; leitor troca o índice ativo `0 <-> 1`. | **Baixo**, mas exige protocolo SeqLock/época contra preempção | Pequena (`~1,5 KB`) | **Não** | Útil apenas se o custo de `LOCK XADD` em arquiteturas fracas superar o custo do controle de época. |
-| **4. Amostragem Estatística por Hardware (*ETW / VTune / Superluminal*)** | Interrupção periódica do PMU/kernel captura o `RIP` e a call stack sem modificar o código-fonte. | **Quase zero** (`< 1%`) sem tocar no binário | Externa ao processo | **Parcial** (resolução típica `0,1 ms – 1 ms`) | Descobrir gargalos em funções não instrumentadas, *cache misses* (PMC) e código de terceiros/drivers. |
+| **1. Acumuladores Atômicos por Zona (`AGI v0.2.1`)** | Array fixo `thread_local` de `AtomicZoneAccumulator` (`64 B` por ID de zona) colhido 1x/frame via `exchange`. | A medir; primeira utilização registra/aloca | Fixa e mínima (`11 × 64 B = 704 B`) | **Não** (apenas soma, contagem, min, max por frame) | Telemetria contínua sempre ativa em runtime, HUD in-game e regressão automática em benchmarks. |
+| **2. Fila Circular SPSC de Eventos (*Tracy / Insights*)** | Cada thread grava structs compactas `(zoneId, timestamp, type)` (`16 B`) em um ring buffer *Single-Producer Single-Consumer*; uma thread dedicada drena e comprime em background. | A medir; exige política explícita para buffer cheio | Alta (`1 MB – 16 MB` por thread) | **Sim**, se eventos não forem perdidos e relógios forem adequados | Diagnóstico visual profundo de *frame spikes*, contendas de locks e escalonamento de jobs. |
+| **3. TLS Duplo-Bufferizado por Época (*Bank Ping-Pong*)** | Bancos privados com ownership explícito e confirmação de consumo; produtor publica banco completo. | A medir; não reutilizar banco ainda lido nem ler payload em escrita | Pequena (`~1,5 KB`) | **Não** | Candidato para snapshots coerentes; ver ADR 0002. Seqlock não torna acessos comuns concorrentes válidos em C++. |
+| **4. Amostragem Estatística por Hardware (*ETW / VTune / Superluminal*)** | Interrupção periódica do PMU/kernel captura o `RIP` e a call stack sem modificar o código-fonte. | Depende de frequência, coleta de stacks e ferramenta | Externa ao processo | **Parcial** (resolução típica `0,1 ms – 1 ms`) | Descobrir gargalos em funções não instrumentadas, *cache misses* (PMC) e código de terceiros/drivers. |
 
 > [!TIP]
 > Instrumentação interna (`AGI v0.2.1`) e profilers externos de timeline (`PIX`, `Superluminal`, `WPA`) **não são concorrentes — são complementares**. É por isso que o perfil CMake `Profiling` da AGI Engine compila simultaneamente `AGI_ENABLE_PROFILING=1` **e** `/Zi /Oy-` (símbolos PDB completos + *frame pointers* preservados para caminhada rápida de pilha por amostradores externos).
@@ -223,7 +225,7 @@ Compare um benchmark de zero alocações (`math.transform_world_and_normal_1k`) 
 .\build\benchmarks\Distribution\agi_benchmarks.exe --filter narrowphase_obb_obb
 ```
 
-**O que observar:** Em `transform_world`, as medianas diferem em `~1%` (ruído térmico/flags). Já em `narrowphase_obb_obb_500`, `Profiling` é `~20–35 µs` mais lento que `Distribution`. Divida esse delta por `5.064` chamadas (`new` + `delete`): você acaba de medir empiricamente o custo unitário exato (`~6–7 ns`) de `_msize()` + atualização atômica em [../../engine/src/core/MemoryHooks.cpp](../../engine/src/core/MemoryHooks.cpp)!
+**O que observar:** diferenças entre perfis misturam flags, layout, hooks e instrumentação CPU/GPU. Dividir o delta por new/delete fornece apenas uma hipótese de custo amortizado, não o custo exato de `_msize`/atomics. Para isolá-lo, mantenha build e workload iguais, varie apenas os hooks e repita em ordem alternada, incluindo contenção multi-thread.
 
 ### Experimento 2 — Hardware GPU vs Rasterizador de Software (`WARP12`)
 Compare a relação CPU vs GPU trocando o adaptador físico pela implementação D3D12 em CPU da Microsoft (`--prefer-warp`):

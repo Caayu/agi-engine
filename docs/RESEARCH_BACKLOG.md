@@ -7,11 +7,30 @@
 
 ## 1. Papel do Backlog de Pesquisa
 
+Os números deste backlog são **metas experimentais**, não medições nem
+compromissos simultaneamente demonstrados. Cada experimento deve registrar
+hipótese, alternativa simples, workload, qualidade, hardware, erro e critério
+de descarte. Aprovar resultado exige os [Quality Gates](QUALITY_GATES.md).
+
 Construir um RPG sistêmico *offline* de mundo aberto (*The Northern Valley*) combina problemas clássicos de engenharia (alocadores lineares, tabelas esparsas, culling, bindless D3D12) com **questões abertas de pesquisa aplicada** onde o custo computacional, o determinismo ou a estabilidade sistêmica não são triviais. Este documento isola essas frentes de investigação para impedir que experimentos prematuros contaminem a base de produção.
 
 ---
 
 ## 2. Curto Prazo — Fundação, Física e Observabilidade (Fases 1 a 5)
+
+### `RES-11` — Publicação coerente de telemetria antes de jobs
+
+- **Problema confirmado:** atomics por campo removem a race original, mas não
+  publicam uma amostra indivisível nem associam frames corretamente sob coleta
+  concorrente. O loop begin/end pode perder contribuições.
+- **Proposta:** bancos privados com ownership/ack por epoch ou fila SPSC limitada;
+  ver [ADR 0002](adr/0002-profiler-publication.md), ainda proposto.
+- **Experimento:** adversário determinístico entre cada etapa de publicação,
+  produtor preemptado, recursão mútua, threads efêmeras e consumidor atrasado.
+- **Aceitação:** nenhuma leitura/escrita concorrente de payload comum, tuplas
+  coerentes, atribuição e perda explicitamente contabilizadas, sem mutex global
+  por escopo após registro. Medir overhead e memória antes de escolher bancos.
+- **Dependência:** bloqueia Job System instrumentado; não requer implementá-lo agora.
 
 ### `RES-01` — Validação por Timeline da Ocupação CPU–GPU e Escalonamento de Clock
 - **Subsistemas:** `AGI Performance Lab`, `AGI Render`
@@ -37,6 +56,39 @@ Construir um RPG sistêmico *offline* de mundo aberto (*The Northern Valley*) co
 ---
 
 ## 3. Médio Prazo — Renderização, Clima, Termodinâmica e Acústica (Fases 6 a 11)
+
+### `RES-12` — Iluminação e sombras adaptativas eficientes (AARF como hipótese)
+
+- **Pergunta:** alocar resolução e frequência de atualização segundo erro
+  perceptual/temporal melhora a atmosfera sem instabilidade, vazamentos ou
+  mudanças nas regras de furtividade? AARF é um rótulo de investigação do
+  projeto; especificação, algoritmo e referência bibliográfica ainda abertos.
+- **Alternativa simples:** shadow mapping raster com cascatas/PCF e probes
+  estáveis. Comparar separadamente distribuição de resolução, atualização
+  temporal e técnica de GI; não pressupor que uma solução resolve todas.
+- **Cenas:** sol baixo sobre floresta e neve, interior junto a janela, fogueira
+  móvel, chuva/neblina, câmera rápida e objetos telecinéticos.
+- **Métricas:** GPU P50/P95/P99, VRAM, draw/dispatch count, erro de luminância,
+  shimmering/ghosting, manutenção de silhuetas e visibilidade para IA.
+- **Aceitação:** ganho medido contra alternativa simples sob qualidade equivalente,
+  sem artefato severo na revisão visual e sem ultrapassar o orçamento conjunto
+  da cena. Não exigir RT. Descartar se complexidade ou instabilidade superar ganho.
+- **Dependência:** timestamps completos e timeline confiável antes da comparação;
+  integração apenas após protótipo isolado e ADR. Upscaling/reconstrução temporal
+  é investigação separada, com latência, ghosting e qualidade reportados.
+
+### `RES-13` — Campos de força, antimagia e coerência física
+
+- **Pergunta:** como compor gravidade vetorial, telecinese e supressão mágica
+  preservando energia limitada, estabilidade de contatos e legibilidade?
+- **Pré-condições:** direção de suporte sem eixo Y fixo, despertar por alteração
+  de campo, forças reaplicadas por tick e caches invalidados quando necessário.
+- **Experimento:** campos sobrepostos, entrada/saída de volumes, interrupção de
+  concentração, objeto contra parede e pilha adormecida. Separar origem mágica
+  de consequência material; definir se antimagia remove fonte ou efeito sustentado.
+- **Aceitação:** nenhuma explosão numérica/energia ilimitada, política de prioridades
+  reproduzível e teste de contrajogo compreensível. O protótipo de combate deve
+  funcionar sem combinações avançadas; esta pesquisa não autoriza gameplay nesta auditoria.
 
 ### `RES-04` — Iluminação Global Difusa Híbrida sem Ray Tracing Obrigatório
 - **Subsistemas:** `AGI Radiance`, `AGI Render`

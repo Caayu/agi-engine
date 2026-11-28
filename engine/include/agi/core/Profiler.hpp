@@ -82,16 +82,20 @@ struct CpuFrameProfile {
 //    - A single coordinator thread (main loop) should sequence beginFrame() -> endFrame().
 //
 // 3. Attribution Semantics & Known Boundary Limitations:
-//    - Frame-synchronized workers (tasks started after beginFrame() and joined before
-//      endFrame()) yield exact, deterministic per-frame zone counts and timings.
+//    - Frame-synchronized workers (all scopes opened after beginFrame() and closed
+//      before endFrame()) yield coherent per-zone counts/inclusive timings.
+//      Mutual recursion across zone IDs does not provide exact self time.
 //    - Free-running background threads crossing frame boundaries remain race-free, with:
 //      (a) beginFrame() resetting unharvested inter-frame accumulators;
-//      (b) scopes spanning endFrame() attributing elapsed time to the frame where
-//          exitZone() completes (clamping selfUs >= 0 if child scopes exited earlier);
+//      (b) scopes spanning frames are not split by time; fields are collected
+//          independently while exitZone() publishes them (selfUs is clamped);
 //      (c) an exitZone() racing at the exact instant of endFrame() potentially splitting
 //          individual atomic counter updates across frame N and frame N+1 without losing
-//          cumulative calls or ticks across consecutive endFrame() harvests;
+//          cumulative calls or ticks across consecutive endFrame() harvests ONLY
+//          when no beginFrame() resets intervene. Min/max are not transactional;
 //      (d) totalUs/selfUs representing aggregate CPU work summed across threads.
+//    - These limitations block exact asynchronous frame attribution. See
+//      docs/adr/0002-profiler-publication.md before integrating a Job System.
 class CpuProfiler {
 public:
     static constexpr usize kMaxHistoryFrames = 128;

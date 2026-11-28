@@ -13,6 +13,8 @@ class Scene {
 public:
     Scene() = default;
 
+    // Main-thread container. Returned references/pointers expire on vector
+    // growth/erasure; retain EntityId and reacquire after structural changes.
     Entity& createEntity(std::string name);
     [[nodiscard]] Entity* findEntity(EntityId id) noexcept;
     [[nodiscard]] const Entity* findEntity(EntityId id) const noexcept;

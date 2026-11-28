@@ -1,0 +1,34 @@
+{
+  "checkedMarkdownFiles": 24,
+  "localLinksChecked": 236,
+  "brokenLocalLinks": [],
+  "html": {
+    "sha256": "cf94ab241848e4cb22af7323f31f90bb57593f48389a2362a0da79f1fcdc8b84",
+    "preserved": true,
+    "sections": 12,
+    "staticIds": 55,
+    "duplicateIds": [],
+    "badAnchors": [],
+    "scriptSyntaxPassed": 1,
+    "browserInteractionTested": false
+  },
+  "historicalChanges": [],
+  "historicalSha256": {
+    "benchmarks/baselines/v0.2.0/ryzen5800x-rx7700xt/distribution_v0_2_0.csv": "6e542a9ae8e989eba64156ca0e8b2d14eb26f375d77cc26d1e52c70fe0bfa666",
+    "benchmarks/baselines/v0.2.0/ryzen5800x-rx7700xt/distribution_v0_2_0.json": "adf163082be8ec9474c044138b1ac4242010339cbd8a549e373f4e3ab1de459f",
+    "benchmarks/baselines/v0.2.0/ryzen5800x-rx7700xt/profiling_v0_2_0.csv": "a08f090d1d3ccb82fffab33d6198064fdda697189d81209eb202550db2cff691",
+    "benchmarks/baselines/v0.2.0/ryzen5800x-rx7700xt/profiling_v0_2_0.json": "6b989212e6a1c89916fc098e2571bf55f88a48468558dfd8a5d979ae691b6b91",
+    "benchmarks/baselines/v0.2.0/ryzen5800x-rx7700xt/release_v0_2_0.csv": "a5211a5748a80aa55526d4617b67ca128ff79bd9ac0beff88f3da65a45740bf4",
+    "benchmarks/baselines/v0.2.0/ryzen5800x-rx7700xt/release_v0_2_0.json": "6d252b2bdf7e5f68506cb59eb81d3c617b777a7258c1d2cc1c4aa81b2e1555f1",
+    "benchmarks/baselines/v0.2.1/ryzen5800x-rx7700xt/distribution_v0_2_1.csv": "515169e43719e682f7fc583dce4b8341298478ba4fea670c6a4157718b4f47b3",
+    "benchmarks/baselines/v0.2.1/ryzen5800x-rx7700xt/distribution_v0_2_1.json": "ef2e0c52ac5b93ee3c3fabe0052fcc1bba5a992977eeab3004d0c251271373ac",
+    "benchmarks/baselines/v0.2.1/ryzen5800x-rx7700xt/profiling_v0_2_1.csv": "422a0c85e28f0bfa9997f26e208442858070d1005df6bcc8dbac2c49bafad879",
+    "benchmarks/baselines/v0.2.1/ryzen5800x-rx7700xt/profiling_v0_2_1.json": "451b3486009ce261b460e8f70a299747b890c179b23f1555c7e3ae341acce9bc",
+    "benchmarks/baselines/v0.2.1/ryzen5800x-rx7700xt/release_v0_2_1.csv": "b446f9d3df1843beb18eaf57a7815fca4057cc8fd3fb4816945e5486496cfc3b",
+    "benchmarks/baselines/v0.2.1/ryzen5800x-rx7700xt/release_v0_2_1.json": "b3803d05ee9307743c01e10728c314b112445b8d4542a5edc8e21da14f9b1e1c"
+  },
+  "shaderTokensMatchIgnoringCommentsWhitespace": {
+    "ShadowDepth": true,
+    "LitForward": true
+  }
+}

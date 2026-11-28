@@ -1,0 +1,52 @@
+Versão do MSBuild 17.14.40+3e7442088 para .NET Framework
+
+  1>Checking Build System
+  Building Custom Rule C:/Users/kaio-/workspace/ag-engine/engine/CMakeLists.txt
+  MemoryHooks.cpp
+  agi_memory_hooks.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\audit\engine\agi_memory_hooks.dir\Profiling\agi_memory_hooks.lib
+  Building Custom Rule C:/Users/kaio-/workspace/ag-engine/engine/CMakeLists.txt
+  Application.cpp
+  Log.cpp
+  MemoryStats.cpp
+  Profiler.cpp
+  Time.cpp
+  Narrowphase.cpp
+  PhysicsMaterial.cpp
+  PhysicsWorld.cpp
+  RigidBody.cpp
+  Input.cpp
+  WindowWin32.cpp
+  GraphicsDevice.cpp
+  Mesh.cpp
+  Primitives.cpp
+  Renderer.cpp
+  Shader.cpp
+  ShadowMap.cpp
+  Texture2D.cpp
+  Camera.cpp
+  Scene.cpp
+  Gerando Código...
+  Compilando...
+  Transform.cpp
+  Gerando Código...
+  agi_engine.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\audit\engine\Profiling\agi_engine.lib
+  Building Custom Rule C:/Users/kaio-/workspace/ag-engine/tests/CMakeLists.txt
+  AuditTests.cpp
+  agi_audit_tests.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\audit\tests\Profiling\agi_audit_tests.exe
+  Building Custom Rule C:/Users/kaio-/workspace/ag-engine/benchmarks/CMakeLists.txt
+  main.cpp
+  agi_benchmarks.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\audit\benchmarks\Profiling\agi_benchmarks.exe
+  Copying HLSL shaders to agi_benchmarks output directory
+  Building Custom Rule C:/Users/kaio-/workspace/ag-engine/sandbox/CMakeLists.txt
+  main.cpp
+  CubeSandboxApp.cpp
+  Gerando Código...
+  agi_sandbox.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\audit\sandbox\Profiling\agi_sandbox.exe
+  Copying HLSL shaders to agi_sandbox output directory
+  Building Custom Rule C:/Users/kaio-/workspace/ag-engine/tests/CMakeLists.txt
+  EngineTests.cpp
+  agi_tests.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\audit\tests\Profiling\agi_tests.exe
+  Building Custom Rule C:/Users/kaio-/workspace/ag-engine/tests/CMakeLists.txt
+  DistStripTests.cpp
+  agi_tests_dist_strip.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\audit\tests\Profiling\agi_tests_dist_strip.exe
+  Building Custom Rule C:/Users/kaio-/workspace/ag-engine/CMakeLists.txt

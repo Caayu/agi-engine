@@ -2,14 +2,14 @@
 
 **AGI** (**Advanced Graphics & Interaction**) é uma engine 3D modular em **C++20 moderno** para Windows (**Win32 + Direct3D 12 + Motor de Física de Corpos Rígidos 3D**), sem dependências externas obrigatórias, projetada no longo prazo para **RPGs sistêmicos de mundo aberto** com simulação persistente, máxima eficiência computacional e operação 100% *offline* (título demonstrador provisório: ***The Northern Valley***).
 
-A entrega **`0.2.1 — Foundation Validation & Project Vision`** consolida a fundação de performance da `v0.2.0` após revisão arquitetural independente (contrato de sincronização lock-free no `CpuProfiler`, rigor científico na baseline, preservação imutável de benchmarks históricos) e estabelece a visão integrada de 16 fases e a trilha educacional de engenharia.
+A versão declarada é **`0.2.1 — Foundation Validation & Project Vision`**, sem tag Git de release. A [auditoria independente de 2026-11-27](docs/audits/2026-11-27-engineering-audit.md) corrigiu regressões delimitadas e identificou pendências de consistência do profiler, falhas DX12 e validade das medições. A fundação existe; a visão de 16 fases permanece planejamento. Consulte o [índice documental](docs/README.md), as [instruções de contribuição](AGENTS.md) e os [critérios de aprovação](docs/QUALITY_GATES.md).
 
 ---
 
 ## Arquitetura Implementada (`v0.2.1`)
 
 - **Fundação de Performance & Observabilidade (`v0.2.0` / `v0.2.1`)**:
-  - **Profiler de CPU (`agi::CpuProfiler`)**: Escopos RAII de baixo overhead para 11 zonas do motor (`Frame`, `SceneUpdate`, `PhysicsBroadphase`, `PhysicsNarrowphase`, `PhysicsSolver`, `PhysicsSync`, `RenderPrep`, `ShadowPass`, `ForwardPass`, `CommandSubmission`, `FenceWait`), estado hierárquico privado `thread_local`, publicação atômica lock-free alinhada em linha de cache (`64 B`) sem locks no hot path e remoção total em compilação (`AGI_ENABLE_PROFILING=0`) em builds `Distribution`.
+  - **Profiler de CPU (`agi::CpuProfiler`)**: Escopos RAII para 11 zonas, hierarquia privada `thread_local` e acumuladores atômicos de `64 B`. Depois do registro da thread, o hot path não usa mutex. Campos individuais não formam um snapshot coerente durante publicação concorrente: sincronize workers antes da coleta. Macros de escopo são desativadas em `Distribution`; veja o [ADR de publicação](docs/adr/0002-profiler-publication.md).
   - **Profiler Assíncrono de GPU (`D3D12_QUERY_HEAP_TYPE_TIMESTAMP`)**: Coleta assíncrona em anel `READBACK` por frame em voo (zero waits globais), pareando tempo de gravação na CPU e tempo intra-command-list de execução na GPU.
   - **Telemetria de Memória (`agi::MemoryTracker` & `GraphicsMemoryStats`)**: Rastreamento de alocações `operator new`/`delete`, utilização e crescimento das upload arenas, inventário lógico vs físico (`GetResourceAllocationInfo`), orçamento/consumo de VRAM via DXGI 1.4 (`IDXGIAdapter3`) e ocupação de descriptor heaps (`RTV`, `DSV`, `SRV`).
   - **Suíte Dedicada de Benchmarks (`agi_benchmarks`)**: 21 workloads determinísticos com exportação **JSON/CSV** e baselines arquivadas por versão e hardware em `benchmarks/baselines/`.
@@ -17,7 +17,7 @@ A entrega **`0.2.1 — Foundation Validation & Project Vision`** consolida a fun
   - `IDXGISwapChain3` Flip-Model (`DXGI_SWAP_EFFECT_FLIP_DISCARD` + `DXGI_PRESENT_ALLOW_TEARING`) e modo *headless/offscreen* determinístico.
   - `FrameUploadArena` multi-página alinhada em `256 B` segura contra overflow e fila de descarte diferido governada por `ID3D12Fence`.
   - **2-Pass Forward Lighting**: Shadow Mapping `2048x2048` (`D32_FLOAT`) PCF 3x3 + Iluminação Linear + Neblina + **ACES Filmic Tone Mapping**.
-- **Motor de Física 3D, Colisões Exatas & Materiais Físicos (`agi::physics`)**:
+- **Motor de Física Rígida 3D & Materiais Físicos (`agi::physics`)**:
   - **Narrowphase 3D**: OBB vs OBB (SAT de 15 eixos + recorte Sutherland-Hodgman + *Edge-Edge* 3D), Esfera vs OBB, Esfera vs Esfera e Raycasting analítico.
   - **Solver Sequential Impulse (6-DOF)**: Tensores de inércia 3x3, *Warm-Starting*, Cone de Atrito de Coulomb, Split-Impulse NGS, *Sleeping* e CCD adaptativo.
 
@@ -51,7 +51,7 @@ A entrega **`0.2.1 — Foundation Validation & Project Vision`** consolida a fun
 # 1. Configurar o projeto (gera Debug, Release, Profiling e Distribution)
 cmake --preset msvc-x64
 
-# 2. Compilar em modo Profiling (O2 + PDB + instrumentação completa) ou Distribution (zero overhead)
+# 2. Compilar em modo Profiling (O2 + PDB + instrumentação) ou Distribution (instrumentação desativada)
 cmake --build build --config Profiling
 cmake --build build --config Distribution
 

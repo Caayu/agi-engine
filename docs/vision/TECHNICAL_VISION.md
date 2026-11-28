@@ -254,7 +254,34 @@ Embora existam **21 responsabilidades conceituais**, a organização física em 
 
 ---
 
-## 6. Documentos Relacionados
+## 6. Dependências e autoridade de estado
+
+O HTML agrupa responsabilidades em 14 módulos; este catálogo detalha 21. São
+visões em granularidades diferentes, sem compromisso de criar 21 bibliotecas.
+Nenhum laboratório JavaScript constitui implementação desses subsistemas em C++.
+
+Antes de jobs: identidade estável, ownership, política de memória, fases de
+mutação e publicação coerente de telemetria ([ADR 0002](../adr/0002-profiler-publication.md)).
+Antes de streaming: IDs persistentes, esquema versionado de save, migrações e
+transições micro/macro que conservem estado. Antes de gravimancia/telecinese:
+contrato de forças por tick, direção de suporte desacoplada do eixo Y, despertar
+por mudança de campo e invalidação de caches. Antimagia exige distinguir fonte,
+efeito sustentado e consequência material, com ordem determinística de resolução.
+
+Simulação é dona do estado canônico. Renderer e áudio consomem snapshots/eventos;
+percepção produz evidência limitada; diálogo apenas realiza texto validado. Forge
+produz ativos candidatos offline, sujeitos a validação e aprovação humana.
+Serialização, eventos e jobs ainda são propostas: não criar abstrações genéricas
+antes de um caminho vertical demonstrar a necessidade.
+
+A Fase 13 de diálogo generativo é opcional e **não bloqueia a Fase 14**. O mundo
+deve funcionar com texto determinístico. Persistência fora da região ativa é
+requisito de visão; avanço com aplicativo fechado permanece decisão aberta.
+GI, sombras adaptativas, áudio físico e tempo/espaço têm hipóteses e critérios
+de descarte no backlog. Metas numéricas futuras são orçamentos experimentais,
+não performance medida nem garantia de viabilidade conjunta.
+
+## 7. Documentos Relacionados
 
 - [Game Design — *The Northern Valley* (`GAME_DESIGN.md`)](GAME_DESIGN.md)
 - [Master Roadmap de 16 Fases (`../MASTER_ROADMAP.md`)](../MASTER_ROADMAP.md)

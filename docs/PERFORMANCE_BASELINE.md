@@ -1,6 +1,33 @@
 # AGI Engine — Baseline Oficial de Performance (`v0.2.0` & Validação `v0.2.1`)
 
-Este documento apresenta os dados empíricos capturados pela suíte `agi_benchmarks` antes de qualquer otimização algorítmica ou de layout prevista para a `v0.3.0+`, revisados na **`v0.2.1` (`Foundation Validation & Project Vision`)** para rigor científico estrito.
+Este documento comenta os dados históricos da suíte `agi_benchmarks`. Os arquivos
+originais permanecem imutáveis. A [auditoria independente de 2026-11-27](audits/2026-11-27-engineering-audit.md)
+restringe conclusões anteriores: snapshot CPU concorrente, observação parcial de
+resultados e seleção de frames GPU ainda limitam a interpretação científica.
+
+## Errata de interpretação — 2026-11-27
+
+Não há evidência para declarar ausência geral de regressão ou explicar diferenças
+como variabilidade térmica normal. Os JSON originais mostram OBB ×500 Profiling
+**333,55→384,20 µs (+15,19%)**, Distribution **299,70→366,00 µs (+22,12%)** e
+Release **412,35→393,05 µs (−4,68%)**. Submissão/gravação de 256 entidades em
+Profiling passou de **112,90→136,25 µs (+20,68%)**, enquanto 2000 entidades passou
+de **867,00→849,05 µs (−2,07%)**. São diferenças observadas, não causas isoladas.
+Fontes: [v0.2.0](../benchmarks/baselines/v0.2.0/ryzen5800x-rx7700xt/README.md)
+e [v0.2.1](../benchmarks/baselines/v0.2.1/ryzen5800x-rx7700xt/README.md).
+
+O histórico não alterou harness/narrowphase/renderer entre a fundação e a correção
+do profiler para esses workloads. Distribution também varia sem profiler ativo;
+não atribuir toda a diferença a atomics. Faltam A/B histórico recompilado,
+repetições e logs de clocks/temperaturas para distinguir causas. Dividir deltas
+entre perfis por chamadas new/delete não mede custo unitário exato dos hooks.
+
+As [novas execuções de auditoria](../benchmarks/audits/2026-11-27/README.md)
+usam o working tree corrigido, com cinco processos por perfil. Não substituem
+baselines nem provam melhoria causada por uma correção específica. Tabelas abaixo
+preservam números históricos; throughput de matriz completa depende ainda de
+inspeção de assembly, e GPU P95 cobre a amostra coletada com as limitações da
+[metodologia](BENCHMARK_METHODOLOGY.md), não uma distribuição completa garantida.
 
 > [!IMPORTANT]
 > **Classificação Epistêmica Estrita:** Este documento separa explicitamente quatro categorias distintas de afirmação técnica:
@@ -64,7 +91,7 @@ Fonte direta: [profiling_v0_2_0.json](../benchmarks/baselines/v0.2.0/ryzen5800x-
 
 ### 2.2. Reexecução de Validação em `v0.2.1` (Após Publicação Lock-Free no `CpuProfiler`)
 
-Fonte direta: [profiling_v0_2_1.json](../benchmarks/baselines/v0.2.1/ryzen5800x-rx7700xt/profiling_v0_2_1.json) e [distribution_v0_2_1.json](../benchmarks/baselines/v0.2.1/ryzen5800x-rx7700xt/distribution_v0_2_1.json). A substituição dos acumuladores não-atômicos por `AtomicZoneAccumulator` alinhado em `64 B` manteve o comportamento dentro da variabilidade térmica/SO da máquina:
+Fonte direta: [profiling_v0_2_1.json](../benchmarks/baselines/v0.2.1/ryzen5800x-rx7700xt/profiling_v0_2_1.json) e [distribution_v0_2_1.json](../benchmarks/baselines/v0.2.1/ryzen5800x-rx7700xt/distribution_v0_2_1.json). Esses registros não isolam o efeito dos atomics nem demonstram que as diferenças sejam térmicas. A seleção abaixo deve ser lida junto à errata quantitativa ao final deste documento:
 
 | Benchmark Selecionado | `v0.2.0` Mediana `Profiling` (`µs`) | `v0.2.1` Mediana `Profiling` (`µs`) | `v0.2.1` Mediana `Distribution` (`µs`) | Alocações `new` (`v0.2.1` `Profiling`) |
 | :--- | ---: | ---: | ---: | ---: |
@@ -116,7 +143,7 @@ Comparação direta das medianas (`P50`) na baseline `v0.2.0` entre `Profiling` 
 | Workload | Mediana `Profiling` (`µs`) | Mediana `Distribution` (`µs`) | Delta Medido | Causa Observável no Código |
 | :--- | ---: | ---: | ---: | :--- |
 | `math.mat4_multiply_1k` | 8,30 | 8,30 | `0,0%` | Nenhum escopo `ProfileScope` nem chamada a `operator new` dentro do loop. |
-| `math.transform_world_and_normal_1k` | 109,50 | 108,80 | `+0,6%` | Sem escopos internos; diferença de `0,70 µs` compatível com `/Oy-` e ruído térmico. |
+| `math.transform_world_and_normal_1k` | 109,50 | 108,80 | `+0,6%` | Sem escopos internos; diferença de `0,70 µs` sem causa isolada; flags, layout e ambiente variam. |
 | `physics.broadphase_1024` | 1.724,75 | 1.691,85 | `+1,9%` | 1 par `new`/`delete` do `std::vector<AABB>` por amostra + `/Oy-`. |
 | `render.submission_cpu_2000_entities` | 867,00 | 840,95 | `+3,1%` | 3 escopos RAII CPU + gravação de `EndQuery` D3D12 por passagem. |
 | `render.offscreen_frame_1500_entities` | 665,80 | 648,80 | `+2,6%` | Escopos CPU + `EndQuery` + `ResolveQueryData` + leitura `READBACK`. |
@@ -138,7 +165,7 @@ A telemetria de memória de CPU reportada nas tabelas acima ([MemoryHooks.cpp](.
 2. **Isolamento de Fronteira de DLLs no Windows (PE/COFF):** No modelo de vinculação dinâmica de DLLs do Windows, substituir `operator new` no `.exe` intercepta apenas o código compilado dentro daquele módulo executável. Alocações internas realizadas dentro de DLLs do sistema e do driver de vídeo — como `d3d12.dll`, `dxgi.dll`, `d3d12sdklayers.dll`, `d3dcompiler_47.dll` e o *User-Mode Driver* (UMD) da GPU — utilizam os alocadores próprios dessas DLLs (`HeapAlloc`/CRT própria) e **não** aparecem em `avgHeapAllocs`. Portanto, `avgHeapAllocs == 0.0` em `render.*` comprova zero alocações via `operator new` no código da engine, e não ausência absoluta de alocações internas dentro do driver D3D12.
 3. **Memória de Vídeo e Heaps WDDM (`DEFAULT`, `UPLOAD`, `READBACK`):** `ID3D12Device::CreateCommittedResource` aloca memória gerenciada pelo kernel gráfico/DXGI, monitorada separadamente por `GraphicsMemoryStats` (e não por `MemoryTracker`).
 4. **Não-atomicidade transacional de `captureSnapshot()`:** Os 6 contadores de `AtomicMemoryCounters` são lidos individualmente com `std::memory_order_relaxed`. Sob concorrência intensa entre múltiplas threads alocando simultaneamente, leituras instantâneas podem exibir leve defasagem transitória entre `totalBytesAllocated - totalBytesFreed` e `liveBytes`. Além disso, `MemoryTracker::beginFrame()` e `endFrame()` assumem chamada sequencial por uma única thread coordenadora de frame e agregam o processo inteiro (sem particionamento por subsistema ou por thread).
-5. **Efeito Observador em Workloads com Churn Intenso:** Cada par `new`/`delete` executa duas consultas `_msize` e atualizações atômicas RMW em linha de cache global compartilhada (`~6–7 ns` em single-thread, podendo crescer sob contenção multi-thread).
+5. **Efeito Observador em Workloads com Churn Intenso:** Cada par `new`/`delete` executa duas consultas `_msize` e atualizações atômicas RMW em linha de cache global compartilhada (custo unitário não isolado por este experimento; contenção multi-thread requer medição própria).
 
 ---
 
@@ -147,7 +174,7 @@ A telemetria de memória de CPU reportada nas tabelas acima ([MemoryHooks.cpp](.
 ### 7.1. Conclusões Validadas Diretamente pelos Dados
 1. **Gargalo de submissão na CPU em `1.500` entidades (`Validado`):** Em `render.offscreen_frame_1500_entities` (`3.000` draw calls totais entre `ShadowPass` e `ForwardPass`), o período médio de frame medido na CPU (`665,89 µs` em `v0.2.0`; `662,03 µs` em `v0.2.1`) é **`3,86×` maior** que o intervalo `TotalFrame` medido por timestamps na GPU (`172,31 µs`). No regime deste benchmark (`VSync = OFF`, *offscreen*), a taxa de quadros (`~1.502 FPS`) é limitada pelo tempo de preparação e gravação na CPU (`ShadowPass` CPU `313,60 µs` + `ForwardPass` CPU `332,85 µs`).
 2. **Alocações recorrentes de heap na Física (`Validado`):** A inspeção direta de [Narrowphase.cpp](../engine/src/physics/Narrowphase.cpp) e [PhysicsWorld.cpp](../engine/src/physics/PhysicsWorld.cpp) combinada ao `MemoryTracker` comprova `2.532` chamadas a `operator new` (`188.560 B`) a cada `500` pares OBB-OBB em `physics.narrowphase_obb_obb_500` e `379,2` alocações (`36.349 B`) por passo de `1/120 s` em `physics.world_pyramid_stack_66`.
-3. **Crescimento quadrático da Broadphase $O(B^2)$ (`Validado`):** Multiplicar os corpos por `8×` (`128` $\rightarrow$ `1.024`, elevando os pares testados de `8.128` para `523.776`, fator `64,4×`) eleva a mediana de `physics.broadphase` em `114×` (`15,10 µs` $\rightarrow$ `1.724,75 µs` em `v0.2.0`), superando a razão puramente aritmética de pares à medida que o conjunto de dados ultrapassa L1d (`32 KB`).
+3. **Crescimento quadrático da Broadphase $O(B^2)$ (`Validado`):** Multiplicar os corpos por `8×` (`128` $\rightarrow$ `1.024`, elevando os pares testados de `8.128` para `523.776`, fator `64,4×`) eleva a mediana de `physics.broadphase` em `114×` (`15,10 µs` $\rightarrow$ `1.724,75 µs` em `v0.2.0`), superando a razão puramente aritmética de pares. Ultrapassar L1d é hipótese explicativa; faltam contadores de cache para atribuir causalidade.
 4. **Custo quadrático de busca linear e sincronização Física $\rightarrow$ Cena (`Validado`):** `scene.find_entity_by_id_2048` demanda `912,05 µs` (`v0.2.0`) para `2.048` buscas lineares sobre `std::vector<Entity>` AoS (`~295 KB`), e `PhysicsWorld::syncToScene` (`scene.physics_sync_1024`) consome `192,40 µs` (`v0.2.0`) por invocar `Scene::findEntity` repetidamente para `1.024` corpos.
 
 ### 7.2. Estimativas Analíticas e Extrapolações (Não Medições Diretas)

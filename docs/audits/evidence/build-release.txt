@@ -1,0 +1,44 @@
+CMake is re-running because C:/Users/kaio-/workspace/ag-engine/build/audit/tests/CMakeFiles/generate.stamp is out-of-date.
+  the file 'C:/Users/kaio-/workspace/ag-engine/tests/CMakeLists.txt'
+  is newer than 'C:/Users/kaio-/workspace/ag-engine/build/audit/tests/CMakeFiles/generate.stamp.depend'
+  result='-1'
+-- Selecting Windows SDK version 10.0.26100.0 to target Windows 10.0.26300.
+-- Configuring done (0.0s)
+-- Generating done (0.5s)
+-- Build files have been written to: C:/Users/kaio-/workspace/ag-engine/build/audit
+Versão do MSBuild 17.14.40+3e7442088 para .NET Framework
+
+  MemoryHooks.cpp
+  agi_memory_hooks.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\audit\engine\agi_memory_hooks.dir\Release\agi_memory_hooks.lib
+  Application.cpp
+  MemoryStats.cpp
+  Profiler.cpp
+  Narrowphase.cpp
+  PhysicsWorld.cpp
+  RigidBody.cpp
+  GraphicsDevice.cpp
+  Mesh.cpp
+  Renderer.cpp
+  Shader.cpp
+  ShadowMap.cpp
+  Texture2D.cpp
+  Camera.cpp
+  Scene.cpp
+  Transform.cpp
+  Gerando Código...
+  agi_engine.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\audit\engine\Release\agi_engine.lib
+  AuditTests.cpp
+  agi_audit_tests.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\audit\tests\Release\agi_audit_tests.exe
+  main.cpp
+  agi_benchmarks.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\audit\benchmarks\Release\agi_benchmarks.exe
+  Copying HLSL shaders to agi_benchmarks output directory
+  CubeSandboxApp.cpp
+  main.cpp
+  Gerando Código...
+  agi_sandbox.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\audit\sandbox\Release\agi_sandbox.exe
+  Copying HLSL shaders to agi_sandbox output directory
+  EngineTests.cpp
+  agi_tests.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\audit\tests\Release\agi_tests.exe
+  DistStripTests.cpp
+  agi_tests_dist_strip.vcxproj -> C:\Users\kaio-\workspace\ag-engine\build\audit\tests\Release\agi_tests_dist_strip.exe
+  Building Custom Rule C:/Users/kaio-/workspace/ag-engine/CMakeLists.txt

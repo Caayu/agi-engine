@@ -1,20 +1,23 @@
 # AGI Engine — Metodologia de Benchmarking e Profiling (`v0.2.1`)
 
-Este documento especifica a metodologia experimental utilizada pela **AGI Engine** para medir latência de CPU, tempo de execução assíncrono de GPU e consumo de memória de forma reproduzível, auditável e livre de distorções sistemáticas.
+Este documento separa o comportamento do harness atual do protocolo exigido
+para futuras comparações. A [auditoria de 2026-11-27](audits/2026-11-27-engineering-audit.md)
+identificou limitações de observabilidade, DCE e amostragem GPU; resultados
+históricos permanecem úteis, mas não são livres de distorções sistemáticas.
 
 ---
 
 ## 1. Princípios Experimentais
 
 1. **Determinismo de Carga de Trabalho:**
-   - Todos os geradores pseudoaleatórios do `agi_benchmarks` utilizam `std::mt19937_64` com semente padrão fixa (`0xA61E0200`, sobrescritível via `--seed`), garantindo posições, rotações, velocidades e ordens de busca idênticas entre execuções e entre configurações de compilação.
+   - O harness usa `std::mt19937_64` com semente padrão fixa (`0xA61E0200`, sobrescritível via `--seed`). Isso permite repetição na mesma implementação de STL e workload; distribuições reais da biblioteca não garantem identidade entre toolchains. Registre seed, compilador e versão do workload.
 2. **Prevenção de Eliminação de Código Morto (DCE):**
-   - Microbenchmarks puros de matemática, busca de cena e colisão acumulam resultados em variáveis observadas por `doNotOptimize(val)` (escrita `volatile` combinada com barreira de compilador `_ReadWriteBarrier()`), impedindo que `/O2` ou LTO (`/GL` + `/LTCG`) elidam loops sem efeitos colaterais externos.
+   - `doNotOptimize` observa no máximo oito bytes e alguns callers consomem apenas componentes do resultado (por exemplo, duas entradas da matriz). A barreira não prova execução da operação completa. Antes de publicar throughput de matrizes/quaternions, inspecione assembly otimizado e consuma todos os componentes de modo observável; valide também LTO separadamente. Essa alteração futura exige nova identidade de workload, sem reclassificar baselines antigas.
 3. **Aquecimento Explícito (*Warm-up*):**
    - Cada benchmark executa $W$ iterações não cronometradas antes da coleta das $S$ amostras para aquecer caches de instruções/dados (L1/L2/L3), preditores de desvio, tabelas de páginas (TLB), alocadores do driver D3D12 e estados internos de PSOs na GPU.
-   - Em benchmarks de física completa (`physics_full`), o warm-up avança a simulação até o regime estacionário de contatos ativos (com `enableSleeping = false` para evitar que corpos durmam no meio da janela amostral e subestimem o custo real do solver).
+   - Na física completa, warmup avança o mundo e sleeping é desativado. Isso **não demonstra regime estacionário**: contatos e posições continuam mudando. Registre contatos, pares e substeps por amostra; distinga carga evolutiva de estado fixo restaurado entre amostras.
 4. **Isolamento Gráfico de VSync e Compositor (DWM):**
-   - Benchmarks gráficos executam por padrão em dispositivo Direct3D 12 *offscreen* (`nativeWindowHandle = nullptr`, resolução controlada `1280x720`, `VSync = OFF`), eliminando bloqueios de sincronização vertical do monitor e interferências de agendamento do *Desktop Window Manager* (DWM).
+   - O modo offscreen (`nativeWindowHandle = nullptr`, `1280x720`) remove Present/VSync do caminho medido. DWM, outros processos e o driver ainda compartilham GPU e podem interferir no agendamento. Não equivale a uma GPU isolada.
    - Em modo janela (`agi_sandbox`), a engine consulta `DXGI_FEATURE_PRESENT_ALLOW_TEARING` (DXGI 1.5) e utiliza `DXGI_PRESENT_ALLOW_TEARING` quando VSync é desativado (`F3` ou `ApplicationConfig::vsync = false`).
 5. **Preservação Histórica de Baselines:**
    - Resultados oficiais são arquivados de modo imutável em `benchmarks/baselines/<versao>/<hardware>/` com hashes SHA-256, ambiente, flags de compilação e CSV/JSON brutos, nunca sobrescrevendo medições anteriores.
@@ -24,13 +27,13 @@ Este documento especifica a metodologia experimental utilizada pela **AGI Engine
 ## 2. Instrumentação, Contratos de Concorrência e Fontes de Tempo
 
 ### 2.1. Cronometragem de CPU (`CpuProfiler` e Harness)
-- **Fonte:** `QueryPerformanceCounter` / `QueryPerformanceFrequency` (Win32 TSC invariante em modo usuário, frequência `10 MHz` = resolução de `100 ns`).
+- **Fonte:** `QueryPerformanceCounter` / `QueryPerformanceFrequency`. `10 MHz` e tick de `100 ns` foram observados nesta máquina; não são constantes universais nem o clock de execução da CPU. A implementação pode usar TSC ou contador de plataforma. Consulte a [documentação QPC da Microsoft](https://learn.microsoft.com/en-us/windows/win32/sysinfo/acquiring-high-resolution-time-stamps).
 - **Arquitetura Lock-Free no Hot Path (`v0.2.1`):**
   - Estado de aninhamento (`localActiveZone`) e profundidade recursiva (`localRecursionDepth`) permanecem estritamente privados à thread proprietária (`thread_local` não-atômico, zero compartilhamento entre threads).
   - Na saída de cada escopo (`exitZone`), as métricas (`totalTicks`, `childTicks`, `minTicks`, `maxTicks`, `callCount`) são publicadas sem locks em acumuladores atômicos alinhados em linha de cache (`alignas(64) AtomicZoneAccumulator`), pareando `fetch_add(..., release)` em `callCount` com `exchange(0, acquire)` em `endFrame()`.
 - **Threads Efêmeras e Concorrência:**
   - Quando uma thread secundária termina antes de `endFrame()`, o destrutor `~ThreadLocalProfilerState()` colhe atomicamente suas métricas remanescentes para um acumulador de *carryover* protegido pelo mutex do registro.
-  - Threads sincronizadas por barreira dentro de `[beginFrame(), endFrame()]` produzem atribuição 100% exata por frame; threads assíncronas livres permanecem isentas de *data races* (zero UB), sujeitas apenas a efeitos naturais de fronteira de janela (ver contrato em [../engine/include/agi/core/Profiler.hpp](../engine/include/agi/core/Profiler.hpp)).
+  - Fechar escopos e sincronizar todos os produtores antes da coleta evita publicação concorrente; isso não resolve a semântica de tempo exclusivo em recursão mútua. Com workers livres, atomics separados podem repartir contagem, duração e extremos entre coletas, e `beginFrame()` pode descartar dados. Ausência de race nesses campos não implica snapshot coerente nem atribuição ao frame de término. Veja [contrato](../engine/include/agi/core/Profiler.hpp) e [ADR 0002](adr/0002-profiler-publication.md).
 
 ### 2.2. Cronometragem de GPU (`ID3D12QueryHeap` Assíncrono)
 - **Fonte:** `D3D12_QUERY_HEAP_TYPE_TIMESTAMP` na fila `DIRECT`, calibrado por `ID3D12CommandQueue::GetTimestampFrequency()` (`100 MHz` = resolução de `10 ns` na Radeon RX 7700 XT).
@@ -109,7 +112,40 @@ cmake --build build-pgo --config Release
 
 ## 5. Limitações Conhecidas da Metodologia Atual
 
-1. **Frequência dinâmica de clock (Boost CPU/GPU):** O Windows gerencia dinamicamente estados P-state/boost do processador e da GPU. O aquecimento inicial mitiga estados ociosos frios, mas variações térmicas residuais de `1%–5%` são normais em estações de desenvolvimento sem *clock locking* administrativo.
-2. **Resolução do QPC em escopos sub-microssegundo:** No Windows (`QPC = 10 MHz`), o passo mínimo do contador é `0,10 µs` (`100 ns`). Por isso, operações unitárias rápidas (como `Mat4 * Mat4` de `~8,4 ns`) são sempre medidas em lotes de `500` a `2.000` operações por amostra, jamais individualmente.
+1. **Frequência dinâmica de clock (Boost CPU/GPU):** Warmup não controla temperatura nem boost. Sem logs de clocks/temperatura/potência, causas térmicas são hipóteses, não explicação comprovada para diferenças de qualquer magnitude.
+2. **Resolução sub-microssegundo:** Use a frequência QPC consultada no runtime. Lotes amortizam timer e quantização; dividir o tempo pelo número de operações fornece custo médio do loop observado, não latência isolada nem prova de matriz completa.
 3. **Escopo dos hooks de alocação (`operator new` vs C/Win32/DLLs):** Os ganchos globais `operator new`/`delete` rastreiam alocações C++ originadas no executável estaticamente vinculado, mas não interceptam chamadas diretas a `malloc`/`HeapAlloc`/`VirtualAlloc` nem alocações internas dentro de DLLs externas do sistema ou do driver D3D12 (UMD).
 4. **Ausência de calibração temporal unificada CPU–GPU:** Os timestamps de GPU medem durações precisas dentro da lista de comandos, mas não substituem capturas de timeline de hardware (PIX / RGP / GPUView) para quantificar ociosidade global das unidades de execução da GPU.
+
+5. **Janela GPU:** O backend expõe somente o último frame concluído. Frames intermediários podem ser sobrescritos; warmup pendente pode entrar na janela; a cauda não é drenada para os resultados antes da agregação. O JSON não exporta contagem/P99 GPU nem amostras individuais. Exigir fila por `gpuFrameId`, seleção explícita da janela e drenagem final antes de comparar caudas GPU. `TotalFrame` exclui resolve/present e não mede latência de entrada.
+6. **Escopo CPU gráfico:** `render.submission_cpu_*` cronometra `renderScene`, isto é, preparação/gravação. Não mede toda a submissão, `beginFrame`, `endFrame` ou espera. Dois passes justificam dois draws por objeto; draw count não mede entidades visíveis de um jogo.
+7. **Cobertura de alocações:** Zero em Distribution significa instrumentação desativada. Contadores globais sofrem compartilhamento real entre threads; padding não o remove. Snapshots de frame exigem coordenador único e produtores sincronizados.
+
+## 6. Protocolo para uma comparação publicável
+
+1. Registrar commit e diff, hash dos binários, compilador/SDK, flags, perfil,
+   hardware/adaptador/WARP, driver, resolução, qualidade, seed, warmup e amostras.
+   Preservar resultados originais e distinguir JSON agregado de amostras brutas.
+2. Validar equivalência do trabalho: contagens, contatos, operações observadas,
+   imagens/qualidade e assembly dos kernels puros. Não reduzir carga para ganhar números.
+3. Executar sem build/teste concorrente e registrar atividades do ambiente.
+   Comparar A/B em ordem alternada (AB/BA), pelo menos cinco processos por variante.
+   Medir clocks, potência e temperatura quando houver infraestrutura; registrar
+   explicitamente quando indisponíveis. QPC e timestamp GPU não substituem esses logs.
+4. Exportar, em evolução futura do harness, amostras CPU/GPU com IDs e metadados
+   por execução. Calcular mediana, P95, P99, IQR e intervalos de confiança entre
+   execuções. Com 60–120 amostras, P99 depende de pouquíssimos extremos e não
+   sustenta SLA de stutter. Para gate de cauda, usar ao menos 1.000 frames válidos
+   por repetição em cena representativa, sem descartar outliers silenciosamente.
+5. Separar distribuição dentro de um processo de variação entre processos.
+   CV alto dispara investigação, não autoriza apagar execução. Diferença entre
+   Profiling e Distribution mistura hooks, profiler, flags/layout e consultas GPU;
+   não isola custo de `_msize`, atomics ou RAII. Para overhead, variar um fator
+   por vez, com microbenchmark vazio e workloads com/sem contenção.
+6. Investigar regressão de mediana >5% ou P95/P99 >10% (limiares de triagem,
+   não leis estatísticas). Aprovação requer explicação reproduzível, incerteza
+   reportada e orçamento da cena; dados inconclusivos ficam pendentes.
+
+LTO/PGO são opções disponíveis, ainda não validadas nesta auditoria. Treino PGO
+precisa representar o jogo e separar corpus de treino/avaliação. Nenhuma taxa
+de microbenchmark equivale ao FPS de Northern Valley.
