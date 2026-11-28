@@ -1,0 +1,20 @@
+      Start  5: agi_gpu_diagnostics
+ 5/10 Test  #5: agi_gpu_diagnostics ..............   Passed    8.21 sec
+      Start  9: agi_gpu_validation
+ 9/10 Test  #9: agi_gpu_validation ...............   Passed   10.97 sec
+100% tests passed, 0 tests failed out of 10
+      Start  5: agi_gpu_diagnostics
+ 5/10 Test  #5: agi_gpu_diagnostics ..............   Passed    6.93 sec
+      Start  9: agi_gpu_validation
+ 9/10 Test  #9: agi_gpu_validation ...............   Passed   10.71 sec
+100% tests passed, 0 tests failed out of 10
+      Start  5: agi_gpu_diagnostics
+ 5/10 Test  #5: agi_gpu_diagnostics ..............   Passed    6.91 sec
+      Start  9: agi_gpu_validation
+ 9/10 Test  #9: agi_gpu_validation ...............   Passed    9.76 sec
+100% tests passed, 0 tests failed out of 10
+      Start  5: agi_gpu_diagnostics
+ 5/10 Test  #5: agi_gpu_diagnostics ..............   Passed    6.94 sec
+      Start  9: agi_gpu_validation
+ 9/10 Test  #9: agi_gpu_validation ...............   Passed   10.42 sec
+100% tests passed, 0 tests failed out of 10

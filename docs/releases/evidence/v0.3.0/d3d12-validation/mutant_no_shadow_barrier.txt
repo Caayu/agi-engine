@@ -1,0 +1,12 @@
+[probe] errors=0 warnings=0 discarded=0
+[steady shadow+forward x12] errors=321 warnings=12 discarded=0
+[steady shutdown] errors=321 warnings=12 discarded=0
+[arena growth + reuse] errors=359 warnings=6 discarded=0
+[00:52:52] [ERROR] FrameUploadArena overflow: failed to allocate 256 bytes (used 1024 / 1024 bytes, max 1024 bytes).
+[00:52:52] [ERROR] FrameUploadArena overflow: failed to allocate 256 bytes (used 1024 / 1024 bytes, max 1024 bytes).
+[capped arena drops] errors=83 warnings=3 discarded=0
+[mid-frame destruction] errors=315 warnings=6 discarded=0
+[resize + readback] errors=176 warnings=4 discarded=0
+[renderer reinit] errors=238 warnings=4 discarded=0
+[device reinit] errors=179 warnings=3 discarded=0
+    x12 ERROR #1358: GPU-BASED VALIDATION: Draw, Incompatible texture barrier layout: Resource: 0x000001EBE4952F80:'Unnamed ID3D12Resource Object', Subresource Index: [0], Descriptor heap index to DescriptorTableStart: [0], Descriptor heap index FromTableStart: [0], Binding Type In Descriptor: SRV, Layout: D3D12_BARRIER_LAYOUT_DEPTH_STENCIL_WRITE(0x4), Index of Descriptor Range: 0, Shader Stage: P

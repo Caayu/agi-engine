@@ -1,0 +1,29 @@
+﻿layer=1 infoQueue=1 gpuValidation=1 warp=0 adapter=AMD Radeon RX 7700 XT
+[probe] errors=0 warnings=0 discarded=0
+[steady shadow+forward x12] errors=0 warnings=12 discarded=0
+    x12 WARNING #820: ID3D12CommandList::ClearRenderTargetView: The application did not pass any clear value to resource creation. The clear operation is typically slower as a result; but will still clear to the desired value.
+[steady shutdown] errors=0 warnings=12 discarded=0
+    x12 WARNING #820: ID3D12CommandList::ClearRenderTargetView: The application did not pass any clear value to resource creation. The clear operation is typically slower as a result; but will still clear to the desired value.
+[arena growth + reuse] errors=0 warnings=6 discarded=0
+    x6 WARNING #820: ID3D12CommandList::ClearRenderTargetView: The application did not pass any clear value to resource creation. The clear operation is typically slower as a result; but will still clear to the desired value.
+agi_gpu_validation_tests.exe : [00:53:58] [ERROR] FrameUploadArena overflow: failed to allocate 256 bytes (used 1024 / 
+1024 bytes, max 1024 bytes).
+No linha:1 caractere:788
++ ... bution')) { & ".\build\v030-final\tests\$c\agi_gpu_validation_tests.e ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ([00:53:58] [ERR...ax 1024 bytes).:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+[00:54:00] [ERROR] FrameUploadArena overflow: failed to allocate 256 bytes (used 1024 / 1024 bytes, max 1024 bytes).
+[00:54:00] [ERROR] FrameUploadArena overflow: failed to allocate 256 bytes (used 1024 / 1024 bytes, max 1024 bytes).
+[capped arena drops] errors=0 warnings=3 discarded=0
+    x3 WARNING #820: ID3D12CommandList::ClearRenderTargetView: The application did not pass any clear value to resource creation. The clear operation is typically slower as a result; but will still clear to the desired value.
+[mid-frame destruction] errors=0 warnings=6 discarded=0
+    x6 WARNING #820: ID3D12CommandList::ClearRenderTargetView: The application did not pass any clear value to resource creation. The clear operation is typically slower as a result; but will still clear to the desired value.
+[resize + readback] errors=0 warnings=4 discarded=0
+    x4 WARNING #820: ID3D12CommandList::ClearRenderTargetView: The application did not pass any clear value to resource creation. The clear operation is typically slower as a result; but will still clear to the desired value.
+[renderer reinit] errors=0 warnings=4 discarded=0
+    x4 WARNING #820: ID3D12CommandList::ClearRenderTargetView: The application did not pass any clear value to resource creation. The clear operation is typically slower as a result; but will still clear to the desired value.
+[device reinit] errors=0 warnings=3 discarded=0
+    x3 WARNING #820: ID3D12CommandList::ClearRenderTargetView: The application did not pass any clear value to resource creation. The clear operation is typically slower as a result; but will still clear to the desired value.
+GPU validation failures: 0
