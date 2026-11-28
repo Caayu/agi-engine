@@ -34,3 +34,7 @@ Testing/
 *.pgc
 *.profraw
 *.profdata
+
+# Agent skills: .agents/skills is the versioned source. This junction is
+# created per clone by .agents/link-skills.ps1 for Claude Code.
+.claude/skills
