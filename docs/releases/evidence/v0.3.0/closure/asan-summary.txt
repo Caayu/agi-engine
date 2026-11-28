@@ -1,0 +1,4 @@
+commit 9277781fee4ac2b288eb5f17e57611d6846c989d
+profiling=OFF build=0 ctest=0 asan_reports=0 stress_failures_of_5=0 | 100% tests passed, 0 tests failed out of 10
+profiling=ON build=0 ctest=0 asan_reports=0 stress_failures_of_5=0 | 100% tests passed, 0 tests failed out of 10
+runtime check: agi_data_foundation_tests.exe of both builds references clang_rt.asan_dynamic (instrumentation active)

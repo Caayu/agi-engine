@@ -1,0 +1,25 @@
+Test project C:/Users/kaio-/workspace/ag-engine/build/v030-closure
+      Start  1: agi_engine_tests
+ 1/10 Test  #1: agi_engine_tests .................   Passed    1.71 sec
+      Start  2: agi_dist_strip_tests
+ 2/10 Test  #2: agi_dist_strip_tests .............   Passed    0.04 sec
+      Start  3: agi_audit_tests
+ 3/10 Test  #3: agi_audit_tests ..................   Passed    0.06 sec
+      Start  4: agi_gpu_failure_tests
+ 4/10 Test  #4: agi_gpu_failure_tests ............   Passed    6.69 sec
+      Start  5: agi_gpu_diagnostics
+ 5/10 Test  #5: agi_gpu_diagnostics ..............   Passed    6.50 sec
+      Start  6: agi_profiler_publication_tests
+ 6/10 Test  #6: agi_profiler_publication_tests ...   Passed    0.03 sec
+      Start  7: agi_golden_physics_tests
+ 7/10 Test  #7: agi_golden_physics_tests .........   Passed    0.31 sec
+      Start  8: agi_data_foundation_tests
+ 8/10 Test  #8: agi_data_foundation_tests ........   Passed    0.73 sec
+      Start  9: agi_gpu_validation
+ 9/10 Test  #9: agi_gpu_validation ...............   Passed   10.02 sec
+      Start 10: agi_benchmarks_smoke
+10/10 Test #10: agi_benchmarks_smoke .............   Passed    0.20 sec
+
+100% tests passed, 0 tests failed out of 10
+
+Total Test time (real) =  26.58 sec

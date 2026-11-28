@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.20)
+project(dense_probe LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 20)
+add_executable(dense_probe dense_probe.cpp)
+target_compile_options(dense_probe PRIVATE /W4 /FAs)

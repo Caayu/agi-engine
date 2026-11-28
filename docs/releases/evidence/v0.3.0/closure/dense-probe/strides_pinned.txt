@@ -1,0 +1,42 @@
+reserve-otherwarm stride= 64 n=32768 addr%64=32 first20=21.9 mid(20-100)=21.8 steady(100-400)=21.9 min=21.6
+reserve-otherwarm stride=112 n=32768 addr%64=32 first20=28.2 mid(20-100)=28.2 steady(100-400)=28.2 min=27.8
+reserve-otherwarm stride=128 n=32768 addr%64=32 first20=55.6 mid(20-100)=28.5 steady(100-400)=28.5 min=28.0
+reserve-otherwarm stride=144 n=32768 addr%64=32 first20=27.3 mid(20-100)=27.6 steady(100-400)=29.2 min=26.8
+reserve-otherwarm stride=152 n=32768 addr%64=32 first20=32.7 mid(20-100)=31.5 steady(100-400)=31.0 min=27.8
+reserve-otherwarm stride=160 n=32768 addr%64=32 first20=29.6 mid(20-100)=29.5 steady(100-400)=29.5 min=21.6
+reserve-otherwarm stride= 64 n=32768 addr%64=32 first20=21.9 mid(20-100)=21.9 steady(100-400)=21.9 min=21.8
+reserve-otherwarm stride=112 n=32768 addr%64=32 first20=28.2 mid(20-100)=28.3 steady(100-400)=28.3 min=26.0
+reserve-otherwarm stride=128 n=32768 addr%64=32 first20=56.2 mid(20-100)=32.9 steady(100-400)=28.5 min=21.7
+reserve-otherwarm stride=144 n=32768 addr%64=32 first20=27.2 mid(20-100)=27.4 steady(100-400)=28.8 min=21.8
+reserve-otherwarm stride=152 n=32768 addr%64=32 first20=31.4 mid(20-100)=31.1 steady(100-400)=31.4 min=22.0
+reserve-otherwarm stride=160 n=32768 addr%64=32 first20=29.9 mid(20-100)=29.5 steady(100-400)=29.4 min=28.5
+reserve-otherwarm stride= 64 n=32768 addr%64=32 first20=22.0 mid(20-100)=21.9 steady(100-400)=22.0 min=21.8
+reserve-otherwarm stride=112 n=32768 addr%64=32 first20=28.1 mid(20-100)=28.2 steady(100-400)=28.3 min=21.7
+reserve-otherwarm stride=128 n=32768 addr%64=32 first20=31.8 mid(20-100)=28.4 steady(100-400)=28.2 min=21.5
+reserve-otherwarm stride=144 n=32768 addr%64=32 first20=28.3 mid(20-100)=28.4 steady(100-400)=28.5 min=27.6
+reserve-otherwarm stride=152 n=32768 addr%64=32 first20=30.4 mid(20-100)=30.5 steady(100-400)=31.1 min=21.7
+reserve-otherwarm stride=160 n=32768 addr%64=32 first20=38.1 mid(20-100)=29.5 steady(100-400)=29.4 min=21.9
+reserve-otherwarm stride= 64 n=32768 addr%64=32 first20=21.9 mid(20-100)=21.8 steady(100-400)=21.8 min=21.6
+reserve-otherwarm stride=112 n=32768 addr%64=32 first20=28.1 mid(20-100)=28.2 steady(100-400)=28.1 min=21.6
+reserve-otherwarm stride=128 n=32768 addr%64=32 first20=28.2 mid(20-100)=28.2 steady(100-400)=28.3 min=21.5
+reserve-otherwarm stride=144 n=32768 addr%64=32 first20=27.0 mid(20-100)=28.5 steady(100-400)=28.7 min=21.5
+reserve-otherwarm stride=152 n=32768 addr%64=32 first20=36.1 mid(20-100)=30.7 steady(100-400)=30.9 min=27.7
+reserve-otherwarm stride=160 n=32768 addr%64=32 first20=28.6 mid(20-100)=29.2 steady(100-400)=32.8 min=28.4
+reserve-otherwarm stride= 64 n=32768 addr%64=32 first20=21.7 mid(20-100)=21.7 steady(100-400)=21.6 min=21.5
+reserve-otherwarm stride=112 n=32768 addr%64=32 first20=28.0 mid(20-100)=28.1 steady(100-400)=27.9 min=21.4
+reserve-otherwarm stride=128 n=32768 addr%64=32 first20=64.6 mid(20-100)=28.6 steady(100-400)=29.1 min=26.5
+reserve-otherwarm stride=144 n=32768 addr%64=32 first20=27.1 mid(20-100)=28.5 steady(100-400)=28.8 min=21.8
+reserve-otherwarm stride=152 n=32768 addr%64=32 first20=30.7 mid(20-100)=30.9 steady(100-400)=31.0 min=28.5
+reserve-otherwarm stride=160 n=32768 addr%64=32 first20=29.5 mid(20-100)=29.5 steady(100-400)=29.5 min=21.7
+reserve-otherwarm stride= 64 n=32768 addr%64=32 first20=21.8 mid(20-100)=21.9 steady(100-400)=22.0 min=21.8
+reserve-otherwarm stride=112 n=32768 addr%64=32 first20=28.0 mid(20-100)=28.3 steady(100-400)=28.3 min=22.0
+reserve-otherwarm stride=128 n=32768 addr%64=32 first20=35.9 mid(20-100)=30.8 steady(100-400)=28.7 min=23.5
+reserve-otherwarm stride=144 n=32768 addr%64=32 first20=34.0 mid(20-100)=28.7 steady(100-400)=28.6 min=28.1
+reserve-otherwarm stride=152 n=32768 addr%64=32 first20=30.7 mid(20-100)=31.1 steady(100-400)=30.5 min=28.3
+reserve-otherwarm stride=160 n=32768 addr%64=32 first20=34.1 mid(20-100)=27.4 steady(100-400)=29.1 min=27.1
+reserve-otherwarm stride= 64 n=32768 addr%64=32 first20=22.1 mid(20-100)=21.9 steady(100-400)=26.2 min=21.7
+reserve-otherwarm stride=112 n=32768 addr%64=32 first20=27.7 mid(20-100)=27.9 steady(100-400)=28.0 min=23.8
+reserve-otherwarm stride=128 n=32768 addr%64=32 first20=49.3 mid(20-100)=28.3 steady(100-400)=28.3 min=21.6
+reserve-otherwarm stride=144 n=32768 addr%64=32 first20=28.6 mid(20-100)=28.8 steady(100-400)=30.5 min=26.7
+reserve-otherwarm stride=152 n=32768 addr%64=32 first20=28.1 mid(20-100)=33.2 steady(100-400)=40.9 min=27.7
+reserve-otherwarm stride=160 n=32768 addr%64=32 first20=29.4 mid(20-100)=29.3 steady(100-400)=29.3 min=27.8

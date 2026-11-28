@@ -1,0 +1,17 @@
+commit 9277781fee4ac2b288eb5f17e57611d6846c989d
+ M docs/ARCHITECTURE.md
+ M docs/BENCHMARK_METHODOLOGY.md
+ M docs/QUALITY_GATES.md
+ M docs/V0_4_SCALABLE_PHYSICS.md
+ M docs/adr/README.md
+ M docs/handoffs/v0.3.0.md
+ M docs/learning/02_data_oriented_foundation.md
+ M docs/vision/AGI_Master_Roadmap.html
+?? benchmarks/baselines/v0.3.0-closure/
+?? docs/adr/0006-store-forwarding-and-redundant-state.md
+?? docs/releases/evidence/v0.3.0/closure/
+configure exit 0
+Debug build=0 warnings=0 ctest=0 gpu_validation=0 gpu_diagnostics=0 | 100% tests passed, 0 tests failed out of 10
+Release build=0 warnings=0 ctest=0 gpu_validation=0 gpu_diagnostics=0 | 100% tests passed, 0 tests failed out of 10
+Profiling build=0 warnings=0 ctest=0 gpu_validation=0 gpu_diagnostics=0 | 100% tests passed, 0 tests failed out of 10
+Distribution build=0 warnings=0 ctest=0 gpu_validation=0 gpu_diagnostics=0 | 100% tests passed, 0 tests failed out of 10

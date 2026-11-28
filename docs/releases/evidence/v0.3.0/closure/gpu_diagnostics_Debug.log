@@ -1,0 +1,33 @@
+fault=1 layer=1 infoQueue=1 gpuValidation=1
+agi_gpu_failure_tests.exe : [02:16:19] [ERROR] D3D12 backend stopped: operation=1 HRESULT=0x80004005
+No C:\Users\kaio-\workspace\ag-engine\docs\releases\evidence\v0.3.0\closure\validate.ps1:24 caractere:5
++     & "$BuildDir/tests/$cfg/agi_gpu_failure_tests.exe" --require-diag ...
++     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ([02:16:19] [ERR...SULT=0x80004005:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+fault=2 layer=1 infoQueue=1 gpuValidation=1
+[02:16:20] [ERROR] D3D12 backend stopped: operation=2 HRESULT=0x80004005
+fault=3 layer=1 infoQueue=1 gpuValidation=1
+[02:16:20] [ERROR] D3D12 backend stopped: operation=3 HRESULT=0x80004005
+fault=4 layer=1 infoQueue=1 gpuValidation=1
+[02:16:20] [ERROR] D3D12 backend stopped: operation=4 HRESULT=0x80004005
+fault=5 layer=1 infoQueue=1 gpuValidation=1
+[02:16:21] [ERROR] D3D12 backend stopped: operation=5 HRESULT=0x80004005
+fault=6 layer=1 infoQueue=1 gpuValidation=1
+[02:16:21] [ERROR] D3D12 backend stopped: operation=6 HRESULT=0x80004005
+fault=7 layer=1 infoQueue=1 gpuValidation=1
+[02:16:22] [ERROR] D3D12 backend stopped: operation=7 HRESULT=0x80004005
+fault=8 layer=1 infoQueue=1 gpuValidation=1
+[02:16:22] [ERROR] D3D12 backend stopped: operation=8 HRESULT=0x887A0005
+fault=9 layer=1 infoQueue=1 gpuValidation=1
+[02:16:22] [ERROR] D3D12 backend stopped: operation=9 HRESULT=0x80004005
+fault=10 layer=1 infoQueue=1 gpuValidation=1
+[02:16:23] [ERROR] D3D12 backend stopped: operation=10 HRESULT=0x80004005
+fault=11 layer=1 infoQueue=1 gpuValidation=1
+[02:16:23] [ERROR] D3D12 backend stopped: operation=11 HRESULT=0x80004005
+[02:16:24] [ERROR] D3D12 backend stopped: operation=4 HRESULT=0x80004005
+[02:16:24] [ERROR] D3D12 backend stopped: operation=5 HRESULT=0x80004005
+[02:16:24] [ERROR] D3D12 backend stopped: operation=6 HRESULT=0x80004005
+[02:16:24] [ERROR] D3D12 backend stopped: operation=6 HRESULT=0x80004005
+GPU failure assertions: 0

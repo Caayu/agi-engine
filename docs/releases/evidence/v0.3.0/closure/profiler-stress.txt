@@ -1,0 +1,4 @@
+commit 9277781fee4ac2b288eb5f17e57611d6846c989d - agi_profiler_publication_tests, 50 runs per profile (build/v030-closure)
+Release runs=50 failures=0
+Profiling runs=50 failures=0
+Debug runs=50 failures=0
