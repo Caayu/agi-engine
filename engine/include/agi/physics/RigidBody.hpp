@@ -60,6 +60,10 @@ struct RigidBody {
     bool lockRotation{false};
     bool enableCcd{true};
     bool canSleep{true};
+    // v0.6.1: contacts of this body that close faster than
+    // PhysicsConfig::impactSpeedThreshold are listed in PhysicsWorld::impacts().
+    // Reading only: it changes nothing in how the body is simulated.
+    bool reportImpacts{false};
     bool isSleeping{false};
     f32  sleepTimer{0.0f};
 

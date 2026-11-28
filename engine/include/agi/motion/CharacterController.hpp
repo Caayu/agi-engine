@@ -224,6 +224,12 @@ public:
     // move the feet at once, this eases the visible height over a few frames.
     [[nodiscard]] f32 stepSmoothingOffset() const noexcept { return m_stepOffset; }
     [[nodiscard]] Capsule capsule() const noexcept { return capsuleAt(m_position, m_height); }
+    // The kinematic bodies that stand for the character in the PhysicsWorld
+    // (v0.6.1): what a contact or an impact names when it is the character
+    // that was touched. Null handles before the first update() and with
+    // config().collisionProxy off; recreated (new handles) after the world is
+    // cleared.
+    [[nodiscard]] std::span<const BodyHandle> proxyBodies() const noexcept { return m_proxies; }
 
     [[nodiscard]] CharacterConfig& config() noexcept { return m_config; }
     [[nodiscard]] const CharacterConfig& config() const noexcept { return m_config; }

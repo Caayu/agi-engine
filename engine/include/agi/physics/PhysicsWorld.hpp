@@ -47,10 +47,42 @@ struct PhysicsConfig {
     // one instead of driving it into the obstacle. Infinity restores the
     // unbounded v0.4 contact.
     f32        kinematicPushAcceleration{250.0f};
+    // v0.6.1: closing speed (m/s, along the contact normal) from which a
+    // contact of a body with RigidBody::reportImpacts is an impact. Resting
+    // and sliding contacts close at the gravity of one step (0.08 m/s at 1 g
+    // and 120 Hz) and never reach it.
+    f32        impactSpeedThreshold{1.0f};
     // v0.4: pair-finding strategy. The trees are maintained in every mode
     // (spatial queries use them); BruteForce/DynamicTree force one path for
     // A/B comparison and validation.
     BroadphaseMode broadphaseMode{BroadphaseMode::Auto};
+};
+
+// One hard contact of a body that asked to hear of them (v0.6.1): what the
+// two bodies were doing at the contact when the solver met it, before it
+// answered. This is the physical evidence gameplay has of a collision; what
+// it means (damage, sound) is decided by whoever reads it.
+//
+// Everything is measured at `point`, the centre of the contact patch.
+// `closingSpeed` is the speed at which the two surfaces approached there along
+// the normal, with the gravity of the step itself left out (as the
+// restitution does), and `effectiveMass` the mass the pair presents to that
+// motion, 1 / (1/mA + 1/mB + the rotational terms): the mass of the moving
+// body when the other one cannot move and the patch is under its centre,
+// less when it is struck off-centre and partly just starts to turn.
+// energy() is therefore the kinetic energy of the *relative* motion along the
+// normal, not the energy of either body: two bodies moving together at any
+// speed have none.
+struct ContactImpact {
+    BodyHandle bodyA{};
+    BodyHandle bodyB{};
+    math::Vec3 point{};
+    math::Vec3 normal{0.0f, 1.0f, 0.0f}; // unit, from A towards B
+    f32        closingSpeed{0.0f};        // m/s, >= 0 (some point of the patch closed above the threshold)
+    f32        effectiveMass{0.0f};       // kg
+    f32        approachA{0.0f};           // m/s of A's surface at the point towards B (negative: moving away)
+    f32        approachB{0.0f};           // m/s of B's surface at the point towards A
+    [[nodiscard]] f32 energy() const noexcept { return 0.5f * effectiveMass * closingSpeed * closingSpeed; } // J
 };
 
 // Candidate pair of dense body indices, indexA < indexB. The list is sorted
@@ -281,6 +313,16 @@ public:
     // Contacts solved by the last substep. Every manifold holds at least one
     // awake dynamic body; contacts of sleeping bodies are not kept (v0.5.1).
     [[nodiscard]] const std::vector<ContactManifold>& activeManifolds() const noexcept { return m_manifolds; }
+    // Impacts of the last stepFixed() that ran, every CCD substep included
+    // (v0.6.1): one entry per contact manifold and substep in which a body
+    // with RigidBody::reportImpacts closed on another faster than
+    // config().impactSpeedThreshold at any of its points.
+    // A contact that persists is listed when it is struck, not while it
+    // rests: once the solver has answered, the surfaces no longer close.
+    // Nothing is ever dropped (the list grows to the busiest step and keeps
+    // that capacity); nothing is listed for bodies that did not ask. Valid
+    // until the next stepFixed().
+    [[nodiscard]] std::span<const ContactImpact> impacts() const noexcept { return m_impacts; }
     [[nodiscard]] const PhysicsStepStats& lastStepStats() const noexcept { return m_stepStats; }
 
 private:
@@ -412,6 +454,7 @@ private:
     SlotMap<RigidBody, BodyTag>    m_bodies;
     std::vector<BroadphasePair>    m_broadphasePairs;
     std::vector<ContactManifold>   m_manifolds;
+    std::vector<ContactImpact>     m_impacts;               // of this stepFixed(), all substeps
     u32                            m_kinematicManifolds{0}; // kinematic-dynamic manifolds of this substep
     PhysicsStepStats               m_stepStats{};
 

@@ -162,6 +162,14 @@ target_link_libraries(agi_sword_combat_tests PRIVATE agi_engine agi_project_warn
 agi_apply_optimization_policy(agi_sword_combat_tests)
 add_test(NAME agi_sword_combat_tests COMMAND agi_sword_combat_tests)
 
+# v0.6.1: PhysicsWorld::impacts(), the record of hard contacts that gameplay
+# reads to turn collisions into consequences. Listening must not change the
+# simulation. `--report` prints the measurements.
+add_executable(agi_contact_impact_tests ContactImpactTests.cpp)
+target_link_libraries(agi_contact_impact_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_contact_impact_tests)
+add_test(NAME agi_contact_impact_tests COMMAND agi_contact_impact_tests)
+
 # v0.6.1 RPG Core: combatants, attributes, resources, temporary effects and
 # the shared damage pipeline (agi::rpg::RpgWorld). `--report` prints the
 # measurements.

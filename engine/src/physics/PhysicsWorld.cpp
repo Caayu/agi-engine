@@ -84,6 +84,7 @@ void PhysicsWorld::clear() {
     m_bodies.clear();
     m_broadphasePairs.clear();
     m_manifolds.clear();
+    m_impacts.clear();
     m_cacheEntries.clear();
     m_cacheKeys.clear();
     m_activity.clear();
@@ -338,7 +339,11 @@ u32 PhysicsWorld::step(f32 frameDeltaTime) {
 }
 
 void PhysicsWorld::stepFixed(f32 dt) {
-    if (!std::isfinite(dt) || dt <= 0.0f || m_bodies.empty()) {
+    if (!std::isfinite(dt) || dt <= 0.0f) {
+        return;
+    }
+    m_impacts.clear(); // a step that runs starts its own list, also when it finds nothing to do
+    if (m_bodies.empty()) {
         return;
     }
 
@@ -1407,6 +1412,12 @@ void PhysicsWorld::preStepConstraints(f32 dt) {
             gravityAlongN = math::Vec3::dot((gravityB - gravityA) * dt, m.normal);
         }
 
+        // v0.6.1: is this a contact somebody listens to, struck hard at any
+        // of its points? Reads what the loop below computes anyway and writes
+        // nothing a body uses.
+        const bool listened = a.reportImpacts || b.reportImpacts;
+        bool struck         = false;
+
         for (u32 i = 0; i < m.pointCount; ++i) {
             ContactPoint& cp = m.points[i];
             cp.rA            = cp.position - a.position;
@@ -1423,6 +1434,7 @@ void PhysicsWorld::preStepConstraints(f32 dt) {
             // Impact velocity after integration, before any warm start
             const math::Vec3 vRel = b.velocityAtPoint(cp.position) - a.velocityAtPoint(cp.position);
             const f32 vRelN       = math::Vec3::dot(vRel, m.normal);
+            struck = struck || (listened && gravityAlongN - vRelN > m_config.impactSpeedThreshold);
 
             if (vRelN < -m_config.restitutionVelocityThreshold) {
                 const f32 impactVelWithoutStepGravity = std::min(vRelN - gravityAlongN, 0.0f);
@@ -1445,6 +1457,31 @@ void PhysicsWorld::preStepConstraints(f32 dt) {
                     cp.tangentImpulse2 = 0.0f;
                 }
             }
+        }
+
+        if (struck) {
+            // Described at the centre of the contact patch: what the two
+            // bodies as wholes bring to it. A face landing flat presents its
+            // whole mass there; a corner, the part of it that does not simply
+            // start to turn.
+            math::Vec3 centre{};
+            for (u32 i = 0; i < m.pointCount; ++i) {
+                centre += m.points[i].position;
+            }
+            centre         = centre / static_cast<f32>(m.pointCount);
+            const f32 invK = computeEffectiveInvMass(a, b, centre - a.position, centre - b.position, m.normal);
+            const f32 vA   = math::Vec3::dot(a.velocityAtPoint(centre), m.normal);
+            const f32 vB   = math::Vec3::dot(b.velocityAtPoint(centre), m.normal);
+            ContactImpact impact{};
+            impact.bodyA         = m.bodyA;
+            impact.bodyB         = m.bodyB;
+            impact.point         = centre;
+            impact.normal        = m.normal;
+            impact.closingSpeed  = std::max(gravityAlongN - (vB - vA), 0.0f);
+            impact.effectiveMass = invK > 1.0e-8f ? 1.0f / invK : 0.0f;
+            impact.approachA     = vA;
+            impact.approachB     = -vB;
+            m_impacts.push_back(impact);
         }
     }
 
