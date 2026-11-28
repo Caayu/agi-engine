@@ -25,7 +25,7 @@ enum Action : u16 {
     Push, SpawnBarrel, SpawnCrate, SpawnStool,
     TeleportGate, TeleportSquare, TeleportLonghouse, TeleportArcane,
     Respawn, ReloadScene,
-    ToggleOverlay, ToggleCulling, CycleGravity, Launch, SlowMotion, Pause,
+    ToggleOverlay, ToggleCulling, ToggleColliders, CycleGravity, Launch, SlowMotion, Pause,
     FovUp, FovDown, SensitivityUp, SensitivityDown, InvertY, ToggleBob,
     CycleFrameCap, ToggleVsync, Release,
     ActionCount
@@ -54,7 +54,7 @@ constexpr Vec4 kColorVisor{0.12f, 0.16f, 0.22f, 1.0f};
 
 VillageApp::VillageApp(const VillageOptions& options)
     : Application(ApplicationConfig{
-          .title     = "AGI v0.5.1 - Nordic Living Village",
+          .title     = std::format("AGI v{} - Nordic Living Village", kEngineVersion),
           .width     = 1600,
           .height    = 900,
           .vsync     = options.vsync,
@@ -126,7 +126,8 @@ void VillageApp::setupInput() {
     key(SensitivityDown, Key::Minus);
     key(InvertY, Key::Y);
     key(ToggleBob, Key::B);
-    key(CycleFrameCap, Key::F3);
+    key(ToggleColliders, Key::F3);
+    key(CycleFrameCap, Key::F6);
     key(ToggleVsync, Key::F4);
     key(Release, Key::Escape);
 }
@@ -178,6 +179,8 @@ bool VillageApp::onInit() {
 
     m_physics.config().fixedDeltaTime = kFixedDt;
     renderer().setFrustumCullingEnabled(true);
+    m_collisionView.initialize(m_cubeMesh);
+    m_collisionView.setEnabled(m_options.collisionDebug);
     setupInput();
     m_character = std::make_unique<CharacterController>(m_physics);
     if (m_options.thirdPerson) {
@@ -185,6 +188,9 @@ bool VillageApp::onInit() {
     }
 
     if (!reloadVillageScene(true)) {
+        return false;
+    }
+    if (m_options.reloadChecks > 0u && !checkReloads(m_options.reloadChecks)) {
         return false;
     }
 
@@ -197,6 +203,7 @@ bool VillageApp::onInit() {
         if (!m_overlay.create(window().nativeHandle(), 920, 134)) {
             AGI_LOG_WARN("Overlay unavailable; metrics go to the window title only.");
         }
+        resizeOverlay();
         window().setCursorCaptured(true);
     }
 
@@ -208,6 +215,7 @@ bool VillageApp::onInit() {
                  cs.instancesSpawned, m_scene.entityCount(), m_physics.bodyCount());
     AGI_LOG_INFO("  Controls: WASD move | Mouse look | Space jump | Shift sprint | Ctrl/C crouch | V 1st/3rd person");
     AGI_LOG_INFO("  Interact: LMB/E push | RMB/1 spawn barrel | 2 spawn crate | 3 spawn stool | F5/Backspace hot-reload .scene");
+    AGI_LOG_INFO("  Debug: F3 collision view (colliders, capsule, aimed and blocking collider) | F2 frustum culling | F6 FPS cap");
     AGI_LOG_INFO("  Landmarks: 6 South Gate | 7 Village Square | 8 Longhouse Interior | 9 Arcane Runestone Circle");
     m_frameStart = Clock::now();
     return true;
@@ -237,22 +245,63 @@ bool VillageApp::reloadVillageScene(bool resetLook) {
     m_scene.clearEntities();
     m_physics.clear();
     m_dynamicLinks.clear();
+    m_bodyInfos.clear();
+    m_collisionView.reset(); // its line entities went with the scene
     m_previousPoses.clear();
     m_runtimeSpawnCount = 0;
 
     Camera& cam = m_scene.camera();
     cam.setPerspective(m_camera.config().firstPersonFov, window().aspectRatio(), 0.06f, 650.0f);
 
-    if (!m_manifest.instantiate(device(), m_scene, m_physics, m_assetCache, m_dynamicLinks, &err)) {
+    if (!m_manifest.instantiate(device(), m_scene, m_physics, m_assetCache, m_dynamicLinks, &err, &m_bodyInfos)) {
         AGI_LOG_ERROR("Failed to instantiate scene '{}': {}", m_sceneFilePath.string(), err);
         return false;
     }
+    m_collisionView.setBodyInfos(m_bodyInfos);
 
     setupPlayerVisuals();
     m_character = std::make_unique<CharacterController>(m_physics);
     m_simTime   = 0.0f;
     respawnAt(m_manifest.spawnPosition(), m_manifest.spawnYawDegrees(), m_manifest.spawnPitchDegrees(), resetLook);
     return true;
+}
+
+// Reloads the scene count times, with props moved and extra ones spawned in
+// between, and compares what is left with the first load: a reload must not
+// leave a body, an entity or a GPU resource behind, nor create any twice.
+bool VillageApp::checkReloads(u32 count) {
+    const usize entities = m_scene.entityCount();
+    const usize bodies   = m_physics.bodyCount();
+    const usize links    = m_dynamicLinks.size();
+    const u32 meshes     = m_assetCache.stats().uniqueMeshesUploaded;
+    const u32 textures   = m_assetCache.stats().uniqueTexturesUploaded;
+    for (u32 i = 0; i < count; ++i) {
+        spawnDynamicArchetypeAtAim("crate");
+        spawnDynamicArchetypeAtAim("barrel");
+        for (int tick = 0; tick < 30; ++tick) {
+            m_physics.stepFixed(kFixedDt);
+        }
+        if (!reloadVillageScene(false)) {
+            return false;
+        }
+        const bool same = m_scene.entityCount() == entities && m_physics.bodyCount() == bodies &&
+                          m_dynamicLinks.size() == links && m_bodyInfos.size() == bodies &&
+                          m_assetCache.stats().uniqueMeshesUploaded == meshes &&
+                          m_assetCache.stats().uniqueTexturesUploaded == textures;
+        if (!same) {
+            AGI_LOG_ERROR("VILLAGE RELOAD CHECK FAILED at reload {}: {} entities (expected {}), {} bodies (expected {}), {} links (expected {}), {} GPU meshes (expected {}), {} GPU textures (expected {})",
+                          i + 1u, m_scene.entityCount(), entities, m_physics.bodyCount(), bodies, m_dynamicLinks.size(), links,
+                          m_assetCache.stats().uniqueMeshesUploaded, meshes, m_assetCache.stats().uniqueTexturesUploaded, textures);
+            return false;
+        }
+    }
+    AGI_LOG_INFO("VILLAGE RELOAD CHECK OK: {} reloads, each back to {} entities, {} bodies, {} dynamic links, {} GPU meshes, {} GPU textures",
+                 count, entities, bodies, links, meshes, textures);
+    return true;
+}
+
+void VillageApp::resizeOverlay() {
+    m_overlay.resize(920, (m_overlayMode == 1u ? 244 : 134) + (m_collisionView.enabled() ? 66 : 0));
 }
 
 void VillageApp::respawnAt(const Vec3& feet, f32 yawDeg, f32 pitchDeg, bool applyLook) {
@@ -317,6 +366,17 @@ void VillageApp::onUpdate(f32 dt) {
         e->transform.scale    = Vec3{0.0035f};
     }
 
+    sandbox::CollisionDebugView::Viewer viewer{};
+    viewer.character       = m_character.get();
+    viewer.feetDrawn       = target.feetPosition;
+    viewer.drawFullCapsule = pose.characterVisible;
+    viewer.eye             = m_scene.camera().position();
+    viewer.aimOrigin       = viewer.eye;
+    viewer.aimDirection    = m_camera.lookDirection();
+    viewer.aimReach        = 80.0f;
+    viewer.aimFilter       = m_character->queryFilter();
+    m_collisionView.update(m_scene, m_physics, viewer, dt);
+
     m_statusTimer = std::max(m_statusTimer - dt, 0.0f);
     m_updateUs    = elapsedUs(t0);
     updateOverlay(dt);
@@ -342,6 +402,12 @@ void VillageApp::onRender() {
                      rs.drawCalls, rs.culledDraws, m_physics.bodyCount());
         AGI_LOG_INFO("VILLAGE SMOKE timings: physics {:.1f} us, character {:.1f} us (mean of {} ticks)",
                      m_totalPhysicsUs / ticks, m_totalCharacterUs / ticks, m_totalTicks);
+        if (m_collisionView.enabled()) {
+            AGI_LOG_INFO("VILLAGE COLLISION VIEW: {} bodies drawn with {} lines | aim: {} | blocking: {}",
+                         m_collisionView.bodiesDrawn(), m_collisionView.linesDrawn(),
+                         m_collisionView.aimedLabel().empty() ? std::string("nothing") : m_collisionView.aimedLabel(),
+                         m_collisionView.blockingLabel().empty() ? std::string("nothing") : m_collisionView.blockingLabel());
+        }
         window().requestClose();
     }
 }
@@ -388,8 +454,14 @@ void VillageApp::handleFrameActions(f32 dt) {
     if (m_input.wasPressed(ToggleOverlay)) {
         m_overlayMode = (m_overlayMode + 1u) % 3u;
         m_overlay.setVisible(m_overlayMode != 2u);
-        m_overlay.resize(920, m_overlayMode == 1u ? 244 : 134);
+        resizeOverlay();
         m_overlayTimer = 1.0f;
+    }
+    if (m_input.wasPressed(ToggleColliders)) {
+        m_collisionView.setEnabled(!m_collisionView.enabled());
+        resizeOverlay();
+        m_overlayTimer = 1.0f;
+        say(m_collisionView.enabled() ? "colisores físicos: visíveis (mira e bloqueio no painel)" : "colisores físicos: ocultos");
     }
     if (m_input.wasPressed(ToggleCulling)) {
         renderer().setFrustumCullingEnabled(!renderer().isFrustumCullingEnabled());
@@ -637,7 +709,7 @@ void VillageApp::spawnDynamicArchetypeAtAim(std::string_view archetypeId) {
         return;
     }
     const SceneArchetypeDesc* arch = m_manifest.findArchetype(archetypeId);
-    if (arch == nullptr || arch->colliders.empty()) {
+    if (arch == nullptr) {
         return;
     }
     std::string err;
@@ -660,39 +732,20 @@ void VillageApp::spawnDynamicArchetypeAtAim(std::string_view archetypeId) {
     }
     point.y += 0.35f;
 
-    Transform instTransform{};
-    instTransform.position = point;
-    instTransform.rotation = Quat::identity();
-    instTransform.scale    = {1.0f, 1.0f, 1.0f};
-
+    // The same path the scene loader takes, so a spawned prop gets the same
+    // body as a placed one (the box fitted to its model, unless the archetype
+    // declares colliders).
     ++m_runtimeSpawnCount;
-    const std::string name = std::format("spawned_{}_{}", archetypeId, m_runtimeSpawnCount);
-    std::vector<EntityHandle> createdEntities;
-    m_assetCache.instantiate(
-        m_scene, *model, instTransform, name, arch->castsShadow, &createdEntities, arch->tintColor, arch->uvScale);
-
-    const ArchetypeColliderDesc& c0 = arch->colliders.front();
-    const Collider shape = (c0.type == ColliderType::Sphere)
-        ? Collider::makeSphere(c0.radius)
-        : Collider::makeBox(c0.halfExtents);
-    const Vec3 bodyPos      = point + c0.localOffset;
-    const BodyHandle handle = m_physics.createBody(BodyType::Dynamic, shape, PhysicsMaterial::wood(), bodyPos, c0.localRotation);
-
-    DynamicVisualLink link{};
-    link.name = name;
-    link.body = handle;
-    const Quat invRot = c0.localRotation.conjugate();
-    for (const EntityHandle eh : createdEntities) {
-        if (const Entity* e = m_scene.get(eh)) {
-            DynamicVisualLink::PartOffset po{};
-            po.entity        = eh;
-            po.localPosition = invRot.rotate(e->transform.position - bodyPos);
-            po.localRotation = (invRot * e->transform.rotation).normalized();
-            po.worldScale    = e->transform.scale;
-            link.parts.push_back(po);
-        }
+    SceneObjectDesc obj{};
+    obj.name           = std::format("spawned_{}_{}", archetypeId, m_runtimeSpawnCount);
+    obj.archetypeId    = std::string(archetypeId);
+    obj.role           = SceneObjectRole::Dynamic;
+    obj.materialPreset = SceneMaterialPreset::Wood;
+    obj.position       = point;
+    if (m_manifest.instantiateObject(m_scene, m_physics, m_assetCache, *model, obj, m_dynamicLinks, &m_bodyInfos).isNull()) {
+        return;
     }
-    m_dynamicLinks.push_back(std::move(link));
+    m_collisionView.setBodyInfos(m_bodyInfos);
     m_status      = std::format("criado modelo 3D dinâmico: {}", archetypeId);
     m_statusTimer = 2.0f;
 }
@@ -815,7 +868,7 @@ void VillageApp::updateOverlay(f32 dt) {
     const std::string gpuStr = m_gpuUs >= 0.0 ? std::format("{:.2f} ms", m_gpuUs / 1000.0) : std::string("n/d");
     const std::string statusLine = m_statusTimer > 0.0f
         ? ("> " + m_status)
-        : std::string("F1: controles · F2: frustum culling · 6-9: teleporte · F5/Backspace: recarregar .scene");
+        : std::string("F1: controles · F2: culling · F3: colisores · 6-9: teleporte · F5/Backspace: recarregar .scene");
 
     std::string text = std::format(
         "AGI v{} — Nordic Living Village   {:.0f} FPS   frame {:.2f} ms   render {:.0f} µs   GPU {}\n"
@@ -830,13 +883,22 @@ void VillageApp::updateOverlay(f32 dt) {
         physicsUs, characterUs, m_physics.bodyCount(), ps.awakeBodies, ps.sleepingBodies,
         statusLine);
 
+    if (m_collisionView.enabled()) {
+        text += std::format(
+            "\nColisores (F3): {} corpos · azul avulso/terreno · verde estático · ciano composto · laranja dinâmico · violeta dormindo"
+            "\nMira: {}"
+            "\nBloqueio: {}",
+            m_collisionView.bodiesDrawn(),
+            m_collisionView.aimedLabel().empty() ? std::string("nada") : m_collisionView.aimedLabel(),
+            m_collisionView.blockingLabel().empty() ? std::string("nada") : m_collisionView.blockingLabel());
+    }
     if (m_overlayMode == 1u) {
         text +=
             "\n\n"
             "WASD mover · Mouse olhar · Espaço pular · Shift correr · Ctrl/C agachar · V 1ª/3ª pessoa · Q ombro\n"
             "Esq/E empurrar objeto · Dir/1 criar barril · 2 criar caixa · 3 criar banqueta · G gravidade · F impulso\n"
             "6 Portão Sul · 7 Praça Central · 8 Interior do Longhouse · 9 Círculo Rúnico Arcana · R respawn\n"
-            "F5/Backspace recarregar nordic_village.scene · F1 painel · F2 frustum culling · F3 FPS · F4 VSync · Esc sair";
+            "F5/Backspace recarregar .scene · F1 painel · F2 culling · F3 colisores · F4 VSync · F6 FPS · Esc sair";
     }
     m_overlay.update(text);
 }

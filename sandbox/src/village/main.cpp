@@ -23,8 +23,11 @@ void printUsage() {
         "  --smoke-frames N     executar N frames roteirizados pelo vilarejo e sair\n"
         "  --screenshot ARQ     com --smoke-frames: gravar o ultimo frame em ARQ (BMP)\n"
         "  --pose X Y Z YAW PITCH   com --smoke-frames: vista pausada desse ponto (graus)\n"
+        "  --collision-debug    comecar com a visualizacao de colisores (F3) ligada\n"
+        "  --reload-check N     recarregar o cenario N vezes ao iniciar e conferir corpos e entidades\n"
         "Controles: WASD, mouse, Espaco, Shift, Ctrl/C, V (1a/3a pessoa), E/Clique Esq (empurrar),\n"
-        "           6-9 (teleporte pontos do vilarejo), F5/Backspace (recarregar .scene), F1 (ajuda).");
+        "           6-9 (teleporte pontos do vilarejo), F5/Backspace (recarregar .scene), F1 (ajuda),\n"
+        "           F3 (colisores fisicos: mira e bloqueio identificados), F6 (limite de FPS).");
 }
 
 } // namespace
@@ -37,6 +40,10 @@ int main(int argc, char** argv) {
             options.scenePath = argv[++i];
         } else if (arg == "--third-person") {
             options.thirdPerson = true;
+        } else if (arg == "--collision-debug") {
+            options.collisionDebug = true;
+        } else if (arg == "--reload-check" && i + 1 < argc && parseU32(argv[i + 1], options.reloadChecks)) {
+            ++i;
         } else if (arg == "--no-vsync") {
             options.vsync = false;
         } else if (arg == "--smoke-frames" && i + 1 < argc && parseU32(argv[i + 1], options.smokeFrames)) {

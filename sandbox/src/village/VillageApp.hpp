@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../common/CollisionDebugView.hpp"
 #include "../physics_demo/DemoOverlay.hpp"
 #include "VillageAssetBuilder.hpp"
 #include "agi/Engine.hpp"
@@ -16,6 +17,8 @@ struct VillageOptions {
     std::filesystem::path scenePath{};
     bool                  vsync{true};
     bool                  thirdPerson{false};
+    bool                  collisionDebug{false}; // start with the collision view (F3) on
+    u32                   reloadChecks{0};       // reload the scene this many times at start and compare
     u32                   smokeFrames{0};
     std::string           screenshotPath{};
     bool                  hasPose{false};
@@ -24,7 +27,8 @@ struct VillageOptions {
     f32                   posePitchDegrees{0.0f};
 };
 
-// AGI Nordic Living Village (v0.5.1+ Asset Foundation & Living Village).
+// AGI Nordic Living Village (v0.5.2 Asset Foundation & Living Village; v0.5.3
+// playtest fixes and collision debug view).
 // Loads a 150 x 150 m Nordic settlement from a text-based .scene manifest
 // referencing real glTF/GLB 3D assets (Poly Haven CC0, Kenney CC0, and custom
 // Nordic architectural GLBs with an accessible Longhouse interior and Arcane
@@ -62,6 +66,7 @@ private:
     void setupInput();
     void setupPlayerVisuals();
     bool reloadVillageScene(bool resetLook);
+    [[nodiscard]] bool checkReloads(u32 count);
     void respawnAt(const math::Vec3& feet, f32 yawDeg, f32 pitchDeg, bool applyLook);
 
     void handleFrameActions(f32 dt);
@@ -79,6 +84,7 @@ private:
     void smokeScript();
     bool writeScreenshot();
     void updateOverlay(f32 dt);
+    void resizeOverlay();
 
     VillageOptions                       m_options{};
     std::filesystem::path                m_assetsDir{};
@@ -91,6 +97,8 @@ private:
     CharacterCamera                      m_camera{};
     physics_demo::DemoOverlay            m_overlay{};
     std::vector<DynamicVisualLink>       m_dynamicLinks;
+    std::vector<SceneBodyInfo>           m_bodyInfos; // what created each body: names for the collision view
+    sandbox::CollisionDebugView          m_collisionView{};
     u32                                  m_runtimeSpawnCount{0};
 
     // Input
