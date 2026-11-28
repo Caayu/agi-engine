@@ -127,3 +127,14 @@ add_executable(agi_village_level_tests
 target_link_libraries(agi_village_level_tests PRIVATE agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_village_level_tests)
 add_test(NAME agi_village_level_tests COMMAND agi_village_level_tests)
+
+# v0.5.3: the physical village against the village that is drawn (archetype
+# colliders vs model bounds, terrain colliders vs terrain mesh, props against
+# the surface under them, reload). `--report` prints every measurement.
+add_executable(agi_village_collision_tests
+    VillageCollisionAuditTests.cpp
+    ${PROJECT_SOURCE_DIR}/sandbox/src/village/VillageAssetBuilder.cpp
+)
+target_link_libraries(agi_village_collision_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_village_collision_tests)
+add_test(NAME agi_village_collision_tests COMMAND agi_village_collision_tests)

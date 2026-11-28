@@ -21,6 +21,12 @@ fog     0.58 0.68 0.80 95.0 320.0
 # ============================================================================
 # 1. Asset Archetypes & Compound Simplified Colliders
 # ============================================================================
+# An archetype without archetype_box / archetype_sphere gets one box fitted to
+# the bounds of its model, at any scale: use that for props, whose collider is
+# the prop. Declare colliders only for what one box cannot be (buildings with
+# doors, trees with a trunk), and keep them inside the model: a collider that
+# leaves its model is an obstacle nobody can see. agi_village_collision_tests
+# measures every archetype and object against the real models.
 
 # Terrain & Distant Mountains (visual meshes; terrain colliders are defined below)
 archetype terrain           models/nordic_terrain.glb
@@ -75,13 +81,32 @@ archetype watchtower        models/nordic_watchtower.glb
 archetype_box watchtower     0.00 1.30 0.00     2.20 1.30 2.20
 archetype_box watchtower     0.00 5.50 0.00     2.00 3.00 2.00
 
+# West windmill. kenney/windmill.glb is only the wheel of sails, centred on its
+# hub: until v0.5.3 it stood on the ground, half buried, inside a 8 x 12 m box
+# nobody could see. The tower is built by the asset builder (round, r = 2.3 m at
+# the ground: an octagon of four boxes); the sails hang from its axle, out of
+# reach, and are drawn only.
+archetype mill_tower        models/nordic_mill_tower.glb
+archetype_box mill_tower     0.00 3.10 0.00     1.940 3.10 0.804    0 0 0
+archetype_box mill_tower     0.00 3.10 0.00     1.940 3.10 0.804   45 0 0
+archetype_box mill_tower     0.00 3.10 0.00     1.940 3.10 0.804   90 0 0
+archetype_box mill_tower     0.00 3.10 0.00     1.940 3.10 0.804  135 0 0
+archetype windmill          kenney/windmill.glb
+
 archetype well              models/nordic_well.glb
 archetype_box well           0.00 0.55 0.00     1.10 0.55 1.10
 
 # Sacred Runestone Circle (prepared for future Arcana magic interactions)
 archetype runestone_altar   models/nordic_runestone_altar.glb
-archetype_box runestone_altar 0.00 0.11 0.00    2.80 0.11 2.80
-archetype_box runestone_altar 0.00 0.33 0.00    2.05 0.11 2.05
+# Two round dais steps (r = 3.1 and 2.2 m), each as an octagon of four boxes
+archetype_box runestone_altar 0.00 0.11 0.00    2.864 0.11 1.186    0 0 0
+archetype_box runestone_altar 0.00 0.11 0.00    2.864 0.11 1.186   45 0 0
+archetype_box runestone_altar 0.00 0.11 0.00    2.864 0.11 1.186   90 0 0
+archetype_box runestone_altar 0.00 0.11 0.00    2.864 0.11 1.186  135 0 0
+archetype_box runestone_altar 0.00 0.33 0.00    2.033 0.11 0.842    0 0 0
+archetype_box runestone_altar 0.00 0.33 0.00    2.033 0.11 0.842   45 0 0
+archetype_box runestone_altar 0.00 0.33 0.00    2.033 0.11 0.842   90 0 0
+archetype_box runestone_altar 0.00 0.33 0.00    2.033 0.11 0.842  135 0 0
 archetype_box runestone_altar 0.00 0.99 0.00    1.25 0.55 0.80
 
 archetype runestone_pillar  models/nordic_runestone_pillar.glb
@@ -94,94 +119,60 @@ archetype_box pine_tall      0.00 2.20 0.00     0.38 2.20 0.38
 archetype pine_med          models/nordic_pine_medium.glb
 archetype_box pine_med       0.00 1.80 0.00     0.30 1.80 0.30
 
+# The boulder model is a lump centred on its pivot (half of it is under the
+# ground it is placed on): a box inside the lump, not a sphere above it.
 archetype boulder           models/nordic_boulder.glb
-archetype_sphere boulder     0.00 0.65 0.00     0.95
+archetype_box boulder        0.03 -0.02 0.09    0.85 0.62 0.72
 
-# Poly Haven CC0 Photorealistic Props (1k glTF + JPEG Albedo)
+# Poly Haven CC0 Photorealistic Props (1k glTF + JPEG Albedo): box fitted to the model
 archetype barrel            polyhaven/wine_barrel_01/wine_barrel_01_1k.gltf
-archetype_box barrel         0.00 0.44 0.00     0.33 0.44 0.33
-
 archetype crate             polyhaven/wooden_crate_01/wooden_crate_01_1k.gltf
-archetype_box crate          0.00 0.34 0.00     0.34 0.34 0.34
-
 archetype table             polyhaven/wooden_table_02/wooden_table_02_1k.gltf
-archetype_box table          0.00 0.40 0.00     0.85 0.40 0.48
-
 archetype stool             polyhaven/wooden_stool_01/wooden_stool_01_1k.gltf
-archetype_box stool          0.00 0.26 0.00     0.22 0.26 0.22
-
 archetype bucket            polyhaven/wooden_bucket_01/wooden_bucket_01_1k.gltf
-archetype_box bucket         0.00 0.20 0.00     0.18 0.20 0.18
-
 archetype bowl              polyhaven/wooden_bowl_01/wooden_bowl_01_1k.gltf
-archetype_box bowl           0.00 0.08 0.00     0.14 0.08 0.14
-
 archetype fire_pit          polyhaven/stone_fire_pit/stone_fire_pit_1k.gltf
-archetype_box fire_pit       0.00 0.32 0.00     0.65 0.32 0.65
 
-# Kenney CC0 Modular Town & Nature Assets (GLB + shared colormap)
+# Kenney CC0 Modular Town & Nature Assets (GLB + shared colormap): box fitted to the model
 archetype cart              kenney/cart.glb
-archetype_box cart           0.00 0.55 0.00     0.75 0.55 1.15
-
 archetype fence             kenney/fence.glb
-archetype_box fence          0.00 0.45 0.00     0.95 0.45 0.14
-
 archetype fence_gate        kenney/fence-gate.glb
-archetype_box fence_gate     0.00 0.50 0.00     0.95 0.50 0.16
-
 archetype stall_red         kenney/stall-red.glb
-archetype_box stall_red      0.00 1.10 0.00     1.05 1.10 0.85
-
 archetype stall_green       kenney/stall-green.glb
-archetype_box stall_green    0.00 1.10 0.00     1.05 1.10 0.85
-
 archetype bench             kenney/stall-bench.glb
-archetype_box bench          0.00 0.28 0.00     0.65 0.28 0.25
-
 archetype lantern           kenney/lantern.glb
-archetype_box lantern        0.00 1.10 0.00     0.20 1.10 0.20
-
 archetype banner_red        kenney/banner-red.glb
-archetype_box banner_red     0.00 1.20 0.00     0.25 1.20 0.25
-
-archetype windmill          kenney/windmill.glb
-archetype_box windmill       0.00 2.50 0.00     1.65 2.50 1.65
-
 archetype chest             kenney/chest.glb
-archetype_box chest          0.00 0.28 0.00     0.38 0.28 0.26
 
+# Faceted rocks: a box inside the rock (a fitted box would add corners of air)
 archetype rock_large        kenney/rock-large.glb
-archetype_sphere rock_large  0.00 0.55 0.00     0.85
+archetype_box rock_large    -0.03 0.50 0.05     0.64 0.50 0.58
 
 archetype rock_wide         kenney/rock-wide.glb
-archetype_box rock_wide      0.00 0.45 0.00     1.10 0.45 0.80
+archetype_box rock_wide      0.00 0.44 0.00     0.44 0.44 0.62
 
 # ============================================================================
 # 2. Compound Terrain Physics Colliders (150 x 150 m Valley Topography)
 # ============================================================================
+# The ground drawn by models/nordic_terrain.glb is, inside the boundary walls,
+#   h(x, z) = max(0, north(z), east(x), west(x))
+# (sampleVillageTerrainHeight). Each term below is that term as a solid: the
+# top of their union is h. Every ramp and plateau spans the whole valley, as
+# the term it stands for does; cutting one short leaves a hole or a wall.
+# Names start with `terrain_`: agi_village_collision_tests compares them with
+# the triangles of the terrain model.
 
-# Central Valley & South Approach Road Floor (y = 0.0 m)
-collider_box terrain_valley_main   static   0.0  -0.50  -24.5   20.0 0.50 40.5   0 0 0 stone
-# North Ramp (z = 16 .. 30, rising from y = 0.0 to y = 2.0 m -> 8.128 deg pitch)
-collider_box terrain_north_ramp    static   0.0   0.505  23.07  20.0 0.50  7.07  0 -8.128 0 stone
-# North Jarl's Terrace Plateau (z = 30 .. 75, top at y = 2.0 m)
-collider_box terrain_north_terrace static   0.0   1.00   52.5   24.0 1.00 22.5   0 0 0 stone
-
-# East Sanctuary Ramp (x = 20 .. 34, rising from y = 0.0 to y = 2.4 m -> 9.728 deg roll)
-collider_box terrain_east_ramp     static  27.08  0.708   0.0    7.10 0.50 20.0  0 0 9.728 stone
-# East Arcane Sanctuary Plateau (x = 34 .. 75, top at y = 2.4 m)
-collider_box terrain_east_plateau  static  54.5   1.20    0.0   20.5 1.20 26.0   0 0 0 stone
-
-# West Windmill Ramp (x = -32 .. -20, rising from y = 0.0 to y = 2.0 m -> 9.462 deg roll)
-collider_box terrain_west_ramp     static -26.08  0.507   0.0    6.08 0.50 20.0  0 0 -9.462 stone
-# West Windmill Plateau (x = -75 .. -32, top at y = 2.0 m)
-collider_box terrain_west_plateau  static -53.5   1.00    0.0   21.5 1.00 26.0   0 0 0 stone
-
-# Outer Quadrant Foothills (top at y = 2.0 .. 2.4 m)
-collider_box terrain_ne_foothill   static  49.5   1.10   47.5   25.5 1.10 27.5   0 0 0 stone
-collider_box terrain_nw_foothill   static -49.5   1.00   47.5   25.5 1.00 27.5   0 0 0 stone
-collider_box terrain_se_foothill   static  47.5   1.10  -47.5   27.5 1.10 27.5   0 0 0 stone
-collider_box terrain_sw_foothill   static -47.5   1.00  -47.5   27.5 1.00 27.5   0 0 0 stone
+# Valley floor (y = 0.0 m)
+collider_box terrain_valley_floor  static   0.0    -0.50     0.0     76.0 0.50 76.0     0 0 0 stone
+# North ramp (z = 16 .. 30, y = 0.0 -> 2.0 m: 8.1301 deg pitch) and terrace (z >= 30, y = 2.0 m)
+collider_box terrain_north_ramp    static   0.0     0.5050  23.0707  76.0 0.50  7.0711  0 -8.1301 0 stone
+collider_box terrain_north_terrace static   0.0     1.00    53.0     76.0 1.00 23.0     0 0 0 stone
+# East ramp (x = 20 .. 34, y = 0.0 -> 2.4 m: 9.7275 deg roll) and sanctuary plateau (x >= 34, y = 2.4 m)
+collider_box terrain_east_ramp     static  27.0845  0.7072   0.0      7.1021 0.50 76.0  0 0 9.7275 stone
+collider_box terrain_east_plateau  static  55.0     1.20     0.0     21.0 1.20 76.0     0 0 0 stone
+# West ramp (x = -20 .. -32, y = 0.0 -> 2.0 m: 9.4623 deg roll) and windmill plateau (x <= -32, y = 2.0 m)
+collider_box terrain_west_ramp     static -26.0822  0.5068   0.0      6.0828 0.50 76.0  0 0 -9.4623 stone
+collider_box terrain_west_plateau  static -54.0     1.00     0.0     22.0 1.00 76.0     0 0 0 stone
 
 # Invisible 150 x 150 m Valley Perimeter Boundary Walls
 collider_box boundary_north        static   0.0   6.0    75.5   76.0 8.0  0.5    0 0 0 stone
@@ -206,8 +197,9 @@ object longhouse_plaza   plaza         decor    0.0 2.0  41.0    0 0 0   0.8 1.0
 # ============================================================================
 
 object jarl_longhouse        longhouse  static   0.0 2.0 42.0     0 0 0   1.0 1.0 1.0 stone
-object longhouse_banner_l    banner_red static  -2.2 2.0 37.3     0 0 0   1.6 1.6 1.6 wood
-object longhouse_banner_r    banner_red static   2.2 2.0 37.3     0 0 0   1.6 1.6 1.6 wood
+# Cloth banners hang from the wall: drawn, not solid
+object longhouse_banner_l    banner_red decor   -2.2 2.0 37.3     0 0 0   1.6 1.6 1.6 wood
+object longhouse_banner_r    banner_red decor    2.2 2.0 37.3     0 0 0   1.6 1.6 1.6 wood
 object longhouse_lantern_l   lantern    static  -3.4 2.0 37.1     0 0 0   1.5 1.5 1.5 wood
 object longhouse_lantern_r   lantern    static   3.4 2.0 37.1     0 0 0   1.5 1.5 1.5 wood
 
@@ -252,7 +244,7 @@ object sq_dyn_barrel_1       barrel      dynamic -5.2 0.02  2.4    0 0 0   1.0 1
 object sq_dyn_barrel_2       barrel      dynamic -4.3 0.02  2.8   35 0 0   1.0 1.0 1.0 wood
 object sq_dyn_crate_1        crate       dynamic  5.2 0.02  2.3   15 0 0   1.0 1.0 1.0 wood
 object sq_dyn_crate_2        crate       dynamic  6.1 0.02  2.5  -10 0 0   0.9 0.9 0.9 wood
-object sq_dyn_crate_3        crate       dynamic  5.6 0.72  2.4    5 0 0   0.85 0.85 0.85 wood
+object sq_dyn_crate_3        crate       dynamic  5.2 0.38  2.3    5 0 0   0.85 0.85 0.85 wood
 object sq_dyn_stool_1        stool       dynamic -1.8 0.02 -4.0   10 0 0   1.1 1.1 1.1 wood
 object sq_static_barrel_1    barrel      static  -9.2 0.0   5.0    0 0 0   1.05 1.05 1.05 wood
 object sq_static_crate_1     crate       static   9.2 0.0   5.2   20 0 0   1.05 1.05 1.05 wood
@@ -263,10 +255,10 @@ object sq_static_crate_1     crate       static   9.2 0.0   5.2   20 0 0   1.05 
 
 # Blacksmith Forge on the West side of the square (south of the West Road corridor)
 object village_blacksmith    blacksmith  static -15.5 0.0  -7.5    90 0 0   1.0 1.0 1.0 stone
-object forge_table           table       static -13.2 0.0 -10.8     0 0 0   1.1 1.1 1.1 wood
+object forge_table           table       static -12.2 0.0 -10.8     0 0 0   1.1 1.1 1.1 wood
 object forge_barrel_1        barrel      dynamic -12.2 0.02 -4.8    0 0 0   1.0 1.0 1.0 wood
 object forge_crate_1         crate       dynamic -12.0 0.02 -3.8   25 0 0   1.0 1.0 1.0 wood
-object forge_bucket          bucket      dynamic -13.5 0.02 -7.2    0 0 0   1.1 1.1 1.1 wood
+object forge_bucket          bucket      dynamic -13.9 0.22 -7.2    0 0 0   1.1 1.1 1.1 wood
 
 # Six Nordic Timber & Stone Cottages flanking the square and road (leaving East/West crossroads open)
 object house_nw              cottage_a   static -15.5 0.0  11.5   75 0 0   1.0 1.0 1.0 stone
@@ -279,8 +271,8 @@ object house_north_east      cottage_a   static  15.0 2.0  34.5  -45 0 0   1.0 1
 
 # Outdoor tables, benches, barrels & crates beside the cottages
 object yard_table_east       table       static  12.2 0.0 -11.2    0 0 0   1.1 1.1 1.1 wood
-object yard_stool_east_1     stool       dynamic 11.4 0.02 -11.2   0 0 0   1.1 1.1 1.1 wood
-object yard_stool_east_2     stool       dynamic 13.0 0.02 -11.2   0 0 0   1.1 1.1 1.1 wood
+object yard_stool_east_1     stool       dynamic 11.2 0.02 -11.2   0 0 0   1.1 1.1 1.1 wood
+object yard_stool_east_2     stool       dynamic 12.2 0.02 -12.0   0 0 0   1.1 1.1 1.1 wood
 object yard_barrel_se        barrel      static  11.5 0.0 -14.5    0 0 0   1.0 1.0 1.0 wood
 object yard_crate_sw         crate       dynamic -11.0 0.02 -14.0 15 0 0   1.0 1.0 1.0 wood
 
@@ -296,9 +288,9 @@ object fence_s_w2            fence       static  -5.5 0.0 -25.4   90 0 0   1.8 1
 object fence_s_e1            fence       static   5.5 0.0 -22.0   90 0 0   1.8 1.6 1.6 wood
 object fence_s_e2            fence       static   5.5 0.0 -25.4   90 0 0   1.8 1.6 1.6 wood
 object fence_yard_nw1        fence       static -11.5 0.0   6.0    0 0 0   1.8 1.6 1.6 wood
-object fence_yard_nw2        fence_gate  static -11.5 0.0  17.0    0 0 0   1.8 1.6 1.6 wood
+object fence_yard_nw2        fence_gate  static -11.5 0.12 17.0    0 0 0   1.8 1.6 1.6 wood
 object fence_yard_ne1        fence       static  11.5 0.0   6.0    0 0 0   1.8 1.6 1.6 wood
-object fence_yard_ne2        fence_gate  static  11.5 0.0  17.0    0 0 0   1.8 1.6 1.6 wood
+object fence_yard_ne2        fence_gate  static  11.5 0.12 17.0    0 0 0   1.8 1.6 1.6 wood
 
 # ============================================================================
 # 7. East Arcane Sanctuary Hill (y = 2.4 m) — Prepared for Future Arcana Magic
@@ -313,16 +305,19 @@ object arcane_runestone_5    runestone_pillar static  38.6 2.4  -4.25  240 0 0  
 object arcane_runestone_6    runestone_pillar static  38.6 2.4   4.25  300 0 0   1.0 1.0 1.0 stone
 
 # Dynamic telekinesis / gravity-test props arranged inside the Sacred Circle
-object arcane_dyn_crate_1    crate            dynamic 43.2 2.42  2.2    15 0 0   1.0 1.0 1.0 wood
-object arcane_dyn_crate_2    crate            dynamic 43.2 3.12  2.2    -5 0 0   0.9 0.9 0.9 wood
-object arcane_dyn_barrel_1   barrel           dynamic 48.8 2.42 -2.0     0 0 0   1.0 1.0 1.0 wood
-object arcane_dyn_barrel_2   barrel           dynamic 48.8 2.42  2.0    40 0 0   1.0 1.0 1.0 wood
+object arcane_dyn_crate_1    crate            dynamic 42.2 2.42  2.2    15 0 0   1.0 1.0 1.0 wood
+object arcane_dyn_crate_2    crate            dynamic 42.2 2.78  2.2    -5 0 0   0.9 0.9 0.9 wood
+object arcane_dyn_barrel_1   barrel           dynamic 49.9 2.42 -2.0     0 0 0   1.0 1.0 1.0 wood
+object arcane_dyn_barrel_2   barrel           dynamic 49.9 2.42  2.0    40 0 0   1.0 1.0 1.0 wood
 
 # ============================================================================
 # 8. West Windmill & Overlook Ridge (y = 2.0 m)
 # ============================================================================
 
-object west_windmill         windmill    static -42.0 2.0  -4.0   110 0 0   2.4 2.4 2.4 stone
+# The axle of the tower points along +X (east, toward the village), 5.2 m up
+# and 3.0 m from its axis: the hub of the sails goes there.
+object west_mill_tower       mill_tower  static -42.0 2.0  -4.0     0 0 0   1.0 1.0 1.0 stone
+object west_windmill         windmill    decor  -39.0 7.2  -4.0     0 0 0   2.4 2.4 2.4 stone
 object windmill_cart         cart        static -37.5 2.0   2.5    35 0 0   1.5 1.5 1.5 wood
 object windmill_barrel_1     barrel      dynamic -38.5 2.02 -1.2    0 0 0   1.0 1.0 1.0 wood
 object windmill_crate_1      crate       dynamic -38.2 2.02 -2.4   20 0 0   1.0 1.0 1.0 wood
@@ -339,12 +334,12 @@ object pine_s_e1             pine_tall   static  13.5 0.0 -33.0    45 0 0   1.1 
 object pine_s_e2             pine_med    static  10.5 0.0 -41.0   210 0 0   1.0 1.00 1.0 wood
 object pine_s_e3             pine_tall   static  18.5 0.0 -25.0   300 0 0   1.15 1.2 1.15 wood
 
-object pine_w_1              pine_tall   static -22.0 0.4 -10.0    25 0 0   1.1 1.15 1.1 wood
-object pine_w_2              pine_med    static -21.0 0.3   5.0   110 0 0   1.0 1.05 1.0 wood
-object pine_w_3              pine_tall   static -22.5 0.5  18.0   195 0 0   1.2 1.25 1.2 wood
-object pine_e_1              pine_tall   static  21.5 0.4  -9.0    65 0 0   1.1 1.15 1.1 wood
-object pine_e_2              pine_med    static  21.0 0.3   7.5   155 0 0   1.0 1.05 1.0 wood
-object pine_e_3              pine_tall   static  22.5 0.5  18.5   245 0 0   1.15 1.2 1.15 wood
+object pine_w_1              pine_tall   static -22.0 0.30 -10.0    25 0 0   1.1 1.15 1.1 wood
+object pine_w_2              pine_med    static -21.0 0.14   5.0   110 0 0   1.0 1.05 1.0 wood
+object pine_w_3              pine_tall   static -22.5 0.38  18.0   195 0 0   1.2 1.25 1.2 wood
+object pine_e_1              pine_tall   static  21.5 0.22  -9.0    65 0 0   1.1 1.15 1.1 wood
+object pine_e_2              pine_med    static  21.0 0.14   7.5   155 0 0   1.0 1.05 1.0 wood
+object pine_e_3              pine_tall   static  22.5 0.40  18.5   245 0 0   1.15 1.2 1.15 wood
 
 # North Terrace Forest Backdrop (behind the Jarl's Longhouse)
 object pine_n_1              pine_tall   static -18.0 2.0  48.0    10 0 0   1.25 1.3 1.25 wood
@@ -369,13 +364,13 @@ object pine_west_3           pine_tall   static -54.0 2.0   2.0   200 0 0   1.25
 object pine_west_4           pine_tall   static -52.0 2.0 -14.0   280 0 0   1.15 1.2 1.15 wood
 object pine_west_5           pine_med    static -38.0 2.0 -16.5   340 0 0   1.05 1.1 1.05 wood
 
-# Outer Valley Forest Ring
-object pine_outer_ne1        pine_tall   static  34.0 2.2  36.0    15 0 0   1.3 1.35 1.3 wood
-object pine_outer_ne2        pine_med    static  44.0 2.2  42.0    95 0 0   1.15 1.2 1.15 wood
+# Outer Valley Forest Ring (the east side stands on the 2.4 m plateau)
+object pine_outer_ne1        pine_tall   static  34.0 2.4  36.0    15 0 0   1.3 1.35 1.3 wood
+object pine_outer_ne2        pine_med    static  44.0 2.4  42.0    95 0 0   1.15 1.2 1.15 wood
 object pine_outer_nw1        pine_tall   static -34.0 2.0  36.0   175 0 0   1.3 1.35 1.3 wood
 object pine_outer_nw2        pine_med    static -44.0 2.0  42.0   255 0 0   1.15 1.2 1.15 wood
-object pine_outer_se1        pine_tall   static  32.0 2.2 -34.0    45 0 0   1.25 1.3 1.25 wood
-object pine_outer_se2        pine_med    static  42.0 2.2 -42.0   135 0 0   1.1 1.15 1.1 wood
+object pine_outer_se1        pine_tall   static  32.0 2.0 -34.0    45 0 0   1.25 1.3 1.25 wood
+object pine_outer_se2        pine_med    static  42.0 2.4 -42.0   135 0 0   1.1 1.15 1.1 wood
 object pine_outer_sw1        pine_tall   static -32.0 2.0 -34.0   225 0 0   1.25 1.3 1.25 wood
 object pine_outer_sw2        pine_med    static -42.0 2.0 -42.0   315 0 0   1.1 1.15 1.1 wood
 

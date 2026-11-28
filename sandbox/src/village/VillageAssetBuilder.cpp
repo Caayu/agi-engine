@@ -3,10 +3,11 @@
 #include "agi/math/Math.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <filesystem>
 #include <format>
-#include <fstream>
+#include <unordered_map>
 #include <vector>
 
 namespace agi::village {
@@ -674,6 +675,40 @@ void addPrimitive(GltfModelData& model, MeshData&& mesh, i32 materialIndex) {
     return model;
 }
 
+// Tower of the west windmill (v0.5.3). kenney/windmill.glb is only the wheel
+// of sails, centred on its hub: placed on the ground it was half buried, with
+// nothing to hang from. The axle points along +X, 5.2 m up and 3.0 m from the
+// tower's axis: the scene mounts the sails there.
+[[nodiscard]] GltfModelData buildNordicMillTowerGlb() {
+    GltfModelData model{};
+    model.images.push_back(makeStoneWallTexture("mill_stone", {0.40f, 0.39f, 0.37f}, {0.56f, 0.54f, 0.50f}, 121u));
+    model.images.push_back(makeTimberPlankTexture("mill_wood", {0.26f, 0.17f, 0.10f}, {0.38f, 0.26f, 0.16f}, 122u));
+    model.images.push_back(makeShingleRoofTexture("mill_roof"));
+
+    for (i32 i = 0; i < 3; ++i) {
+        GltfMaterialData mat{};
+        mat.name                = std::format("mill_mat_{}", i);
+        mat.baseColorImageIndex = i;
+        mat.roughnessFactor     = 0.80f;
+        model.materials.push_back(mat);
+    }
+
+    MeshData stoneMesh{};
+    MeshData woodMesh{};
+    MeshData roofMesh{};
+
+    appendFrustumCone(stoneMesh, 0.0f, 6.2f, 2.30f, 1.55f, 16u);
+    appendFrustumCone(roofMesh, 6.2f, 8.1f, 1.85f, 0.04f, 16u);
+    appendBox(woodMesh, {2.2f, 5.2f, 0.0f}, {0.80f, 0.16f, 0.16f}, {2.0f, 1.0f});    // axle
+    appendBox(woodMesh, {0.0f, 1.05f, -2.12f}, {0.60f, 1.05f, 0.12f}, {1.0f, 2.0f}); // door, south side
+
+    addPrimitive(model, std::move(stoneMesh), 0);
+    addPrimitive(model, std::move(woodMesh),  1);
+    addPrimitive(model, std::move(roofMesh),  2);
+    finalizeModelSingleNode(model, "nordic_mill_tower");
+    return model;
+}
+
 [[nodiscard]] GltfModelData buildNordicPineGlb(bool tall) {
     GltfModelData model{};
     model.images.push_back(makeTimberPlankTexture("pine_bark", {0.22f, 0.14f, 0.09f}, {0.34f, 0.22f, 0.14f}, 201u));
@@ -819,6 +854,20 @@ void addPrimitive(GltfModelData& model, MeshData&& mesh, i32 materialIndex) {
     return model;
 }
 
+// The ground inside the boundary walls is the highest of these: the valley
+// floor and the three ramps with their plateaus. The `terrain_` colliders of
+// the scene are these same four solids.
+using TerrainTerms = std::array<f32, 4>;
+[[nodiscard]] TerrainTerms villageTerrainTerms(f32 x, f32 z) noexcept {
+    return {
+        0.0f,
+        2.0f * math::clamp((z - 16.0f) / 14.0f, 0.0f, 1.0f),  // north: z = 16 .. 30 up to 2.0 m
+        2.4f * math::clamp((x - 20.0f) / 14.0f, 0.0f, 1.0f),  // east:  x = 20 .. 34 up to 2.4 m
+        2.0f * math::clamp((-20.0f - x) / 12.0f, 0.0f, 1.0f)  // west:  x = -20 .. -32 up to 2.0 m
+    };
+}
+// First row of terrain vertices behind the walls: where the hills may start.
+constexpr f32 kTerrainHillStart = kVillageBoundary + 1.0f;
 [[nodiscard]] GltfModelData buildNordicTerrainGlb() {
     GltfModelData model{};
     model.images.push_back(makeFoliageOrGroundTexture("valley_grass", {0.22f, 0.30f, 0.16f}, {0.34f, 0.41f, 0.23f}, 501u));
@@ -835,58 +884,127 @@ void addPrimitive(GltfModelData& model, MeshData&& mesh, i32 materialIndex) {
     constexpr f32 kHalf  = kSize * 0.5f;
     constexpr f32 kUvTile = 36.0f;
 
+    // One vertex per (x, z), so neighbouring triangles share it and the
+    // normals below come out smooth.
     MeshData mesh{};
-    mesh.vertices.resize(static_cast<usize>(kVerts) * kVerts);
-    mesh.indices.reserve(static_cast<usize>(kDivs) * kDivs * 6u);
-
-    for (u32 iz = 0; iz < kVerts; ++iz) {
-        const f32 tz = static_cast<f32>(iz) / static_cast<f32>(kDivs);
-        const f32 z  = -kHalf + tz * kSize;
-        for (u32 ix = 0; ix < kVerts; ++ix) {
-            const f32 tx = static_cast<f32>(ix) / static_cast<f32>(kDivs);
-            const f32 x  = -kHalf + tx * kSize;
-            const f32 y  = sampleVillageTerrainHeight(x, z);
-
-            // Tint dirt paths, grassy terraces, and rocky higher elevations via vertex color
-            Vec4 vColor{1.0f, 1.0f, 1.0f, 1.0f};
-            if (std::fabs(x) < 3.4f && z >= -52.0f && z <= 32.0f) {
-                vColor = {0.82f, 0.72f, 0.60f, 1.0f}; // Main south-north road earth tint
-            } else if (std::fabs(z) < 3.2f && x >= -34.0f && x <= 38.0f) {
-                vColor = {0.82f, 0.72f, 0.60f, 1.0f}; // West-east crossroad earth tint
-            } else if (y > 2.1f) {
-                const f32 rockBlend = math::clamp((y - 2.1f) / 3.5f, 0.0f, 1.0f);
-                vColor = {
-                    1.0f - 0.12f * rockBlend,
-                    1.0f - 0.08f * rockBlend,
-                    1.0f + 0.05f * rockBlend,
-                    1.0f
-                };
-            }
-
-            Vertex& v  = mesh.vertices[static_cast<usize>(iz) * kVerts + ix];
-            v.position = {x, y, z};
-            v.uv       = {tx * kUvTile, (1.0f - tz) * kUvTile};
-            v.color    = vColor;
+    mesh.vertices.reserve(static_cast<usize>(kVerts) * kVerts + 512u);
+    mesh.indices.reserve(static_cast<usize>(kDivs) * kDivs * 6u + 2048u);
+    std::unordered_map<u64, u32> welded;
+    welded.reserve(static_cast<usize>(kVerts) * kVerts + 512u);
+    auto vertexAt = [&mesh, &welded](f32 x, f32 z) -> u32 {
+        const u64 key = (static_cast<u64>(static_cast<u32>(std::lround(x * 1024.0f))) << 32u) |
+                        static_cast<u64>(static_cast<u32>(std::lround(z * 1024.0f)));
+        if (const auto it = welded.find(key); it != welded.end()) {
+            return it->second;
         }
-    }
+        const f32 y = sampleVillageTerrainHeight(x, z);
 
+        // Tint dirt paths, grassy terraces, and rocky higher elevations via vertex color
+        Vec4 vColor{1.0f, 1.0f, 1.0f, 1.0f};
+        if (std::fabs(x) < 3.4f && z >= -52.0f && z <= 32.0f) {
+            vColor = {0.82f, 0.72f, 0.60f, 1.0f}; // Main south-north road earth tint
+        } else if (std::fabs(z) < 3.2f && x >= -34.0f && x <= 38.0f) {
+            vColor = {0.82f, 0.72f, 0.60f, 1.0f}; // West-east crossroad earth tint
+        } else if (y > 2.1f) {
+            const f32 rockBlend = math::clamp((y - 2.1f) / 3.5f, 0.0f, 1.0f);
+            vColor = {
+                1.0f - 0.12f * rockBlend,
+                1.0f - 0.08f * rockBlend,
+                1.0f + 0.05f * rockBlend,
+                1.0f
+            };
+        }
+
+        Vertex v{};
+        v.position = {x, y, z};
+        v.uv       = {(x + kHalf) / kSize * kUvTile, (1.0f - (z + kHalf) / kSize) * kUvTile};
+        v.color    = vColor;
+        const u32 index = static_cast<u32>(mesh.vertices.size());
+        mesh.vertices.push_back(v);
+        welded.emplace(key, index);
+        return index;
+    };
+
+    // Inside the boundary the ground is the highest of four planes per cell
+    // (the ramps start and end on cell borders). Two triangles per cell cut
+    // the corner wherever two ramps cross inside it, by up to 14 cm against
+    // the box colliders, which follow the crease exactly (v0.5.3). So each
+    // cell is drawn as the regions where each plane is the highest one: flat
+    // cells stay one quad, cells with a crease are split along it.
+    struct Point {
+        f32 x, z;
+    };
     for (u32 iz = 0; iz < kDivs; ++iz) {
         for (u32 ix = 0; ix < kDivs; ++ix) {
-            const u32 i0 = iz * kVerts + ix;
-            const u32 i1 = (iz + 1u) * kVerts + ix;
-            const u32 i2 = (iz + 1u) * kVerts + ix + 1u;
-            const u32 i3 = iz * kVerts + ix + 1u;
+            const f32 x0 = -kHalf + static_cast<f32>(ix) * (kSize / static_cast<f32>(kDivs));
+            const f32 z0 = -kHalf + static_cast<f32>(iz) * (kSize / static_cast<f32>(kDivs));
+            const f32 x1 = -kHalf + static_cast<f32>(ix + 1u) * (kSize / static_cast<f32>(kDivs));
+            const f32 z1 = -kHalf + static_cast<f32>(iz + 1u) * (kSize / static_cast<f32>(kDivs));
+            const std::array<Point, 4> corners{{{x0, z0}, {x0, z1}, {x1, z1}, {x1, z0}}};
 
-            mesh.indices.push_back(i0);
-            mesh.indices.push_back(i1);
-            mesh.indices.push_back(i2);
+            if (std::max({std::fabs(x0), std::fabs(x1), std::fabs(z0), std::fabs(z1)}) > kTerrainHillStart) {
+                // Hills behind the walls: not planes, nobody walks there.
+                const u32 i0 = vertexAt(x0, z0), i1 = vertexAt(x0, z1), i2 = vertexAt(x1, z1), i3 = vertexAt(x1, z0);
+                mesh.indices.insert(mesh.indices.end(), {i0, i1, i2, i0, i2, i3});
+                continue;
+            }
 
-            mesh.indices.push_back(i0);
-            mesh.indices.push_back(i2);
-            mesh.indices.push_back(i3);
+            // Each term as a plane over this cell: value at (x0, z0) and slopes.
+            const TerrainTerms at00 = villageTerrainTerms(x0, z0);
+            const TerrainTerms at10 = villageTerrainTerms(x1, z0);
+            const TerrainTerms at01 = villageTerrainTerms(x0, z1);
+            auto plane = [&](usize k, const Point& p) {
+                return at00[k] + (at10[k] - at00[k]) * (p.x - x0) / (x1 - x0) + (at01[k] - at00[k]) * (p.z - z0) / (z1 - z0);
+            };
+            constexpr f32 kEps = 1.0e-5f;
+            for (usize k = 0; k < at00.size(); ++k) {
+                std::vector<Point> region(corners.begin(), corners.end());
+                for (usize j = 0; j < at00.size() && region.size() >= 3u; ++j) {
+                    if (j == k) {
+                        continue;
+                    }
+                    // Keep the part of the region where plane k is not below plane j.
+                    std::vector<f32> lead(region.size());
+                    bool same = true;
+                    for (usize i = 0; i < region.size(); ++i) {
+                        lead[i] = plane(k, region[i]) - plane(j, region[i]);
+                        same   &= std::fabs(lead[i]) <= kEps;
+                    }
+                    if (same) {
+                        if (j < k) {
+                            region.clear(); // equal planes: the first one draws the region
+                        }
+                        continue;
+                    }
+                    std::vector<Point> kept;
+                    for (usize i = 0; i < region.size(); ++i) {
+                        const usize n = (i + 1u) % region.size();
+                        if (lead[i] >= -kEps) {
+                            kept.push_back(region[i]);
+                        }
+                        if ((lead[i] > kEps && lead[n] < -kEps) || (lead[i] < -kEps && lead[n] > kEps)) {
+                            const f32 t = lead[i] / (lead[i] - lead[n]);
+                            kept.push_back({region[i].x + (region[n].x - region[i].x) * t,
+                                            region[i].z + (region[n].z - region[i].z) * t});
+                        }
+                    }
+                    region = std::move(kept);
+                }
+                for (usize i = 1; i + 1u < region.size(); ++i) {
+                    const Point& a = region[0];
+                    const Point& b = region[i];
+                    const Point& c = region[i + 1u];
+                    if (std::fabs((b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x)) < 1.0e-6f) {
+                        continue; // a crease through a corner leaves a sliver of no area
+                    }
+                    const u32 ia = vertexAt(a.x, a.z), ib = vertexAt(b.x, b.z), ic = vertexAt(c.x, c.z);
+                    if (ia != ib && ib != ic && ia != ic) {
+                        mesh.indices.insert(mesh.indices.end(), {ia, ib, ic});
+                    }
+                }
+            }
         }
     }
-
     // Smooth vertex normals
     for (Vertex& v : mesh.vertices) {
         v.normal = Vec3::zero();
@@ -995,445 +1113,26 @@ void addPrimitive(GltfModelData& model, MeshData&& mesh, i32 materialIndex) {
     return model;
 }
 
-[[nodiscard]] std::string buildDefaultVillageSceneText() {
-    std::string s;
-    s.reserve(16384);
-    s += R"SCENE(# ============================================================================
-# AGI Engine — Nordic Living Village Scene Manifest (150 x 150 m)
-# Editable without recompiling: change transforms, swap glTF/GLB paths, or
-# add new objects and reload.
-# ============================================================================
-
-# Player spawn: on the south approach road looking north toward the village
-# square, central well, and Jarl's Longhouse on the north terrace.
-spawn 0.0 0.05 -24.0 0.0 3.0
-
-# High-latitude Nordic sunlight + camera-following soft shadows
-sun 0.42 -0.76 0.49 1.00 0.94 0.84 1.35 72.0 95.0
-
-# Warm hearth point light inside the Jarl's Great Longhouse (north terrace)
-point_light 0.0 3.45 42.5 1.00 0.64 0.26 3.8 16.0
-
-# Hemisphere sky/ground ambient & Nordic valley atmospheric fog
-ambient 0.42 0.56 0.74 0.20 0.19 0.16 0.58
-fog     0.58 0.68 0.80 95.0 320.0
-
-# ============================================================================
-# 1. Asset Archetypes & Compound Simplified Colliders
-# ============================================================================
-
-# Terrain & Distant Mountains (visual meshes; terrain colliders are defined below)
-archetype terrain           models/nordic_terrain.glb
-archetype_shadow terrain    0
-
-archetype mountains         models/nordic_mountains.glb
-archetype_shadow mountains  0
-
-archetype plaza             models/nordic_plaza.glb
-archetype_shadow plaza      0
-
-archetype road_segment      models/nordic_road_segment.glb
-archetype_shadow road_segment 0
-
-# Jarl's Great Longhouse (14 x 9 x 6.8 m) — Accessible Interior via South Doorway!
-archetype longhouse         models/nordic_longhouse.glb
-# Floor & porch step
-archetype_box longhouse      0.00  0.10  0.00   7.00 0.10 4.50
-archetype_box longhouse      0.00  0.10 -4.85   1.60 0.10 0.45
-# Back North wall, West wall, East wall
-archetype_box longhouse      0.00  2.10  4.30   6.95 1.90 0.25
-archetype_box longhouse     -6.80  2.10  0.00   0.25 1.90 4.50
-archetype_box longhouse      6.80  2.10  0.00   0.25 1.90 4.50
-# Front South wall split around the 2.2 m wide walk-in doorway
-archetype_box longhouse     -4.025 2.10 -4.30   2.925 1.90 0.25
-archetype_box longhouse      4.025 2.10 -4.30   2.925 1.90 0.25
-archetype_box longhouse      0.00  3.40 -4.30   1.15  0.60 0.25
-# Four interior roof pillars & central stone hearth curb
-archetype_box longhouse     -3.80  2.30 -1.80   0.24 2.10 0.24
-archetype_box longhouse      3.80  2.30 -1.80   0.24 2.10 0.24
-archetype_box longhouse     -3.80  2.30  1.80   0.24 2.10 0.24
-archetype_box longhouse      3.80  2.30  1.80   0.24 2.10 0.24
-archetype_box longhouse      0.00  0.30  0.50   1.15 0.18 1.15
-
-# Nordic Timber & Stone Cottages
-archetype cottage_a         models/nordic_cottage_a.glb
-archetype_box cottage_a      0.00 2.10 0.00     3.85 2.10 2.85
-archetype_box cottage_a      4.15 2.80 0.40     0.45 2.80 0.55
-
-archetype cottage_b         models/nordic_cottage_b.glb
-archetype_box cottage_b      0.00 2.00 0.00     3.25 2.00 2.65
-
-# Blacksmith Forge (walk-under front shelter canopy, solid stone furnace & back wall)
-archetype blacksmith        models/nordic_blacksmith.glb
-archetype_box blacksmith     0.00 0.10  0.00    3.50 0.10 2.50
-archetype_box blacksmith     0.00 1.75  2.25    3.40 1.55 0.25
-archetype_box blacksmith    -1.80 1.50  1.45    1.10 1.40 0.85
-archetype_box blacksmith     0.80 0.50 -0.20    0.45 0.40 0.35
-
-# Watchtower & Village Well
-archetype watchtower        models/nordic_watchtower.glb
-archetype_box watchtower     0.00 1.30 0.00     2.20 1.30 2.20
-archetype_box watchtower     0.00 5.50 0.00     2.00 3.00 2.00
-
-archetype well              models/nordic_well.glb
-archetype_box well           0.00 0.55 0.00     1.10 0.55 1.10
-
-# Sacred Runestone Circle (prepared for future Arcana magic interactions)
-archetype runestone_altar   models/nordic_runestone_altar.glb
-archetype_box runestone_altar 0.00 0.11 0.00    2.80 0.11 2.80
-archetype_box runestone_altar 0.00 0.33 0.00    2.05 0.11 2.05
-archetype_box runestone_altar 0.00 0.99 0.00    1.25 0.55 0.80
-
-archetype runestone_pillar  models/nordic_runestone_pillar.glb
-archetype_box runestone_pillar 0.00 1.90 0.00   0.55 1.90 0.40
-
-# Vegetation & Rocks
-archetype pine_tall         models/nordic_pine_tall.glb
-archetype_box pine_tall      0.00 2.20 0.00     0.38 2.20 0.38
-
-archetype pine_med          models/nordic_pine_medium.glb
-archetype_box pine_med       0.00 1.80 0.00     0.30 1.80 0.30
-
-archetype boulder           models/nordic_boulder.glb
-archetype_sphere boulder     0.00 0.65 0.00     0.95
-
-# Poly Haven CC0 Photorealistic Props (1k glTF + JPEG Albedo)
-archetype barrel            polyhaven/wine_barrel_01/wine_barrel_01_1k.gltf
-archetype_box barrel         0.00 0.44 0.00     0.33 0.44 0.33
-
-archetype crate             polyhaven/wooden_crate_01/wooden_crate_01_1k.gltf
-archetype_box crate          0.00 0.34 0.00     0.34 0.34 0.34
-
-archetype table             polyhaven/wooden_table_02/wooden_table_02_1k.gltf
-archetype_box table          0.00 0.40 0.00     0.85 0.40 0.48
-
-archetype stool             polyhaven/wooden_stool_01/wooden_stool_01_1k.gltf
-archetype_box stool          0.00 0.26 0.00     0.22 0.26 0.22
-
-archetype bucket            polyhaven/wooden_bucket_01/wooden_bucket_01_1k.gltf
-archetype_box bucket         0.00 0.20 0.00     0.18 0.20 0.18
-
-archetype bowl              polyhaven/wooden_bowl_01/wooden_bowl_01_1k.gltf
-archetype_box bowl           0.00 0.08 0.00     0.14 0.08 0.14
-
-archetype fire_pit          polyhaven/stone_fire_pit/stone_fire_pit_1k.gltf
-archetype_box fire_pit       0.00 0.32 0.00     0.65 0.32 0.65
-
-# Kenney CC0 Modular Town & Nature Assets (GLB + shared colormap)
-archetype cart              kenney/cart.glb
-archetype_box cart           0.00 0.55 0.00     0.75 0.55 1.15
-
-archetype fence             kenney/fence.glb
-archetype_box fence          0.00 0.45 0.00     0.95 0.45 0.14
-
-archetype fence_gate        kenney/fence-gate.glb
-archetype_box fence_gate     0.00 0.50 0.00     0.95 0.50 0.16
-
-archetype stall_red         kenney/stall-red.glb
-archetype_box stall_red      0.00 1.10 0.00     1.05 1.10 0.85
-
-archetype stall_green       kenney/stall-green.glb
-archetype_box stall_green    0.00 1.10 0.00     1.05 1.10 0.85
-
-archetype bench             kenney/stall-bench.glb
-archetype_box bench          0.00 0.28 0.00     0.65 0.28 0.25
-
-archetype lantern           kenney/lantern.glb
-archetype_box lantern        0.00 1.10 0.00     0.20 1.10 0.20
-
-archetype banner_red        kenney/banner-red.glb
-archetype_box banner_red     0.00 1.20 0.00     0.25 1.20 0.25
-
-archetype windmill          kenney/windmill.glb
-archetype_box windmill       0.00 2.50 0.00     1.65 2.50 1.65
-
-archetype chest             kenney/chest.glb
-archetype_box chest          0.00 0.28 0.00     0.38 0.28 0.26
-
-archetype rock_large        kenney/rock-large.glb
-archetype_sphere rock_large  0.00 0.55 0.00     0.85
-
-archetype rock_wide         kenney/rock-wide.glb
-archetype_box rock_wide      0.00 0.45 0.00     1.10 0.45 0.80
-)SCENE";
-
-    s += R"SCENE(
-# ============================================================================
-# 2. Compound Terrain Physics Colliders (150 x 150 m Valley Topography)
-# ============================================================================
-
-# Central Valley & South Approach Road Floor (y = 0.0 m)
-collider_box terrain_valley_main   static   0.0  -0.50  -24.5   20.0 0.50 40.5   0 0 0 stone
-# North Ramp (z = 16 .. 30, rising from y = 0.0 to y = 2.0 m -> 8.128 deg pitch)
-collider_box terrain_north_ramp    static   0.0   0.505  23.07  20.0 0.50  7.07  0 -8.128 0 stone
-# North Jarl's Terrace Plateau (z = 30 .. 75, top at y = 2.0 m)
-collider_box terrain_north_terrace static   0.0   1.00   52.5   24.0 1.00 22.5   0 0 0 stone
-
-# East Sanctuary Ramp (x = 20 .. 34, rising from y = 0.0 to y = 2.4 m -> 9.728 deg roll)
-collider_box terrain_east_ramp     static  27.08  0.708   0.0    7.10 0.50 20.0  0 0 9.728 stone
-# East Arcane Sanctuary Plateau (x = 34 .. 75, top at y = 2.4 m)
-collider_box terrain_east_plateau  static  54.5   1.20    0.0   20.5 1.20 26.0   0 0 0 stone
-
-# West Windmill Ramp (x = -32 .. -20, rising from y = 0.0 to y = 2.0 m -> 9.462 deg roll)
-collider_box terrain_west_ramp     static -26.08  0.507   0.0    6.08 0.50 20.0  0 0 -9.462 stone
-# West Windmill Plateau (x = -75 .. -32, top at y = 2.0 m)
-collider_box terrain_west_plateau  static -53.5   1.00    0.0   21.5 1.00 26.0   0 0 0 stone
-
-# Outer Quadrant Foothills (top at y = 2.0 .. 2.4 m)
-collider_box terrain_ne_foothill   static  49.5   1.10   47.5   25.5 1.10 27.5   0 0 0 stone
-collider_box terrain_nw_foothill   static -49.5   1.00   47.5   25.5 1.00 27.5   0 0 0 stone
-collider_box terrain_se_foothill   static  47.5   1.10  -47.5   27.5 1.10 27.5   0 0 0 stone
-collider_box terrain_sw_foothill   static -47.5   1.00  -47.5   27.5 1.00 27.5   0 0 0 stone
-
-# Invisible 150 x 150 m Valley Perimeter Boundary Walls
-collider_box boundary_north        static   0.0   6.0    75.5   76.0 8.0  0.5    0 0 0 stone
-collider_box boundary_south        static   0.0   6.0   -75.5   76.0 8.0  0.5    0 0 0 stone
-collider_box boundary_east         static  75.5   6.0     0.0    0.5 8.0 76.0    0 0 0 stone
-collider_box boundary_west         static -75.5   6.0     0.0    0.5 8.0 76.0    0 0 0 stone
-
-# ============================================================================
-# 3. Visual Terrain, Mountains, Plaza & Roads
-# ============================================================================
-
-object valley_terrain    terrain       decor    0.0 0.0   0.0    0 0 0   1.0 1.0 1.0
-object distant_mountains mountains     decor    0.0 0.0   0.0    0 0 0   1.0 1.0 1.0
-object central_plaza     plaza         decor    0.0 0.0   0.0    0 0 0   1.0 1.0 1.0
-object south_road_1      road_segment  decor    0.0 0.0 -17.0    0 0 0   1.0 1.0 1.0
-object south_road_2      road_segment  decor    0.0 0.0 -29.0    0 0 0   1.0 1.0 1.0
-object south_road_3      road_segment  decor    0.0 0.0 -41.0    0 0 0   1.0 1.0 1.0
-object longhouse_plaza   plaza         decor    0.0 2.0  41.0    0 0 0   0.8 1.0 0.7
-
-# ============================================================================
-# 4. Jarl's Great Longhouse & Accessible Interior (North Terrace, y = 2.0 m)
-# ============================================================================
-
-object jarl_longhouse        longhouse  static   0.0 2.0 42.0     0 0 0   1.0 1.0 1.0 stone
-object longhouse_banner_l    banner_red static  -2.2 2.0 37.3     0 0 0   1.6 1.6 1.6 wood
-object longhouse_banner_r    banner_red static   2.2 2.0 37.3     0 0 0   1.6 1.6 1.6 wood
-object longhouse_lantern_l   lantern    static  -3.4 2.0 37.1     0 0 0   1.5 1.5 1.5 wood
-object longhouse_lantern_r   lantern    static   3.4 2.0 37.1     0 0 0   1.5 1.5 1.5 wood
-
-# Interior Furniture & Props inside the Longhouse (floor at y = 2.21 m)
-object lh_hearth_fire        fire_pit   static   0.0 2.42 42.5    0 0 0   1.05 1.05 1.05 stone
-object lh_feast_table_west   table      static  -2.9 2.21 42.2   90 0 0   1.25 1.1 1.25 wood
-object lh_feast_table_east   table      static   2.9 2.21 42.2   90 0 0   1.25 1.1 1.25 wood
-object lh_table_bowl_1       bowl       decor   -2.8 3.07 41.8    0 0 0   1.2 1.2 1.2 wood
-object lh_table_bowl_2       bowl       decor   -3.0 3.07 42.7   35 0 0   1.2 1.2 1.2 wood
-object lh_table_bowl_3       bowl       decor    2.9 3.07 42.0   15 0 0   1.2 1.2 1.2 wood
-object lh_stool_w1           stool      static  -3.8 2.21 41.6    0 0 0   1.1 1.1 1.1 wood
-object lh_stool_w2           stool      dynamic -3.8 2.22 42.8   15 0 0   1.1 1.1 1.1 wood
-object lh_stool_e1           stool      static   3.8 2.21 41.6    0 0 0   1.1 1.1 1.1 wood
-object lh_stool_e2           stool      dynamic  3.8 2.22 42.8  -20 0 0   1.1 1.1 1.1 wood
-object lh_jarl_chest         chest      static   0.0 2.21 45.4  180 0 0   0.6 0.6 0.6 wood
-object lh_barrel_1           barrel     static  -5.6 2.21 45.2    0 0 0   1.0 1.0 1.0 wood
-object lh_barrel_2           barrel     dynamic -4.7 2.22 45.2   20 0 0   1.0 1.0 1.0 wood
-object lh_crate_1            crate      dynamic  5.4 2.22 45.1  -15 0 0   1.0 1.0 1.0 wood
-object lh_bucket_1           bucket     dynamic  1.5 2.22 43.2    0 0 0   1.1 1.1 1.1 wood
-
-# ============================================================================
-# 5. Central Village Square & Market (y = 0.0 m)
-# ============================================================================
-
-object village_well          well        static   0.0 0.0  0.0     0 0 0   1.0 1.0 1.0 stone
-object well_bucket_1         bucket      dynamic  1.4 0.02 -0.3   20 0 0   1.1 1.1 1.1 wood
-object square_fire_pit       fire_pit    static   0.0 0.0 -5.8     0 0 0   1.25 1.25 1.25 stone
-object square_bench_west     bench       static  -2.2 0.0 -5.8    90 0 0   1.4 1.4 1.4 wood
-object square_bench_east     bench       static   2.2 0.0 -5.8   -90 0 0   1.4 1.4 1.4 wood
-
-object market_stall_west     stall_red   static  -7.5 0.0  4.2    25 0 0   1.65 1.65 1.65 wood
-object market_stall_east     stall_green static   7.5 0.0  4.2   -25 0 0   1.65 1.65 1.65 wood
-object market_cart           cart        static   8.2 0.0 -6.5  -140 0 0   1.55 1.55 1.55 wood
-
-object square_lantern_nw     lantern     static  -9.5 0.0  9.5     0 0 0   1.6 1.6 1.6 wood
-object square_lantern_ne     lantern     static   9.5 0.0  9.5     0 0 0   1.6 1.6 1.6 wood
-object square_lantern_sw     lantern     static  -9.5 0.0 -9.5     0 0 0   1.6 1.6 1.6 wood
-object square_lantern_se     lantern     static   9.5 0.0 -9.5     0 0 0   1.6 1.6 1.6 wood
-
-# Pushable Dynamic Props & Static Cargo around the Central Square
-object sq_dyn_barrel_1       barrel      dynamic -5.2 0.02  2.4    0 0 0   1.0 1.0 1.0 wood
-object sq_dyn_barrel_2       barrel      dynamic -4.3 0.02  2.8   35 0 0   1.0 1.0 1.0 wood
-object sq_dyn_crate_1        crate       dynamic  5.2 0.02  2.3   15 0 0   1.0 1.0 1.0 wood
-object sq_dyn_crate_2        crate       dynamic  6.1 0.02  2.5  -10 0 0   0.9 0.9 0.9 wood
-object sq_dyn_crate_3        crate       dynamic  5.6 0.72  2.4    5 0 0   0.85 0.85 0.85 wood
-object sq_dyn_stool_1        stool       dynamic -1.8 0.02 -4.0   10 0 0   1.1 1.1 1.1 wood
-object sq_static_barrel_1    barrel      static  -9.2 0.0   5.0    0 0 0   1.05 1.05 1.05 wood
-object sq_static_crate_1     crate       static   9.2 0.0   5.2   20 0 0   1.05 1.05 1.05 wood
-)SCENE";
-
-    s += R"SCENE(
-# ============================================================================
-# 6. Medieval Nordic Houses, Blacksmith Forge & South Watchtower
-# ============================================================================
-
-# Blacksmith Forge on the West side of the square (south of the West Road corridor)
-object village_blacksmith    blacksmith  static -15.5 0.0  -7.5    90 0 0   1.0 1.0 1.0 stone
-object forge_table           table       static -13.2 0.0 -10.8     0 0 0   1.1 1.1 1.1 wood
-object forge_barrel_1        barrel      dynamic -12.2 0.02 -4.8    0 0 0   1.0 1.0 1.0 wood
-object forge_crate_1         crate       dynamic -12.0 0.02 -3.8   25 0 0   1.0 1.0 1.0 wood
-object forge_bucket          bucket      dynamic -13.5 0.02 -7.2    0 0 0   1.1 1.1 1.1 wood
-
-# Six Nordic Timber & Stone Cottages flanking the square and road (leaving East/West crossroads open)
-object house_nw              cottage_a   static -15.5 0.0  11.5   75 0 0   1.0 1.0 1.0 stone
-object house_ne              cottage_b   static  15.5 0.0  11.5  -75 0 0   1.0 1.0 1.0 stone
-object house_east            cottage_a   static  16.0 0.0  -7.5  -90 0 0   1.0 1.0 1.0 stone
-object house_sw              cottage_b   static -14.0 0.0 -16.5   80 0 0   1.0 1.0 1.0 stone
-object house_se              cottage_a   static  14.5 0.0 -17.0  -80 0 0   1.0 1.0 1.0 stone
-object house_north_west      cottage_b   static -14.5 2.0  34.0   45 0 0   1.0 1.0 1.0 stone
-object house_north_east      cottage_a   static  15.0 2.0  34.5  -45 0 0   1.0 1.0 1.0 stone
-
-# Outdoor tables, benches, barrels & crates beside the cottages
-object yard_table_east       table       static  12.2 0.0 -11.2    0 0 0   1.1 1.1 1.1 wood
-object yard_stool_east_1     stool       dynamic 11.4 0.02 -11.2   0 0 0   1.1 1.1 1.1 wood
-object yard_stool_east_2     stool       dynamic 13.0 0.02 -11.2   0 0 0   1.1 1.1 1.1 wood
-object yard_barrel_se        barrel      static  11.5 0.0 -14.5    0 0 0   1.0 1.0 1.0 wood
-object yard_crate_sw         crate       dynamic -11.0 0.02 -14.0 15 0 0   1.0 1.0 1.0 wood
-
-# South Entrance Watchtower, Cart & Wooden Fences
-object south_watchtower      watchtower  static  -8.5 0.0 -31.0    0 0 0   1.0 1.0 1.0 stone
-object south_gate_cart       cart        static   5.2 0.0 -27.5   20 0 0   1.6 1.6 1.6 wood
-object south_gate_barrel_1   barrel      dynamic  3.6 0.02 -26.5   0 0 0   1.0 1.0 1.0 wood
-object south_gate_crate_1    crate       dynamic  3.8 0.02 -28.0  30 0 0   1.0 1.0 1.0 wood
-
-# Timber Fences lining the South Road and Cottage Yards
-object fence_s_w1            fence       static  -5.5 0.0 -22.0   90 0 0   1.8 1.6 1.6 wood
-object fence_s_w2            fence       static  -5.5 0.0 -25.4   90 0 0   1.8 1.6 1.6 wood
-object fence_s_e1            fence       static   5.5 0.0 -22.0   90 0 0   1.8 1.6 1.6 wood
-object fence_s_e2            fence       static   5.5 0.0 -25.4   90 0 0   1.8 1.6 1.6 wood
-object fence_yard_nw1        fence       static -11.5 0.0   6.0    0 0 0   1.8 1.6 1.6 wood
-object fence_yard_nw2        fence_gate  static -11.5 0.0  17.0    0 0 0   1.8 1.6 1.6 wood
-object fence_yard_ne1        fence       static  11.5 0.0   6.0    0 0 0   1.8 1.6 1.6 wood
-object fence_yard_ne2        fence_gate  static  11.5 0.0  17.0    0 0 0   1.8 1.6 1.6 wood
-
-# ============================================================================
-# 7. East Arcane Sanctuary Hill (y = 2.4 m) — Prepared for Future Arcana Magic
-# ============================================================================
-
-object arcane_altar          runestone_altar  static  46.0 2.4   0.0     0 0 0   1.0 1.0 1.0 stone
-object arcane_runestone_1    runestone_pillar static  46.0 2.4   8.5     0 0 0   1.0 1.0 1.0 stone
-object arcane_runestone_2    runestone_pillar static  53.4 2.4   4.25   60 0 0   1.0 1.0 1.0 stone
-object arcane_runestone_3    runestone_pillar static  53.4 2.4  -4.25  120 0 0   1.0 1.0 1.0 stone
-object arcane_runestone_4    runestone_pillar static  46.0 2.4  -8.5   180 0 0   1.0 1.0 1.0 stone
-object arcane_runestone_5    runestone_pillar static  38.6 2.4  -4.25  240 0 0   1.0 1.0 1.0 stone
-object arcane_runestone_6    runestone_pillar static  38.6 2.4   4.25  300 0 0   1.0 1.0 1.0 stone
-
-# Dynamic telekinesis / gravity-test props arranged inside the Sacred Circle
-object arcane_dyn_crate_1    crate            dynamic 43.2 2.42  2.2    15 0 0   1.0 1.0 1.0 wood
-object arcane_dyn_crate_2    crate            dynamic 43.2 3.12  2.2    -5 0 0   0.9 0.9 0.9 wood
-object arcane_dyn_barrel_1   barrel           dynamic 48.8 2.42 -2.0     0 0 0   1.0 1.0 1.0 wood
-object arcane_dyn_barrel_2   barrel           dynamic 48.8 2.42  2.0    40 0 0   1.0 1.0 1.0 wood
-
-# ============================================================================
-# 8. West Windmill & Overlook Ridge (y = 2.0 m)
-# ============================================================================
-
-object west_windmill         windmill    static -42.0 2.0  -4.0   110 0 0   2.4 2.4 2.4 stone
-object windmill_cart         cart        static -37.5 2.0   2.5    35 0 0   1.5 1.5 1.5 wood
-object windmill_barrel_1     barrel      dynamic -38.5 2.02 -1.2    0 0 0   1.0 1.0 1.0 wood
-object windmill_crate_1      crate       dynamic -38.2 2.02 -2.4   20 0 0   1.0 1.0 1.0 wood
-
-# ============================================================================
-# 9. Boreal Pine Forest & Granite Boulders across the 150 x 150 m Valley
-# ============================================================================
-
-# Pine trees along the South Road, Village Perimeter, North Terrace & Hills
-object pine_s_w1             pine_tall   static -14.5 0.0 -35.0    15 0 0   1.1 1.15 1.1 wood
-object pine_s_w2             pine_med    static -11.0 0.0 -42.0    80 0 0   1.0 1.05 1.0 wood
-object pine_s_w3             pine_tall   static -18.0 0.0 -26.0   140 0 0   1.2 1.25 1.2 wood
-object pine_s_e1             pine_tall   static  13.5 0.0 -33.0    45 0 0   1.1 1.15 1.1 wood
-object pine_s_e2             pine_med    static  10.5 0.0 -41.0   210 0 0   1.0 1.00 1.0 wood
-object pine_s_e3             pine_tall   static  18.5 0.0 -25.0   300 0 0   1.15 1.2 1.15 wood
-
-object pine_w_1              pine_tall   static -22.0 0.4 -10.0    25 0 0   1.1 1.15 1.1 wood
-object pine_w_2              pine_med    static -21.0 0.3   5.0   110 0 0   1.0 1.05 1.0 wood
-object pine_w_3              pine_tall   static -22.5 0.5  18.0   195 0 0   1.2 1.25 1.2 wood
-object pine_e_1              pine_tall   static  21.5 0.4  -9.0    65 0 0   1.1 1.15 1.1 wood
-object pine_e_2              pine_med    static  21.0 0.3   7.5   155 0 0   1.0 1.05 1.0 wood
-object pine_e_3              pine_tall   static  22.5 0.5  18.5   245 0 0   1.15 1.2 1.15 wood
-
-# North Terrace Forest Backdrop (behind the Jarl's Longhouse)
-object pine_n_1              pine_tall   static -18.0 2.0  48.0    10 0 0   1.25 1.3 1.25 wood
-object pine_n_2              pine_tall   static -11.0 2.0  52.0    85 0 0   1.15 1.2 1.15 wood
-object pine_n_3              pine_med    static  -5.0 2.0  54.0   160 0 0   1.1 1.15 1.1 wood
-object pine_n_4              pine_tall   static   4.5 2.0  53.5   220 0 0   1.3 1.35 1.3 wood
-object pine_n_5              pine_tall   static  11.5 2.0  51.5   290 0 0   1.2 1.25 1.2 wood
-object pine_n_6              pine_med    static  18.5 2.0  47.5    35 0 0   1.1 1.15 1.1 wood
-
-# East Sanctuary Grove
-object pine_arcane_1         pine_tall   static  38.0 2.4  14.5    50 0 0   1.2 1.25 1.2 wood
-object pine_arcane_2         pine_med    static  48.0 2.4  16.0   130 0 0   1.05 1.1 1.05 wood
-object pine_arcane_3         pine_tall   static  57.5 2.4   9.0   210 0 0   1.25 1.3 1.25 wood
-object pine_arcane_4         pine_tall   static  57.5 2.4  -9.5   270 0 0   1.15 1.2 1.15 wood
-object pine_arcane_5         pine_med    static  47.5 2.4 -16.0   330 0 0   1.1 1.15 1.1 wood
-object pine_arcane_6         pine_tall   static  37.5 2.4 -14.0    20 0 0   1.2 1.25 1.2 wood
-
-# West Ridge Grove
-object pine_west_1           pine_tall   static -36.0 2.0  15.0    40 0 0   1.2 1.25 1.2 wood
-object pine_west_2           pine_med    static -48.0 2.0  14.0   120 0 0   1.1 1.15 1.1 wood
-object pine_west_3           pine_tall   static -54.0 2.0   2.0   200 0 0   1.25 1.3 1.25 wood
-object pine_west_4           pine_tall   static -52.0 2.0 -14.0   280 0 0   1.15 1.2 1.15 wood
-object pine_west_5           pine_med    static -38.0 2.0 -16.5   340 0 0   1.05 1.1 1.05 wood
-
-# Outer Valley Forest Ring
-object pine_outer_ne1        pine_tall   static  34.0 2.2  36.0    15 0 0   1.3 1.35 1.3 wood
-object pine_outer_ne2        pine_med    static  44.0 2.2  42.0    95 0 0   1.15 1.2 1.15 wood
-object pine_outer_nw1        pine_tall   static -34.0 2.0  36.0   175 0 0   1.3 1.35 1.3 wood
-object pine_outer_nw2        pine_med    static -44.0 2.0  42.0   255 0 0   1.15 1.2 1.15 wood
-object pine_outer_se1        pine_tall   static  32.0 2.2 -34.0    45 0 0   1.25 1.3 1.25 wood
-object pine_outer_se2        pine_med    static  42.0 2.2 -42.0   135 0 0   1.1 1.15 1.1 wood
-object pine_outer_sw1        pine_tall   static -32.0 2.0 -34.0   225 0 0   1.25 1.3 1.25 wood
-object pine_outer_sw2        pine_med    static -42.0 2.0 -42.0   315 0 0   1.1 1.15 1.1 wood
-
-# Granite Boulders & Rock Outcrops
-object boulder_s_1           boulder     static -11.5 0.0 -28.0    20 0 0   1.3 1.1 1.2 stone
-object boulder_s_2           boulder     static   9.5 0.0 -32.5   110 0 0   1.5 1.2 1.4 stone
-object boulder_ramp_n_w      boulder     static  -6.5 1.0  23.0    45 0 0   1.2 1.0 1.2 stone
-object boulder_ramp_n_e      boulder     static   6.5 1.0  23.0   165 0 0   1.2 1.0 1.2 stone
-object boulder_lh_w          boulder     static -10.5 2.0  44.0    75 0 0   1.6 1.3 1.4 stone
-object boulder_lh_e          boulder     static  10.5 2.0  44.0   215 0 0   1.5 1.2 1.5 stone
-object boulder_arcane_1      boulder     static  35.5 2.4   7.0    30 0 0   1.4 1.2 1.3 stone
-object boulder_arcane_2      boulder     static  35.5 2.4  -7.0   150 0 0   1.3 1.1 1.4 stone
-object boulder_arcane_3      boulder     static  55.5 2.4   0.0   240 0 0   1.8 1.5 1.6 stone
-object boulder_west_1        boulder     static -34.5 2.0   6.0    85 0 0   1.4 1.1 1.3 stone
-object boulder_west_2        boulder     static -48.5 2.0  -9.0   195 0 0   1.7 1.4 1.5 stone
-object rock_cluster_1        rock_large  static -19.5 0.0   3.5    40 0 0   1.8 1.8 1.8 stone
-object rock_cluster_2        rock_wide   static  19.5 0.0   4.5   130 0 0   1.8 1.8 1.8 stone
-object rock_cluster_3        rock_large  static -18.5 0.0 -21.0   220 0 0   1.7 1.7 1.7 stone
-object rock_cluster_4        rock_wide   static  18.5 0.0 -21.5   310 0 0   1.7 1.7 1.7 stone
-)SCENE";
-    return s;
-}
-
 } // namespace
 
 f32 sampleVillageTerrainHeight(f32 x, f32 z) noexcept {
-    // 1. North height contribution (rises from z = 16 to z = 30 up to 2.0 m)
-    const f32 tNorth = math::clamp((z - 16.0f) / 14.0f, 0.0f, 1.0f);
-    const f32 hNorth = 2.0f * tNorth;
+    // Inside the boundary walls the ground is exactly the highest term, which
+    // is what the box colliders of the scene are (v0.5.3): do not add a term
+    // without its collider.
+    const TerrainTerms terms = villageTerrainTerms(x, z);
+    f32 h = *std::max_element(terms.begin(), terms.end());
 
-    // 2. East height contribution (rises from x = 20 to x = 34 up to 2.4 m)
-    const f32 tEast = math::clamp((x - 20.0f) / 14.0f, 0.0f, 1.0f);
-    const f32 hEast = 2.4f * tEast;
-
-    // 3. West height contribution (rises from x = -20 to x = -32 up to 2.0 m)
-    const f32 tWest = math::clamp((-20.0f - x) / 12.0f, 0.0f, 1.0f);
-    const f32 hWest = 2.0f * tWest;
-
-    // 4. South-East & South-West outer foothill rise (z < -20 and |x| > 20)
-    const f32 tSouthOuter = math::clamp((-20.0f - z) / 14.0f, 0.0f, 1.0f);
-    const f32 hSouthOuter = std::max(hEast, hWest) * tSouthOuter;
-
-    f32 h = std::max({hNorth, hEast, hWest, hSouthOuter});
-
-    // Subtle natural undulation only outside the playable roads/terraces (r > 66 m)
+    // Hills only behind the boundary walls, where nobody walks. They used to
+    // start at 66 m and lifted the drawn ground up to 0.7 m above the flat
+    // colliders along the walls.
     const f32 r = std::max(std::fabs(x), std::fabs(z));
-    if (r > 66.0f) {
-        const f32 edge = math::clamp((r - 66.0f) / 24.0f, 0.0f, 1.0f);
+    if (r > kTerrainHillStart) {
+        const f32 edge = math::clamp((r - kTerrainHillStart) / 14.0f, 0.0f, 1.0f);
         const f32 hill = 4.5f * edge * edge * (0.65f + 0.35f * std::sin(x * 0.09f) * std::cos(z * 0.09f));
         h += hill;
     }
     return h;
 }
-
 bool ensureVillageAssetsOnDisk(
     const std::filesystem::path& villageAssetsDir,
     std::string* outError) {
@@ -1453,6 +1152,7 @@ bool ensureVillageAssetsOnDisk(
         {"nordic_blacksmith.glb",       []() { return buildNordicBlacksmithGlb(); }},
         {"nordic_watchtower.glb",       []() { return buildNordicWatchtowerGlb(); }},
         {"nordic_well.glb",             []() { return buildNordicWellGlb(); }},
+        {"nordic_mill_tower.glb",       []() { return buildNordicMillTowerGlb(); }},
         {"nordic_pine_tall.glb",        []() { return buildNordicPineGlb(true); }},
         {"nordic_pine_medium.glb",      []() { return buildNordicPineGlb(false); }},
         {"nordic_boulder.glb",          []() { return buildNordicBoulderGlb(); }},
@@ -1474,17 +1174,15 @@ bool ensureVillageAssetsOnDisk(
         }
     }
 
+    // The scene is data, kept in the repository next to the models it places.
+    // Until v0.5.2 a second copy lived in this file and was written out when
+    // the scene was missing; it had drifted from the real one once already.
     const std::filesystem::path scenePath = villageAssetsDir / "nordic_village.scene";
     if (!std::filesystem::exists(scenePath)) {
-        std::ofstream out(scenePath, std::ios::binary);
-        if (!out.is_open()) {
-            if (outError != nullptr) {
-                *outError = std::format("Failed to create default scene file '{}'.", scenePath.string());
-            }
-            return false;
+        if (outError != nullptr) {
+            *outError = std::format("Scene file '{}' is missing (it is part of the repository).", scenePath.string());
         }
-        const std::string text = buildDefaultVillageSceneText();
-        out.write(text.data(), static_cast<std::streamsize>(text.size()));
+        return false;
     }
 
     return true;
