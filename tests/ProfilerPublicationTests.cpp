@@ -97,6 +97,53 @@ int main() {
         CHECK(ticksEqual(f.zone(A).totalUs, workers * 42000));
         CHECK(ticksEqual(f.zone(A).minUs, 42) && ticksEqual(f.zone(A).maxUs, 42));
     }
+    // Concurrent publish/acknowledge cycling with no barriers between producers and the
+    // collector. Every observed snapshot must be a coherent tuple (total == calls*K,
+    // min == max == K), and every scope is either harvested or counted as dropped.
+    for (usize workers : {2u, 8u}) {
+        constexpr u64 K = 17;
+        constexpr u32 kBatches = 400, kPerBatch = 25;
+        CpuProfiler::resetHistory(); CpuProfiler::beginFrame();
+        const auto e = CpuProfiler::currentEpoch();
+        std::atomic<usize> done{0};
+        std::vector<std::thread> threads;
+        for (usize w = 0; w < workers; ++w) threads.emplace_back([&] {
+            for (u32 b = 0; b < kBatches; ++b) {
+                CpuProfiler::beginThreadEpoch(e);
+                for (u32 i = 0; i < kPerBatch; ++i) sample(A, K);
+                CpuProfiler::publishThread();
+            }
+            done.fetch_add(1, std::memory_order_release);
+        });
+        u64 observations = 0, lastCalls = 0;
+        bool coherent = true, monotonic = true;
+        auto observe = [&] {
+            CpuProfiler::collect();
+            for (const auto& snap : CpuProfiler::recentHistory()) {
+                if (snap.frameNumber != e) continue;
+                const auto& z = snap.zone(A);
+                if (z.callCount) {
+                    const f64 expected = CpuProfiler::ticksToMicroseconds(K) * static_cast<f64>(z.callCount);
+                    coherent &= std::abs(z.totalUs - expected) <= 1e-9 * expected + 1e-9;
+                    coherent &= std::abs(z.selfUs - expected) <= 1e-9 * expected + 1e-9;
+                    coherent &= ticksEqual(z.minUs, K) && ticksEqual(z.maxUs, K);
+                }
+                monotonic &= z.callCount >= lastCalls;
+                lastCalls = z.callCount;
+                ++observations;
+            }
+        };
+        while (done.load(std::memory_order_acquire) < workers) observe();
+        for (auto& t : threads) t.join();
+        CpuProfiler::endFrame(); observe();
+        f = CpuProfiler::lastFrameProfile();
+        CHECK(observations > 0); CHECK(coherent); CHECK(monotonic);
+        CHECK(f.zone(A).callCount + CpuProfiler::droppedScopeCount() == workers * kBatches * kPerBatch);
+        CHECK(f.complete == (CpuProfiler::droppedScopeCount() == 0));
+        CHECK(f.pendingProducers == 0);
+        std::cout << "concurrent cycling workers=" << workers << " harvested=" << f.zone(A).callCount
+                  << " dropped=" << CpuProfiler::droppedScopeCount() << " observations=" << observations << '\n';
+    }
     // Fixed producer limit: registration overflow drops explicitly, never grows the pool.
     CpuProfiler::resetHistory(); CpuProfiler::beginFrame();
     std::barrier capacitySync(static_cast<std::ptrdiff_t>(CpuProfiler::kMaxProducers + 1));
