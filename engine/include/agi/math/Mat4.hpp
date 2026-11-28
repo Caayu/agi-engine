@@ -136,7 +136,14 @@ struct Mat4 {
     }
 
     [[nodiscard]] Mat4 inverse() const noexcept {
-        const f32* a = &m[0][0];
+        // Each m[row] is a separate four-element array. Flatten explicitly;
+        // pointer arithmetic from &m[0][0] cannot legally cross its bounds.
+        f32 a[16]{};
+        for (usize r = 0; r < 4; ++r) {
+            for (usize c = 0; c < 4; ++c) {
+                a[r * 4 + c] = m[r][c];
+            }
+        }
         f32 inv[16]{};
 
         inv[0] =  a[5]  * a[10] * a[15] - a[5]  * a[11] * a[14] - a[9]  * a[6]  * a[15] +
@@ -195,7 +202,7 @@ struct Mat4 {
         const f32 invDet = 1.0f / det;
         Mat4 res{};
         for (usize i = 0; i < 16; ++i) {
-            (&res.m[0][0])[i] = inv[i] * invDet;
+            res.m[i / 4][i % 4] = inv[i] * invDet;
         }
         return res;
     }

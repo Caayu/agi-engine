@@ -101,6 +101,11 @@ void PhysicsWorld::removeBody(BodyId id) {
 }
 
 u32 PhysicsWorld::step(f32 frameDeltaTime) {
+    if (!std::isfinite(frameDeltaTime) || frameDeltaTime <= 0.0f ||
+        !std::isfinite(m_config.fixedDeltaTime) || m_config.fixedDeltaTime <= 0.0f ||
+        m_config.maxSubStepsPerFrame == 0) {
+        return 0;
+    }
     const f32 clampedDt = std::clamp(frameDeltaTime, 0.0f, 0.1f);
     m_timeAccumulator += clampedDt;
 
@@ -120,12 +125,13 @@ u32 PhysicsWorld::step(f32 frameDeltaTime) {
 }
 
 void PhysicsWorld::stepFixed(f32 dt) {
-    if (dt <= 0.0f || m_bodies.empty()) {
+    if (!std::isfinite(dt) || dt <= 0.0f || m_bodies.empty()) {
         return;
     }
 
     // Automatic Continuous Collision Detection (CCD) adaptive substepping:
-    // Ensures no fast body moves more than 45% of its smallest half-extent/radius in a single substep.
+    // Targets 45% of the smallest half-extent/radius, subject to a 16-step cap
+    // and 0.05m floor. This is discrete substepping, not a no-tunnelling guarantee.
     u32 ccdSubSteps = 1;
     for (const RigidBody& body : m_bodies) {
         if (body.type != BodyType::Dynamic || body.isSleeping || !body.enableCcd) {
@@ -135,14 +141,21 @@ void PhysicsWorld::stepFixed(f32 dt) {
         const f32 stepDist  = speed * dt;
         const f32 safeLimit = std::max(0.45f * body.collider.minCharacteristicRadius(), 0.05f);
         if (stepDist > safeLimit) {
-            const auto needed = static_cast<u32>(std::ceil(stepDist / safeLimit));
-            ccdSubSteps       = std::max(ccdSubSteps, std::min(needed, 16u));
+            // Clamp BEFORE converting: a finite velocity can overflow length()
+            // or produce a required count outside the range of u32.
+            const f32 needed = std::min(std::ceil(stepDist / safeLimit), 16.0f);
+            ccdSubSteps = std::max(ccdSubSteps, static_cast<u32>(needed));
         }
     }
 
     const f32 subDt = dt / static_cast<f32>(ccdSubSteps);
     for (u32 s = 0; s < ccdSubSteps; ++s) {
         stepSingleInternal(subDt);
+    }
+    // Force/torque apply throughout this fixed step, including every CCD substep.
+    for (RigidBody& body : m_bodies) {
+        body.forceAccumulator  = math::Vec3::zero();
+        body.torqueAccumulator = math::Vec3::zero();
     }
 }
 
@@ -165,8 +178,6 @@ void PhysicsWorld::stepSingleInternal(f32 dt) {
             body.angularVelocity *= 1.0f / (1.0f + body.material.angularDamping * dt);
         }
 
-        body.forceAccumulator  = math::Vec3::zero();
-        body.torqueAccumulator = math::Vec3::zero();
     }
 
     // 2. Broadphase + Narrowphase collision detection

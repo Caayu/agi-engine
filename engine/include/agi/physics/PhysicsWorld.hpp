@@ -34,6 +34,8 @@ public:
 
     void clear();
 
+    // References/pointers into bodies expire on vector growth or erasure.
+    // Keep BodyId and reacquire after structural changes. Main thread only.
     RigidBody& createBody(
         BodyType type,
         const Collider& collider,
@@ -47,10 +49,13 @@ public:
     [[nodiscard]] const RigidBody* findBody(BodyId id) const noexcept;
     void removeBody(BodyId id);
 
-    // Advances simulation using fixed-timestep accumulator (for variable-FPS game loops)
+    // Advances simulation using fixed-timestep accumulator (for variable-FPS game loops).
+    // Forces are consumed by the next fixed step; continuous inputs must be
+    // reapplied per fixed tick, not once per variable render frame.
     u32 step(f32 frameDeltaTime);
 
-    // Executes a single deterministic fixed step (with automatic CCD substepping for fast bodies)
+    // Executes one fixed step with bounded discrete CCD substeps. Non-finite
+    // or non-positive dt is ignored. Reproducibility is limited to a fixed build.
     void stepFixed(f32 dt);
 
     // Evaluates AABB broadphase overlap candidate pairs (exposed for deterministic benchmarking)
@@ -93,7 +98,6 @@ private:
     void detectCollisions();
     void preStepConstraints(f32 dt);
     void solveVelocityConstraints();
-    void solvePositionConstraints();
 
     [[nodiscard]] static u64 makePairKey(BodyId a, BodyId b) noexcept {
         const u64 lo = (a < b) ? a : b;
