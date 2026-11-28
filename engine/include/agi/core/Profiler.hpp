@@ -56,8 +56,10 @@ struct CpuZoneStats {
 
 struct CpuFrameProfile {
     u64                                         frameNumber{0};
-    bool complete{false}; // closed epoch, no unpublished producers and no recorded loss
+    bool complete{false}; // closed epoch, no unpublished producers and no scope of this epoch lost
     bool lateData{false};
+    // Scopes meant for this epoch that were dropped (v0.5.1: per epoch, not
+    // the process-wide total, which is CpuProfiler::droppedScopeCount()).
     u64 droppedScopes{0};
     u32 pendingProducers{0};
     std::array<CpuZoneStats, kProfileZoneCount> zones{};
@@ -89,6 +91,8 @@ public:
     static bool beginThreadEpoch(u64 epoch) noexcept;
     static bool publishThread() noexcept;
     static void collect() noexcept;
+    // Every scope lost since the last resetHistory(), in any epoch, including
+    // scopes run before the first beginFrame() (epoch 0), which belong to no frame.
     [[nodiscard]] static u64 droppedScopeCount() noexcept;
     [[nodiscard]] static u64 expiredBatchCount() noexcept;
 

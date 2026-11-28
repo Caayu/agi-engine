@@ -23,6 +23,68 @@ int main() {
         return failures ? 1 : 0;
     }
     constexpr auto A = ProfileZoneId::SceneUpdate, B = ProfileZoneId::RenderPrep;
+
+    // v0.5.1 (assessment finding P2-01): a loss belongs to the epoch it was
+    // meant for. This block must stay first: epoch 0 exists only before the
+    // first beginFrame() of the process.
+    {
+        // Scopes run during initialization, before any frame, have no frame
+        // to belong to. They are counted, and no later frame is marked by them.
+        CHECK(CpuProfiler::currentEpoch() == 0);
+        sample(A, 5); sample(B, 5);
+        CHECK(CpuProfiler::droppedScopeCount() == 2);
+        CpuProfiler::beginFrame(); sample(A, 10); CpuProfiler::endFrame();
+        auto first = CpuProfiler::lastFrameProfile();
+        CHECK(first.complete); CHECK(first.droppedScopes == 0); CHECK(first.zone(A).callCount == 1);
+
+        // A loss inside one frame marks that frame and not the ones after it.
+        CpuProfiler::beginFrame();
+        const u64 lossy = CpuProfiler::currentEpoch();
+        for (usize i = 0; i < CpuProfiler::kBanksPerProducer; ++i) {
+            sample(A, 10); CHECK(CpuProfiler::publishThread());
+        }
+        sample(A, 99); // no free bank: dropped in this epoch
+        CpuProfiler::endFrame();
+        auto bad = CpuProfiler::lastFrameProfile();
+        CHECK(!bad.complete); CHECK(bad.droppedScopes == 1); CHECK(bad.frameNumber == lossy);
+        for (int i = 0; i < 3; ++i) {
+            CpuProfiler::beginFrame(); sample(A, 7); CpuProfiler::endFrame();
+            const auto next = CpuProfiler::lastFrameProfile();
+            CHECK(next.complete); CHECK(next.droppedScopes == 0); CHECK(next.zone(A).callCount == 1);
+        }
+
+        // A worker that loses scopes of an older epoch marks that epoch, not
+        // the frame that happens to be open while it runs.
+        CpuProfiler::beginFrame();
+        const u64 open = CpuProfiler::currentEpoch();
+        std::thread lateWorker([lossyEpoch = lossy] {
+            for (usize i = 0; i < CpuProfiler::kBanksPerProducer; ++i) {
+                CpuProfiler::beginThreadEpoch(lossyEpoch); sample(A, 1); CpuProfiler::publishThread();
+            }
+            CHECK(!CpuProfiler::beginThreadEpoch(lossyEpoch)); // every bank still waits for the collector
+            sample(A, 1);                                      // dropped, meant for lossyEpoch
+        });
+        lateWorker.join();
+        sample(B, 3); CpuProfiler::endFrame();
+        const auto current = CpuProfiler::lastFrameProfile();
+        CHECK(current.frameNumber == open); CHECK(current.complete); CHECK(current.droppedScopes == 0);
+        usize marked = 0;
+        for (const auto& h : CpuProfiler::recentHistory()) {
+            if (h.frameNumber == lossy) {
+                CHECK(!h.complete); CHECK(h.droppedScopes == 2); CHECK(h.lateData);
+                CHECK(h.zone(A).callCount == 2 * CpuProfiler::kBanksPerProducer);
+                ++marked;
+            } else {
+                CHECK(h.droppedScopes == 0); CHECK(h.complete);
+            }
+        }
+        CHECK(marked == 1);
+        // The process-wide counter still reports every loss until the next reset.
+        CHECK(CpuProfiler::droppedScopeCount() == 4);
+        CpuProfiler::resetHistory();
+        CHECK(CpuProfiler::droppedScopeCount() == 0);
+    }
+
     CpuProfiler::resetHistory(); CpuProfiler::beginFrame();
     auto a = CpuProfiler::enterZone(A);
     auto b = CpuProfiler::enterZone(B);

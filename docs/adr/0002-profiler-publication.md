@@ -68,8 +68,20 @@ entre 64 produtores e overflow do acumulador incrementam `droppedScopeCount()`.
 Descarta-se o scope novo; nunca se sobrescreve um banco publicado. O tempo de
 subárvores descartadas pode aparecer no exclusivo do pai: o snapshot é marcado
 incompleto. Uma thread sem slot permanece sem instrumentação até sair.
-O contador de perdas é cumulativo e conservador: mantém snapshots incompletos
-até reset quiescente, sem atribuir uma perda concorrente a um frame inventado.
+`droppedScopeCount()` é cumulativo desde o último reset. **Revisão v0.5.1:**
+até a v0.5.0 esse total era copiado para `droppedScopes` de *todos* os frames
+retidos, de modo que um único scope executado antes do primeiro `beginFrame()`
+(qualquer `onInit()` instrumentado) deixava todo frame seguinte com
+`complete == false`. Agora a perda é atribuída ao epoch a que o scope se
+destinava (o do banco em escrita, ou o epoch alvo quando não havia banco):
+uma célula atômica por posição do histórico, etiquetada com o epoch em
+`beginFrame()` antes de publicá-lo e incrementada pelo produtor sem mutex.
+Um frame fica incompleto se, e somente se, um scope *dele* foi perdido,
+inclusive depois do fechamento. Perdas no epoch 0 ou em epoch já fora do
+histórico ficam só no total cumulativo. Se a posição do histórico for
+reatribuída entre a verificação e o incremento (produtor 128 frames
+atrasado), a marca cai no frame novo: o erro é para o lado de "incompleto",
+nunca de afirmar exatidão que se perdeu.
 O registro serializa leitores de histórico e coleta. O caminho normal de scope
 usa apenas o banco/pilha privados e leituras atômicas de metadados.
 
@@ -85,7 +97,9 @@ coerente (`total == calls·K`, `min == max == K`), contagem monotônica e, no fi
 `coletados + descartados == emitidos`. Esse caso exercita esgotamento dos três
 bancos e reuso após acknowledgment sob concorrência real; não enumera todos os
 interleavings. Scopes antes do primeiro `beginFrame()` (epoch 0) não têm banco e
-são contados como descartados. A suíte existente
+são contados como descartados no total cumulativo, sem marcar frame algum
+(v0.5.1; o primeiro bloco do teste cobre inicialização, perda dentro de um
+frame e perda tardia de um worker em epoch antigo). A suíte existente
 mantém stress com leitores, churn e coleta concorrente, adaptada ao contrato de
 snapshots cumulativos. ASan não detecta races; não há TSan certificado no MSVC.
 

@@ -34,18 +34,39 @@ struct Frame {
     std::array<std::array<u64, CpuProfiler::kMaxProducers>, kProfileZoneCount> contributors{};
     bool closed{false};
 };
+// Scopes lost in one retained epoch (v0.5.1). Producers add without the
+// registry mutex; the coordinator re-tags the cell when the history slot is
+// given to a new epoch.
+struct DropCell {
+    std::atomic<u64> epoch{0};
+    std::atomic<u64> count{0};
+};
 struct Registry {
     std::mutex mutex;
     std::array<Producer, CpuProfiler::kMaxProducers> producers{};
     std::array<Frame, CpuProfiler::kMaxHistoryFrames> frames{};
+    std::array<DropCell, CpuProfiler::kMaxHistoryFrames> drops{};
     std::atomic<u64> epoch{0};
-    std::atomic<u64> dropped{0};
+    std::atomic<u64> dropped{0}; // every loss since the last resetHistory(), whatever its epoch
     u64 nextGeneration{0};
     u64 expired{0};
     u64 lastClosed{0};
     u64 firstEpoch{1};
 };
 Registry& registry() { static Registry r; return r; }
+// A lost scope counts against the epoch it was meant for, and only that one:
+// a loss before the first frame (epoch 0) or in an epoch no longer retained
+// has no frame to mark and stays in the cumulative counter alone. If the
+// history slot is handed to a new epoch between the check and the add (a
+// producer 128 frames late), the new frame is marked instead: the error is on
+// the side of "incomplete", never of claiming an exactness that was lost.
+void recordDrop(u64 epoch) noexcept {
+    auto& r = registry();
+    r.dropped.fetch_add(1, std::memory_order_relaxed);
+    if (!epoch) return;
+    auto& cell = r.drops[epoch % CpuProfiler::kMaxHistoryFrames];
+    if (cell.epoch.load(std::memory_order_acquire) == epoch) cell.count.fetch_add(1, std::memory_order_relaxed);
+}
 Frame* findFrame(Registry& r, u64 epoch) {
     auto& f = r.frames[epoch % CpuProfiler::kMaxHistoryFrames];
     return epoch && f.profile.frameNumber == epoch ? &f : nullptr;
@@ -148,11 +169,19 @@ void collectLocked(Registry& r) {
             if (empty) p.reserved = false;
         }
     }
-    // Loss is cumulative, conservative: any loss keeps subsequent snapshots
-    // incomplete until quiescent resetHistory(). Never silently claim exactness.
+    // Loss is per epoch (v0.5.1): a frame is incomplete when a scope meant for
+    // it was dropped, including one dropped after it closed. Losses of other
+    // epochs, or from before the first frame, do not mark it. Never silently
+    // claim exactness.
     for (auto& f : r.frames) {
-        f.profile.droppedScopes = r.dropped.load(std::memory_order_relaxed);
-        f.profile.complete = f.closed && !f.profile.pendingProducers && !f.profile.droppedScopes;
+        const u64 e = f.profile.frameNumber;
+        u64 lost = 0;
+        if (e) {
+            const auto& cell = r.drops[e % CpuProfiler::kMaxHistoryFrames];
+            if (cell.epoch.load(std::memory_order_acquire) == e) lost = cell.count.load(std::memory_order_relaxed);
+        }
+        f.profile.droppedScopes = lost;
+        f.profile.complete = f.closed && !f.profile.pendingProducers && !lost;
     }
 }
 #endif
@@ -219,9 +248,13 @@ u16 CpuProfiler::enterZone(ProfileZoneId zone) noexcept {
 #if AGI_ENABLE_PROFILING
     if (static_cast<usize>(zone) >= kProfileZoneCount) return invalid;
     auto& tls = threadState();
-    if (tls.depth == 0) tls.acquire(tls.explicitEpoch ? tls.explicitEpoch : currentEpoch());
+    u64 target = 0;
+    if (tls.depth == 0) {
+        target = tls.explicitEpoch ? tls.explicitEpoch : currentEpoch();
+        tls.acquire(target);
+    }
     if (!tls.writing || tls.depth == kMaxScopeDepth) {
-        registry().dropped.fetch_add(1, std::memory_order_relaxed);
+        recordDrop(tls.writing ? tls.writing->epoch.load(std::memory_order_relaxed) : target);
         return invalid;
     }
     const u16 token = tls.depth++;
@@ -236,13 +269,13 @@ void CpuProfiler::exitZone(ProfileZoneId zone, u16 token, u64 ticks) noexcept {
     if (token == invalid) return;
     auto& tls = threadState();
     if (!tls.writing || tls.depth != token + 1 || tls.stack[token].zone != static_cast<u16>(zone)) {
-        registry().dropped.fetch_add(1, std::memory_order_relaxed); return;
+        recordDrop(tls.writing ? tls.writing->epoch.load(std::memory_order_relaxed) : 0); return;
     }
     auto& raw = tls.writing->zones[static_cast<usize>(zone)];
     const u64 children = tls.stack[token].children;
     // Inclusive counts every invocation, including recursion; exclusive is per instance.
     if (UINT64_MAX - raw.total < ticks || raw.calls == UINT64_MAX) {
-        registry().dropped.fetch_add(1, std::memory_order_relaxed);
+        recordDrop(tls.writing->epoch.load(std::memory_order_relaxed));
     } else {
         raw.total += ticks;
         raw.self += ticks >= children ? ticks - children : 0;
@@ -270,6 +303,11 @@ void CpuProfiler::beginFrame() noexcept {
     f = {};
     f.profile.frameNumber = epoch;
     for (usize z = 0; z < kProfileZoneCount; ++z) f.profile.zones[z].id = static_cast<ProfileZoneId>(z);
+    // The loss cell is tagged before the epoch is published, so every producer
+    // that can see the new epoch finds its cell.
+    auto& cell = r.drops[epoch % kMaxHistoryFrames];
+    cell.count.store(0, std::memory_order_relaxed);
+    cell.epoch.store(epoch, std::memory_order_release);
     r.epoch.store(epoch, std::memory_order_release);
 #endif
 }
@@ -297,6 +335,10 @@ void CpuProfiler::resetHistory() noexcept {
     auto& r = registry(); std::scoped_lock lock(r.mutex);
     collectLocked(r);
     for (auto& frame : r.frames) frame = {};
+    for (auto& cell : r.drops) {
+        cell.epoch.store(0, std::memory_order_relaxed);
+        cell.count.store(0, std::memory_order_relaxed);
+    }
     r.lastClosed = 0; r.expired = 0;
     r.firstEpoch = r.epoch.load(std::memory_order_relaxed) + 1;
     r.dropped.store(0, std::memory_order_relaxed);
