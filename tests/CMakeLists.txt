@@ -154,3 +154,10 @@ add_executable(agi_arcana_tests ArcanaTests.cpp)
 target_link_libraries(agi_arcana_tests PRIVATE agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_arcana_tests)
 add_test(NAME agi_arcana_tests COMMAND agi_arcana_tests)
+
+# v0.6 sword combat: attack timing, the active window, swept hit detection,
+# remembered commands and guard. `--report` prints the measurements.
+add_executable(agi_sword_combat_tests SwordCombatTests.cpp)
+target_link_libraries(agi_sword_combat_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_sword_combat_tests)
+add_test(NAME agi_sword_combat_tests COMMAND agi_sword_combat_tests)
