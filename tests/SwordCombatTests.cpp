@@ -9,6 +9,8 @@
 //               where testing the blade only at the end of each tick misses it
 //   commands    one press is one attack, the remembered command, chains and
 //               cancels, expiry, guard
+//   allowed     (v0.6.1) an attack the wielder cannot pay for is refused when
+//               it would begin, once; every attack has its own number
 //
 // `--report` prints the measurements the assertions are made on.
 
@@ -497,6 +499,116 @@ void testGuard() {
     AGI_EXPECT(std::isfinite(up.pointB.x + up.pointB.y + up.pointB.z) && (up.pointB - up.pointA).length() > 1.0f);
 }
 
+// ---------------------------------------------------------------------------
+// v0.6.1: an attack begins only if the wielder is allowed to begin it (the game
+// answers from what the attack costs). The answer is the one of the moment the
+// attack would begin, and it is given once.
+void testAllowedAttacks() {
+    // Not allowed with the sword at rest: refused in the tick of the press,
+    // nothing begins and nothing is kept to try again.
+    for (const f32 rate : {30.0f, 60.0f, 120.0f, 240.0f}) {
+        Duel duel;
+        duel.dt = 1.0f / rate;
+        SwordInput in{};
+        in.heavyPressed = true;
+        in.heavyAllowed = false;
+        duel.tick(in);
+        const SwordEvents first = duel.fighter.events();
+        AGI_EXPECT(first.commandRefused && first.refused == AttackKind::Heavy && !first.attackStarted);
+        AGI_EXPECT(duel.fighter.phase() == SwordPhase::Idle && duel.fighter.bufferedCommand() == AttackKind::None &&
+                   duel.fighter.attackSerial() == 0u);
+        SwordInput broke{};
+        broke.heavyAllowed = false;
+        u32 refusals = 0;
+        for (int i = 0; i < 120; ++i) {
+            duel.tick(broke);
+            refusals += duel.fighter.events().commandRefused ? 1u : 0u;
+        }
+        AGI_EXPECT(refusals == 0u && duel.attacksStarted == 0u && duel.expired == 0u); // one press, one answer
+        // What is refused is that attack, not the sword: a light one begins at once.
+        SwordInput light{};
+        light.lightPressed = true;
+        light.heavyAllowed = false;
+        duel.tick(light);
+        AGI_EXPECT(duel.fighter.events().attackStarted && !duel.fighter.events().commandRefused && duel.fighter.attackSerial() == 1u);
+    }
+
+    // Remembered while the sword was busy and no longer allowed when its turn
+    // comes: dropped at that moment, and the recovery runs to its end.
+    {
+        Duel duel;
+        const SwordConfig& cfg = duel.fighter.config();
+        duel.press(AttackKind::Light);
+        duel.run(0.04f);
+        duel.press(AttackKind::Light); // in the windup of the first: remembered, not judged yet
+        AGI_EXPECT(duel.fighter.bufferedCommand() == AttackKind::Light && !duel.fighter.events().commandRefused);
+        SwordInput broke{};
+        broke.lightAllowed = false;
+        u32 refusals  = 0;
+        f32 refusedAt = -1.0f;
+        for (int i = 0; i < 240; ++i) {
+            duel.tick(broke);
+            if (duel.fighter.events().commandRefused) {
+                ++refusals;
+                refusedAt = refusedAt < 0.0f ? duel.time : refusedAt;
+                AGI_EXPECT(duel.fighter.events().refused == AttackKind::Light);
+            }
+        }
+        const f32 turn = cfg.light.windup + cfg.light.active + cfg.light.attackCancel;
+        report(std::format("\n== Remembered attack refused at {:.3f} s, the moment it would have begun ({:.3f}) ==", refusedAt, turn));
+        AGI_EXPECT(refusals == 1u && duel.attacksStarted == 1u && duel.expired == 0u);
+        AGI_EXPECT(refusedAt >= turn - 1.0e-4f && refusedAt < turn + 2.0f * duel.dt);
+        AGI_EXPECT(duel.fighter.phase() == SwordPhase::Idle && duel.attacksEnded == 1u && duel.fighter.attackSerial() == 1u);
+    }
+    // The other way round: not allowed when pressed, allowed when its turn
+    // comes (what it costs came back in between). It begins.
+    {
+        Duel duel;
+        duel.press(AttackKind::Light);
+        duel.run(0.04f);
+        SwordInput in{};
+        in.lightPressed = true;
+        in.lightAllowed = false;
+        duel.tick(in);
+        AGI_EXPECT(!duel.fighter.events().commandRefused && duel.fighter.bufferedCommand() == AttackKind::Light);
+        duel.run(1.0f);
+        AGI_EXPECT(duel.attacksStarted == 2u);
+    }
+    // A refused command does not hold the guard back.
+    {
+        Duel duel;
+        SwordInput in{};
+        in.lightPressed = true;
+        in.lightAllowed = false;
+        in.guardHeld    = true;
+        duel.tick(in);
+        AGI_EXPECT(duel.fighter.events().commandRefused && duel.fighter.phase() == SwordPhase::Guard);
+    }
+
+    // Every attack has its own number, the same at every tick rate, and each
+    // hit says which attack it belongs to.
+    for (const f32 rate : {30.0f, 60.0f, 120.0f, 240.0f}) {
+        Duel duel;
+        duel.dt = 1.0f / rate;
+        const BodyHandle block = duel.floating({0.3f, 0.6f, 0.3f}, {0.6f, 1.4f, 1.2f}, BodyType::Static);
+        duel.press(AttackKind::Light);
+        duel.run(1.0f);
+        duel.press(AttackKind::Light);
+        duel.run(1.0f);
+        u32 ofFirst = 0, ofSecond = 0;
+        for (const MeleeHit& hit : duel.hits) {
+            ofFirst  += (hit.body == block && hit.attackSerial == 1u) ? 1u : 0u;
+            ofSecond += (hit.body == block && hit.attackSerial == 2u) ? 1u : 0u;
+        }
+        AGI_EXPECT(duel.fighter.attackSerial() == 2u && ofFirst == 1u && ofSecond == 1u && duel.hits.size() == 2u);
+        // A respawn rests the sword but does not rewind the count: a blow of
+        // before is never mistaken for one of after.
+        duel.fighter.reset();
+        duel.press(AttackKind::Light);
+        AGI_EXPECT(duel.fighter.attackSerial() == 3u);
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -513,6 +625,7 @@ int main(int argc, char** argv) {
     testSweepCoversTheArc();
     testCommands();
     testGuard();
+    testAllowedAttacks();
     if (g_failures != 0) {
         std::cerr << g_failures << " sword combat test failure(s)\n";
         return 1;

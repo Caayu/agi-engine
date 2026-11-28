@@ -77,11 +77,22 @@ struct SwordConfig {
 
 // Commands of one tick. The *Pressed fields are edges: true in the tick the
 // command was given (the game consumes its buffered press there).
+//
+// The *Allowed fields (v0.6.1) say whether the wielder can begin each attack
+// right now: the game sets them from what the attack costs (stamina, mana).
+// They are read at the moment an attack would begin, not when its command was
+// given: a remembered command that arrives there and is not allowed is
+// dropped and reported (SwordEvents::commandRefused), and the sword goes on
+// as if it had not been given. At most one attack begins per update(), so
+// what was allowed before the update is still affordable inside it.
 struct SwordInput {
     bool lightPressed{false};
     bool heavyPressed{false};
     bool arcanePressed{false};
     bool guardHeld{false};
+    bool lightAllowed{true};
+    bool heavyAllowed{true};
+    bool arcaneAllowed{true};
 };
 
 // Where the wielder stands and aims in this tick.
@@ -95,6 +106,7 @@ struct MeleeHit {
     BodyHandle body{};
     BodyType   bodyType{BodyType::Static};
     AttackKind attack{AttackKind::None};
+    u32        attackSerial{0}; // which attack of this fighter (see SwordFighter::attackSerial)
     math::Vec3 point{};      // on the body
     math::Vec3 direction{};  // of the blow
     f32        impulse{0.0f}; // N*s applied (0 for a body that cannot move)
@@ -106,7 +118,9 @@ struct SwordEvents {
     bool       attackEnded{false};   // an attack finished or was cut short
     bool       guardRaised{false};   // the guard began to hold in this tick
     bool       commandExpired{false}; // the remembered command was dropped (inputBuffer)
+    bool       commandRefused{false}; // a command reached its moment and was not allowed (SwordInput::*Allowed)
     AttackKind attack{AttackKind::None}; // the attack the flags above refer to
+    AttackKind refused{AttackKind::None}; // the attack commandRefused refers to
 };
 
 // Direction of the blade and how far it is held out, for drawing.
@@ -148,6 +162,11 @@ public:
     [[nodiscard]] std::span<const Capsule> sweeps() const noexcept { return m_sweeps; }
     // Bodies hit so far by the attack in progress.
     [[nodiscard]] u32 struckCount() const noexcept { return m_struckCount; }
+    // Counts the attacks this fighter began (v0.6.1): 1 for the first, never
+    // 0 while one is in progress and never reused. With the fighter's
+    // identity it names one blow, so whoever resolves hits can count a blow
+    // once per target however many bodies of the target it touched.
+    [[nodiscard]] u32 attackSerial() const noexcept { return m_attackSerial; }
 
     // The blade as it is now, in any phase.
     [[nodiscard]] SwordPose pose() const noexcept;
@@ -163,6 +182,7 @@ public:
 private:
     [[nodiscard]] const AttackConfig& attackConfig(AttackKind kind) const noexcept;
     void startAttack();
+    bool startOrRefuse(const SwordInput& input);
     void enter(SwordPhase phase) noexcept;
     void sweep(f32 fromTime, f32 toTime, const SwordFrame& frame, PhysicsWorld& world, const QueryFilter& filter, f32 strength);
     void strike(const Capsule& blade, const math::Vec3& direction, const SwordFrame& frame, PhysicsWorld& world,
@@ -175,6 +195,7 @@ private:
     AttackKind  m_buffered{AttackKind::None};
     f32         m_time{0.0f};       // seconds in the current phase
     f32         m_bufferAge{0.0f};
+    u32         m_attackSerial{0};
     bool        m_mirrored{false};  // this light attack goes left to right (chained)
     bool        m_lastWasLight{false};
     SwordEvents m_events{};

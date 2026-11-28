@@ -99,8 +99,26 @@ void SwordFighter::startAttack() {
     m_phase        = SwordPhase::Windup;
     m_time         = 0.0f;
     m_struckCount  = 0;
+    ++m_attackSerial; // never reset: a blow of before a respawn is not mistaken for one after it
     m_events.attackStarted = true;
     m_events.attack        = kind;
+}
+
+// The remembered command has reached the moment it would begin. Begins it, or,
+// if the wielder cannot pay for it now, drops it and says so: the command is
+// not kept to try again, so a refusal is one answer to one press.
+bool SwordFighter::startOrRefuse(const SwordInput& input) {
+    const bool allowed = m_buffered == AttackKind::Heavy ? input.heavyAllowed
+                       : m_buffered == AttackKind::Arcane ? input.arcaneAllowed : input.lightAllowed;
+    if (allowed) {
+        startAttack();
+        return true;
+    }
+    m_events.commandRefused = true;
+    m_events.refused        = m_buffered;
+    m_buffered              = AttackKind::None;
+    m_bufferAge             = 0.0f;
+    return false;
 }
 
 void SwordFighter::arcAngles(f32 u, f32& yaw, f32& pitch) const noexcept {
@@ -196,6 +214,7 @@ void SwordFighter::strike(const Capsule& blade, const Vec3& direction, const Swo
         hit.body      = handle;
         hit.bodyType  = body->type;
         hit.attack    = m_attack;
+        hit.attackSerial = m_attackSerial;
         hit.point     = point;
         hit.direction = direction;
         if (body->hasFiniteMass()) {
@@ -277,9 +296,8 @@ void SwordFighter::update(const SwordInput& input, const SwordFrame& frame, Phys
     f32 remaining = dt;
     for (u32 pass = 0; pass < 16u; ++pass) {
         if (m_phase == SwordPhase::Idle || m_phase == SwordPhase::Guard) {
-            if (m_buffered != AttackKind::None) {
-                startAttack(); // from guard too: attacking lowers it
-                continue;
+            if (m_buffered != AttackKind::None && startOrRefuse(input)) {
+                continue; // from guard too: attacking lowers it
             }
             const SwordPhase wanted = input.guardHeld ? SwordPhase::Guard : SwordPhase::Idle;
             if (wanted != m_phase) {
@@ -319,9 +337,11 @@ void SwordFighter::update(const SwordInput& input, const SwordFrame& frame, Phys
 
         // Recovery: the next attack or the guard may cut it short.
         if (m_buffered != AttackKind::None && m_time >= atk.attackCancel) {
-            m_events.attackEnded = true;
-            startAttack();
-            continue;
+            if (startOrRefuse(input)) {
+                m_events.attackEnded = true; // the one it cut short
+                continue;
+            }
+            // Refused: nothing is remembered any more and the recovery goes on.
         }
         if (m_buffered == AttackKind::None && input.guardHeld && m_time >= atk.guardCancel) {
             m_events.attackEnded = true;
