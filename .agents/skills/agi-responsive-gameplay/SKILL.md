@@ -1,0 +1,138 @@
+---
+name: agi-responsive-gameplay
+description: "Personagem jogável e sensação de jogo na AGI Engine: CharacterController (cápsula cinemática, degraus, rampas, bordas, salto com buffer e coyote, chão móvel, empurrar corpos), CharacterCamera de 1ª e 3ª pessoa, InputMap, Gamepad, captura de cursor, laço de tick fixo a 120 Hz com interpolação, e o código jogável de agi_playground e agi_village. Use ao alterar movimentação, câmera, input ou interação do jogador, ao investigar tremor, travamento em quina, input perdido, latência ou movimento que muda com o FPS, e ao ligar efeitos de gameplay (forças, gravidade, impulsos) ao personagem."
+---
+
+# AGI — gameplay responsivo
+
+Caminhos relativos à raiz do repositório. Decisões e padrões de movimento estão
+em `docs/V0_5_CHARACTER_AND_PLAYGROUND.md` (seções B a E); aqui fica o que
+governa uma mudança.
+
+## Escopo
+
+`engine/include/agi/motion/`, `engine/include/agi/input/`,
+`engine/include/agi/platform/` (janela, input, gamepad) e o código jogável em
+`sandbox/src/playground/` e `sandbox/src/village/`. O solver e as consultas que
+o personagem usa são de `agi-physics`.
+
+## Os quatro critérios, nesta ordem
+
+1. **Gameplay primeiro.** A mudança existe para algo que se joga. Se o
+   resultado não pode ser experimentado em `agi_playground` ou `agi_village`,
+   falta a parte que importa.
+2. **Resposta primeiro.** Nenhum toque se perde, se repete ou espera um frame a
+   mais do que precisa. Suavização nunca entra no caminho entre o input e o
+   movimento; ela é só visual.
+3. **Fluidez por construção.** Simulação no tick fixo, desenho interpolado,
+   câmera por frame. O resultado não pode depender da taxa de quadros.
+4. **A sensação é decidida por uma pessoa.** Velocidades, acelerações, FOV,
+   sensibilidade e tempos são escolhas de jogo: exponha em `CharacterConfig` e
+   `CharacterCameraConfig`, explique o padrão, e deixe o ajuste para quem joga.
+   Um agente não declara que algo "está gostoso de jogar".
+
+## O laço, como está implementado
+
+`PlaygroundApp` e `VillageApp` fazem o mesmo:
+
+- acumulador com `frameDt` limitado a 0,1 s; ticks de `1/120 s`; teto de ticks
+  por frame, e o resto é descartado em vez de acumular (sem espiral);
+- **por tick:** plataformas cinemáticas recebem a velocidade do passo →
+  `CharacterController::update(input, dt)` → `PhysicsWorld::stepFixed(dt)`;
+- **por frame:** `alpha = acumulador / dt`; personagem e corpos dinâmicos são
+  desenhados interpolados entre os dois últimos ticks; a câmera roda sobre o
+  personagem interpolado;
+- o salto é consumido no tick com `InputMap::consumePress(ação, janela)`: um
+  toque vale exatamente uma vez, haja zero ou vários ticks naquele frame.
+
+## Invariantes
+
+- **O controlador não conhece dispositivo nem câmera.** Recebe `CharacterInput`
+  com `move` já em espaço de mundo.
+- **A cápsula é cinemática e movida por consultas;** o solver nunca a move.
+  Corpos dinâmicos a sentem por quatro esferas cinemáticas de proxy.
+- **Nada assume `+Y` nem gravidade constante** no controlador: use `up()` e
+  `gravity()`. A vista da câmera ainda assume `+Y` (limitação registrada).
+- **Mouse é deslocamento, analógico é taxa.** Só o analógico multiplica por `dt`.
+- **Perder o foco** libera o cursor e solta todas as teclas; a captura só volta
+  por decisão da aplicação.
+- **Paridade 1ª/3ª pessoa:** uma direção de olhar serve às duas vistas; alternar
+  preserva orientação e base de movimento.
+- **Efeito externo entra pela interface de influência**
+  (`addForce`, `addImpulse`, `addVelocity`, `setVelocity`,
+  `setGravityOverride`, `setUpDirection`), por tick fixo. Não escreva nos
+  campos internos do controlador.
+
+## Antes de mexer
+
+1. Reproduza no nível real: `tests/PlaygroundLevelTests.cpp` e
+   `tests/VillageLevelTests.cpp` percorrem os níveis sem janela. Um caso novo
+   de movimento entra ali ou em `tests/CharacterControllerTests.cpp`.
+2. Veja o que o personagem tocou: `CharacterDebugInfo::contacts` traz ponto,
+   normal, tipo e `body` de cada contato. No vilarejo, `F3` desenha os
+   colisores e nomeia o que bloqueou; no Playground, `F2` mostra cápsula,
+   contatos e sonda de chão.
+3. Confira se o defeito é do personagem ou do cenário. Na v0.5.3, "obstáculos
+   invisíveis" eram colisores e terreno errados, não o controlador (`agi-assets`).
+4. Leia a decisão existente antes de mudar a regra:
+   [references/controller-decisions.md](references/controller-decisions.md).
+
+## Erros conhecidos
+
+- Aplicar força ou ler input uma vez por frame de render: some depois de um
+  tick ou se repete em frames com vários ticks.
+- Suavizar a posição do personagem no tick para "tirar o tremor": o tremor vem
+  de desenhar sem interpolar; suavizar no tick vira latência.
+- Medir `stepHeight` até os pés: um obstáculo mais alto era escalado em duas
+  etapas pela borda. Mede-se até a superfície.
+- Deslizar sobre borda no ar convertendo velocidade em altura: um salto de
+  1,15 m passava 1,25 m. No ar, superfície inclinada que daria altura é parede.
+- Tratar quina de degrau como face: a normal inclina na calota da cápsula
+  embora a superfície seja plana.
+- Aceitar o primeiro contato da sonda de chão: encostado num obstáculo com
+  altura próxima do raio da cápsula (0,34 a 0,44 m), o personagem ficava "no
+  ar" parado sobre o piso, sem pulo. `probeGround` procura chão andável além
+  dele. O defeito era antigo e só apareceu quando as caixas do vilarejo
+  ganharam o colisor do modelo: mudança de cenário pede reteste do personagem.
+- Usar `capsuleCast` do mundo para o movimento: devolve só o primeiro contato
+  (distância 0) quando o personagem já encosta em algo.
+- Esquecer a altura do salto sob `setGravityOverride`: `jump()` usa o módulo da
+  gravidade do mundo (limite registrado em `docs/ARCANA_READINESS.md`, seção G).
+
+## Performance
+
+`CharacterController::update` custa ≈ 7 a 8 µs por tick (Release, Playground e
+vilarejo). `CharacterDebugInfo::sweeps` conta as varreduras do tick. Sem
+alocação por tick: os resultados de consulta reutilizam `m_scratch`. Reaproveitar
+candidatos entre varreduras é o item P13 do backlog e só importa com dezenas
+de personagens.
+
+## Validação
+
+- `agi_character_tests`, `agi_input_camera_tests`, `agi_playground_level_tests`,
+  `agi_village_level_tests`, `agi_kinematic_contact_tests`.
+- Independência de taxa: os testes rodam o tick em 60/120/240 Hz (ápice do
+  salto 1,14984 / 1,14990 / 1,15000 m) e a câmera com frames de 1/144, 1/37 e
+  1/61 s alternados. Uma regra nova de movimento precisa do mesmo tipo de prova.
+- Smoke sem pessoa: `agi_playground --smoke-frames 600 --screenshot arq.bmp`
+  (roteiro pelo caminho real de input) nas duas vistas (`--third-person`).
+- **Playtest humano não é substituível.** O relato diz explicitamente "nenhum
+  playtest humano" e o que precisa ser sentido jogando. Latência
+  *input-to-motion* nunca foi medida neste projeto: não cite um número.
+
+## Pronto quando
+
+- o comportamento novo é jogável em um dos executáveis e tem controle
+  documentado no painel (`F1`) e no documento da entrega;
+- os testes de personagem, câmera e nível passam, incluindo o caso novo;
+- o resultado é igual em 60/120/240 Hz dentro da tolerância do teste;
+- padrões novos estão em `CharacterConfig`/`CharacterCameraConfig`, com o
+  porquê, e marcados como pendentes de avaliação jogando.
+
+## Referências
+
+- `engine/include/agi/motion/CharacterController.hpp` (ordem por tick, contrato), `CharacterCamera.hpp`
+- `engine/include/agi/input/InputMap.hpp`, `engine/include/agi/platform/Gamepad.hpp`, `Window.hpp`
+- `sandbox/src/playground/PlaygroundApp.cpp`, `sandbox/src/village/VillageApp.cpp`, `sandbox/src/common/CollisionDebugView.hpp`
+- `docs/V0_5_CHARACTER_AND_PLAYGROUND.md`, `docs/ARCANA_READINESS.md` (seções A, C, G)
+- `docs/vision/GAME_DESIGN.md` (Pilar 1: resposta e paridade 1ª/3ª pessoa)

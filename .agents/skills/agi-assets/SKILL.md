@@ -1,0 +1,140 @@
+---
+name: agi-assets
+description: "Pipeline de assets e cenários da AGI Engine: importação glTF 2.0/GLB (GltfAsset, cgltf, stb_image), AssetCache, formato textual .scene (SceneManifest: arquétipos, objetos, colisores), o vilarejo assets/village/nordic_village.scene, modelos procedurais do VillageAssetBuilder, colisores ajustados ao modelo, terreno físico contra a malha desenhada e registro de licenças. Use ao adicionar, trocar ou reposicionar modelos e objetos, ao editar um .scene ou seus colisores, ao investigar obstáculo invisível, objeto flutuando ou buraco no chão, ou ao incluir asset de terceiros."
+---
+
+# AGI — assets e cenários
+
+Caminhos relativos à raiz do repositório. Visão geral do que a fundação entrega:
+`docs/V0_5_2_ASSET_FOUNDATION_AND_VILLAGE.md`. Sintaxe do `.scene`:
+[references/scene-format.md](references/scene-format.md).
+
+## Escopo
+
+`engine/include/agi/assets/`, `engine/src/assets/`, `assets/`,
+`sandbox/src/village/VillageAssetBuilder.*`. O que existe: importador
+glTF/GLB estático, cache de recursos, cenário declarativo em texto.
+**Não existem:** skinning, animação, mapas além de `baseColor`, formato binário
+próprio (`.agimesh` e afins são só recomendação de uma avaliação), editor,
+streaming, LOD, geração de colisor por malha. Não os descreva como disponíveis.
+
+## Regra central (v0.5.3)
+
+**O que colide é o que se vê.** Todo defeito do playtest do vilarejo veio de
+física escrita sem olhar o modelo:
+
+- colisores de 20 arquétipos digitados à mão ficavam até 0,96 m fora do modelo
+  (bancas), perpendiculares a ele (cerca) ou eram uma caixa invisível de
+  8 × 12 × 8 m (moinho);
+- o colisor da caixa era um cubo de 0,68 m para um modelo de 0,82 × 0,35 × 0,41 m;
+- 35% da área jogável do terreno físico diferia da malha em mais de 6 cm, com
+  1.767 amostras sem chão.
+
+Por isso: prop usa a caixa ajustada aos limites do próprio modelo; colisor
+declarado só quando uma caixa não representa o objeto; terreno físico e malha
+saem da mesma função; e um teste mede tudo contra os arquivos reais.
+
+## Procedimentos
+
+**Adicionar ou trocar um objeto no vilarejo**
+
+1. Edite `assets/village/nordic_village.scene`. Arquétipo novo: `archetype id caminho`.
+2. Não declare `archetype_box`/`archetype_sphere` para props: sem colisor
+   declarado, o arquétipo recebe a caixa dos limites do modelo, em qualquer escala.
+3. Declare colisores só para o que uma caixa não é (construção com porta,
+   árvore com tronco, rocha), e mantenha-os **dentro** do modelo.
+4. Dinâmico nasce apoiado, fora dos colisores vizinhos, na altura real da
+   superfície (as pilhas usam a altura medida do modelo, não um palpite).
+5. Rode `agi_village_collision_tests` (`--report` para ver cada medida) e
+   `agi_village_level_tests`. Veja no jogo com `F3`; `F5` recarrega o `.scene`
+   sem recompilar.
+
+**Mudar o terreno**
+
+`sampleVillageTerrainHeight` (`sandbox/src/village/VillageAssetBuilder.cpp`) é
+a única definição da altura. Ao mudá-la: recompile, apague
+`assets/village/models/nordic_terrain.glb` (ele é regenerado) e ajuste os
+`collider_box terrain_*` do `.scene` para os mesmos sólidos.
+
+**Mudar um modelo procedural (`nordic_*.glb`)**
+
+`ensureVillageAssetsOnDisk` só gera o que **falta**. Recompile primeiro, depois
+apague o GLB obsoleto; um executável antigo regeneraria o modelo antigo. Os
+GLB gerados são versionados: confira o diff do binário antes de commitar.
+
+**Incluir asset de terceiros**
+
+Registre arquivo, autor, licença e origem em `assets/LICENSES.md` no mesmo
+commit. Tudo no repositório hoje é CC0 ou MIT. Sem licença verificável, o
+asset não entra. Escolher e posicionar arte é decisão de quem dirige o jogo:
+proponha, não troque nem "embeleze" por conta própria.
+
+**Importador ou cache**
+
+Leia `engine/include/agi/assets/GltfAsset.hpp`. A parte CPU (`GltfModelData`,
+`loadGltfModelData`, `writeGlbFile`) é testável sem GPU. O `AssetCache`
+deduplica modelo CPU, modelo GPU e textura por caminho canônico; só imagens
+referenciadas como `baseColorTexture` são decodificadas e enviadas.
+
+## Invariantes
+
+- **O `.scene` do repositório é a única fonte do cenário.** Não embuta cópia no
+  executável nem em teste (a cópia embutida divergiu e foi removida na v0.5.3).
+- **`instantiate()` e `instantiatePhysicsOnly()` criam os mesmos corpos, na
+  mesma ordem.** Objeto criado em jogo passa por
+  `SceneManifest::instantiateObject()`, o mesmo caminho do carregador.
+- **Papéis:** `static` cria todos os colisores do arquétipo; `dynamic` cria um
+  só corpo rígido (o primeiro colisor, ou a caixa ajustada); `decor` não cria corpo.
+- **Todo corpo de cenário tem nome** (`SceneBodyInfo`): diagnósticos e testes
+  citam `village_well`, não coordenadas.
+- **Convenção de matriz preservada na importação:** row-major, vetor-coluna,
+  mão esquerda. A conversão está em `GltfAsset.cpp`; não reconverta fora dele.
+- **Recarregar não vaza:** N recargas voltam às mesmas contagens de entidades,
+  corpos, vínculos, malhas e texturas GPU (`agi_village --reload-check N`).
+- **256 SRVs no total.** O vilarejo usa 44 texturas e 64 malhas GPU.
+
+## Erros conhecidos
+
+- Colisor escrito sem medir o modelo (acima). Meça com `--report`.
+- Confiar no nome do arquivo: `kenney/windmill.glb` é só a roda de pás; a torre
+  é `models/nordic_mill_tower.glb`.
+- Objeto dinâmico posicionado dentro de outro colisor: é ejetado e tomba no
+  carregamento (10 casos na v0.5.2).
+- Peça modular com pivô na borda do ladrilho (cercas da Kenney): a física segue
+  o desenho; reposicionar é decisão de arte, não correção de física.
+- Barril dinâmico é uma caixa (até ≈ 11 cm de canto além da curva) e rola como
+  caixa: limitação registrada, não defeito a "corrigir" de passagem.
+- Estandartes e pás do moinho são `decor`: desenhados, não sólidos, de propósito.
+
+## Performance
+
+Uma instância a mais de um modelo já carregado não custa geometria nem textura
+novas: confira por `AssetCacheStats`. O carregamento é síncrono e espera a GPU
+a cada upload (backlog P19); não meça tempo de carga como se fosse custo de
+frame. Colisores compostos custam um corpo estático por caixa: prefira poucas
+caixas que caibam no modelo a muitas que o contornem.
+
+## Validação
+
+- `agi_village_collision_tests`: corpos dentro do modelo (≤ 4 cm), base e
+  tamanho dos dinâmicos (≤ 1 cm), terreno × malha (≤ 2 cm, sem buracos),
+  estáticos não pairam, dinâmicos dormem onde nasceram, 6 recargas limpas.
+- `agi_village_level_tests`: 8 rotas a pé, bloqueios pelo nome do colisor.
+- `agi_asset_scene_tests`: round-trip GLB, assets reais, deduplicação, culling.
+- `agi_village --reload-check 6` e uma captura com `--collision-debug`.
+- Aparência e sensação de andar pelo cenário só se confirmam jogando.
+
+## Pronto quando
+
+- os três testes acima passam e o `--report` não mostra objeto fora da tolerância;
+- todo asset novo está em `assets/LICENSES.md`;
+- nenhum colisor declarado sai do modelo e nenhum dinâmico nasce em sobreposição;
+- o que mudou no cenário está no documento da entrega, com captura quando visual.
+
+## Referências
+
+- `engine/include/agi/assets/SceneManifest.hpp`, `GltfAsset.hpp`; `engine/src/assets/SceneManifest.cpp`, `GltfAsset.cpp`
+- `assets/village/nordic_village.scene`, `assets/LICENSES.md`
+- `sandbox/src/village/VillageAssetBuilder.hpp`, `sandbox/src/common/CollisionDebugView.hpp`
+- `tests/VillageCollisionAuditTests.cpp`, `tests/VillageLevelTests.cpp`, `tests/AssetAndSceneTests.cpp`
+- `docs/handoffs/v0.5.3.md` (causas medidas), `docs/V0_5_2_ASSET_FOUNDATION_AND_VILLAGE.md`
