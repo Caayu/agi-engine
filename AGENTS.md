@@ -17,6 +17,20 @@ ainda não está implementada. Comece por [docs/README.md](docs/README.md).
   correção, evidência de performance ou requisito concreto. Não introduza
   gameplay, jobs, GPU-driven rendering, render graph ou dependências por iniciativa
   de uma tarefa de auditoria. Não crie infraestrutura de agentes sem necessidade.
+
+## Política: Performance by Design, incremental
+
+- Escolha desde o início algoritmos e layouts com a complexidade certa para o
+  mundo real do jogo (ex.: estrutura espacial, não O(N²)), medindo cenários
+  representativos; não persiga o máximo teórico antes de avançar.
+- Priorize funcionalidade concreta, correção e escalabilidade. Oportunidades e
+  regressões que não cabem na entrega vão para o
+  [Performance Backlog](docs/PERFORMANCE_BACKLOG.md) com medição e hipótese.
+- Benchmarks rápidos durante o trabalho; uma comparação consolidada com
+  controle A/A no fechamento. Sem campanhas massivas por alteração.
+- Mantenha a implementação simples anterior como oráculo de teste (ex.:
+  `computeBroadphasePairsReference`). A broadphase preserva a ordem canônica
+  de pares; mudá-la exige regenerar os golden hashes de forma documentada.
 - CMake é a definição do build. Não edite projetos gerados. Shaders externos e
   `BuiltinShaders.hpp` precisam manter o mesmo comportamento.
 
@@ -33,6 +47,8 @@ ctest --test-dir build/audit -C Release --output-on-failure --timeout 90
 .\build\audit\benchmarks\Profiling\agi_benchmarks.exe --json build/results/run.json --csv build/results/run.csv
 ```
 
+Demonstração física interativa: `build\audit\sandbox\Release\agi_physics_demo.exe`
+(`--help`; `--headless-steps N` mede sem renderizar).
 O fluxo normal também aceita `cmake --preset msvc-x64`, `cmake --build --preset
 release` e `ctest --preset release`. MSBuild serial com `/nr:false` foi o caminho
 funcional nesta auditoria. Use [Quality Gates](docs/QUALITY_GATES.md) para
