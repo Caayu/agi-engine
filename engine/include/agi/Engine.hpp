@@ -11,7 +11,7 @@ namespace agi {
 
 inline constexpr std::string_view kEngineAcronym  = "AGI";
 inline constexpr std::string_view kEngineFullName = "Advanced Graphics & Interaction";
-inline constexpr std::string_view kEngineVersion  = "0.4.0";
+inline constexpr std::string_view kEngineVersion  = "0.5.0";
 
 } // namespace agi
 

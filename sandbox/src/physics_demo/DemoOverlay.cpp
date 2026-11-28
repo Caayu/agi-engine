@@ -8,8 +8,6 @@ namespace agi::physics_demo {
 namespace {
 
 constexpr wchar_t kClassName[] = L"AGIPhysicsDemoOverlay";
-constexpr int kWidth  = 600;
-constexpr int kHeight = 360;
 constexpr int kMargin = 10;
 
 LRESULT CALLBACK overlayProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
@@ -49,7 +47,7 @@ DemoOverlay::~DemoOverlay() {
     destroy();
 }
 
-bool DemoOverlay::create(void* ownerHwnd) {
+bool DemoOverlay::create(void* ownerHwnd, int width, int height) {
     m_owner = ownerHwnd;
     HINSTANCE instance = GetModuleHandleW(nullptr);
     WNDCLASSEXW wc{};
@@ -62,12 +60,12 @@ bool DemoOverlay::create(void* ownerHwnd) {
     RegisterClassExW(&wc); // fails harmlessly if already registered
 
     HWND popup = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED, kClassName, L"AGI metrics",
-                                 WS_POPUP, 0, 0, kWidth, kHeight, static_cast<HWND>(ownerHwnd), nullptr, instance, nullptr);
+                                 WS_POPUP, 0, 0, width, height, static_cast<HWND>(ownerHwnd), nullptr, instance, nullptr);
     if (popup == nullptr) {
         return false;
     }
     SetLayeredWindowAttributes(popup, 0, 225, LWA_ALPHA);
-    HWND label = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_LEFT, 8, 6, kWidth - 16, kHeight - 12,
+    HWND label = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_LEFT, 8, 6, width - 16, height - 12,
                                  popup, nullptr, instance, nullptr);
     HFONT font = CreateFontW(-14, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
                              CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, FIXED_PITCH | FF_MODERN, L"Consolas");

@@ -31,6 +31,27 @@ add_executable(agi_physics_demo
 )
 target_link_libraries(agi_physics_demo PRIVATE agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_physics_demo)
+# v0.5 AGI Playground: the playable test ground (character controller,
+# first/third-person camera, action input, moving platforms, physics yard).
+# Reuses the metrics overlay of the physics demo.
+add_executable(agi_playground
+    src/playground/main.cpp
+    src/playground/PlaygroundApp.hpp
+    src/playground/PlaygroundApp.cpp
+    src/playground/PlaygroundLevel.hpp
+    src/playground/PlaygroundLevel.cpp
+    src/physics_demo/DemoOverlay.hpp
+    src/physics_demo/DemoOverlay.cpp
+)
+target_link_libraries(agi_playground PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_playground)
+add_custom_command(TARGET agi_playground POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_SOURCE_DIR}/shaders"
+        "$<TARGET_FILE_DIR:agi_playground>/shaders"
+    COMMENT "Copying HLSL shaders to agi_playground output directory"
+)
+
 add_custom_command(TARGET agi_physics_demo POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
         "${CMAKE_SOURCE_DIR}/shaders"

@@ -15,7 +15,7 @@ public:
     DemoOverlay(const DemoOverlay&) = delete;
     DemoOverlay& operator=(const DemoOverlay&) = delete;
 
-    bool create(void* ownerHwnd);
+    bool create(void* ownerHwnd, int width = 600, int height = 360);
     void destroy() noexcept;
     // Moves the popup to the owner's client top-left and replaces the text (UTF-8).
     void update(std::string_view utf8Text);

@@ -89,3 +89,13 @@ add_executable(agi_input_camera_tests InputAndCameraTests.cpp)
 target_link_libraries(agi_input_camera_tests PRIVATE agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_input_camera_tests)
 add_test(NAME agi_input_camera_tests COMMAND agi_input_camera_tests)
+
+# v0.5: the character walked through the real Playground level, headless
+# (the level source is shared with the agi_playground executable).
+add_executable(agi_playground_level_tests
+    PlaygroundLevelTests.cpp
+    ${PROJECT_SOURCE_DIR}/sandbox/src/playground/PlaygroundLevel.cpp
+)
+target_link_libraries(agi_playground_level_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_playground_level_tests)
+add_test(NAME agi_playground_level_tests COMMAND agi_playground_level_tests)
