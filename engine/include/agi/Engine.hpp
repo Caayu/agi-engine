@@ -22,6 +22,7 @@ inline constexpr std::string_view kEngineVersion  = "0.2.2";
 #include "agi/core/MemoryStats.hpp"
 #include "agi/core/NonCopyable.hpp"
 #include "agi/core/Profiler.hpp"
+#include "agi/core/SlotMap.hpp"
 #include "agi/core/Time.hpp"
 #include "agi/core/Types.hpp"
 
