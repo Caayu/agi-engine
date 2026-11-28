@@ -145,6 +145,8 @@ struct BenchmarkResult {
     u32               trianglesPerFrame{0};
     u32               uploadAllocationsPerFrame{0}; // arena allocations of the last frame (v0.3)
     u32               transformBuildsPerFrame{0};   // world+normal pairs (v0.3)
+    u32               geometryBindsPerFrame{0};     // vertex+index buffer bindings sent (schema 4)
+    u32               textureBindsPerFrame{0};      // albedo descriptor tables sent (schema 4)
 };
 
 [[nodiscard]] f64 computePercentileSorted(const std::vector<f64>& sorted, f64 p) noexcept {
@@ -639,6 +641,36 @@ void registerMathBenchmarks(std::vector<BenchmarkResult>& results, const Benchma
             }
         ));
     }
+
+    // v0.3.0 closure: both matrices through the combined API the renderer uses
+    // (one quaternion normalization per transform). Same inputs (salt 0x104)
+    // and same outputs as math.transform_world_and_normal_1k_v2, which keeps
+    // measuring the two separate calls.
+    if (shouldRunBenchmark("math.transform_world_and_normal_combined_1k_v1", cli)) {
+        std::vector<Transform> transforms(kBatchCount);
+        std::vector<Mat4> world(kBatchCount), normal(kBatchCount);
+
+        results.push_back(runCpuBenchmark(
+            "math.transform_world_and_normal_combined_1k_v1", "math", cli.seed, 25, 120, kBatchCount, "transforms", cli,
+            [&] {
+                std::mt19937_64 rng(cli.seed ^ 0x104ULL);
+                std::uniform_real_distribution<f32> posDist(-50.0f, 50.0f);
+                std::uniform_real_distribution<f32> angDist(-kPi, kPi);
+                std::uniform_real_distribution<f32> sclDist(0.5f, 3.0f);
+                for (usize i = 0; i < kBatchCount; ++i) {
+                    transforms[i].position = {posDist(rng), posDist(rng), posDist(rng)};
+                    transforms[i].rotation = Quat::fromEuler(angDist(rng), angDist(rng), angDist(rng));
+                    transforms[i].scale    = {sclDist(rng), sclDist(rng), sclDist(rng)};
+                }
+            },
+            [&] {
+                bench::transformCombined(transforms.data(), world.data(), normal.data(), kBatchCount);
+            }, [&] {
+                doNotOptimize(bench::consume(world.data(), world.size() * sizeof(Mat4)));
+                doNotOptimize(bench::consume(normal.data(), normal.size() * sizeof(Mat4)));
+            }
+        ));
+    }
 }
 
 // ============================================================================
@@ -974,6 +1006,41 @@ void registerStorageBenchmarks(std::vector<BenchmarkResult>& results, const Benc
             Scene scene{};
             BenchmarkResult res = runCpuBenchmark(
                 benchName, "storage", cli.seed, sc.warmup, sc.samples, n, "entities", cli,
+                [&] {
+                    for (usize i = 0; i < n; ++i) {
+                        storage_api::createEntity(scene);
+                    }
+                    f32 x = 0.0f;
+                    for (Entity& e : scene.entities()) {
+                        e.transform.position = {x, 0.5f * x, 1.0f};
+                        x += 1.0f;
+                    }
+                },
+                [&] {
+                    f32 sum = 0.0f;
+                    for (const Entity& e : scene.entities()) {
+                        sum += e.transform.position.x + e.transform.position.y;
+                    }
+                    doNotOptimize(sum);
+                });
+            res.storageBytes = storage_api::sceneStorageBytes(scene);
+            results.push_back(std::move(res));
+        }
+
+        // v0.3.0 closure: same scene, loop and observation as iterate_dense_*_v1
+        // under a stationary protocol. The first ~1 ms of streaming over a
+        // working set larger than L2 runs ~1.5x slower on the reference CPU
+        // regardless of code version, stride or allocation history, and the
+        // _v1 window (3 + 20 passes at 32768) sits inside that transient, so
+        // its median depends on where the step falls. _v2 warms up for several
+        // milliseconds and takes enough samples for a meaningful tail. _v1 is
+        // kept unchanged as history; do not gate on it.
+        if (const std::string benchName = std::format("scene.iterate_dense_{}_v2", n); shouldRunBenchmark(benchName, cli)) {
+            const u32 warmupV2  = n <= 8192u ? 512u : n <= 32768u ? 128u : n <= 131072u ? 32u : 8u;
+            const u32 samplesV2 = n <= 32768u ? 200u : n <= 131072u ? 50u : 20u;
+            Scene scene{};
+            BenchmarkResult res = runCpuBenchmark(
+                benchName, "storage", cli.seed, warmupV2, samplesV2, n, "entities", cli,
                 [&] {
                     for (usize i = 0; i < n; ++i) {
                         storage_api::createEntity(scene);
@@ -1680,6 +1747,8 @@ void registerGraphicsBenchmarks(
         res.trianglesPerFrame        = rStats.trianglesSubmitted * 2u;
         res.uploadAllocationsPerFrame = gMem.activeUploadArena.allocationCount;
         res.transformBuildsPerFrame  = rStats.transformBuilds;
+        res.geometryBindsPerFrame    = rStats.geometryBinds;
+        res.textureBindsPerFrame     = rStats.textureBinds;
         if (device.isWarpAdapter()) {
             res.limitation = "Executed on Microsoft WARP12 software rasterizer.";
         }
@@ -1807,6 +1876,8 @@ void registerGraphicsBenchmarks(
         res.trianglesPerFrame        = rStats.trianglesSubmitted * 2u;
         res.uploadAllocationsPerFrame = gMem.activeUploadArena.allocationCount;
         res.transformBuildsPerFrame  = rStats.transformBuilds;
+        res.geometryBindsPerFrame    = rStats.geometryBinds;
+        res.textureBindsPerFrame     = rStats.textureBinds;
         if (device.isWarpAdapter()) {
             res.limitation = "Executed on Microsoft WARP12 software rasterizer.";
         } else if (!device.isGpuProfilingActive()) {
@@ -1927,7 +1998,7 @@ bool writeJsonReport(
     out << "{\n";
     out << "  \"engineVersion\": \"" << jsonEscape(kEngineVersion) << "\",\n";
     out << "  \"timestampUtc\": \"" << jsonEscape(env.timestampIso8601) << "\",\n";
-    out << "  \"schemaVersion\": 3,\n";
+    out << "  \"schemaVersion\": 4,\n";
     out << "  \"observabilityChecksum\": " << g_benchmarkSink << ",\n";
     out << "  \"clocksAndTemperatures\": \"unavailable: no sensor collector configured\",\n";
     out << "  \"gpuValidation\": false,\n";
@@ -2030,7 +2101,9 @@ bool writeJsonReport(
         out << "      \"drawCallsPerFrame\": " << r.drawCallsPerFrame << ",\n";
         out << "      \"trianglesPerFrame\": " << r.trianglesPerFrame << ",\n";
         out << "      \"uploadAllocationsPerFrame\": " << r.uploadAllocationsPerFrame << ",\n";
-        out << "      \"transformBuildsPerFrame\": " << r.transformBuildsPerFrame << "\n";
+        out << "      \"transformBuildsPerFrame\": " << r.transformBuildsPerFrame << ",\n";
+        out << "      \"geometryBindsPerFrame\": " << r.geometryBindsPerFrame << ",\n";
+        out << "      \"textureBindsPerFrame\": " << r.textureBindsPerFrame << "\n";
         out << "    }" << ((i + 1u < results.size()) ? "," : "") << "\n";
     }
 
