@@ -6,7 +6,9 @@
 // out or starts to move, gravity changes, something active touches it, or a
 // force pulls a body out of its pile.
 //
-// Solver: restitution is read before any warm start (chain crush).
+// Solver: restitution is read before any warm start (chain crush), a slow
+// kinematic press yields instead of sinking a body into a static, and stacks
+// stand and fall asleep.
 //
 // --bench prints a short timing of a resting scene (no assertions).
 #include "agi/Engine.hpp"
@@ -24,6 +26,7 @@ using math::Quat;
 using math::Vec3;
 
 int g_failures = 0;
+bool g_trace = false; // --trace: per-step dump of the slow press on two crates
 void check(bool condition, const char* expr, const char* file, int line) {
     if (!condition) {
         std::cerr << "[FAIL] " << file << ":" << line << " -> " << expr << "\n";
@@ -469,6 +472,186 @@ void testChainCrushHasNoSpuriousRestitution() {
     }
 }
 
+// P2-02: a kinematic press coming down slower than 2 cm/s on a crate that
+// rests on the floor. The press must yield; the crate must not be pushed
+// into the floor a little at every step.
+void testSlowPressYields(f32 speed, int crates) {
+    PhysicsConfig cfg{};
+    cfg.enableSleeping = false; // the squeeze itself is under test, not the wake-up
+    PhysicsWorld world{cfg};
+    addFloor(world);
+    std::vector<BodyHandle> pile;
+    for (int i = 0; i < crates; ++i) {
+        pile.push_back(addBox(world, BodyType::Dynamic, {0.4f, 0.4f, 0.4f}, {0.0f, 0.4f + 0.8f * static_cast<f32>(i), 0.0f}));
+    }
+    run(world, 240);
+    const f32 top = 0.8f * static_cast<f32>(crates);
+    const BodyHandle press = addBox(world, BodyType::Kinematic, {1.0f, 0.2f, 1.0f}, {0.0f, top + 0.2f + 0.01f, 0.0f}, PhysicsMaterial::metal());
+    const int steps = static_cast<int>(0.21f / (speed * kDt)); // 1 cm of approach, 20 cm into the pile
+    f32 lowest = 1.0e9f, fastest = 0.0f;
+    u32 yieldSteps = 0;
+    for (int s = 0; s < steps; ++s) {
+        world.getBodyMut(press)->linearVelocity = {0.0f, -speed, 0.0f};
+        world.stepFixed(kDt);
+        if (g_trace && crates == 2 && (s < 400 ? s % 10 == 0 : s % 100 == 0)) {
+            std::cout << "  step " << s << " yields " << world.lastStepStats().kinematicYields;
+            for (const BodyHandle h : pile) {
+                const RigidBody* b = world.getBody(h);
+                std::cout << " | y " << b->position.y << " vy " << b->linearVelocity.y << " w " << b->angularVelocity.length();
+            }
+            std::cout << " | press y " << world.getBody(press)->position.y << '\n';
+            for (const ContactManifold& m : world.activeManifolds()) {
+                f32 jn = 0.0f, pen = 0.0f;
+                for (u32 p = 0; p < m.pointCount; ++p) { jn += m.points[p].normalImpulse; pen = std::max(pen, m.points[p].penetration); }
+                std::cout << "     [" << m.indexA << "-" << m.indexB << "] pts " << m.pointCount << " Jn " << jn << " limit "
+                          << m.normalImpulseLimit << " pen " << pen << " n.y " << m.normal.y << '\n';
+            }
+        }
+        yieldSteps += world.lastStepStats().kinematicYields > 0u ? 1u : 0u;
+        const RigidBody* bottom = world.getBody(pile[0]);
+        lowest = std::min(lowest, bottom->position.y);
+        for (const BodyHandle h : pile) fastest = std::max(fastest, world.getBody(h)->linearVelocity.length());
+    }
+    std::cout << "slow press " << speed * 100.0f << " cm/s x" << crates << ": crate sank " << (0.4f - lowest) * 1000.0f
+              << " mm, yield steps " << yieldSteps << "/" << steps << ", max speed " << fastest << " m/s\n";
+    AGI_EXPECT(0.4f - lowest < 0.008f); // stays on the floor (slop is 3 mm)
+    AGI_EXPECT(yieldSteps > 0u);
+    AGI_EXPECT(fastest < 1.0f);
+}
+
+// The slow press against a wall, sideways.
+void testSlowSidePressYields() {
+    PhysicsConfig cfg{};
+    cfg.enableSleeping = false;
+    PhysicsWorld world{cfg};
+    addFloor(world);
+    addBox(world, BodyType::Static, {0.5f, 3.0f, 6.0f}, {3.0f, 3.0f, 0.0f}, PhysicsMaterial::stone()); // face at x = 2.5
+    const BodyHandle crate  = addBox(world, BodyType::Dynamic, {0.4f, 0.4f, 0.4f}, {2.09f, 0.4f, 0.0f});
+    const BodyHandle pusher = addBox(world, BodyType::Kinematic, {0.3f, 0.5f, 1.0f}, {1.37f, 0.55f, 0.0f}, PhysicsMaterial::metal());
+    run(world, 120);
+    f32 deepest = 0.0f;
+    for (int s = 0; s < 2400; ++s) { // 20 s at 1 cm/s: 20 cm
+        world.getBodyMut(pusher)->linearVelocity = {0.01f, 0.0f, 0.0f};
+        world.stepFixed(kDt);
+        deepest = std::max(deepest, world.getBody(crate)->position.x + 0.4f - 2.5f);
+    }
+    std::cout << "slow side press: crate went " << deepest * 1000.0f << " mm into the wall\n";
+    AGI_EXPECT(deepest < 0.008f);
+}
+
+// Feasible slow contacts never yield: a lift creeping up with a stack on it.
+void testSlowLiftCarries() {
+    PhysicsConfig cfg{};
+    cfg.enableSleeping = false;
+    PhysicsWorld world{cfg};
+    addFloor(world);
+    const BodyHandle lift = addBox(world, BodyType::Kinematic, {1.5f, 0.2f, 1.5f}, {0.0f, 1.0f, 0.0f}, PhysicsMaterial::metal());
+    std::vector<BodyHandle> stack;
+    for (int i = 0; i < 4; ++i) {
+        stack.push_back(addBox(world, BodyType::Dynamic, {0.4f, 0.4f, 0.4f}, {0.0f, 1.2f + 0.4f + 0.8f * static_cast<f32>(i), 0.0f}));
+    }
+    run(world, 120);
+    u32 yields = 0;
+    for (int s = 0; s < 2400; ++s) {
+        world.getBodyMut(lift)->linearVelocity = {0.0f, 0.01f, 0.0f};
+        world.stepFixed(kDt);
+        yields += world.lastStepStats().kinematicYields;
+    }
+    AGI_EXPECT(yields == 0u);
+    f32 expectedY = world.getBody(lift)->position.y + 0.2f + 0.4f;
+    for (const BodyHandle h : stack) {
+        AGI_EXPECT(std::fabs(world.getBody(h)->position.y - expectedY) < 0.02f);
+        expectedY += 0.8f;
+    }
+}
+
+// Stacks settle, stay where they were built and fall asleep; a pyramid too.
+// (With the single-pass pre-step of v0.5.0 a third of the 11-row pyramid never
+// came to rest: its warm-start impulses were cleared every step.)
+struct RestReport {
+    int   stepsToSleep{-1};
+    f32   drift{0.0f};     // largest horizontal displacement from the built pose
+    f32   sink{0.0f};      // largest downward displacement
+    f32   lateSpeed{0.0f}; // fastest body after the first second
+};
+
+RestReport restColumn(int height, bool sleeping = true) {
+    PhysicsConfig cfg{};
+    cfg.enableSleeping = sleeping;
+    PhysicsWorld world{cfg};
+    addFloor(world);
+    const std::vector<BodyHandle> stack = addStack(world, {0.0f, 0.0f, 0.0f}, height);
+    std::vector<Vec3> built;
+    for (const BodyHandle h : stack) built.push_back(world.getBody(h)->position);
+    RestReport r{};
+    for (int s = 0; s < 1800; ++s) {
+        world.stepFixed(kDt);
+        for (usize i = 0; i < stack.size(); ++i) {
+            const RigidBody* b = world.getBody(stack[i]);
+            const Vec3 d = b->position - built[i];
+            r.drift = std::max(r.drift, std::sqrt(d.x * d.x + d.z * d.z));
+            r.sink  = std::max(r.sink, -d.y);
+            if (s >= 120) r.lateSpeed = std::max(r.lateSpeed, b->linearVelocity.length());
+        }
+        if (r.stepsToSleep < 0 && countAwake(world) == 0u) r.stepsToSleep = s + 1;
+    }
+    return r;
+}
+
+RestReport restPyramid(int rows) {
+    PhysicsWorld world{};
+    addFloor(world);
+    std::vector<BodyHandle> boxes;
+    std::vector<Vec3> built;
+    for (int row = 0; row < rows; ++row) {
+        const int count  = rows - row;
+        const f32 startX = -0.52f * static_cast<f32>(count - 1);
+        for (int i = 0; i < count; ++i) {
+            boxes.push_back(addBox(world, BodyType::Dynamic, {0.5f, 0.5f, 0.5f},
+                                   {startX + static_cast<f32>(i) * 1.04f, 0.5f + static_cast<f32>(row), 0.0f}));
+            built.push_back(world.getBody(boxes.back())->position);
+        }
+    }
+    RestReport r{};
+    for (int s = 0; s < 1800; ++s) {
+        world.stepFixed(kDt);
+        for (usize i = 0; i < boxes.size(); ++i) {
+            const RigidBody* b = world.getBody(boxes[i]);
+            const Vec3 d = b->position - built[i];
+            r.drift = std::max(r.drift, std::sqrt(d.x * d.x + d.z * d.z));
+            r.sink  = std::max(r.sink, -d.y);
+            if (s >= 120) r.lateSpeed = std::max(r.lateSpeed, b->linearVelocity.length());
+        }
+        if (r.stepsToSleep < 0 && countAwake(world) == 0u) r.stepsToSleep = s + 1;
+    }
+    return r;
+}
+
+void testStacksRest() {
+    auto report = [](const char* name, int n, const RestReport& r) {
+        std::cout << name << ' ' << n << ": asleep after " << r.stepsToSleep << " steps, drift " << r.drift * 1000.0f
+                  << " mm, sink " << r.sink * 1000.0f << " mm, speed after 1 s " << r.lateSpeed << " m/s\n";
+    };
+    for (const int height : {4, 8, 12}) {
+        const RestReport r = restColumn(height);
+        report("column", height, r);
+        // Each resting contact keeps up to the penetration slop (3 mm), so
+        // the top of a stack of n sits up to n x 3 mm lower than it was built.
+        const f32 allowedSink = 0.004f * static_cast<f32>(height);
+        AGI_EXPECT(r.stepsToSleep > 0 && r.stepsToSleep <= 360); // within 3 s
+        AGI_EXPECT(r.drift < 0.05f && r.sink < allowedSink);
+        AGI_EXPECT(r.lateSpeed < 0.1f);
+        // Standing is not an effect of falling asleep early: 15 s without sleep.
+        const RestReport awake = restColumn(height, false);
+        report("column (sleep off)", height, awake);
+        AGI_EXPECT(awake.drift < 0.05f && awake.sink < allowedSink && awake.lateSpeed < 0.1f);
+    }
+    const RestReport p = restPyramid(11);
+    report("pyramid", 11, p);
+    AGI_EXPECT(p.stepsToSleep > 0 && p.stepsToSleep <= 600);
+    AGI_EXPECT(p.drift < 0.05f && p.sink < 0.004f * 11.0f);
+}
+
 // ---------------------------------------------------------------------------
 // --bench: a resting scene (village props asleep, a few things moving)
 // ---------------------------------------------------------------------------
@@ -552,6 +735,11 @@ int main(int argc, char** argv) {
         bench();
         return 0;
     }
+    if (argc > 1 && std::string_view{argv[1]} == "--trace") {
+        g_trace = true;
+        testSlowPressYields(0.01f, 2);
+        return 0;
+    }
     testDormantBodiesDoNoContactWork(BroadphaseMode::Auto);
     testDormantBodiesDoNoContactWork(BroadphaseMode::DynamicTree);
     testRemovedSupportWakesTheStack();
@@ -567,7 +755,13 @@ int main(int argc, char** argv) {
     testHandlesAcrossSleepAndRemoval();
     testSleepIsTheSameInEveryBroadphaseMode();
 
+    testStacksRest();
     testChainCrushHasNoSpuriousRestitution();
+    testSlowPressYields(0.01f, 1);
+    testSlowPressYields(0.002f, 1);
+    testSlowPressYields(0.01f, 2);
+    testSlowSidePressYields();
+    testSlowLiftCarries();
 
     if (g_failures != 0) {
         std::cerr << g_failures << " sleep/solver test failure(s)\n";

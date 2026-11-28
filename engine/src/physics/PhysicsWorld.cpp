@@ -17,7 +17,6 @@ namespace {
 constexpr f32 kSleepLinearThresholdSq  = 0.045f * 0.045f;
 constexpr f32 kSleepAngularThresholdSq = 0.065f * 0.065f;
 constexpr f32 kTimeToSleep             = 0.60f;
-constexpr f32 kWarmStartFactor         = 0.85f;
 constexpr f32 kCacheMatchDistSq        = 0.045f * 0.045f;
 // Sleepers within this distance of a body that was removed, moved or edited
 // wake: resting contacts overlap by construction, the margin covers rounding.
@@ -1228,13 +1227,29 @@ void PhysicsWorld::detectCollisions() {
             if (const CachedManifold* cachedPtr = findCachedManifold(manifold.bodyA, manifold.bodyB)) {
                 const CachedManifold& cached = *cachedPtr;
                 ++m_stepStats.warmStartedManifolds;
+                // v0.5.1: the cached impulses are carried over whole. Until
+                // v0.5.0 they were scaled by 0.85, which made every resting
+                // load leak 15% per step for the iterations to find again:
+                //  - tall stacks never held their full load, sank and crept
+                //    sideways until they fell (a column of 8 crates and the
+                //    11-row pyramid collapsed within 15 s);
+                //  - a kinematic body pressing a dynamic one against
+                //    something that cannot move adds impulse in every
+                //    iteration, but that growth and the leak balanced at
+                //    about 107 x mass x speed: below ~2 cm/s the impulse
+                //    never reached its limit, the contact never yielded and
+                //    the position solver sank the body into the obstacle
+                //    (backlog P12). Undecayed, an infeasible push reaches the
+                //    limit after about 1 mm of travel at any speed.
+                // The accumulated-impulse clamps of the solver remove a stale
+                // warm start within the first iteration, as before.
                 for (u32 p = 0; p < manifold.pointCount; ++p) {
                     ContactPoint& cp = manifold.points[p];
                     for (u32 c = 0; c < cached.pointCount; ++c) {
                         if ((cp.position - cached.points[c].position).lengthSquared() < kCacheMatchDistSq) {
-                            cp.normalImpulse   = cached.points[c].normalImpulse * kWarmStartFactor;
-                            cp.tangentImpulse1 = cached.points[c].tangentImpulse1 * kWarmStartFactor;
-                            cp.tangentImpulse2 = cached.points[c].tangentImpulse2 * kWarmStartFactor;
+                            cp.normalImpulse   = cached.points[c].normalImpulse;
+                            cp.tangentImpulse1 = cached.points[c].tangentImpulse1;
+                            cp.tangentImpulse2 = cached.points[c].tangentImpulse2;
                             break;
                         }
                     }
@@ -1392,8 +1407,13 @@ void PhysicsWorld::preStepConstraints(f32 dt) {
                 cp.tangentImpulse2 = 0.0f;
             } else {
                 cp.velocityBias = 0.0f;
-                if (vRelN > 0.05f) {
-                    // Separating contact: clear stale cached impulses
+                // Separating contact: clear stale cached impulses. Gravity
+                // applied in this step that pulls the pair apart (a body
+                // under a ceiling or under a kinematic press) is not a
+                // separation: 8 cm/s per step at 1 g would clear the impulse
+                // of a loaded contact every step, and a press coming down
+                // slowly could never build up to its limit and yield (P12).
+                if (vRelN - std::max(gravityAlongN, 0.0f) > 0.05f) {
                     cp.normalImpulse   = 0.0f;
                     cp.tangentImpulse1 = 0.0f;
                     cp.tangentImpulse2 = 0.0f;
