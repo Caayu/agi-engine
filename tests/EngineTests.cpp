@@ -1137,6 +1137,7 @@ void testCpuProfilerConcurrentPublicationAndBoundaries() {
                     for (u32 r = 0; r < 10u; ++r) {
                         runRecursiveSolverScope(2); // 2 nested exits per call -> 20 calls/thread
                     }
+                    CpuProfiler::publishThread();
                     syncPoint.arrive_and_wait(); // Signal completion before endFrame()
                 }
             });
@@ -1198,9 +1199,10 @@ void testCpuProfilerConcurrentPublicationAndBoundaries() {
             const CpuZoneStats& child = prof.zone(ProfileZoneId::RenderPrep);
             const CpuZoneStats& rec   = prof.zone(ProfileZoneId::PhysicsSolver);
 
-            harvestedOuter   += outer.callCount;
-            harvestedChild   += child.callCount;
-            harvestedRecurse += rec.callCount;
+            // Snapshots are cumulative for the identified epoch, including late batches.
+            harvestedOuter   = outer.callCount;
+            harvestedChild   = child.callCount;
+            harvestedRecurse = rec.callCount;
 
             for (usize z = 0; z < kProfileZoneCount; ++z) {
                 const CpuZoneStats& st = prof.zones[z];

@@ -1,11 +1,8 @@
 #include "agi/core/Profiler.hpp"
-
 #include <algorithm>
 #include <atomic>
 #include <limits>
-#include <memory>
 #include <mutex>
-
 #ifdef _WIN32
 #include <Windows.h>
 #else
@@ -13,163 +10,152 @@
 #endif
 
 namespace agi {
-
 namespace {
-
-constexpr u16 kInvalidZoneIndex = std::numeric_limits<u16>::max();
-constexpr u64 kUnsetMinTicks    = std::numeric_limits<u64>::max();
-
-struct RawZoneSnapshot {
-    u64  totalTicks{0};
-    u64  childTicks{0};
-    u64  minTicks{kUnsetMinTicks};
-    u64  maxTicks{0};
-    u32  callCount{0};
-    bool hasSample{false};
-
-    void reset() noexcept {
-        totalTicks = 0;
-        childTicks = 0;
-        minTicks   = kUnsetMinTicks;
-        maxTicks   = 0;
-        callCount  = 0;
-        hasSample  = false;
-    }
-};
-
-#ifdef _MSC_VER
-#pragma warning(push)
-#pragma warning(disable : 4324) // Intentional cache-line alignment padding
-#endif
-
-// Cache-line-isolated lock-free accumulator owned by one thread and harvested
-// atomically by beginFrame(), endFrame(), or thread destruction.
-struct alignas(64) AtomicZoneAccumulator {
-    std::atomic<u64> totalTicks{0};
-    std::atomic<u64> childTicks{0};
-    std::atomic<u64> minTicks{kUnsetMinTicks};
-    std::atomic<u64> maxTicks{0};
-    std::atomic<u32> callCount{0};
-    u32              reservedPadding{0};
-    u64              cacheLinePadding[3]{};
-
-    static_assert(std::atomic<u64>::is_always_lock_free,
-                  "AtomicZoneAccumulator requires lock-free 64-bit atomics.");
-    static_assert(std::atomic<u32>::is_always_lock_free,
-                  "AtomicZoneAccumulator requires lock-free 32-bit atomics.");
-
-    void reset() noexcept {
-        totalTicks.store(0u, std::memory_order_relaxed);
-        childTicks.store(0u, std::memory_order_relaxed);
-        minTicks.store(kUnsetMinTicks, std::memory_order_relaxed);
-        maxTicks.store(0u, std::memory_order_relaxed);
-        callCount.store(0u, std::memory_order_relaxed);
-    }
-
-    [[nodiscard]] RawZoneSnapshot exchangeAndReset() noexcept {
-        RawZoneSnapshot snap{};
-        // Acquire on callCount pairs with release in exitZone() for completed scopes.
-        snap.callCount  = callCount.exchange(0u, std::memory_order_acquire);
-        snap.totalTicks = totalTicks.exchange(0u, std::memory_order_relaxed);
-        snap.childTicks = childTicks.exchange(0u, std::memory_order_relaxed);
-        snap.minTicks   = minTicks.exchange(kUnsetMinTicks, std::memory_order_relaxed);
-        snap.maxTicks   = maxTicks.exchange(0u, std::memory_order_relaxed);
-        snap.hasSample  = (snap.callCount > 0u) ||
-                          (snap.totalTicks > 0u) ||
-                          (snap.minTicks != kUnsetMinTicks);
-        return snap;
-    }
-};
-
-struct ThreadLocalProfilerState;
-
-struct ProfilerRegistry {
-    std::mutex                                          mutex;
-    std::vector<ThreadLocalProfilerState*>              activeThreads;
-    std::array<RawZoneSnapshot, kProfileZoneCount>      exitedThreadCarryover{};
-    std::array<u32, kProfileZoneCount>                  exitedThreadContributors{};
-
-    u64                                                 frameCounter{0};
-    CpuFrameProfile                                     lastFrame{};
-    std::array<CpuFrameProfile, CpuProfiler::kMaxHistoryFrames> history{};
-    usize                                               historyWriteIndex{0};
-    usize                                               historyCount{0};
-
-    ProfilerRegistry() {
-        for (usize i = 0; i < kProfileZoneCount; ++i) {
-            lastFrame.zones[i].id = static_cast<ProfileZoneId>(i);
-        }
-    }
-};
-
-const std::shared_ptr<ProfilerRegistry>& sharedRegistry() {
-    static const std::shared_ptr<ProfilerRegistry> instance = std::make_shared<ProfilerRegistry>();
-    return instance;
-}
-
-void mergeZoneInto(
-    RawZoneSnapshot& dst,
-    u32& dstContributors,
-    const RawZoneSnapshot& src) noexcept {
-
-    dst.totalTicks += src.totalTicks;
-    dst.childTicks += src.childTicks;
-    dst.callCount  += src.callCount;
-
-    if (src.minTicks != kUnsetMinTicks) {
-        dst.minTicks = std::min(dst.minTicks, src.minTicks);
-    }
-    if (src.hasSample) {
-        dst.maxTicks  = std::max(dst.maxTicks, src.maxTicks);
-        dst.hasSample = true;
-    }
-    if (src.callCount > 0u || src.hasSample) {
-        ++dstContributors;
-    }
-}
-
-struct alignas(64) ThreadLocalProfilerState {
-    std::shared_ptr<ProfilerRegistry>                    registry;
-    // Thread-private hierarchy state: never accessed by beginFrame/endFrame/other threads.
-    std::array<u32, kProfileZoneCount>                   localRecursionDepth{};
-    u16                                                  localActiveZone{kInvalidZoneIndex};
-    // Published lock-free accumulators shared with frame harvesting.
-    std::array<AtomicZoneAccumulator, kProfileZoneCount> zones{};
-
-    ThreadLocalProfilerState()
-        : registry(sharedRegistry()) {
-        std::scoped_lock lock(registry->mutex);
-        registry->activeThreads.push_back(this);
-    }
-
-    ~ThreadLocalProfilerState() {
-        if (!registry) {
-            return;
-        }
-        std::scoped_lock lock(registry->mutex);
-        for (usize i = 0; i < kProfileZoneCount; ++i) {
-            const RawZoneSnapshot snap = zones[i].exchangeAndReset();
-            mergeZoneInto(
-                registry->exitedThreadCarryover[i],
-                registry->exitedThreadContributors[i],
-                snap
-            );
-        }
-        std::erase(registry->activeThreads, this);
-    }
-};
-
-#ifdef _MSC_VER
-#pragma warning(pop)
-#endif
-
+constexpr u16 invalid = UINT16_MAX;
 #if AGI_ENABLE_PROFILING
-ThreadLocalProfilerState& threadState() {
-    thread_local ThreadLocalProfilerState state{};
-    return state;
+struct RawZone {
+    u64 total{0}, self{0}, minimum{UINT64_MAX}, maximum{0}, calls{0};
+};
+enum class BankState : u8 { Free, Writing, Published };
+struct Bank {
+    std::atomic<BankState> state{BankState::Free};
+    std::atomic<u64> epoch{0};
+    std::array<RawZone, kProfileZoneCount> zones{};
+};
+struct Producer {
+    u64 generation{0};
+    bool reserved{false}; // registry mutex only
+    std::atomic<bool> active{false};
+    std::atomic<u64> writingEpoch{0};
+    std::array<Bank, CpuProfiler::kBanksPerProducer> banks{};
+};
+struct Frame {
+    CpuFrameProfile profile{};
+    std::array<std::array<u64, CpuProfiler::kMaxProducers>, kProfileZoneCount> contributors{};
+    bool closed{false};
+};
+struct Registry {
+    std::mutex mutex;
+    std::array<Producer, CpuProfiler::kMaxProducers> producers{};
+    std::array<Frame, CpuProfiler::kMaxHistoryFrames> frames{};
+    std::atomic<u64> epoch{0};
+    std::atomic<u64> dropped{0};
+    u64 nextGeneration{0};
+    u64 expired{0};
+    u64 lastClosed{0};
+    u64 firstEpoch{1};
+};
+Registry& registry() { static Registry r; return r; }
+Frame* findFrame(Registry& r, u64 epoch) {
+    auto& f = r.frames[epoch % CpuProfiler::kMaxHistoryFrames];
+    return epoch && f.profile.frameNumber == epoch ? &f : nullptr;
+}
+struct StackEntry { u16 zone; u64 children; };
+struct ThreadState {
+    Producer* producer{nullptr};
+    Bank* writing{nullptr};
+    u64 explicitEpoch{0};
+    u16 depth{0};
+    std::array<StackEntry, CpuProfiler::kMaxScopeDepth> stack{};
+    ThreadState() {
+        auto& r = registry();
+        std::scoped_lock lock(r.mutex);
+        for (auto& p : r.producers) {
+            if (!p.reserved) {
+                p.reserved = true;
+                p.generation = ++r.nextGeneration;
+                p.active.store(true, std::memory_order_release);
+                producer = &p;
+                break;
+            }
+        }
+    }
+    bool publish() noexcept {
+        if (depth) return false;
+        if (writing) {
+            writing->state.store(BankState::Published, std::memory_order_release);
+            writing = nullptr;
+        }
+        if (producer) producer->writingEpoch.store(0, std::memory_order_release);
+        return true;
+    }
+    Bank* acquire(u64 epoch) noexcept {
+        if (!producer || !epoch) return nullptr;
+        if (writing && writing->epoch != epoch) publish();
+        if (writing) return writing;
+        producer->writingEpoch.store(epoch, std::memory_order_release);
+        for (auto& b : producer->banks) {
+            // Sole producer, only consumer can change Published -> Free.
+            if (b.state.load(std::memory_order_acquire) == BankState::Free) {
+                b.state.store(BankState::Writing, std::memory_order_relaxed);
+                b.epoch = epoch;
+                b.zones = {};
+                writing = &b;
+                return writing;
+            }
+        }
+        return nullptr; // drop newest, never overwrite unacknowledged data
+    }
+    ~ThreadState() {
+        publish();
+        if (producer) producer->active.store(false, std::memory_order_release);
+    }
+};
+ThreadState& threadState() { thread_local ThreadState tls; return tls; }
+void collectLocked(Registry& r) {
+    for (auto& f : r.frames) f.profile.pendingProducers = 0;
+    for (usize pi = 0; pi < r.producers.size(); ++pi) {
+        auto& p = r.producers[pi];
+        if (!p.reserved) continue;
+        const bool active = p.active.load(std::memory_order_acquire);
+        for (auto& b : p.banks) {
+            if (b.state.load(std::memory_order_acquire) != BankState::Published) continue;
+            if (auto* f = findFrame(r, b.epoch)) {
+                if (f->closed) f->profile.lateData = true;
+                for (usize z = 0; z < kProfileZoneCount; ++z) {
+                    const auto& src = b.zones[z];
+                    if (!src.calls) continue;
+                    auto& dst = f->profile.zones[z];
+                    const f64 minUs = CpuProfiler::ticksToMicroseconds(src.minimum);
+                    dst.minUs = dst.callCount ? std::min(dst.minUs, minUs) : minUs;
+                    dst.maxUs = std::max(dst.maxUs, CpuProfiler::ticksToMicroseconds(src.maximum));
+                    dst.totalUs += CpuProfiler::ticksToMicroseconds(src.total);
+                    dst.selfUs += CpuProfiler::ticksToMicroseconds(src.self);
+                    dst.callCount += src.calls;
+                    if (f->contributors[z][pi] != p.generation) {
+                        ++dst.contributingThreads; f->contributors[z][pi] = p.generation;
+                    }
+                }
+            } else ++r.expired;
+            b.state.store(BankState::Free, std::memory_order_release); // acknowledgment
+        }
+        const u64 pending = p.writingEpoch.load(std::memory_order_acquire);
+        // Recheck ownership after harvesting: publication can race the first scan.
+        // Atomic epoch metadata is safe to read even while a bank is Writing.
+        for (auto& f : r.frames) {
+            const u64 e = f.profile.frameNumber;
+            if (!e) continue;
+            bool owns = pending == e;
+            for (auto& b : p.banks) {
+                if (b.state.load(std::memory_order_acquire) != BankState::Free &&
+                    b.epoch.load(std::memory_order_acquire) == e) owns = true;
+            }
+            if (owns) ++f.profile.pendingProducers;
+        }
+        if (!active) {
+            bool empty = true;
+            for (auto& b : p.banks) empty &= b.state.load(std::memory_order_acquire) == BankState::Free;
+            if (empty) p.reserved = false;
+        }
+    }
+    // Loss is cumulative, conservative: any loss keeps subsequent snapshots
+    // incomplete until quiescent resetHistory(). Never silently claim exactness.
+    for (auto& f : r.frames) {
+        f.profile.droppedScopes = r.dropped.load(std::memory_order_relaxed);
+        f.profile.complete = f.closed && !f.profile.pendingProducers && !f.profile.droppedScopes;
+    }
 }
 #endif
-
 } // namespace
 
 u64 CpuProfiler::readTicks() noexcept {
@@ -203,172 +189,150 @@ f64 CpuProfiler::ticksToMicroseconds(u64 ticks) noexcept {
     return (freq > 0u) ? (static_cast<f64>(ticks) * 1000000.0 / static_cast<f64>(freq)) : 0.0;
 }
 
+
+u64 CpuProfiler::currentEpoch() noexcept {
+#if AGI_ENABLE_PROFILING
+    return registry().epoch.load(std::memory_order_acquire);
+#else
+    return 0;
+#endif
+}
+bool CpuProfiler::beginThreadEpoch(u64 epoch) noexcept {
+#if AGI_ENABLE_PROFILING
+    auto& tls = threadState();
+    if (!epoch || !tls.publish()) return false;
+    tls.explicitEpoch = epoch;
+    return tls.acquire(epoch) != nullptr;
+#else
+    (void)epoch; return true;
+#endif
+}
+bool CpuProfiler::publishThread() noexcept {
+#if AGI_ENABLE_PROFILING
+    auto& tls = threadState();
+    if (!tls.publish()) return false;
+    tls.explicitEpoch = 0;
+#endif
+    return true;
+}
 u16 CpuProfiler::enterZone(ProfileZoneId zone) noexcept {
 #if AGI_ENABLE_PROFILING
-    const auto idx = static_cast<u16>(zone);
-    if (idx >= kProfileZoneCount) {
-        return kInvalidZoneIndex;
+    if (static_cast<usize>(zone) >= kProfileZoneCount) return invalid;
+    auto& tls = threadState();
+    if (tls.depth == 0) tls.acquire(tls.explicitEpoch ? tls.explicitEpoch : currentEpoch());
+    if (!tls.writing || tls.depth == kMaxScopeDepth) {
+        registry().dropped.fetch_add(1, std::memory_order_relaxed);
+        return invalid;
     }
-    ThreadLocalProfilerState& tls = threadState();
-    const u16 prev                = tls.localActiveZone;
-    tls.localActiveZone           = idx;
-    ++tls.localRecursionDepth[idx];
-    return prev;
+    const u16 token = tls.depth++;
+    tls.stack[token] = {static_cast<u16>(zone), 0};
+    return token;
 #else
-    (void)zone;
-    return kInvalidZoneIndex;
+    (void)zone; return invalid;
 #endif
 }
-
-void CpuProfiler::exitZone(ProfileZoneId zone, u16 previousZone, u64 elapsedTicks) noexcept {
+void CpuProfiler::exitZone(ProfileZoneId zone, u16 token, u64 ticks) noexcept {
 #if AGI_ENABLE_PROFILING
-    const auto idx = static_cast<usize>(zone);
-    if (idx >= kProfileZoneCount) {
-        return;
+    if (token == invalid) return;
+    auto& tls = threadState();
+    if (!tls.writing || tls.depth != token + 1 || tls.stack[token].zone != static_cast<u16>(zone)) {
+        registry().dropped.fetch_add(1, std::memory_order_relaxed); return;
     }
-    ThreadLocalProfilerState& tls = threadState();
-
-    u32& depth = tls.localRecursionDepth[idx];
-    if (depth > 0u) {
-        --depth;
+    auto& raw = tls.writing->zones[static_cast<usize>(zone)];
+    const u64 children = tls.stack[token].children;
+    // Inclusive counts every invocation, including recursion; exclusive is per instance.
+    if (UINT64_MAX - raw.total < ticks || raw.calls == UINT64_MAX) {
+        registry().dropped.fetch_add(1, std::memory_order_relaxed);
+    } else {
+        raw.total += ticks;
+        raw.self += ticks >= children ? ticks - children : 0;
+        raw.minimum = std::min(raw.minimum, ticks);
+        raw.maximum = std::max(raw.maximum, ticks);
+        ++raw.calls;
     }
-    const bool outermost = (depth == 0u);
-    tls.localActiveZone  = previousZone;
-
-    AtomicZoneAccumulator& acc = tls.zones[idx];
-    if (outermost) {
-        acc.totalTicks.fetch_add(elapsedTicks, std::memory_order_relaxed);
+    --tls.depth;
+    if (tls.depth) {
+        auto& parent = tls.stack[tls.depth - 1].children;
+        parent = UINT64_MAX - parent < ticks ? UINT64_MAX : parent + ticks;
     }
-
-    u64 curMin = acc.minTicks.load(std::memory_order_relaxed);
-    while (elapsedTicks < curMin &&
-           !acc.minTicks.compare_exchange_weak(
-               curMin, elapsedTicks, std::memory_order_relaxed, std::memory_order_relaxed)) {
-    }
-
-    u64 curMax = acc.maxTicks.load(std::memory_order_relaxed);
-    while (elapsedTicks > curMax &&
-           !acc.maxTicks.compare_exchange_weak(
-               curMax, elapsedTicks, std::memory_order_relaxed, std::memory_order_relaxed)) {
-    }
-
-    if (previousZone < kProfileZoneCount && previousZone != idx) {
-        tls.zones[previousZone].childTicks.fetch_add(elapsedTicks, std::memory_order_relaxed);
-    }
-
-    acc.callCount.fetch_add(1u, std::memory_order_release);
 #else
-    (void)zone;
-    (void)previousZone;
-    (void)elapsedTicks;
+    (void)zone; (void)token; (void)ticks;
 #endif
 }
-
 void CpuProfiler::beginFrame() noexcept {
 #if AGI_ENABLE_PROFILING
-    const std::shared_ptr<ProfilerRegistry> reg = sharedRegistry();
-    std::scoped_lock lock(reg->mutex);
-    for (ThreadLocalProfilerState* tls : reg->activeThreads) {
-        for (AtomicZoneAccumulator& z : tls->zones) {
-            z.reset();
-        }
-    }
-    for (usize i = 0; i < kProfileZoneCount; ++i) {
-        reg->exitedThreadCarryover[i].reset();
-        reg->exitedThreadContributors[i] = 0u;
-    }
+    publishThread();
+    auto& r = registry();
+    std::scoped_lock lock(r.mutex);
+    collectLocked(r);
+    const u64 epoch = r.epoch.load(std::memory_order_relaxed) + 1;
+    auto& f = r.frames[epoch % kMaxHistoryFrames];
+    f = {};
+    f.profile.frameNumber = epoch;
+    for (usize z = 0; z < kProfileZoneCount; ++z) f.profile.zones[z].id = static_cast<ProfileZoneId>(z);
+    r.epoch.store(epoch, std::memory_order_release);
 #endif
 }
-
 void CpuProfiler::endFrame() noexcept {
 #if AGI_ENABLE_PROFILING
-    const std::shared_ptr<ProfilerRegistry> reg = sharedRegistry();
-    std::scoped_lock lock(reg->mutex);
-
-    std::array<RawZoneSnapshot, kProfileZoneCount> combined = reg->exitedThreadCarryover;
-    std::array<u32, kProfileZoneCount> contributors         = reg->exitedThreadContributors;
-
-    for (ThreadLocalProfilerState* tls : reg->activeThreads) {
-        for (usize i = 0; i < kProfileZoneCount; ++i) {
-            const RawZoneSnapshot snap = tls->zones[i].exchangeAndReset();
-            mergeZoneInto(combined[i], contributors[i], snap);
-        }
+    publishThread();
+    auto& r = registry();
+    std::scoped_lock lock(r.mutex);
+    collectLocked(r);
+    r.lastClosed = r.epoch.load(std::memory_order_relaxed);
+    if (auto* f = findFrame(r, r.lastClosed)) {
+        f->closed = true;
+        f->profile.complete = !f->profile.pendingProducers && !f->profile.droppedScopes;
     }
-
-    for (usize i = 0; i < kProfileZoneCount; ++i) {
-        reg->exitedThreadCarryover[i].reset();
-        reg->exitedThreadContributors[i] = 0u;
-    }
-
-    CpuFrameProfile frame{};
-    frame.frameNumber = ++reg->frameCounter;
-
-    for (usize i = 0; i < kProfileZoneCount; ++i) {
-        const RawZoneSnapshot& raw    = combined[i];
-        CpuZoneStats& dst             = frame.zones[i];
-        dst.id                        = static_cast<ProfileZoneId>(i);
-        dst.callCount                 = raw.callCount;
-        dst.contributingThreads       = contributors[i];
-
-        if (raw.callCount > 0u || raw.hasSample) {
-            const u64 selfTicks = (raw.totalTicks >= raw.childTicks)
-                ? (raw.totalTicks - raw.childTicks) : 0u;
-            dst.totalUs = ticksToMicroseconds(raw.totalTicks);
-            dst.selfUs  = ticksToMicroseconds(selfTicks);
-            dst.minUs   = (raw.minTicks != kUnsetMinTicks) ? ticksToMicroseconds(raw.minTicks) : 0.0;
-            dst.maxUs   = ticksToMicroseconds(raw.maxTicks);
-        }
-    }
-
-    reg->lastFrame                       = frame;
-    reg->history[reg->historyWriteIndex] = frame;
-    reg->historyWriteIndex               = (reg->historyWriteIndex + 1u) % kMaxHistoryFrames;
-    reg->historyCount                    = std::min(reg->historyCount + 1u, kMaxHistoryFrames);
 #endif
 }
-
+void CpuProfiler::collect() noexcept {
+#if AGI_ENABLE_PROFILING
+    auto& r = registry(); std::scoped_lock lock(r.mutex); collectLocked(r);
+#endif
+}
 void CpuProfiler::resetHistory() noexcept {
 #if AGI_ENABLE_PROFILING
-    const std::shared_ptr<ProfilerRegistry> reg = sharedRegistry();
-    std::scoped_lock lock(reg->mutex);
-    reg->frameCounter      = 0;
-    reg->historyWriteIndex = 0;
-    reg->historyCount      = 0;
-    reg->lastFrame         = CpuFrameProfile{};
-    for (usize i = 0; i < kProfileZoneCount; ++i) {
-        reg->lastFrame.zones[i].id = static_cast<ProfileZoneId>(i);
-    }
+    publishThread();
+    auto& r = registry(); std::scoped_lock lock(r.mutex);
+    collectLocked(r);
+    for (auto& frame : r.frames) frame = {};
+    r.lastClosed = 0; r.expired = 0;
+    r.firstEpoch = r.epoch.load(std::memory_order_relaxed) + 1;
+    r.dropped.store(0, std::memory_order_relaxed);
 #endif
 }
-
+u64 CpuProfiler::droppedScopeCount() noexcept {
+#if AGI_ENABLE_PROFILING
+    return registry().dropped.load(std::memory_order_relaxed);
+#else
+    return 0;
+#endif
+}
+u64 CpuProfiler::expiredBatchCount() noexcept {
+#if AGI_ENABLE_PROFILING
+    auto& r = registry(); std::scoped_lock lock(r.mutex); return r.expired;
+#else
+    return 0;
+#endif
+}
 CpuFrameProfile CpuProfiler::lastFrameProfile() noexcept {
 #if AGI_ENABLE_PROFILING
-    const std::shared_ptr<ProfilerRegistry> reg = sharedRegistry();
-    std::scoped_lock lock(reg->mutex);
-    return reg->lastFrame;
-#else
-    CpuFrameProfile empty{};
-    for (usize i = 0; i < kProfileZoneCount; ++i) {
-        empty.zones[i].id = static_cast<ProfileZoneId>(i);
-    }
-    return empty;
+    auto& r = registry(); std::scoped_lock lock(r.mutex);
+    if (auto* f = findFrame(r, r.lastClosed)) return f->profile;
 #endif
+    return {};
 }
-
 std::vector<CpuFrameProfile> CpuProfiler::recentHistory() {
 #if AGI_ENABLE_PROFILING
-    const std::shared_ptr<ProfilerRegistry> reg = sharedRegistry();
-    std::scoped_lock lock(reg->mutex);
+    auto& r = registry(); std::scoped_lock lock(r.mutex);
     std::vector<CpuFrameProfile> out;
-    out.reserve(reg->historyCount);
-    const usize start = (reg->historyCount < kMaxHistoryFrames) ? 0u : reg->historyWriteIndex;
-    for (usize i = 0; i < reg->historyCount; ++i) {
-        out.push_back(reg->history[(start + i) % kMaxHistoryFrames]);
-    }
+    const u64 last = r.epoch.load(std::memory_order_relaxed);
+    const u64 first = std::max(r.firstEpoch, last >= kMaxHistoryFrames ? last - kMaxHistoryFrames + 1 : 1);
+    for (u64 e = first; e <= last; ++e) if (auto* f = findFrame(r, e)) out.push_back(f->profile);
     return out;
 #else
     return {};
 #endif
 }
-
 } // namespace agi

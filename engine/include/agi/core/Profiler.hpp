@@ -50,12 +50,16 @@ struct CpuZoneStats {
     f64           selfUs{0.0};
     f64           minUs{0.0};
     f64           maxUs{0.0};
-    u32           callCount{0};
+    u64           callCount{0};
     u32           contributingThreads{0};
 };
 
 struct CpuFrameProfile {
     u64                                         frameNumber{0};
+    bool complete{false}; // closed epoch, no unpublished producers and no recorded loss
+    bool lateData{false};
+    u64 droppedScopes{0};
+    u32 pendingProducers{0};
     std::array<CpuZoneStats, kProfileZoneCount> zones{};
 
     [[nodiscard]] const CpuZoneStats& zone(ProfileZoneId id) const noexcept {
@@ -64,47 +68,29 @@ struct CpuFrameProfile {
     }
 };
 
-// ============================================================================
-// CpuProfiler — Synchronization & Metric Publication Contract
-// ============================================================================
-// 1. Lock-Free Scope Path (enterZone / exitZone / AGI_PROFILE_SCOPE):
-//    - Zero locks and zero heap allocations per scope after one-time thread_local
-//      registration on a thread's first profiled scope.
-//    - Scope nesting state (active zone stack index & per-zone recursion depth) is
-//      strictly private to the owning thread and never accessed cross-thread.
-//    - Completed scope metrics (totalTicks, childTicks, minTicks, maxTicks, callCount)
-//      are published into cache-line-aligned lock-free std::atomic accumulators.
-//
-// 2. Frame Lifecycle & Readers (beginFrame / endFrame / lastFrameProfile / recentHistory):
-//    - Registry mutations, thread registration/exit carryover, and history reads are
-//      serialized by an internal mutex; they are memory-safe (data-race-free) even when
-//      background threads execute AGI_PROFILE_SCOPE concurrently with beginFrame/endFrame.
-//    - A single coordinator thread (main loop) should sequence beginFrame() -> endFrame().
-//
-// 3. Attribution Semantics & Known Boundary Limitations:
-//    - Frame-synchronized workers (all scopes opened after beginFrame() and closed
-//      before endFrame()) yield coherent per-zone counts/inclusive timings.
-//      Mutual recursion across zone IDs does not provide exact self time.
-//    - Free-running background threads crossing frame boundaries remain race-free, with:
-//      (a) beginFrame() resetting unharvested inter-frame accumulators;
-//      (b) scopes spanning frames are not split by time; fields are collected
-//          independently while exitZone() publishes them (selfUs is clamped);
-//      (c) an exitZone() racing at the exact instant of endFrame() potentially splitting
-//          individual atomic counter updates across frame N and frame N+1 without losing
-//          cumulative calls or ticks across consecutive endFrame() harvests ONLY
-//          when no beginFrame() resets intervene. Min/max are not transactional;
-//      (d) totalUs/selfUs representing aggregate CPU work summed across threads.
-//    - These limitations block exact asynchronous frame attribution. See
-//      docs/adr/0002-profiler-publication.md before integrating a Job System.
+// Single coordinator owns begin/end/collect. Workers call beginThreadEpoch(epoch)
+// before their batch and publishThread() after closing all scopes. Implicit scopes
+// use the current epoch; thread exit publishes the last batch. Published banks
+// are immutable until the consumer's release acknowledgment. Late data updates
+// its original retained epoch, never the current frame. See ADR 0002.
 class CpuProfiler {
 public:
     static constexpr usize kMaxHistoryFrames = 128;
+    static constexpr usize kMaxProducers = 64;
+    static constexpr usize kBanksPerProducer = 3;
+    static constexpr usize kMaxScopeDepth = 64;
 
     [[nodiscard]] static constexpr bool isEnabled() noexcept { return kProfilingEnabled; }
 
     static void beginFrame() noexcept;
     static void endFrame() noexcept;
-    static void resetHistory() noexcept;
+    static void resetHistory() noexcept; // quiescent callers only; epoch IDs never reused
+    [[nodiscard]] static u64 currentEpoch() noexcept;
+    static bool beginThreadEpoch(u64 epoch) noexcept;
+    static bool publishThread() noexcept;
+    static void collect() noexcept;
+    [[nodiscard]] static u64 droppedScopeCount() noexcept;
+    [[nodiscard]] static u64 expiredBatchCount() noexcept;
 
     [[nodiscard]] static u64 readTicks() noexcept;
     [[nodiscard]] static u64 tickFrequencyHz() noexcept;
