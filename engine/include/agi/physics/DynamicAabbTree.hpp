@@ -56,6 +56,12 @@ public:
     void moveProxy(u32 proxyId, const AABB& aabb) noexcept;
     // Removes every proxy and keeps capacity.
     void clear() noexcept;
+    // Rebuilds the hierarchy top-down with a binned surface-area heuristic,
+    // keeping every proxy id and its bounds. Incremental insertion with height
+    // rotations keeps the tree shallow but not spatially tight after bulk
+    // loads (sibling subtrees covering most of the world); a rebuild restores
+    // query quality. O(N log N); allocates only a reused scratch list.
+    void rebuild();
     void reserve(u32 proxyCount);
 
     [[nodiscard]] const AABB& fatAabb(u32 proxyId) const noexcept { return m_nodes[proxyId].aabb; }
@@ -280,8 +286,15 @@ private:
     void removeLeaf(u32 leaf) noexcept;
     u32 balance(u32 a) noexcept;
     void refitFrom(u32 id) noexcept;
+    struct BuildItem {
+        AABB box;
+        f32  c[3];
+        u32  id;
+    };
+    u32 buildRange(BuildItem* items, u32 count, u32 depth) noexcept;
 
     std::vector<Node> m_nodes;
+    std::vector<BuildItem> m_buildScratch; // rebuild(): leaves with centroids
     u32 m_root{kNullNode};
     u32 m_freeList{kNullNode};
     u32 m_nodeCount{0};  // live nodes

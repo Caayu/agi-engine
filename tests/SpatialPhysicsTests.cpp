@@ -108,6 +108,63 @@ void testTreeRandomOperations() {
     AGI_EXPECT(!called);
 }
 
+void testTreeRebuildKeepsProxiesAndImprovesQuality() {
+    // Bulk load in cell order (like a streamed level), then rebuild.
+    DynamicAabbTree tree;
+    std::mt19937_64 rng(0xA61E040BULL);
+    std::uniform_real_distribution<f32> u(0.0f, 1.0f);
+    struct Live { u32 proxy; AABB box; u32 user; };
+    std::vector<Live> live;
+    u32 user = 0;
+    for (int c = 0; c < 100; ++c) {
+        const f32 ox = static_cast<f32>(c % 10) * 32.0f, oz = static_cast<f32>(c / 10) * 32.0f;
+        const AABB slab{{ox, -1.0f, oz}, {ox + 32.0f, 0.0f, oz + 32.0f}};
+        live.push_back({tree.createProxy(slab, user), slab, user});
+        ++user;
+        for (int p = 0; p < 60; ++p) {
+            const math::Vec3 c0{ox + u(rng) * 32.0f, u(rng) * 3.0f, oz + u(rng) * 32.0f};
+            const AABB b{c0 - math::Vec3{0.5f}, c0 + math::Vec3{0.5f}};
+            live.push_back({tree.createProxy(b, user), b, user});
+            ++user;
+        }
+    }
+    const f32 before = tree.areaRatio();
+    const usize bytes = tree.capacityBytes();
+    tree.rebuild();
+    AGI_EXPECT(tree.validate());
+    AGI_EXPECT(tree.capacityBytes() == bytes); // reuses the released internal nodes
+    AGI_EXPECT(tree.areaRatio() < 0.75f * before);
+    std::cout << "rebuild: area ratio " << before << " -> " << tree.areaRatio() << ", height " << tree.height() << '\n';
+    bool same = true;
+    for (const Live& l : live) {
+        same &= tree.userData(l.proxy) == l.user && tree.fatAabb(l.proxy).min.x == l.box.min.x;
+    }
+    // Queries, moves and destroys keep working on the rebuilt hierarchy.
+    for (int q = 0; q < 200; ++q) {
+        if (q % 2 == 0) {
+            Live& l = live[rng() % live.size()];
+            l.box = randomBox(rng, 160.0f, 2.0f);
+            l.box.min = l.box.min + math::Vec3{160.0f, 0.0f, 160.0f};
+            l.box.max = l.box.max + math::Vec3{160.0f, 0.0f, 160.0f};
+            tree.moveProxy(l.proxy, l.box);
+        }
+        const AABB qb = randomBox(rng, 160.0f, 10.0f);
+        const AABB shifted{qb.min + math::Vec3{160.0f, 0.0f, 160.0f}, qb.max + math::Vec3{160.0f, 0.0f, 160.0f}};
+        std::vector<u32> got, expected;
+        tree.query(shifted, [&](u32 v) { got.push_back(v); return true; });
+        for (const Live& l : live) if (l.box.overlaps(shifted)) expected.push_back(l.user);
+        std::sort(got.begin(), got.end());
+        std::sort(expected.begin(), expected.end());
+        same &= got == expected;
+    }
+    tree.destroyProxy(live.back().proxy);
+    AGI_EXPECT(same && tree.validate());
+    DynamicAabbTree tiny;
+    tiny.createProxy(AABB{{0, 0, 0}, {1, 1, 1}}, 1u);
+    tiny.rebuild(); // fewer than 3 proxies: no-op
+    AGI_EXPECT(tiny.validate() && tiny.proxyCount() == 1u);
+}
+
 void testTreeSortedInsertionStaysBalanced() {
     // Sorted insertion is the worst case for a naive BVH (a list).
     DynamicAabbTree tree;
@@ -417,6 +474,24 @@ void testOpenWorldScaleAgainstOracle() {
     AGI_EXPECT(pairs > 500u);
     std::cout << "open world: " << world.bodyCount() << " bodies, static height " << world.staticTree().height()
               << ", movable height " << world.movableTree().height() << ", " << pairs << " pairs compared\n";
+}
+
+void testStaticTreeRebuildAfterBulkLoad() {
+    PhysicsWorld world{};
+    std::mt19937_64 rng(0xA61E040CULL);
+    std::uniform_real_distribution<f32> u(0.0f, 1.0f);
+    for (int i = 0; i < 3000; ++i) {
+        world.createBody(BodyType::Static, randomCollider(rng), PhysicsMaterial::stone(), {u(rng) * 300.0f, u(rng) * 3.0f, u(rng) * 300.0f});
+    }
+    for (int i = 0; i < 300; ++i) {
+        world.createBody(BodyType::Dynamic, randomCollider(rng), PhysicsMaterial::wood(), {u(rng) * 300.0f, u(rng) * 3.0f, u(rng) * 300.0f});
+    }
+    world.updateBroadphase();
+    AGI_EXPECT(world.lastBroadphaseStats().staticRebuilds == 1u); // bulk load triggers one rebuild
+    AGI_EXPECT(world.staticTree().validate());
+    AGI_EXPECT(samePairs(world));
+    world.updateBroadphase();
+    AGI_EXPECT(world.lastBroadphaseStats().staticRebuilds == 0u); // nothing changed since
 }
 
 // ---------------------------------------------------------------------------
@@ -801,6 +876,7 @@ void testSteadyStateDoesNotAllocate() {
 
 int main() {
     testTreeRandomOperations();
+    testTreeRebuildKeepsProxiesAndImprovesQuality();
     testTreeSortedInsertionStaysBalanced();
     testTreeRaycastMatchesSlabReference();
     testTreeInfiniteBounds();
@@ -809,6 +885,7 @@ int main() {
     testTreeAndBruteForceTrajectoriesIdentical();
     testCollisionFilteringSeparatesLayers();
     testOpenWorldScaleAgainstOracle();
+    testStaticTreeRebuildAfterBulkLoad();
     testQueriesMatchBruteForce();
     testQueriesSeeTeleportDestroyAndReuse();
     testInvalidQueries();

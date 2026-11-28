@@ -50,6 +50,7 @@ struct BroadphaseStats {
     u32 proxiesRefreshed{0};  // queued proxies whose bounds were recomputed
     u32 proxiesReinserted{0}; // leaves moved because the tight box left its fat box
     u32 treeTransfers{0};     // proxies inserted, parked or moved between trees
+    u32 staticRebuilds{0};    // SAH rebuilds of the static tree (after bulk changes)
     u32 queriers{0};          // finite-mass bodies that queried the trees
     u32 candidates{0};        // leaves visited by pair queries (fat-box overlaps)
     u32 pairs{0};             // pairs after the exact AABB, mass and filter tests
@@ -317,6 +318,7 @@ private:
     std::vector<u32>               m_queriers;   // slots of finite-mass bodies in a tree
     std::vector<u64>               m_pairKeys;   // (indexA << 32) | indexB, sorted per update
     BroadphaseStats                m_bpStats{};
+    u32                            m_staticTreeChanges{0}; // inserts/moves/removals since the last rebuild
 
     // Per-step scratch (reused capacity).
     std::vector<AABB>              m_boundsScratch;

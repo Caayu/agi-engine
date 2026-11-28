@@ -70,6 +70,7 @@ void PhysicsWorld::clear() {
     m_queriers.clear();
     m_pairKeys.clear();
     m_bpStats         = BroadphaseStats{};
+    m_staticTreeChanges = 0;
     m_stepStats       = PhysicsStepStats{};
     m_timeAccumulator = 0.0f;
 }
@@ -142,6 +143,7 @@ bool PhysicsWorld::removeBody(BodyHandle handle) noexcept {
     }
     ProxyRecord& rec = m_proxies[handle.index];
     if (rec.tree != kTreeNone) {
+        m_staticTreeChanges += (rec.tree == kTreeStatic) ? 1u : 0u;
         m_trees[rec.tree].destroyProxy(rec.node); // never allocates
     }
     removeQuerier(rec);
@@ -590,11 +592,13 @@ void PhysicsWorld::refreshProxy(u32 slot) {
 
     if (desired != rec.tree) {
         if (rec.tree != kTreeNone) {
+            m_staticTreeChanges += (rec.tree == kTreeStatic) ? 1u : 0u;
             m_trees[rec.tree].destroyProxy(rec.node);
         }
         rec.tree = kTreeNone;
         rec.node = DynamicAabbTree::kNullNode;
         if (desired != kTreeNone) {
+            m_staticTreeChanges += (desired == kTreeStatic) ? 1u : 0u;
             rec.node = m_trees[desired].createProxy(fatBounds(desired, tight, body), slot); // may allocate
             rec.tree = desired;
         }
@@ -602,6 +606,7 @@ void PhysicsWorld::refreshProxy(u32 slot) {
         return;
     }
     if (desired != kTreeNone && !DynamicAabbTree::contains(m_trees[desired].fatAabb(rec.node), tight)) {
+        m_staticTreeChanges += (desired == kTreeStatic) ? 1u : 0u;
         m_trees[desired].moveProxy(rec.node, fatBounds(desired, tight, body));
         ++m_bpStats.proxiesReinserted;
     }
@@ -613,6 +618,17 @@ void PhysicsWorld::updateBroadphase() {
         refreshProxy(m_proxyQueue[i]);
     }
     m_proxyQueue.clear();
+    // Static bodies are mostly loaded in bulk (level/cell streaming). Rebuild
+    // their tree with SAH once a quarter of it has changed since the last
+    // rebuild: amortized O(log N) per change, and the incremental tree never
+    // drifts far from a good one. The movable tree stays incremental.
+    const u32 staticCount = m_trees[kTreeStatic].proxyCount();
+    m_bpStats.staticRebuilds = 0;
+    if (m_staticTreeChanges > std::max<u32>(64u, staticCount / 4u)) {
+        m_trees[kTreeStatic].rebuild();
+        m_staticTreeChanges      = 0;
+        m_bpStats.staticRebuilds = 1;
+    }
     m_bpStats.staticProxies  = m_trees[kTreeStatic].proxyCount();
     m_bpStats.movableProxies = m_trees[kTreeMovable].proxyCount();
     m_bpStats.parkedProxies  = static_cast<u32>(m_bodies.size()) - m_bpStats.staticProxies - m_bpStats.movableProxies;

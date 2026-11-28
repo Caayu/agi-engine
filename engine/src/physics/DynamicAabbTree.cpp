@@ -1,6 +1,7 @@
 #include "agi/physics/DynamicAabbTree.hpp"
 #include <cassert>
 #include <cstdlib>
+#include <limits>
 #include <stdexcept>
 
 namespace agi {
@@ -256,6 +257,154 @@ u32 DynamicAabbTree::balance(u32 iA) noexcept {
         return rotateUp(iB, B, iC, false);
     }
     return iA;
+}
+
+void DynamicAabbTree::rebuild() {
+    if (m_proxyCount < 3u) {
+        return;
+    }
+    // Collect leaves (bounds and centroid copied once, so the build streams a
+    // compact array), release every internal node to the free list. The build
+    // takes back exactly proxyCount - 1 internal nodes: no growth.
+    m_buildScratch.clear();
+    m_buildScratch.reserve(m_proxyCount);
+    for (u32 i = 0; i < static_cast<u32>(m_nodes.size()); ++i) {
+        const Node& n = m_nodes[i];
+        if (n.height < 0) {
+            continue;
+        }
+        if (!n.isLeaf()) {
+            freeNode(i);
+            continue;
+        }
+        BuildItem item{};
+        item.box = n.aabb;
+        item.id  = i;
+        const f32 lo[3] = {n.aabb.min.x, n.aabb.min.y, n.aabb.min.z};
+        const f32 hi[3] = {n.aabb.max.x, n.aabb.max.y, n.aabb.max.z};
+        for (int a = 0; a < 3; ++a) {
+            const f32 c = 0.5f * lo[a] + 0.5f * hi[a]; // no overflow for huge finite boxes
+            item.c[a]   = std::isfinite(c) ? c : 0.0f;
+        }
+        m_buildScratch.push_back(item);
+    }
+    assert(m_buildScratch.size() == m_proxyCount);
+    m_root = buildRange(m_buildScratch.data(), static_cast<u32>(m_buildScratch.size()), 0u);
+    m_nodes[m_root].parent = kNullNode;
+}
+
+// Top-down binned SAH over leaf centroids; falls back to a median split on
+// the widest centroid axis when the bins cannot separate the range or the
+// recursion gets deep (bounded depth: ~log2(N) after the fallback).
+u32 DynamicAabbTree::buildRange(BuildItem* items, u32 count, u32 depth) noexcept {
+    if (count == 1u) {
+        return items[0].id;
+    }
+    f32 cMin[3] = {items[0].c[0], items[0].c[1], items[0].c[2]};
+    f32 cMax[3] = {cMin[0], cMin[1], cMin[2]};
+    for (u32 i = 1; i < count; ++i) {
+        for (int a = 0; a < 3; ++a) {
+            cMin[a] = std::min(cMin[a], items[i].c[a]);
+            cMax[a] = std::max(cMax[a], items[i].c[a]);
+        }
+    }
+    int widest = 0;
+    for (int a = 1; a < 3; ++a) {
+        if (cMax[a] - cMin[a] > cMax[widest] - cMin[widest]) widest = a;
+    }
+
+    u32 split = 0;
+    if (count > 4u && depth < 40u && cMax[widest] > cMin[widest]) {
+        constexpr int kBins = 12;
+        f32 bestCost = std::numeric_limits<f32>::infinity();
+        int bestAxis = -1;
+        int bestBin  = 0;
+        // Bin along the widest centroid axis only (a third of the cost of all
+        // three; the widest axis is where a spatial split pays off).
+        {
+            const int a = widest;
+            const f32 extent = cMax[a] - cMin[a];
+            const f32 scale  = static_cast<f32>(kBins) / extent;
+            // Bin bounds kept as plain float arrays: no 24-byte aggregate is
+            // stored and reloaded per item.
+            constexpr f32 kInf = std::numeric_limits<f32>::infinity();
+            f32 bMin[3][kBins], bMax[3][kBins];
+            for (int k = 0; k < kBins; ++k) {
+                bMin[0][k] = bMin[1][k] = bMin[2][k] = kInf;
+                bMax[0][k] = bMax[1][k] = bMax[2][k] = -kInf;
+            }
+            u32 binCount[kBins] = {};
+            for (u32 i = 0; i < count; ++i) {
+                const int b = std::min(kBins - 1, static_cast<int>((items[i].c[a] - cMin[a]) * scale));
+                const AABB& box = items[i].box;
+                bMin[0][b] = std::min(bMin[0][b], box.min.x); bMax[0][b] = std::max(bMax[0][b], box.max.x);
+                bMin[1][b] = std::min(bMin[1][b], box.min.y); bMax[1][b] = std::max(bMax[1][b], box.max.y);
+                bMin[2][b] = std::min(bMin[2][b], box.min.z); bMax[2][b] = std::max(bMax[2][b], box.max.z);
+                ++binCount[b];
+            }
+            AABB binBox[kBins];
+            for (int k = 0; k < kBins; ++k) {
+                binBox[k] = {{bMin[0][k], bMin[1][k], bMin[2][k]}, {bMax[0][k], bMax[1][k], bMax[2][k]}};
+            }
+            // Sweep: cost(split after bin k) = A(left) * nLeft + A(right) * nRight.
+            f32 rightArea[kBins];
+            u32 rightCount[kBins];
+            AABB acc{};
+            u32 n = 0;
+            for (int k = kBins - 1; k > 0; --k) {
+                if (binCount[k] != 0u) {
+                    acc = n == 0u ? binBox[k] : merge(acc, binBox[k]);
+                    n += binCount[k];
+                }
+                rightArea[k]  = n == 0u ? 0.0f : halfArea(acc);
+                rightCount[k] = n;
+            }
+            n = 0;
+            for (int k = 0; k < kBins - 1; ++k) {
+                if (binCount[k] != 0u) {
+                    acc = n == 0u ? binBox[k] : merge(acc, binBox[k]);
+                    n += binCount[k];
+                }
+                if (n == 0u || rightCount[k + 1] == 0u) continue;
+                const f32 cost = halfArea(acc) * static_cast<f32>(n) + rightArea[k + 1] * static_cast<f32>(rightCount[k + 1]);
+                if (cost < bestCost) {
+                    bestCost = cost;
+                    bestAxis = a;
+                    bestBin  = k;
+                }
+            }
+        }
+        if (bestAxis >= 0) {
+            const f32 scale = static_cast<f32>(kBins) / (cMax[bestAxis] - cMin[bestAxis]);
+            const f32 lo    = cMin[bestAxis];
+            BuildItem* mid  = std::partition(items, items + count, [&](const BuildItem& it) noexcept {
+                return std::min(kBins - 1, static_cast<int>((it.c[bestAxis] - lo) * scale)) <= bestBin;
+            });
+            split = static_cast<u32>(mid - items);
+        }
+    }
+    if (split == 0u || split == count) {
+        split = count / 2u;
+        std::nth_element(items, items + split, items + count, [&](const BuildItem& l, const BuildItem& r) noexcept {
+            return l.c[widest] < r.c[widest];
+        });
+    }
+
+    const u32 left  = buildRange(items, split, depth + 1u);
+    const u32 right = buildRange(items + split, count - split, depth + 1u);
+    assert(m_freeList != kNullNode);
+    const u32 id = m_freeList;
+    m_freeList   = m_nodes[id].parent;
+    ++m_nodeCount;
+    Node& n  = m_nodes[id];
+    n        = Node{};
+    n.child1 = left;
+    n.child2 = right;
+    n.aabb   = merge(m_nodes[left].aabb, m_nodes[right].aabb);
+    n.height = 1 + std::max(m_nodes[left].height, m_nodes[right].height);
+    m_nodes[left].parent  = id;
+    m_nodes[right].parent = id;
+    return id;
 }
 
 f32 DynamicAabbTree::areaRatio() const noexcept {
