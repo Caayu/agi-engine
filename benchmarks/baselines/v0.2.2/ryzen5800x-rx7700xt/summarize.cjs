@@ -2,6 +2,7 @@
 // Usage (repo root): node benchmarks/baselines/v0.2.2/ryzen5800x-rx7700xt/summarize.cjs
 // Reads <profile>_r<N>.json (default protocol) and tail_<profile>_r<N>.json
 // (render.* with --samples 1000). Writes summary.csv and comparison_audit.csv.
+// Output uses CRLF to match the harness and SHA256SUMS.txt (core.autocrlf=true).
 // Statistics across runs are descriptive (median of per-run medians, observed
 // min/max); they are not confidence intervals.
 const fs = require('fs');
