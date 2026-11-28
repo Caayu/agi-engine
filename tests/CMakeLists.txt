@@ -107,3 +107,23 @@ add_executable(agi_playground_level_tests
 target_link_libraries(agi_playground_level_tests PRIVATE agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_playground_level_tests)
 add_test(NAME agi_playground_level_tests COMMAND agi_playground_level_tests)
+
+# v0.5.1+ Asset Foundation & Scene Loader tests (glTF/GLB importer, texture
+# decoding, GPU AssetCache sharing, frustum culling, data-driven SceneManifest).
+add_executable(agi_asset_scene_tests
+    AssetAndSceneTests.cpp
+    ${PROJECT_SOURCE_DIR}/sandbox/src/village/VillageAssetBuilder.cpp
+)
+target_link_libraries(agi_asset_scene_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_asset_scene_tests)
+add_test(NAME agi_asset_scene_tests COMMAND agi_asset_scene_tests)
+
+# v0.5.1+ Nordic Living Village headless walk, ramp, interior, and dynamic prop
+# collision tests over the real nordic_village.scene manifest.
+add_executable(agi_village_level_tests
+    VillageLevelTests.cpp
+    ${PROJECT_SOURCE_DIR}/sandbox/src/village/VillageAssetBuilder.cpp
+)
+target_link_libraries(agi_village_level_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_village_level_tests)
+add_test(NAME agi_village_level_tests COMMAND agi_village_level_tests)

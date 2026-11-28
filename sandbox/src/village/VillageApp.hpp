@@ -1,0 +1,149 @@
+#pragma once
+
+#include "../physics_demo/DemoOverlay.hpp"
+#include "VillageAssetBuilder.hpp"
+#include "agi/Engine.hpp"
+
+#include <chrono>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace agi::village {
+
+struct VillageOptions {
+    std::filesystem::path scenePath{};
+    bool                  vsync{true};
+    bool                  thirdPerson{false};
+    u32                   smokeFrames{0};
+    std::string           screenshotPath{};
+    bool                  hasPose{false};
+    math::Vec3            posePosition{};
+    f32                   poseYawDegrees{0.0f};
+    f32                   posePitchDegrees{0.0f};
+};
+
+// AGI Nordic Living Village (v0.5.1+ Asset Foundation & Living Village).
+// Loads a 150 x 150 m Nordic settlement from a text-based .scene manifest
+// referencing real glTF/GLB 3D assets (Poly Haven CC0, Kenney CC0, and custom
+// Nordic architectural GLBs with an accessible Longhouse interior and Arcane
+// Runestone Sanctuary).
+class VillageApp final : public Application {
+public:
+    explicit VillageApp(const VillageOptions& options);
+    ~VillageApp() override = default;
+
+protected:
+    bool onInit() override;
+    void onUpdate(f32 dt) override;
+    void onRender() override;
+    void onResize(u32 width, u32 height) override;
+    void onShutdown() override;
+
+private:
+    struct CharacterSnapshot {
+        math::Vec3 feet{};
+        math::Vec3 velocity{};
+        math::Vec3 ownVelocity{};
+        f32        height{1.8f};
+        bool       crouching{false};
+        bool       grounded{false};
+        bool       sprinting{false};
+    };
+
+    struct PreviousBodyPose {
+        math::Vec3 position{};
+        math::Quat rotation{math::Quat::identity()};
+        u32        generation{0};
+    };
+
+    [[nodiscard]] std::filesystem::path locateVillageAssetsDir() const;
+    void setupInput();
+    void setupPlayerVisuals();
+    bool reloadVillageScene(bool resetLook);
+    void respawnAt(const math::Vec3& feet, f32 yawDeg, f32 pitchDeg, bool applyLook);
+
+    void handleFrameActions(f32 dt);
+    void simulate(f32 frameDt);
+    void tick(f32 dt);
+    [[nodiscard]] CharacterInput gatherCharacterInput();
+    [[nodiscard]] CharacterSnapshot snapshot() const;
+    void capturePreviousPoses();
+    void syncAndInterpolateDynamicVisuals(f32 alpha);
+    void updateCharacterVisual(const CharacterCameraTarget& target, const CharacterCameraPose& pose, f32 dt);
+
+    void pushAimedBody();
+    void spawnDynamicArchetypeAtAim(std::string_view archetypeId);
+    void cycleGravity();
+    void smokeScript();
+    bool writeScreenshot();
+    void updateOverlay(f32 dt);
+
+    VillageOptions                       m_options{};
+    std::filesystem::path                m_assetsDir{};
+    std::filesystem::path                m_sceneFilePath{};
+    AssetCache                           m_assetCache{};
+    SceneManifest                        m_manifest{};
+    Scene                                m_scene{};
+    PhysicsWorld                         m_physics{};
+    std::unique_ptr<CharacterController> m_character;
+    CharacterCamera                      m_camera{};
+    physics_demo::DemoOverlay            m_overlay{};
+    std::vector<DynamicVisualLink>       m_dynamicLinks;
+    u32                                  m_runtimeSpawnCount{0};
+
+    // Input
+    InputMap         m_input{0, 0};
+    Gamepad          m_gamepad{0};
+    LookSettings     m_look{};
+    GamepadDeadzones m_deadzones{};
+    bool             m_crouchToggled{false};
+    bool             m_sprintToggled{false};
+    bool             m_swallowClick{false};
+
+    // Simulation clock
+    f32  m_accumulator{0.0f};
+    f32  m_simTime{0.0f};
+    f32  m_timeScale{1.0f};
+    bool m_paused{false};
+    u32  m_ticksThisFrame{0};
+    u32  m_gravityMode{0};
+    CharacterSnapshot             m_previous{};
+    CharacterSnapshot             m_current{};
+    std::vector<PreviousBodyPose> m_previousPoses;
+
+    // Player representation & UI
+    std::shared_ptr<Mesh> m_cubeMesh;
+    std::shared_ptr<Mesh> m_capsuleMesh;
+    EntityHandle          m_bodyEntity{};
+    EntityHandle          m_visorEntity{};
+    EntityHandle          m_reticleEntity{};
+    f32                   m_visualHeight{1.8f};
+    u32                   m_overlayMode{0};
+    math::Vec3            m_renderFeet{};
+
+    // Metrics
+    std::chrono::steady_clock::time_point m_frameStart{};
+    u32  m_frameCap{0};
+    u32  m_frameCounter{0};
+    f64  m_updateUs{0.0};
+    f64  m_renderUs{0.0};
+    f64  m_physicsUsAccum{0.0};
+    f64  m_characterUsAccum{0.0};
+    f64  m_frameUsAccum{0.0};
+    f64  m_updateUsAccum{0.0};
+    f64  m_renderUsAccum{0.0};
+    u32  m_framesAccum{0};
+    u32  m_ticksAccum{0};
+    f64  m_gpuUs{-1.0};
+    f32  m_overlayTimer{0.0f};
+    f32  m_maxSpeedSeen{0.0f};
+    f64  m_totalPhysicsUs{0.0};
+    f64  m_totalCharacterUs{0.0};
+    u64  m_totalTicks{0};
+    std::string m_status{"clique na janela para capturar o mouse | WASD caminhar | F1 controles"};
+    f32  m_statusTimer{7.0f};
+};
+
+} // namespace agi::village

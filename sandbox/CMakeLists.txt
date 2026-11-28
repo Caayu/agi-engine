@@ -58,3 +58,23 @@ add_custom_command(TARGET agi_physics_demo POST_BUILD
         "$<TARGET_FILE_DIR:agi_physics_demo>/shaders"
     COMMENT "Copying HLSL shaders to agi_physics_demo output directory"
 )
+
+# v0.5.1+ Nordic Living Village: glTF/GLB 3D asset foundation, data-driven
+# .scene loader, compound building colliders, and first-person village exploration.
+add_executable(agi_village
+    src/village/main.cpp
+    src/village/VillageApp.hpp
+    src/village/VillageApp.cpp
+    src/village/VillageAssetBuilder.hpp
+    src/village/VillageAssetBuilder.cpp
+    src/physics_demo/DemoOverlay.hpp
+    src/physics_demo/DemoOverlay.cpp
+)
+target_link_libraries(agi_village PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_village)
+add_custom_command(TARGET agi_village POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_SOURCE_DIR}/shaders"
+        "$<TARGET_FILE_DIR:agi_village>/shaders"
+    COMMENT "Copying HLSL shaders to agi_village output directory"
+)

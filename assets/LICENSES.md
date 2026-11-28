@@ -1,0 +1,63 @@
+# AGI Engine — Registro de Origem, Autoria e Licenças de Assets (`v0.5.1+`)
+
+Todos os modelos 3D, texturas e bibliotecas de terceiros utilizados na fundação de assets e no cenário **Nordic Living Village** possuem licenças permissivas e compatíveis com uso comercial (**CC0 1.0 Universal** ou **MIT**). Nenhum asset proprietário foi utilizado.
+
+---
+
+## 1. Bibliotecas de Importação (`engine/third_party/`)
+
+| Arquivo | Biblioteca | Autor | Licença | Origem | Justificativa Técnica |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `engine/third_party/cgltf.h` | **cgltf** (glTF 2.0 / GLB Parser) | Johannes Kuhlmann | **MIT License** | `https://github.com/jkuhlmann/cgltf` | Parser C99 single-header maduro, sem dependências externas, suporta `.gltf` e `.glb`, hierarquia de nós, matrizes/TRS e descompactação direta de accessors. |
+| `engine/third_party/stb_image.h` | **stb_image** (Image Decoder) | Sean Barrett | **MIT / Public Domain (Unlicense)** | `https://github.com/nothings/stb` | Decodificador single-header para PNG/JPEG/BMP/TGA embarcado em `.glb` ou referenciado externamente por `.gltf`, convertendo diretamente para RGBA8. |
+
+---
+
+## 2. Modelos 3D Fotorealistas — Poly Haven (**CC0 1.0 Universal**)
+
+Origem: [Poly Haven](https://polyhaven.com/models) — Licença: [CC0 1.0 Universal (Public Domain Dedication)](https://polyhaven.com/license).
+
+| Diretório em `assets/village/polyhaven/` | Modelo | Autoria Registrada (Poly Haven) | Licença | Uso no Vilarejo |
+| :--- | :--- | :--- | :--- | :--- |
+| `wine_barrel_01/` | `wine_barrel_01_1k.gltf` + `.bin` + `wine_barrel_01_diff_1k.jpg` | **James Ray Cock** | **CC0 1.0** | Barris de madeira estáticos e dinâmicos (empurráveis pelo jogador) na praça, forja, mercado e interior do Longhouse. |
+| `wooden_crate_01/` | `wooden_crate_01_1k.gltf` + `.bin` + `wooden_crate_01_diff_1k.jpg` | **James Ray Cock** | **CC0 1.0** | Caixas de carga de madeira estáticas e dinâmicas (empurráveis) ao longo da estrada, armazéns e mercado. |
+| `wooden_table_02/` | `wooden_table_02_1k.gltf` + `.bin` + `wooden_table_02_diff_1k.jpg` | **Serhii Khromov** | **CC0 1.0** | Mesas rústicas de madeira no salão interno do Longhouse e nas áreas externas das cabanas. |
+| `wooden_stool_01/` | `wooden_stool_01_1k.gltf` + `.bin` + `wooden_stool_01_diff_1k.jpg` | **Kuutti Siitonen** | **CC0 1.0** | Banquetas de madeira ao redor das mesas e da lareira do Longhouse (incluindo banquetas dinâmicas). |
+| `wooden_bucket_01/` | `wooden_bucket_01_1k.gltf` + `.bin` + `wooden_bucket_01_diff_1k.jpg` | **James Ray Cock** | **CC0 1.0** | Baldes cotidianos de madeira junto ao poço central, forja e cabanas. |
+| `wooden_bowl_01/` | `wooden_bowl_01_1k.gltf` + `.bin` + `wooden_bowl_01_diff_1k.jpg` | **Oliver Harries** | **CC0 1.0** | Tigelas e utensílios domésticos sobre as mesas do salão do Longhouse e bancas da praça. |
+| `stone_fire_pit/` | `stone_fire_pit_1k.gltf` + `.bin` + `stone_fire_pit_diff_1k.jpg` | **Sebastian Platen** | **CC0 1.0** | Fogueiras de pedra na praça central, no acampamento e na lareira interna do Longhouse. |
+
+---
+
+## 3. Modelos 3D Modulares — Kenney.nl (**CC0 1.0 Universal**)
+
+Origem: [Kenney Game Assets](https://kenney.nl/assets) (*Fantasy Town Kit*, *Nature Kit*, *Castle Kit*, *Pirate Kit*) via espelhos GitHub (`shorepine/kenney`, `Hidencod/tge-assets`) — Licença: [CC0 1.0 Universal (Public Domain)](https://creativecommons.org/publicdomain/zero/1.0/).
+
+| Arquivo em `assets/village/kenney/` | Pacote Original | Autoria | Licença | Uso no Vilarejo |
+| :--- | :--- | :--- | :--- | :--- |
+| `Textures/colormap.png` | Fantasy Town Kit | **Kenney Vleugels (Kenney.nl)** | **CC0 1.0** | Atlas de textura compartilhado pelas peças do Fantasy Town Kit. |
+| `cart.glb` | Fantasy Town Kit | **Kenney Vleugels (Kenney.nl)** | **CC0 1.0** | Carroças de madeira na estrada sul e ao lado do mercado. |
+| `fence.glb`, `fence-gate.glb` | Fantasy Town Kit | **Kenney Vleugels (Kenney.nl)** | **CC0 1.0** | Cercas e portões de madeira delimitando lotes, hortas e a estrada do vilarejo. |
+| `stall-red.glb`, `stall-green.glb`, `stall-bench.glb` | Fantasy Town Kit | **Kenney Vleugels (Kenney.nl)** | **CC0 1.0** | Bancas de mercado e bancos na praça central do vilarejo. |
+| `lantern.glb`, `banner-red.glb` | Fantasy Town Kit | **Kenney Vleugels (Kenney.nl)** | **CC0 1.0** | Postes de lanterna e estandartes junto à praça e entrada do Longhouse. |
+| `windmill.glb`, `fountain-round.glb` | Fantasy Town Kit | **Kenney Vleugels (Kenney.nl)** | **CC0 1.0** | Moinho na colina oeste e estrutura ornamental de pedra. |
+| `rock-large.glb`, `rock-small.glb`, `rock-wide.glb` | Fantasy Town Kit | **Kenney Vleugels (Kenney.nl)** | **CC0 1.0** | Formações rochosas secundárias ao redor das encostas. |
+| `tree-pinetalla-detailed.glb`, `tree-pinedefaulta.glb`, `chest.glb`, `bridge-straight.glb` | Nature / Pirate / Castle Kit | **Kenney Vleugels (Kenney.nl)** | **CC0 1.0** | Modelos suplementares CC0 disponíveis no diretório para substituição imediata via `.scene`. |
+
+---
+
+## 4. Modelos 3D Arquitetônicos e Naturais Nórdicos — AGI Engine (**CC0 1.0 Universal**)
+
+Gerados deterministicamente no formato padrão **glTF 2.0 Binário (`.glb`)** com texturas PNG embarcadas por `VillageAssetBuilder` em `assets/village/models/` para fornecer arquitetura medieval nórdica coesa (incluindo interior acessível), vegetação boreal, rochas graníticas, santuário rúnico e relevo do vale:
+
+| Arquivo em `assets/village/models/` | Autoria | Licença | Descrição |
+| :--- | :--- | :--- | :--- |
+| `nordic_longhouse.glb` | **AGI Engine Project** | **CC0 1.0** | Salão comunal nórdico (*Jarl's Longhouse*, 14 × 9 × 6,8 m) com interior totalmente acessível pela porta sul, piso de tábuas, 4 pilares internos, caibros, lareira central e cumeeira esculpida. |
+| `nordic_cottage_a.glb`, `nordic_cottage_b.glb` | **AGI Engine Project** | **CC0 1.0** | Casas medievais nórdicas de madeira e pedra com chaminé, vigas aparentes e telhado inclinado de ripas. |
+| `nordic_blacksmith.glb` | **AGI Engine Project** | **CC0 1.0** | Forja de ferreiro coberta com fornalha de pedra, chaminé, bigorna e alpendre acessível. |
+| `nordic_watchtower.glb` | **AGI Engine Project** | **CC0 1.0** | Torre de vigia nórdica (11,2 m de altura) guardando a estrada sul do vilarejo. |
+| `nordic_well.glb` | **AGI Engine Project** | **CC0 1.0** | Poço de pedra central com cobertura de madeira na praça do vilarejo. |
+| `nordic_pine_tall.glb`, `nordic_pine_medium.glb` | **AGI Engine Project** | **CC0 1.0** | Pinheiros boreais em múltiplas camadas com texturas de casca e agulhas. |
+| `nordic_boulder.glb` | **AGI Engine Project** | **CC0 1.0** | Matacões de granito nórdico com musgo. |
+| `nordic_runestone_altar.glb`, `nordic_runestone_pillar.glb` | **AGI Engine Project** | **CC0 1.0** | Altar arcano e monolitos rúnicos esculpidos no Círculo Sagrado Leste (área preparada para futuras interações mágicas da *Arcana*). |
+| `nordic_terrain.glb`, `nordic_mountains.glb`, `nordic_plaza.glb`, `nordic_road_segment.glb` | **AGI Engine Project** | **CC0 1.0** | Malha de terreno do vale (180 × 180 m com variação real de altura), anel de montanhas nevadas ao fundo e calçamento da praça/estradas. |
