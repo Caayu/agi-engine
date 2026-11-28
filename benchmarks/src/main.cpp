@@ -120,6 +120,7 @@ struct BenchmarkResult {
     // Memory telemetry per sample
     f64               avgHeapAllocs{0.0};
     f64               avgHeapBytes{0.0};
+    u64               storageBytes{0}; // Container capacity footprint after the run (storage workloads only)
 
     // Optional CPU profiler internal breakdown (microseconds mean per sample)
     bool              hasPhysicsBreakdown{false};
@@ -374,14 +375,18 @@ BenchmarkResult runCpuBenchmark(
     const BenchmarkCliOptions& cli,
     SetupFn&& setupFn,
     StepFn&& stepFn,
-    const std::function<void()>& observeFn = {}) {
+    const std::function<void()>& observeFn = {},
+    const std::function<void()>& prepareFn = {}) {
 
     const u32 warmup  = (cli.overrideWarmup > 0u)  ? cli.overrideWarmup  : defaultWarmup;
     const u32 samples = (cli.overrideSamples > 0u) ? cli.overrideSamples : defaultSamples;
 
     setupFn();
 
+    // prepareFn runs before every warmup iteration and sample, outside the timed
+    // interval and outside the allocation snapshot (per-sample state reset).
     for (u32 w = 0; w < warmup; ++w) {
+        if (prepareFn) prepareFn();
         CpuProfiler::beginFrame();
         stepFn();
         if (observeFn) observeFn();
@@ -395,6 +400,7 @@ BenchmarkResult runCpuBenchmark(
     u64 totalBytes  = 0;
 
     for (u32 s = 0; s < samples; ++s) {
+        if (prepareFn) prepareFn();
         CpuProfiler::beginFrame();
         const CpuMemorySnapshot memBefore = MemoryTracker::captureSnapshot();
         const u64 t0                      = CpuProfiler::readTicks();
@@ -605,7 +611,95 @@ void registerMathBenchmarks(std::vector<BenchmarkResult>& results, const Benchma
             }
         ));
     }
+
+    // v0.3: world matrix only, same inputs as the world+normal workload (salt 0x104).
+    if (shouldRunBenchmark("math.transform_world_only_1k_v1", cli)) {
+        std::vector<Transform> transforms(kBatchCount);
+        std::vector<Mat4> world(kBatchCount);
+
+        results.push_back(runCpuBenchmark(
+            "math.transform_world_only_1k_v1", "math", cli.seed, 25, 120, kBatchCount, "transforms", cli,
+            [&] {
+                std::mt19937_64 rng(cli.seed ^ 0x104ULL);
+                std::uniform_real_distribution<f32> posDist(-50.0f, 50.0f);
+                std::uniform_real_distribution<f32> angDist(-kPi, kPi);
+                std::uniform_real_distribution<f32> sclDist(0.5f, 3.0f);
+                for (usize i = 0; i < kBatchCount; ++i) {
+                    transforms[i].position = {posDist(rng), posDist(rng), posDist(rng)};
+                    transforms[i].rotation = Quat::fromEuler(angDist(rng), angDist(rng), angDist(rng));
+                    transforms[i].scale    = {sclDist(rng), sclDist(rng), sclDist(rng)};
+                }
+            },
+            [&] {
+                bench::transformWorld(transforms.data(), world.data(), kBatchCount);
+            }, [&] {
+                doNotOptimize(bench::consume(world.data(), world.size() * sizeof(Mat4)));
+            }
+        ));
+    }
 }
+
+// ============================================================================
+// Identity-storage adapters (v0.3 workloads). Only these functions depend on
+// the identity API; v0.3.0 changes their bodies, never the workloads, so the
+// before/after measurements share seed, counts, order and observation.
+// ============================================================================
+namespace storage_api {
+using EntityKey = EntityId;
+using BodyKey   = BodyId;
+
+inline EntityKey createEntity(Scene& scene) {
+    return scene.createEntity(std::string{}).id;
+}
+[[nodiscard]] inline const Entity* findEntity(const Scene& scene, EntityKey key) {
+    return scene.findEntity(key);
+}
+[[nodiscard]] inline Entity* findEntityMut(Scene& scene, EntityKey key) {
+    return scene.findEntity(key);
+}
+// Identities that are not alive. v0.2.2 ids are monotonic u32 that were never
+// issued; there is no destruction API, so every miss scans the whole vector.
+[[nodiscard]] inline std::vector<EntityKey> makeMissingEntityKeys(Scene& /*scene*/, usize count) {
+    std::vector<EntityKey> keys;
+    keys.reserve(count);
+    for (usize i = 0; i < count; ++i) {
+        keys.push_back(static_cast<EntityId>(0x80000000u + i));
+    }
+    return keys;
+}
+[[nodiscard]] inline u64 sceneStorageBytes(const Scene& scene) {
+    return static_cast<u64>(scene.entities().capacity()) * sizeof(Entity);
+}
+
+inline BodyKey createBody(PhysicsWorld& world, const math::Vec3& pos, EntityKey link) {
+    return world.createBody(
+        BodyType::Dynamic, Collider::makeBox({0.5f, 0.5f, 0.5f}), PhysicsMaterial::wood(),
+        pos, math::Quat::identity(), link).id;
+}
+[[nodiscard]] inline const RigidBody* findBody(const PhysicsWorld& world, BodyKey key) {
+    return world.findBody(key);
+}
+inline void removeBody(PhysicsWorld& world, BodyKey key) {
+    world.removeBody(key);
+}
+// External pose edit. v0.2.2 has no pose API: the body is written in place.
+inline void moveBody(PhysicsWorld& world, BodyKey key, const math::Vec3& delta) {
+    if (RigidBody* body = world.findBody(key)) {
+        body->position += delta;
+    }
+}
+// Copies every linked pose (the semantics of scene.physics_sync_1024).
+inline void syncAll(PhysicsWorld& world, Scene& scene) {
+    world.syncToScene(scene);
+}
+// Copies the poses that changed. v0.2.2 has no change tracking: full sync.
+inline void syncChanged(PhysicsWorld& world, Scene& scene) {
+    world.syncToScene(scene);
+}
+[[nodiscard]] inline u64 worldStorageBytes(const PhysicsWorld& world) {
+    return static_cast<u64>(world.bodies().capacity()) * sizeof(RigidBody);
+}
+} // namespace storage_api
 
 // ============================================================================
 // 2. Scene Lookup & Physics-to-Scene Synchronization Benchmarks
@@ -714,6 +808,249 @@ void registerSceneBenchmarks(std::vector<BenchmarkResult>& results, const Benchm
                 doNotOptimize(scene.entities().back().transform.position.x);
             }
         ));
+    }
+
+    // Change-ratio sync family (v0.3): N linked dynamic bodies, shuffled linkage;
+    // before each sample (untimed) M = round(N * pct / 100) bodies receive an
+    // external pose edit selected by a rotating window over a seeded order.
+    // Timed: syncing changed poses. Observed (untimed): sum of all entity x.
+    auto addDirtySyncBench = [&](usize bodyCount, u32 percent, u32 warmup, u32 samples, u64 salt) {
+        const std::string benchName = std::format("scene.physics_sync_{}_dirty{:03}_v1", bodyCount, percent);
+        if (!shouldRunBenchmark(benchName, cli)) {
+            return;
+        }
+        Scene scene{};
+        PhysicsWorld world{};
+        std::vector<storage_api::BodyKey> bodyKeys;
+        std::vector<usize> editOrder;
+        usize window = 0;
+        const usize editsPerSample = (bodyCount * percent + 50u) / 100u;
+        f32 sign = 1.0f;
+
+        BenchmarkResult res = runCpuBenchmark(
+            benchName, "scene_sync", cli.seed, warmup, samples, bodyCount, "linked_bodies", cli,
+            [&] {
+                std::vector<storage_api::EntityKey> entityKeys;
+                entityKeys.reserve(bodyCount);
+                for (usize i = 0; i < bodyCount; ++i) {
+                    entityKeys.push_back(storage_api::createEntity(scene));
+                }
+                std::mt19937_64 rng(cli.seed ^ salt);
+                std::shuffle(entityKeys.begin(), entityKeys.end(), rng);
+                bodyKeys.reserve(bodyCount);
+                for (usize i = 0; i < bodyCount; ++i) {
+                    bodyKeys.push_back(storage_api::createBody(
+                        world, {static_cast<f32>(i) * 0.25f, 2.0f, 0.0f}, entityKeys[i]));
+                }
+                editOrder.resize(bodyCount);
+                std::iota(editOrder.begin(), editOrder.end(), usize{0});
+                std::shuffle(editOrder.begin(), editOrder.end(), rng);
+                storage_api::syncAll(world, scene); // initial placement, untimed
+            },
+            [&] {
+                storage_api::syncChanged(world, scene);
+            },
+            [&] {
+                f32 sum = 0.0f;
+                for (const Entity& e : scene.entities()) {
+                    sum += e.transform.position.x;
+                }
+                doNotOptimize(sum);
+            },
+            [&] {
+                for (usize k = 0; k < editsPerSample; ++k) {
+                    const usize idx = editOrder[(window + k) % bodyCount];
+                    storage_api::moveBody(world, bodyKeys[idx], {0.001f * sign, 0.0f, 0.0f});
+                }
+                window = (window + editsPerSample) % bodyCount;
+                sign   = -sign;
+            });
+        res.storageBytes = storage_api::worldStorageBytes(world) + storage_api::sceneStorageBytes(scene);
+        results.push_back(std::move(res));
+    };
+
+    for (u32 pct : {0u, 1u, 10u, 50u, 100u}) {
+        addDirtySyncBench(1024, pct, 20, 100, 0x205ULL);
+    }
+    for (u32 pct : {0u, 1u, 10u, 50u, 100u}) {
+        addDirtySyncBench(8192, pct, 5, 40, 0x206ULL);
+    }
+}
+
+// ============================================================================
+// 2b. Identity storage scaling (v0.3): lookup, iteration, creation and churn
+// across working sets from L1-resident to larger than L3. K = 4096 queries per
+// sample regardless of N, so per-query cost is comparable across scales.
+// ============================================================================
+void registerStorageBenchmarks(std::vector<BenchmarkResult>& results, const BenchmarkCliOptions& cli) {
+    constexpr usize kQueries = 4096;
+    constexpr usize kChurn   = 128;
+    struct Scale { usize n; u32 warmup; u32 samples; };
+    constexpr Scale kScales[] = {
+        {128, 20, 200}, {512, 20, 200}, {2048, 10, 100},
+        {8192, 5, 50}, {32768, 3, 20}, {131072, 2, 10},
+    };
+
+    for (const Scale& sc : kScales) {
+        const usize n = sc.n;
+
+        // Random, sequential and missing lookups share one populated scene.
+        auto lookupBench = [&](const char* kind, u64 salt) {
+            const std::string benchName = std::format("scene.lookup_{}_{}_v1", kind, n);
+            if (!shouldRunBenchmark(benchName, cli)) {
+                return;
+            }
+            Scene scene{};
+            std::vector<storage_api::EntityKey> queries;
+            BenchmarkResult res = runCpuBenchmark(
+                benchName, "storage", cli.seed, sc.warmup, sc.samples, kQueries, "lookups", cli,
+                [&] {
+                    std::vector<storage_api::EntityKey> keys;
+                    keys.reserve(n);
+                    for (usize i = 0; i < n; ++i) {
+                        keys.push_back(storage_api::createEntity(scene));
+                    }
+                    for (usize i = 0; i < n; ++i) {
+                        if (Entity* e = storage_api::findEntityMut(scene, keys[i])) {
+                            e->transform.position = {static_cast<f32>(i), 1.0f, 0.5f};
+                        }
+                    }
+                    std::mt19937_64 rng(cli.seed ^ salt ^ n);
+                    queries.reserve(kQueries);
+                    const std::string_view k = kind;
+                    if (k == "random") {
+                        std::uniform_int_distribution<usize> pick(0, n - 1);
+                        for (usize q = 0; q < kQueries; ++q) queries.push_back(keys[pick(rng)]);
+                    } else if (k == "sequential") {
+                        for (usize q = 0; q < kQueries; ++q) {
+                            queries.push_back(keys[n >= kQueries ? (q * n) / kQueries : q % n]);
+                        }
+                    } else {
+                        queries = storage_api::makeMissingEntityKeys(scene, kQueries);
+                    }
+                },
+                [&] {
+                    f32 sum  = 0.0f;
+                    u32 hits = 0;
+                    for (const storage_api::EntityKey key : queries) {
+                        if (const Entity* e = storage_api::findEntity(scene, key)) {
+                            sum += e->transform.position.x;
+                            ++hits;
+                        }
+                    }
+                    doNotOptimize(sum);
+                    doNotOptimize(hits);
+                });
+            res.storageBytes = storage_api::sceneStorageBytes(scene);
+            results.push_back(std::move(res));
+        };
+        lookupBench("random", 0x210ULL);
+        lookupBench("sequential", 0x211ULL);
+        lookupBench("missing", 0x212ULL);
+
+        if (const std::string benchName = std::format("scene.iterate_dense_{}_v1", n); shouldRunBenchmark(benchName, cli)) {
+            Scene scene{};
+            BenchmarkResult res = runCpuBenchmark(
+                benchName, "storage", cli.seed, sc.warmup, sc.samples, n, "entities", cli,
+                [&] {
+                    for (usize i = 0; i < n; ++i) {
+                        storage_api::createEntity(scene);
+                    }
+                    f32 x = 0.0f;
+                    for (Entity& e : scene.entities()) {
+                        e.transform.position = {x, 0.5f * x, 1.0f};
+                        x += 1.0f;
+                    }
+                },
+                [&] {
+                    f32 sum = 0.0f;
+                    for (const Entity& e : scene.entities()) {
+                        sum += e.transform.position.x + e.transform.position.y;
+                    }
+                    doNotOptimize(sum);
+                });
+            res.storageBytes = storage_api::sceneStorageBytes(scene);
+            results.push_back(std::move(res));
+        }
+
+        if (const std::string benchName = std::format("scene.create_{}_v1", n); shouldRunBenchmark(benchName, cli)) {
+            Scene scene{};
+            BenchmarkResult res = runCpuBenchmark(
+                benchName, "storage", cli.seed, sc.warmup, sc.samples, n, "creates", cli,
+                [] {},
+                [&] {
+                    for (usize i = 0; i < n; ++i) {
+                        storage_api::createEntity(scene);
+                    }
+                },
+                [&] { doNotOptimize(scene.entities().size()); },
+                [&] { scene = Scene{}; });
+            res.storageBytes = storage_api::sceneStorageBytes(scene);
+            results.push_back(std::move(res));
+        }
+
+        if (const std::string benchName = std::format("physics.body_lookup_random_{}_v1", n); shouldRunBenchmark(benchName, cli)) {
+            PhysicsWorld world{};
+            std::vector<storage_api::BodyKey> queries;
+            BenchmarkResult res = runCpuBenchmark(
+                benchName, "storage", cli.seed, sc.warmup, sc.samples, kQueries, "lookups", cli,
+                [&] {
+                    std::vector<storage_api::BodyKey> keys;
+                    keys.reserve(n);
+                    for (usize i = 0; i < n; ++i) {
+                        keys.push_back(storage_api::createBody(
+                            world, {static_cast<f32>(i % 512u), static_cast<f32>(i / 512u), 0.0f}, storage_api::EntityKey{}));
+                    }
+                    std::mt19937_64 rng(cli.seed ^ 0x213ULL ^ n);
+                    std::uniform_int_distribution<usize> pick(0, n - 1);
+                    queries.reserve(kQueries);
+                    for (usize q = 0; q < kQueries; ++q) queries.push_back(keys[pick(rng)]);
+                },
+                [&] {
+                    f32 sum = 0.0f;
+                    for (const storage_api::BodyKey key : queries) {
+                        if (const RigidBody* b = storage_api::findBody(world, key)) {
+                            sum += b->position.y;
+                        }
+                    }
+                    doNotOptimize(sum);
+                });
+            res.storageBytes = storage_api::worldStorageBytes(world);
+            results.push_back(std::move(res));
+        }
+
+        // Churn: remove kChurn random live bodies, then create kChurn new ones.
+        if (const std::string benchName = std::format("physics.body_churn_{}_v1", n); shouldRunBenchmark(benchName, cli)) {
+            PhysicsWorld world{};
+            std::vector<storage_api::BodyKey> live;
+            std::mt19937_64 rng(cli.seed ^ 0x214ULL ^ n);
+            u64 spawnCounter = 0;
+            BenchmarkResult res = runCpuBenchmark(
+                benchName, "storage", cli.seed, sc.warmup, sc.samples, kChurn * 2u, "removes_and_creates", cli,
+                [&] {
+                    live.reserve(n);
+                    for (usize i = 0; i < n; ++i) {
+                        live.push_back(storage_api::createBody(
+                            world, {static_cast<f32>(i % 512u), static_cast<f32>(i / 512u), 0.0f}, storage_api::EntityKey{}));
+                    }
+                },
+                [&] {
+                    for (usize c = 0; c < kChurn; ++c) {
+                        std::uniform_int_distribution<usize> pick(0, live.size() - 1);
+                        const usize at = pick(rng);
+                        storage_api::removeBody(world, live[at]);
+                        live[at] = live.back();
+                        live.pop_back();
+                    }
+                    for (usize c = 0; c < kChurn; ++c) {
+                        const f32 f = static_cast<f32>(spawnCounter++ % 4096u);
+                        live.push_back(storage_api::createBody(world, {f, -f, 0.0f}, storage_api::EntityKey{}));
+                    }
+                },
+                [&] { doNotOptimize(world.bodies().size()); });
+            res.storageBytes = storage_api::worldStorageBytes(world);
+            results.push_back(std::move(res));
+        }
     }
 }
 
@@ -1518,7 +1855,7 @@ bool writeJsonReport(
     out << "{\n";
     out << "  \"engineVersion\": \"" << jsonEscape(kEngineVersion) << "\",\n";
     out << "  \"timestampUtc\": \"" << jsonEscape(env.timestampIso8601) << "\",\n";
-    out << "  \"schemaVersion\": 2,\n";
+    out << "  \"schemaVersion\": 3,\n";
     out << "  \"observabilityChecksum\": " << g_benchmarkSink << ",\n";
     out << "  \"clocksAndTemperatures\": \"unavailable: no sensor collector configured\",\n";
     out << "  \"gpuValidation\": false,\n";
@@ -1575,6 +1912,7 @@ bool writeJsonReport(
         out << "      \"throughputPerSec\": " << r.throughputPerSec << ",\n";
         out << "      \"avgHeapAllocs\": " << r.avgHeapAllocs << ",\n";
         out << "      \"avgHeapBytes\": " << r.avgHeapBytes << ",\n";
+        out << "      \"storageBytes\": " << r.storageBytes << ",\n";
         out << "      \"cpuBroadphaseMeanUs\": " << r.cpuBroadphaseMeanUs << ",\n";
         out << "      \"cpuNarrowphaseMeanUs\": " << r.cpuNarrowphaseMeanUs << ",\n";
         out << "      \"cpuSolverMeanUs\": " << r.cpuSolverMeanUs << ",\n";
@@ -1648,7 +1986,7 @@ bool writeCsvReport(
            "cpu_broadphase_us,cpu_narrowphase_us,cpu_solver_us,"
            "gpu_frame_mean_us,gpu_frame_median_us,gpu_frame_p95_us,gpu_shadow_us,gpu_forward_us,"
            "cpu_shadow_rec_us,cpu_forward_rec_us,upload_used_bytes,upload_capacity_bytes,"
-           "vram_usage_bytes,srv_used,draw_calls,limitation,gpu_p99_us,gpu_stddev_us,gpu_iqr_us,gpu_expected,gpu_collected,gpu_missing\n";
+           "vram_usage_bytes,srv_used,draw_calls,limitation,gpu_p99_us,gpu_stddev_us,gpu_iqr_us,gpu_expected,gpu_collected,gpu_missing,storage_bytes\n";
 
     out << std::fixed << std::setprecision(4);
     for (const BenchmarkResult& r : results) {
@@ -1690,7 +2028,7 @@ bool writeCsvReport(
             << r.drawCallsPerFrame << ','
             << csvEscape(r.limitation) << ',' << r.gpuFrame.p99Us << ',' << r.gpuFrame.stddevUs << ','
             << r.gpuFrame.iqrUs << ',' << r.expectedGpuSamples << ',' << r.gpuSamples.size() << ','
-            << r.missingGpuSamples << '\n';
+            << r.missingGpuSamples << ',' << r.storageBytes << '\n';
     }
     return true;
 }
@@ -1782,6 +2120,7 @@ int main(int argc, char** argv) {
     registerProfilerBenchmarks(results, cli);
     registerMathBenchmarks(results, cli);
     registerSceneBenchmarks(results, cli);
+    registerStorageBenchmarks(results, cli);
     registerBroadphaseBenchmarks(results, cli);
     registerNarrowphaseBenchmarks(results, cli);
     registerFullPhysicsBenchmarks(results, cli);
