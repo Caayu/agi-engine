@@ -7,7 +7,7 @@ if(DEFINED CMAKE_CONFIGURATION_TYPES)
 endif()
 
 project(agi_engine
-    VERSION 0.2.1
+    VERSION 0.2.2
     DESCRIPTION "AGI (Advanced Graphics & Interaction) - Modern C++20 3D Engine"
     LANGUAGES CXX
 )

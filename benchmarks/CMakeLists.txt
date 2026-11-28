@@ -1,6 +1,12 @@
 add_executable(agi_benchmarks
     src/main.cpp
+    src/MathWorkloads.cpp
 )
+
+if(MSVC)
+    # Keep the timed kernels opaque even in an LTO build; retain optimized assembly.
+    set_source_files_properties(src/MathWorkloads.cpp PROPERTIES COMPILE_OPTIONS "/GL-;/FAs")
+endif()
 
 target_link_libraries(agi_benchmarks
     PRIVATE

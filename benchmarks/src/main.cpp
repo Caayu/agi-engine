@@ -1,4 +1,7 @@
 #include "agi/Engine.hpp"
+#include "MathWorkloads.hpp"
+#include <barrier>
+#include <thread>
 
 #include <algorithm>
 #include <array>
@@ -38,7 +41,7 @@ inline void doNotOptimize(const T& value) noexcept {
     u64 bits = 0;
     const usize copyBytes = std::min(sizeof(T), sizeof(u64));
     std::memcpy(&bits, &value, copyBytes);
-    g_benchmarkSink = g_benchmarkSink ^ bits;
+    g_benchmarkSink = (g_benchmarkSink * 1099511628211ULL) ^ bits;
 #ifdef _MSC_VER
     _ReadWriteBarrier();
 #endif
@@ -108,6 +111,9 @@ struct BenchmarkResult {
     u64               workUnitsPerSample{1};
     std::string       workUnitLabel{"ops"};
 
+    std::vector<f64> cpuSamplesUs;
+    std::vector<GpuFrameProfile> gpuSamples;
+    u64 firstFrameId{0}, expectedGpuSamples{0}, missingGpuSamples{0};
     DistributionStats cpuWall{};
     f64               throughputPerSec{0.0};
 
@@ -367,7 +373,8 @@ BenchmarkResult runCpuBenchmark(
     std::string workUnitLabel,
     const BenchmarkCliOptions& cli,
     SetupFn&& setupFn,
-    StepFn&& stepFn) {
+    StepFn&& stepFn,
+    const std::function<void()>& observeFn = {}) {
 
     const u32 warmup  = (cli.overrideWarmup > 0u)  ? cli.overrideWarmup  : defaultWarmup;
     const u32 samples = (cli.overrideSamples > 0u) ? cli.overrideSamples : defaultSamples;
@@ -375,7 +382,10 @@ BenchmarkResult runCpuBenchmark(
     setupFn();
 
     for (u32 w = 0; w < warmup; ++w) {
+        CpuProfiler::beginFrame();
         stepFn();
+        if (observeFn) observeFn();
+        CpuProfiler::endFrame();
     }
 
     std::vector<f64> sampleDurationsUs;
@@ -385,6 +395,7 @@ BenchmarkResult runCpuBenchmark(
     u64 totalBytes  = 0;
 
     for (u32 s = 0; s < samples; ++s) {
+        CpuProfiler::beginFrame();
         const CpuMemorySnapshot memBefore = MemoryTracker::captureSnapshot();
         const u64 t0                      = CpuProfiler::readTicks();
 
@@ -393,6 +404,8 @@ BenchmarkResult runCpuBenchmark(
         const u64 t1                     = CpuProfiler::readTicks();
         const CpuMemoryDelta memDelta    = MemoryTracker::diff(memBefore, MemoryTracker::captureSnapshot());
         const u64 elapsedTicks           = (t1 >= t0) ? (t1 - t0) : 0u;
+        if (observeFn) observeFn();
+        CpuProfiler::endFrame();
 
         sampleDurationsUs.push_back(CpuProfiler::ticksToMicroseconds(elapsedTicks));
         totalAllocs += memDelta.allocations;
@@ -408,6 +421,7 @@ BenchmarkResult runCpuBenchmark(
     res.workUnitsPerSample = workUnitsPerSample;
     res.workUnitLabel      = std::move(workUnitLabel);
     res.cpuWall            = analyzeSamples(sampleDurationsUs);
+    res.cpuSamplesUs       = sampleDurationsUs;
     res.avgHeapAllocs      = static_cast<f64>(totalAllocs) / static_cast<f64>(samples);
     res.avgHeapBytes       = static_cast<f64>(totalBytes)  / static_cast<f64>(samples);
 
@@ -424,6 +438,61 @@ bool shouldRunBenchmark(std::string_view name, const BenchmarkCliOptions& cli) {
     return name.find(cli.filter) != std::string_view::npos;
 }
 
+// Same resident threads, workload and barriers for instrumented/control variants.
+// Timed interval excludes publication, collection and barriers; max worker duration
+// is batch latency, not the sum of CPU work or end-to-end frame latency.
+void registerProfilerBenchmarks(std::vector<BenchmarkResult>& results, const BenchmarkCliOptions& cli) {
+    for (u32 workers : {1u, 2u, 4u, 8u}) {
+        for (bool instrumented : {false, true}) {
+            const std::string name = std::format("profiler.scopes_1k_{}w_{}_v1", workers, instrumented ? "on" : "off");
+            if (!shouldRunBenchmark(name, cli)) continue;
+            const u32 warmup = cli.overrideWarmup ? cli.overrideWarmup : 25;
+            const u32 samples = cli.overrideSamples ? cli.overrideSamples : 1000;
+            std::barrier sync(static_cast<std::ptrdiff_t>(workers + 1));
+            std::array<u64, 8> durations{};
+            std::vector<std::thread> threads;
+            std::vector<f64> times;
+            times.reserve(samples);
+            auto runWorker = [&]<bool Enabled>(u32 worker) {
+                volatile u64 value = cli.seed + worker;
+                for (u32 f = 0; f < warmup + samples; ++f) {
+                    sync.arrive_and_wait();
+                    CpuProfiler::beginThreadEpoch(CpuProfiler::currentEpoch());
+                    const u64 t0 = CpuProfiler::readTicks();
+                    for (u32 i = 0; i < 1000; ++i) {
+                        if constexpr (Enabled) {
+                            AGI_PROFILE_SCOPE(ProfileZoneId::SceneUpdate);
+                            value = value * 1664525u + 1013904223u;
+                        } else value = value * 1664525u + 1013904223u;
+                    }
+                    durations[worker] = CpuProfiler::readTicks() - t0;
+                    CpuProfiler::publishThread();
+                    sync.arrive_and_wait();
+                }
+            };
+            for (u32 w = 0; w < workers; ++w) threads.emplace_back([&, w] {
+                if (instrumented) runWorker.template operator()<true>(w);
+                else runWorker.template operator()<false>(w);
+            });
+            CpuProfiler::resetHistory();
+            for (u32 f = 0; f < warmup + samples; ++f) {
+                CpuProfiler::beginFrame();
+                sync.arrive_and_wait(); sync.arrive_and_wait();
+                CpuProfiler::endFrame();
+                if (f >= warmup) times.push_back(CpuProfiler::ticksToMicroseconds(*std::max_element(durations.begin(), durations.begin() + workers)));
+            }
+            for (auto& thread : threads) thread.join();
+            BenchmarkResult result{};
+            result.name = name; result.category = "profiler"; result.seed = cli.seed;
+            result.warmupIterations = warmup; result.workUnitsPerSample = workers * 1000;
+            result.workUnitLabel = "scopes"; result.cpuWall = analyzeSamples(times);
+            result.cpuSamplesUs = std::move(times);
+            if (CpuProfiler::droppedScopeCount()) result.status = "failed";
+            results.push_back(std::move(result));
+        }
+    }
+}
+
 // ============================================================================
 // 1. Math & Transform Benchmarks
 // ============================================================================
@@ -431,12 +500,12 @@ void registerMathBenchmarks(std::vector<BenchmarkResult>& results, const Benchma
     using namespace agi::math;
     constexpr usize kBatchCount = 1000;
 
-    if (shouldRunBenchmark("math.mat4_multiply_1k", cli)) {
+    if (shouldRunBenchmark("math.mat4_multiply_1k_v2", cli)) {
         std::vector<Mat4> matsA(kBatchCount);
-        std::vector<Mat4> matsB(kBatchCount);
+        std::vector<Mat4> matsB(kBatchCount), output(kBatchCount);
 
         results.push_back(runCpuBenchmark(
-            "math.mat4_multiply_1k", "math", cli.seed, 25, 120, kBatchCount, "mat4_muls", cli,
+            "math.mat4_multiply_1k_v2", "math", cli.seed, 25, 120, kBatchCount, "mat4_muls", cli,
             [&] {
                 std::mt19937_64 rng(cli.seed ^ 0x101ULL);
                 std::uniform_real_distribution<f32> posDist(-25.0f, 25.0f);
@@ -455,21 +524,17 @@ void registerMathBenchmarks(std::vector<BenchmarkResult>& results, const Benchma
                 }
             },
             [&] {
-                f32 acc = 0.0f;
-                for (usize i = 0; i < kBatchCount; ++i) {
-                    const Mat4 c = matsA[i] * matsB[i];
-                    acc += c.m[0][3] + c.m[2][2];
-                }
-                doNotOptimize(acc);
+                bench::multiply(matsA.data(), matsB.data(), output.data(), kBatchCount);
+            }, [&] { doNotOptimize(bench::consume(output.data(), output.size() * sizeof(Mat4)));
             }
         ));
     }
 
-    if (shouldRunBenchmark("math.mat4_inverse_1k", cli)) {
-        std::vector<Mat4> mats(kBatchCount);
+    if (shouldRunBenchmark("math.mat4_inverse_1k_v2", cli)) {
+        std::vector<Mat4> mats(kBatchCount), output(kBatchCount);
 
         results.push_back(runCpuBenchmark(
-            "math.mat4_inverse_1k", "math", cli.seed, 25, 120, kBatchCount, "mat4_invs", cli,
+            "math.mat4_inverse_1k_v2", "math", cli.seed, 25, 120, kBatchCount, "mat4_invs", cli,
             [&] {
                 std::mt19937_64 rng(cli.seed ^ 0x102ULL);
                 std::uniform_real_distribution<f32> posDist(-20.0f, 20.0f);
@@ -484,22 +549,19 @@ void registerMathBenchmarks(std::vector<BenchmarkResult>& results, const Benchma
                 }
             },
             [&] {
-                f32 acc = 0.0f;
-                for (usize i = 0; i < kBatchCount; ++i) {
-                    const Mat4 inv = mats[i].inverse();
-                    acc += inv.m[0][0] + inv.m[1][3];
-                }
-                doNotOptimize(acc);
+                bench::inverse(mats.data(), output.data(), kBatchCount);
+            }, [&] { doNotOptimize(bench::consume(output.data(), output.size() * sizeof(Mat4)));
             }
         ));
     }
 
-    if (shouldRunBenchmark("math.quat_rotate_and_mat3_1k", cli)) {
+    if (shouldRunBenchmark("math.quat_rotate_and_mat3_1k_v2", cli)) {
         std::vector<Quat> quats(kBatchCount);
-        std::vector<Vec3> vecs(kBatchCount);
+        std::vector<Vec3> vecs(kBatchCount), rotated(kBatchCount);
+        std::vector<Mat3> matrix(kBatchCount);
 
         results.push_back(runCpuBenchmark(
-            "math.quat_rotate_and_mat3_1k", "math", cli.seed, 25, 120, kBatchCount, "quat_ops", cli,
+            "math.quat_rotate_and_mat3_1k_v2", "math", cli.seed, 25, 120, kBatchCount, "quat_ops", cli,
             [&] {
                 std::mt19937_64 rng(cli.seed ^ 0x103ULL);
                 std::uniform_real_distribution<f32> angDist(-kPi, kPi);
@@ -510,22 +572,20 @@ void registerMathBenchmarks(std::vector<BenchmarkResult>& results, const Benchma
                 }
             },
             [&] {
-                f32 acc = 0.0f;
-                for (usize i = 0; i < kBatchCount; ++i) {
-                    const Vec3 rv = quats[i].rotate(vecs[i]);
-                    const Mat3 rm = Mat3::fromQuat(quats[i]);
-                    acc += rv.x + rm.m[0][0] + rm.m[2][1];
-                }
-                doNotOptimize(acc);
+                bench::quaternion(quats.data(), vecs.data(), rotated.data(), matrix.data(), kBatchCount);
+            }, [&] {
+                doNotOptimize(bench::consume(rotated.data(), rotated.size() * sizeof(Vec3)));
+                doNotOptimize(bench::consume(matrix.data(), matrix.size() * sizeof(Mat3)));
             }
         ));
     }
 
-    if (shouldRunBenchmark("math.transform_world_and_normal_1k", cli)) {
+    if (shouldRunBenchmark("math.transform_world_and_normal_1k_v2", cli)) {
         std::vector<Transform> transforms(kBatchCount);
+        std::vector<Mat4> world(kBatchCount), normal(kBatchCount);
 
         results.push_back(runCpuBenchmark(
-            "math.transform_world_and_normal_1k", "math", cli.seed, 25, 120, kBatchCount, "transforms", cli,
+            "math.transform_world_and_normal_1k_v2", "math", cli.seed, 25, 120, kBatchCount, "transforms", cli,
             [&] {
                 std::mt19937_64 rng(cli.seed ^ 0x104ULL);
                 std::uniform_real_distribution<f32> posDist(-50.0f, 50.0f);
@@ -538,13 +598,10 @@ void registerMathBenchmarks(std::vector<BenchmarkResult>& results, const Benchma
                 }
             },
             [&] {
-                f32 acc = 0.0f;
-                for (usize i = 0; i < kBatchCount; ++i) {
-                    const Mat4 w = transforms[i].worldMatrix();
-                    const Mat4 n = transforms[i].normalMatrix();
-                    acc += w.m[0][3] + n.m[1][1];
-                }
-                doNotOptimize(acc);
+                bench::transform(transforms.data(), world.data(), normal.data(), kBatchCount);
+            }, [&] {
+                doNotOptimize(bench::consume(world.data(), world.size() * sizeof(Mat4)));
+                doNotOptimize(bench::consume(normal.data(), normal.size() * sizeof(Mat4)));
             }
         ));
     }
@@ -906,6 +963,7 @@ void registerFullPhysicsBenchmarks(std::vector<BenchmarkResult>& results, const 
         res.workUnitsPerSample  = 1u;
         res.workUnitLabel       = "steps";
         res.cpuWall             = analyzeSamples(samplesUs);
+        res.cpuSamplesUs        = samplesUs;
         res.throughputPerSec    = (res.cpuWall.meanUs > 1.0e-9) ? (1000000.0 / res.cpuWall.meanUs) : 0.0;
         res.avgHeapAllocs       = static_cast<f64>(totalAllocs) / static_cast<f64>(samples);
         res.avgHeapBytes        = static_cast<f64>(totalBytes)  / static_cast<f64>(samples);
@@ -1153,9 +1211,12 @@ void registerGraphicsBenchmarks(
         populateDeterministicRenderScene(scene, cli.width, cli.height, entityCount, cli.seed ^ salt, cubeMesh, sphereMesh, texA, texB);
 
         for (u32 w = 0; w < warmup; ++w) {
+            CpuProfiler::beginFrame();
             device.beginFrame({0.1f, 0.14f, 0.22f, 1.0f});
             renderer.renderScene(device, scene);
             device.endFrame();
+            CpuProfiler::endFrame();
+            (void)device.takeCompletedGpuProfiles();
         }
         device.waitIdle();
 
@@ -1165,6 +1226,7 @@ void registerGraphicsBenchmarks(
         u64 totalBytes  = 0;
 
         for (u32 s = 0; s < samples; ++s) {
+            CpuProfiler::beginFrame();
             device.beginFrame({0.1f, 0.14f, 0.22f, 1.0f});
 
             const CpuMemorySnapshot memBefore = MemoryTracker::captureSnapshot();
@@ -1180,6 +1242,8 @@ void registerGraphicsBenchmarks(
             recordSamplesUs.push_back(CpuProfiler::ticksToMicroseconds((t1 >= t0) ? (t1 - t0) : 0u));
             totalAllocs += memDelta.allocations;
             totalBytes  += memDelta.bytesAllocated;
+            CpuProfiler::endFrame();
+            (void)device.takeCompletedGpuProfiles();
         }
 
         const RenderStats rStats        = renderer.lastFrameStats();
@@ -1189,12 +1253,13 @@ void registerGraphicsBenchmarks(
         BenchmarkResult res{};
         res.name                     = benchName;
         res.category                 = "render_submission";
-        res.status                   = "ok";
+        res.status                   = device.state() == GraphicsBackendState::Ready ? "ok" : "failed";
         res.seed                     = cli.seed;
         res.warmupIterations         = warmup;
         res.workUnitsPerSample       = totalDraws;
         res.workUnitLabel            = "draw_calls";
         res.cpuWall                  = analyzeSamples(recordSamplesUs);
+        res.cpuSamplesUs             = recordSamplesUs;
         res.throughputPerSec         = (res.cpuWall.meanUs > 1.0e-9)
             ? (static_cast<f64>(totalDraws) * 1000000.0 / res.cpuWall.meanUs) : 0.0;
         res.avgHeapAllocs            = static_cast<f64>(totalAllocs) / static_cast<f64>(samples);
@@ -1228,9 +1293,12 @@ void registerGraphicsBenchmarks(
         populateDeterministicRenderScene(scene, cli.width, cli.height, entityCount, cli.seed ^ salt, cubeMesh, sphereMesh, texA, texB);
 
         for (u32 w = 0; w < warmup; ++w) {
+            CpuProfiler::beginFrame();
             device.beginFrame({0.1f, 0.14f, 0.22f, 1.0f});
             renderer.renderScene(device, scene);
             device.endFrame();
+            CpuProfiler::endFrame();
+            (void)device.takeCompletedGpuProfiles();
         }
 
         std::vector<f64> cpuFrameSamplesUs;
@@ -1240,14 +1308,32 @@ void registerGraphicsBenchmarks(
 
         u64 totalAllocs          = 0;
         u64 totalBytes           = 0;
-        u64 lastHarvestedGpuId   = device.lastCompletedGpuProfile().completedFrameNumber;
+        const u64 firstFrameId = device.submittedFrameNumber() + 1;
+        const u64 lastFrameId = firstFrameId + samples - 1;
+        const u64 droppedBefore = device.droppedGpuProfileCount();
+        std::vector<GpuFrameProfile> gpuSamples;
+        gpuSamples.reserve(samples);
         f64 sumGpuShadowUs       = 0.0;
         f64 sumGpuForwardUs      = 0.0;
         f64 sumCpuShadowRecUs    = 0.0;
         f64 sumCpuForwardRecUs   = 0.0;
         u32 gpuHarvestCount      = 0;
 
+        auto harvest = [&] {
+            for (const auto& gpuProf : device.takeCompletedGpuProfiles()) {
+                if (gpuProf.completedFrameNumber < firstFrameId || gpuProf.completedFrameNumber > lastFrameId) continue;
+                gpuSamples.push_back(gpuProf);
+                gpuFrameSamplesUs.push_back(gpuProf.pass(GpuPassId::TotalFrame).gpuDurationUs);
+                sumGpuShadowUs += gpuProf.pass(GpuPassId::ShadowPass).gpuDurationUs;
+                sumGpuForwardUs += gpuProf.pass(GpuPassId::ForwardPass).gpuDurationUs;
+                sumCpuShadowRecUs += gpuProf.pass(GpuPassId::ShadowPass).cpuRecordUs;
+                sumCpuForwardRecUs += gpuProf.pass(GpuPassId::ForwardPass).cpuRecordUs;
+                ++gpuHarvestCount;
+            }
+        };
+        harvest();
         for (u32 s = 0; s < samples; ++s) {
+            CpuProfiler::beginFrame();
             // Deterministic subtle camera orbit to avoid static pixel caching shortcuts
             const f32 angle = static_cast<f32>(s) * 0.015f;
             scene.camera().setPosition({std::sin(angle) * 28.0f, 18.0f, -std::cos(angle) * 28.0f});
@@ -1266,19 +1352,12 @@ void registerGraphicsBenchmarks(
             cpuFrameSamplesUs.push_back(CpuProfiler::ticksToMicroseconds((t1 >= t0) ? (t1 - t0) : 0u));
             totalAllocs += memDelta.allocations;
             totalBytes  += memDelta.bytesAllocated;
+            CpuProfiler::endFrame();
 
-            // Collect asynchronously resolved GPU timestamps from previous frames without stalling
-            const GpuFrameProfile gpuProf = device.lastCompletedGpuProfile();
-            if (gpuProf.valid && gpuProf.completedFrameNumber > lastHarvestedGpuId) {
-                lastHarvestedGpuId = gpuProf.completedFrameNumber;
-                gpuFrameSamplesUs.push_back(gpuProf.pass(GpuPassId::TotalFrame).gpuDurationUs);
-                sumGpuShadowUs     += gpuProf.pass(GpuPassId::ShadowPass).gpuDurationUs;
-                sumGpuForwardUs    += gpuProf.pass(GpuPassId::ForwardPass).gpuDurationUs;
-                sumCpuShadowRecUs  += gpuProf.pass(GpuPassId::ShadowPass).cpuRecordUs;
-                sumCpuForwardRecUs += gpuProf.pass(GpuPassId::ForwardPass).cpuRecordUs;
-                ++gpuHarvestCount;
-            }
+            harvest();
         }
+        const bool drained = device.waitIdle(); // outside timed samples; collect the tail
+        harvest();
 
         const RenderStats rStats       = renderer.lastFrameStats();
         const GraphicsMemoryStats gMem = device.queryMemoryStats();
@@ -1287,12 +1366,19 @@ void registerGraphicsBenchmarks(
         BenchmarkResult res{};
         res.name                     = benchName;
         res.category                 = "render_offscreen";
-        res.status                   = "ok";
+        res.status                   = device.state() == GraphicsBackendState::Ready ? "ok" : "failed";
         res.seed                     = cli.seed;
         res.warmupIterations         = warmup;
         res.workUnitsPerSample       = 1u;
         res.workUnitLabel            = "frames";
         res.cpuWall                  = analyzeSamples(cpuFrameSamplesUs);
+        res.cpuSamplesUs             = cpuFrameSamplesUs;
+        res.firstFrameId             = firstFrameId;
+        res.expectedGpuSamples       = device.isGpuProfilingActive() ? samples : 0;
+        res.missingGpuSamples        = res.expectedGpuSamples > gpuSamples.size() ? res.expectedGpuSamples - gpuSamples.size() : 0;
+        res.gpuSamples               = std::move(gpuSamples);
+        if (!drained || res.missingGpuSamples || device.droppedGpuProfileCount() != droppedBefore)
+            res.status = "failed";
         res.throughputPerSec         = (res.cpuWall.meanUs > 1.0e-9) ? (1000000.0 / res.cpuWall.meanUs) : 0.0;
         res.avgHeapAllocs            = static_cast<f64>(totalAllocs) / static_cast<f64>(samples);
         res.avgHeapBytes             = static_cast<f64>(totalBytes)  / static_cast<f64>(samples);
@@ -1432,6 +1518,10 @@ bool writeJsonReport(
     out << "{\n";
     out << "  \"engineVersion\": \"" << jsonEscape(kEngineVersion) << "\",\n";
     out << "  \"timestampUtc\": \"" << jsonEscape(env.timestampIso8601) << "\",\n";
+    out << "  \"schemaVersion\": 2,\n";
+    out << "  \"observabilityChecksum\": " << g_benchmarkSink << ",\n";
+    out << "  \"clocksAndTemperatures\": \"unavailable: no sensor collector configured\",\n";
+    out << "  \"gpuValidation\": false,\n";
     out << "  \"environment\": {\n";
     out << "    \"os\": \"" << jsonEscape(env.osVersion) << "\",\n";
     out << "    \"cpuModel\": \"" << jsonEscape(env.cpuModel) << "\",\n";
@@ -1491,6 +1581,32 @@ bool writeJsonReport(
         out << "      \"gpuFrameMeanUs\": " << r.gpuFrame.meanUs << ",\n";
         out << "      \"gpuFrameMedianUs\": " << r.gpuFrame.medianUs << ",\n";
         out << "      \"gpuFrameP95Us\": " << r.gpuFrame.p95Us << ",\n";
+        out << "      \"gpuFrameP99Us\": " << r.gpuFrame.p99Us << ",\n";
+        out << "      \"gpuFrameStddevUs\": " << r.gpuFrame.stddevUs << ",\n";
+        out << "      \"gpuFrameIqrUs\": " << r.gpuFrame.iqrUs << ",\n";
+        out << "      \"gpuFrameCvPercent\": " << r.gpuFrame.cvPercent << ",\n";
+        out << "      \"firstFrameId\": " << r.firstFrameId << ",\n";
+        out << "      \"expectedGpuSamples\": " << r.expectedGpuSamples << ",\n";
+        out << "      \"collectedGpuSamples\": " << r.gpuSamples.size() << ",\n";
+        out << "      \"missingGpuSamples\": " << r.missingGpuSamples << ",\n";
+        out << "      \"cpuSamples\": [";
+        for (usize j = 0; j < r.cpuSamplesUs.size(); ++j) {
+            if (j) out << ',';
+            out << "{\"frameId\":" << (r.firstFrameId ? r.firstFrameId + j : j + 1)
+                << ",\"us\":" << r.cpuSamplesUs[j] << '}';
+        }
+        out << "],\n      \"gpuSamples\": [";
+        for (usize j = 0; j < r.gpuSamples.size(); ++j) {
+            if (j) out << ',';
+            const auto& g = r.gpuSamples[j];
+            out << "{\"frameId\":" << g.completedFrameNumber << ",\"passes\":[";
+            for (usize k = 0; k < kGpuPassCount; ++k) {
+                if (k) out << ',';
+                out << "{\"gpuUs\":" << g.passes[k].gpuDurationUs << ",\"cpuUs\":" << g.passes[k].cpuRecordUs << '}';
+            }
+            out << "]}";
+        }
+        out << "],\n";
         out << "      \"gpuShadowMeanUs\": " << r.gpuShadowMeanUs << ",\n";
         out << "      \"gpuForwardMeanUs\": " << r.gpuForwardMeanUs << ",\n";
         out << "      \"cpuShadowRecordMeanUs\": " << r.cpuShadowRecordMeanUs << ",\n";
@@ -1532,7 +1648,7 @@ bool writeCsvReport(
            "cpu_broadphase_us,cpu_narrowphase_us,cpu_solver_us,"
            "gpu_frame_mean_us,gpu_frame_median_us,gpu_frame_p95_us,gpu_shadow_us,gpu_forward_us,"
            "cpu_shadow_rec_us,cpu_forward_rec_us,upload_used_bytes,upload_capacity_bytes,"
-           "vram_usage_bytes,srv_used,draw_calls,limitation\n";
+           "vram_usage_bytes,srv_used,draw_calls,limitation,gpu_p99_us,gpu_stddev_us,gpu_iqr_us,gpu_expected,gpu_collected,gpu_missing\n";
 
     out << std::fixed << std::setprecision(4);
     for (const BenchmarkResult& r : results) {
@@ -1572,7 +1688,9 @@ bool writeCsvReport(
             << r.vramUsageBytes << ','
             << r.srvUsed << ','
             << r.drawCallsPerFrame << ','
-            << csvEscape(r.limitation) << '\n';
+            << csvEscape(r.limitation) << ',' << r.gpuFrame.p99Us << ',' << r.gpuFrame.stddevUs << ','
+            << r.gpuFrame.iqrUs << ',' << r.expectedGpuSamples << ',' << r.gpuSamples.size() << ','
+            << r.missingGpuSamples << '\n';
     }
     return true;
 }
@@ -1661,6 +1779,7 @@ int main(int argc, char** argv) {
     std::vector<BenchmarkResult> results;
     results.reserve(20);
 
+    registerProfilerBenchmarks(results, cli);
     registerMathBenchmarks(results, cli);
     registerSceneBenchmarks(results, cli);
     registerBroadphaseBenchmarks(results, cli);
@@ -1686,5 +1805,6 @@ int main(int argc, char** argv) {
         }
     }
 
+    for (const auto& result : results) exportOk &= result.status == "ok";
     return exportOk ? EXIT_SUCCESS : EXIT_FAILURE;
 }
