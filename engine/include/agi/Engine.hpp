@@ -76,3 +76,7 @@ inline constexpr std::string_view kEngineVersion  = "0.5.1";
 #include "agi/scene/Light.hpp"
 #include "agi/scene/Scene.hpp"
 #include "agi/scene/Transform.hpp"
+
+// Assets & Scene Loading
+#include "agi/assets/GltfAsset.hpp"
+#include "agi/assets/SceneManifest.hpp"

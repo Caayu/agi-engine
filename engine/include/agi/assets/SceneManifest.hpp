@@ -1,0 +1,166 @@
+#pragma once
+
+#include "agi/assets/GltfAsset.hpp"
+#include "agi/core/Types.hpp"
+#include "agi/math/Quat.hpp"
+#include "agi/math/Vec2.hpp"
+#include "agi/math/Vec3.hpp"
+#include "agi/math/Vec4.hpp"
+#include "agi/physics/Collider.hpp"
+#include "agi/physics/PhysicsMaterial.hpp"
+#include "agi/physics/PhysicsWorld.hpp"
+#include "agi/scene/Light.hpp"
+#include "agi/scene/Scene.hpp"
+#include "agi/scene/Transform.hpp"
+
+#include <filesystem>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+namespace agi {
+
+enum class SceneObjectRole : u8 {
+    Static  = 0,
+    Dynamic = 1,
+    Decor   = 2
+};
+
+enum class SceneMaterialPreset : u8 {
+    Wood   = 0,
+    Stone  = 1,
+    Metal  = 2,
+    Rubber = 3
+};
+
+// A simplified box or sphere collider in an archetype's local model space.
+struct ArchetypeColliderDesc {
+    ColliderType type{ColliderType::Box};
+    math::Vec3   localOffset{0.0f, 0.0f, 0.0f};
+    math::Quat   localRotation{math::Quat::identity()};
+    math::Vec3   halfExtents{0.5f, 0.5f, 0.5f};
+    f32          radius{0.5f};
+};
+
+// Reusable asset archetype mapping a logical ID to a glTF/GLB file, default
+// rendering parameters, and compound simplified colliders.
+struct SceneArchetypeDesc {
+    std::string                        id;
+    std::string                        modelRelativePath;
+    math::Vec4                         tintColor{1.0f, 1.0f, 1.0f, 1.0f};
+    math::Vec2                         uvScale{1.0f, 1.0f};
+    bool                               castsShadow{true};
+    std::vector<ArchetypeColliderDesc> colliders;
+};
+
+struct SceneObjectDesc {
+    std::string         name;
+    std::string         archetypeId;
+    SceneObjectRole     role{SceneObjectRole::Static};
+    SceneMaterialPreset materialPreset{SceneMaterialPreset::Wood};
+    math::Vec3          position{0.0f, 0.0f, 0.0f};
+    math::Quat          rotation{math::Quat::identity()};
+    math::Vec3          scale{1.0f, 1.0f, 1.0f};
+};
+
+struct StandaloneColliderDesc {
+    std::string         name;
+    SceneObjectRole     role{SceneObjectRole::Static};
+    SceneMaterialPreset materialPreset{SceneMaterialPreset::Stone};
+    ColliderType        type{ColliderType::Box};
+    math::Vec3          position{0.0f, 0.0f, 0.0f};
+    math::Quat          rotation{math::Quat::identity()};
+    math::Vec3          halfExtents{0.5f, 0.5f, 0.5f};
+    f32                 radius{0.5f};
+};
+
+// Runtime link between a dynamic PhysicsWorld body and its visual entities,
+// supporting bottom-pivoted and multi-part glTF models.
+struct DynamicVisualLink {
+    struct PartOffset {
+        EntityHandle entity{};
+        math::Vec3   localPosition{}; // Relative to the RigidBody center in body-local space
+        math::Quat   localRotation{math::Quat::identity()};
+        math::Vec3   worldScale{1.0f, 1.0f, 1.0f};
+    };
+
+    std::string             name;
+    BodyHandle              body{};
+    std::vector<PartOffset> parts;
+};
+
+// Parsed representation of a .scene description file.
+class SceneManifest {
+public:
+    SceneManifest() = default;
+
+    // Loads a text-based .scene file from disk.
+    [[nodiscard]] bool loadFromFile(
+        const std::filesystem::path& sceneFilePath,
+        std::string* outError = nullptr
+    );
+
+    // Parses a .scene description from an in-memory string.
+    [[nodiscard]] bool loadFromString(
+        std::string_view text,
+        const std::filesystem::path& assetBaseDir,
+        std::string* outError = nullptr
+    );
+
+    // Populates only the PhysicsWorld (static compound colliders + dynamic
+    // bodies) without requiring a window or D3D12 GraphicsDevice.
+    [[nodiscard]] bool instantiatePhysicsOnly(
+        PhysicsWorld& world,
+        std::string* outError = nullptr
+    ) const;
+
+    // Loads all referenced glTF/GLB assets through `cache`, populates `scene`
+    // with visual entities and environment settings, and populates `world`
+    // with static compound colliders and dynamic bodies.
+    [[nodiscard]] bool instantiate(
+        GraphicsDevice& device,
+        Scene& scene,
+        PhysicsWorld& world,
+        AssetCache& cache,
+        std::vector<DynamicVisualLink>& outDynamicLinks,
+        std::string* outError = nullptr
+    ) const;
+
+    // Updates the visual entities of dynamic glTF objects from their current
+    // RigidBody poses.
+    static void syncDynamicVisuals(
+        const PhysicsWorld& world,
+        Scene& scene,
+        std::span<const DynamicVisualLink> links
+    ) noexcept;
+
+    [[nodiscard]] const std::filesystem::path& baseDirectory() const noexcept { return m_baseDir; }
+    [[nodiscard]] const math::Vec3& spawnPosition() const noexcept { return m_spawnPosition; }
+    [[nodiscard]] f32 spawnYawDegrees() const noexcept { return m_spawnYawDeg; }
+    [[nodiscard]] f32 spawnPitchDegrees() const noexcept { return m_spawnPitchDeg; }
+
+    [[nodiscard]] const DirectionalLight& directionalLight() const noexcept { return m_directionalLight; }
+    [[nodiscard]] const PointLight& pointLight() const noexcept { return m_pointLight; }
+    [[nodiscard]] const EnvironmentSettings& environment() const noexcept { return m_environment; }
+
+    [[nodiscard]] const std::unordered_map<std::string, SceneArchetypeDesc>& archetypes() const noexcept { return m_archetypes; }
+    [[nodiscard]] const std::vector<SceneObjectDesc>& objects() const noexcept { return m_objects; }
+    [[nodiscard]] const std::vector<StandaloneColliderDesc>& standaloneColliders() const noexcept { return m_standaloneColliders; }
+
+    [[nodiscard]] const SceneArchetypeDesc* findArchetype(std::string_view id) const noexcept;
+
+private:
+    std::filesystem::path                               m_baseDir{};
+    math::Vec3                                          m_spawnPosition{0.0f, 0.0f, 0.0f};
+    f32                                                 m_spawnYawDeg{0.0f};
+    f32                                                 m_spawnPitchDeg{0.0f};
+    DirectionalLight                                    m_directionalLight{};
+    PointLight                                          m_pointLight{};
+    EnvironmentSettings                                 m_environment{};
+    std::unordered_map<std::string, SceneArchetypeDesc> m_archetypes;
+    std::vector<SceneObjectDesc>                        m_objects;
+    std::vector<StandaloneColliderDesc>                 m_standaloneColliders;
+};
+
+} // namespace agi

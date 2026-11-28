@@ -203,7 +203,61 @@ D3D12_GRAPHICS_PIPELINE_STATE_DESC makeBasePsoDesc(
     return pso;
 }
 
+[[nodiscard]] math::Vec4 normalizePlane(const math::Vec4& p) noexcept {
+    const f32 len = std::sqrt(p.x * p.x + p.y * p.y + p.z * p.z);
+    if (len <= 1.0e-8f) {
+        return p;
+    }
+    const f32 inv = 1.0f / len;
+    return {p.x * inv, p.y * inv, p.z * inv, p.w * inv};
+}
+
+[[nodiscard]] AABB computeEntityWorldAabb(const AABB& localBounds, const Transform& t) noexcept {
+    const math::Vec3 localCenter = (localBounds.min + localBounds.max) * 0.5f;
+    const math::Vec3 localHalf   = (localBounds.max - localBounds.min) * 0.5f;
+    const math::Vec3 scaledCenter{
+        localCenter.x * t.scale.x,
+        localCenter.y * t.scale.y,
+        localCenter.z * t.scale.z
+    };
+    const math::Vec3 scaledHalf{
+        std::fabs(localHalf.x * t.scale.x),
+        std::fabs(localHalf.y * t.scale.y),
+        std::fabs(localHalf.z * t.scale.z)
+    };
+    const math::Vec3 worldCenter = t.position + t.rotation.rotate(scaledCenter);
+    return Collider::makeBox(scaledHalf).computeWorldAABB(worldCenter, t.rotation);
+}
+
 } // namespace
+
+Frustum Frustum::fromViewProj(const math::Mat4& vp) noexcept {
+    const math::Vec4 r0{vp.m[0][0], vp.m[0][1], vp.m[0][2], vp.m[0][3]};
+    const math::Vec4 r1{vp.m[1][0], vp.m[1][1], vp.m[1][2], vp.m[1][3]};
+    const math::Vec4 r2{vp.m[2][0], vp.m[2][1], vp.m[2][2], vp.m[2][3]};
+    const math::Vec4 r3{vp.m[3][0], vp.m[3][1], vp.m[3][2], vp.m[3][3]};
+
+    Frustum f{};
+    f.planes[0] = normalizePlane(r3 + r0); // Left
+    f.planes[1] = normalizePlane(r3 - r0); // Right
+    f.planes[2] = normalizePlane(r3 + r1); // Bottom
+    f.planes[3] = normalizePlane(r3 - r1); // Top
+    f.planes[4] = normalizePlane(r2);      // Near (D3D z >= 0)
+    f.planes[5] = normalizePlane(r3 - r2); // Far  (D3D z <= w)
+    return f;
+}
+
+bool Frustum::intersectsAabb(const AABB& box) const noexcept {
+    for (const math::Vec4& plane : planes) {
+        const f32 px = (plane.x >= 0.0f) ? box.max.x : box.min.x;
+        const f32 py = (plane.y >= 0.0f) ? box.max.y : box.min.y;
+        const f32 pz = (plane.z >= 0.0f) ? box.max.z : box.min.z;
+        if (plane.x * px + plane.y * py + plane.z * pz + plane.w < 0.0f) {
+            return false;
+        }
+    }
+    return true;
+}
 
 struct Renderer::Impl {
     std::weak_ptr<GraphicsDevice::Impl> ownerDevice;
@@ -216,6 +270,7 @@ struct Renderer::Impl {
     // PerObjectCB in the current frame arena (0 = not drawn). Rebuilt every
     // renderScene(); never read across frames, so it cannot outlive the arena.
     std::vector<D3D12_GPU_VIRTUAL_ADDRESS> objectCb;
+    std::vector<u8>                        passMask; // bit 0: forward visible, bit 1: shadow visible
     ComPtr<ID3D12RootSignature>         rootSignature;
     ComPtr<ID3D12PipelineState>         shadowPso;
     ComPtr<ID3D12PipelineState>         litPso;
@@ -367,13 +422,18 @@ void Renderer::renderScene(GraphicsDevice& device, const Scene& scene, const mat
     const EnvironmentSettings& env   = scene.environment();
     const Camera& camera             = scene.camera();
 
+    const math::Mat4 viewProj      = camera.viewProjectionMatrix();
+    const math::Mat4 lightViewProj = computeLightViewProj(dirLight, shadowFocusPoint);
+    const Frustum viewFrustum      = m_frustumCullingEnabled ? Frustum::fromViewProj(viewProj) : Frustum{};
+    const Frustum lightFrustum     = (m_frustumCullingEnabled && dirLight.castsShadows)
+        ? Frustum::fromViewProj(lightViewProj)
+        : Frustum{};
+
     {
         AGI_PROFILE_SCOPE(ProfileZoneId::RenderPrep);
 
-        const math::Mat4 lightViewProj = computeLightViewProj(dirLight, shadowFocusPoint);
-
         PerFrameCBData frameData{};
-        frameData.viewProj            = camera.viewProjectionMatrix();
+        frameData.viewProj            = viewProj;
         frameData.lightViewProj       = lightViewProj;
         frameData.cameraPos           = camera.position();
         frameData.ambientIntensity    = env.ambientIntensity;
@@ -422,20 +482,41 @@ void Renderer::renderScene(GraphicsDevice& device, const Scene& scene, const mat
     // -------------------------------------------------------------------------
     const std::span<const Entity> entities = scene.entities();
     std::vector<D3D12_GPU_VIRTUAL_ADDRESS>& objectCb = m_impl->objectCb;
+    std::vector<u8>& passMask                        = m_impl->passMask;
     {
         AGI_PROFILE_SCOPE(ProfileZoneId::RenderPrep);
         objectCb.resize(entities.size()); // capacity reused after the first frame
+        passMask.resize(entities.size());
         for (usize i = 0; i < entities.size(); ++i) {
             const Entity& entity = entities[i];
             objectCb[i] = 0;
+            passMask[i] = 0;
             if (!entity.visible || !entity.mesh) {
                 continue;
             }
+
+            u8 mask = 0x3u; // bit 0: forward, bit 1: shadow
+            if (m_frustumCullingEnabled) {
+                const AABB worldBox = computeEntityWorldAabb(entity.mesh->localBounds(), entity.transform);
+                const bool inView   = viewFrustum.intersectsAabb(worldBox);
+                const bool inShadow = dirLight.castsShadows && entity.castsShadow && lightFrustum.intersectsAabb(worldBox);
+                if (!inView) {
+                    ++m_stats.culledDraws;
+                }
+                mask = (inView ? 0x1u : 0x0u) | (inShadow ? 0x2u : 0x0u);
+                if (mask == 0u) {
+                    continue;
+                }
+            }
+            passMask[i] = mask;
+
             const FrameUploadAllocation objCbAlloc = arena.allocate(sizeof(PerObjectCBData));
             if (!objCbAlloc.isValid()) {
                 // Same accounting as v0.2: one dropped draw per pass it would join.
-                ++m_stats.droppedDraws;
-                if (dirLight.castsShadows && entity.castsShadow) {
+                if ((mask & 0x1u) != 0u) {
+                    ++m_stats.droppedDraws;
+                }
+                if (dirLight.castsShadows && entity.castsShadow && (mask & 0x2u) != 0u) {
                     ++m_stats.droppedDraws;
                 }
                 continue;
@@ -466,7 +547,7 @@ void Renderer::renderScene(GraphicsDevice& device, const Scene& scene, const mat
 
         for (usize i = 0; i < entities.size(); ++i) {
             const Entity& entity = entities[i];
-            if (!entity.visible || !entity.castsShadow || !entity.mesh || objectCb[i] == 0) {
+            if (!entity.visible || !entity.castsShadow || !entity.mesh || objectCb[i] == 0 || (passMask[i] & 0x2u) == 0u) {
                 continue; // a failed upload was already counted as dropped
             }
             cmdList->SetGraphicsRootConstantBufferView(1, objectCb[i]);
@@ -496,7 +577,7 @@ void Renderer::renderScene(GraphicsDevice& device, const Scene& scene, const mat
 
         for (usize i = 0; i < entities.size(); ++i) {
             const Entity& entity = entities[i];
-            if (!entity.visible || !entity.mesh || objectCb[i] == 0) {
+            if (!entity.visible || !entity.mesh || objectCb[i] == 0 || (passMask[i] & 0x1u) == 0u) {
                 continue;
             }
             cmdList->SetGraphicsRootConstantBufferView(1, objectCb[i]);

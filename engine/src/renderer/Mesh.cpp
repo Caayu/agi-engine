@@ -205,6 +205,17 @@ bool Mesh::upload(
 
     m_vertexCount = static_cast<u32>(vertices.size());
     m_indexCount  = static_cast<u32>(indices.size());
+
+    AABB bounds{vertices[0].position, vertices[0].position};
+    for (const Vertex& v : vertices) {
+        bounds.min.x = std::min(bounds.min.x, v.position.x);
+        bounds.min.y = std::min(bounds.min.y, v.position.y);
+        bounds.min.z = std::min(bounds.min.z, v.position.z);
+        bounds.max.x = std::max(bounds.max.x, v.position.x);
+        bounds.max.y = std::max(bounds.max.y, v.position.y);
+        bounds.max.z = std::max(bounds.max.z, v.position.z);
+    }
+    m_localBounds = bounds;
     return true;
 }
 

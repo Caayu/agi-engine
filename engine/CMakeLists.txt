@@ -24,6 +24,8 @@ endif()
 agi_apply_optimization_policy(agi_memory_hooks)
 
 add_library(agi_engine STATIC
+    src/assets/GltfAsset.cpp
+    src/assets/SceneManifest.cpp
     src/core/Application.cpp
     src/core/Log.cpp
     src/core/MemoryStats.cpp

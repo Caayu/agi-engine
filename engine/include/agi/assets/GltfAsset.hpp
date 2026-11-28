@@ -1,0 +1,200 @@
+#pragma once
+
+#include "agi/core/Types.hpp"
+#include "agi/math/Mat4.hpp"
+#include "agi/math/Quat.hpp"
+#include "agi/math/Vec2.hpp"
+#include "agi/math/Vec3.hpp"
+#include "agi/math/Vec4.hpp"
+#include "agi/physics/Collider.hpp"
+#include "agi/renderer/Material.hpp"
+#include "agi/renderer/Mesh.hpp"
+#include "agi/renderer/Texture2D.hpp"
+#include "agi/scene/Entity.hpp"
+#include "agi/scene/Scene.hpp"
+#include "agi/scene/Transform.hpp"
+
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+namespace agi {
+
+class GraphicsDevice;
+
+// ============================================================================
+// CPU-side glTF 2.0 / GLB representation (testable without a GPU device)
+// ============================================================================
+
+struct GltfImageData {
+    std::string      name;
+    std::string      sourcePath; // Canonical path when loaded from an external image file
+    u32              width{0};
+    u32              height{0};
+    std::vector<u32> rgbaPixels; // Packed 0xAABBGGRR (matches Texture2D::createRGBA8)
+};
+
+struct GltfMaterialData {
+    std::string name;
+    math::Vec4  baseColor{1.0f, 1.0f, 1.0f, 1.0f};
+    i32         baseColorImageIndex{-1}; // Index into GltfModelData::images (-1 = none)
+    math::Vec2  uvScale{1.0f, 1.0f};
+    f32         metallicFactor{0.0f};
+    f32         roughnessFactor{0.65f};
+    f32         specularStrength{0.20f};
+    f32         shininess{24.0f};
+};
+
+struct GltfPrimitiveData {
+    MeshData mesh{};
+    AABB     localBounds{};
+    i32      materialIndex{-1}; // Index into GltfModelData::materials (-1 = default)
+};
+
+struct GltfMeshGroupData {
+    std::string      name;
+    std::vector<u32> primitiveIndices; // Indices into GltfModelData::primitives
+};
+
+struct GltfNodeData {
+    std::string      name;
+    i32              parentIndex{-1};
+    std::vector<u32> children;
+    Transform        localTransform{};
+    math::Mat4       worldMatrix{math::Mat4::identity()};
+    Transform        worldTransform{};
+    i32              meshGroupIndex{-1}; // Index into GltfModelData::meshGroups (-1 = none)
+};
+
+struct GltfModelData {
+    std::vector<GltfImageData>     images;
+    std::vector<GltfMaterialData>  materials;
+    std::vector<GltfPrimitiveData> primitives;
+    std::vector<GltfMeshGroupData> meshGroups;
+    std::vector<GltfNodeData>      nodes;
+    AABB                           modelBounds{};
+    u32                            totalVertices{0};
+    u32                            totalTriangles{0};
+};
+
+// Decomposes an affine T * R * S row-major matrix into a Transform.
+[[nodiscard]] Transform decomposeMatrixToTransform(const math::Mat4& matrix) noexcept;
+
+// Transforms a local AABB by an affine 4x4 matrix.
+[[nodiscard]] AABB transformAabb(const AABB& localBox, const math::Mat4& matrix) noexcept;
+
+// Decodes an external PNG/JPEG/TGA/BMP image into RGBA8 (0xAABBGGRR) pixels.
+[[nodiscard]] bool loadRgbaImageFile(
+    const std::filesystem::path& path,
+    u32& outWidth,
+    u32& outHeight,
+    std::vector<u32>& outPixels,
+    std::string* outError = nullptr
+);
+
+// Parses a .gltf or .glb file into CPU-side GltfModelData (positions, normals,
+// UVs, vertex colors, indices, node hierarchy, transforms, materials, textures).
+[[nodiscard]] bool loadGltfModelData(
+    const std::filesystem::path& path,
+    GltfModelData& outData,
+    std::string* outError = nullptr
+);
+
+// Writes a self-contained binary glTF 2.0 (.glb) file from GltfModelData,
+// embedding buffers and uncompressed PNG textures. Used by tests and by the
+// offline village asset builder.
+[[nodiscard]] bool writeGlbFile(
+    const std::filesystem::path& path,
+    const GltfModelData& data,
+    std::string* outError = nullptr
+);
+
+// ============================================================================
+// GPU-uploaded ModelAsset and shared AssetCache
+// ============================================================================
+
+struct ModelPart {
+    std::string           name;
+    math::Mat4            localMatrix{math::Mat4::identity()};
+    Transform             localTransform{};
+    std::shared_ptr<Mesh> mesh{nullptr};
+    Material              material{};
+    AABB                  localBounds{};
+    AABB                  modelBounds{};
+};
+
+struct ModelAsset {
+    std::string                          sourcePath;
+    std::shared_ptr<const GltfModelData> cpuData{nullptr};
+    std::vector<ModelPart>               parts;
+    AABB                                 bounds{};
+    u32                                  totalVertices{0};
+    u32                                  totalTriangles{0};
+};
+
+struct AssetCacheStats {
+    u32 cpuModelsLoaded{0};
+    u32 cpuModelCacheHits{0};
+    u32 gpuModelsLoaded{0};
+    u32 gpuModelCacheHits{0};
+    u32 uniqueMeshesUploaded{0};
+    u32 uniqueTexturesUploaded{0};
+    u32 textureCacheHits{0};
+    u32 instancesSpawned{0};
+    u32 entitiesCreated{0};
+};
+
+// Central cache of loaded glTF/GLB models, meshes, and textures.
+// Guarantees that multiple instances of the same model share the same GPU
+// Mesh and Texture2D resources without duplicating geometry or SRV descriptors.
+class AssetCache {
+public:
+    AssetCache() = default;
+
+    void clear() noexcept;
+
+    [[nodiscard]] std::shared_ptr<const GltfModelData> loadCpuModel(
+        const std::filesystem::path& path,
+        std::string* outError = nullptr
+    );
+
+    [[nodiscard]] std::shared_ptr<Texture2D> loadTexture(
+        GraphicsDevice& device,
+        const std::filesystem::path& path,
+        std::string* outError = nullptr
+    );
+
+    [[nodiscard]] std::shared_ptr<const ModelAsset> loadModel(
+        GraphicsDevice& device,
+        const std::filesystem::path& path,
+        std::string* outError = nullptr
+    );
+
+    // Instantiates every drawable part of `model` into `scene` under
+    // `instanceTransform`, reusing the shared Mesh and Texture2D pointers.
+    void instantiate(
+        Scene& scene,
+        const ModelAsset& model,
+        const Transform& instanceTransform,
+        std::string_view baseName,
+        bool castsShadow = true,
+        std::vector<EntityHandle>* outEntities = nullptr,
+        const math::Vec4& tintColor = {1.0f, 1.0f, 1.0f, 1.0f},
+        const math::Vec2& uvScaleMul = {1.0f, 1.0f}
+    );
+
+    [[nodiscard]] const AssetCacheStats& stats() const noexcept { return m_stats; }
+
+private:
+    [[nodiscard]] static std::string normalizeKey(const std::filesystem::path& path);
+
+    std::unordered_map<std::string, std::shared_ptr<const GltfModelData>> m_cpuModels;
+    std::unordered_map<std::string, std::shared_ptr<const ModelAsset>>    m_gpuModels;
+    std::unordered_map<std::string, std::shared_ptr<Texture2D>>           m_textures;
+    AssetCacheStats                                                       m_stats{};
+};
+
+} // namespace agi

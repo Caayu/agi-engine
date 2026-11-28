@@ -2,13 +2,26 @@
 
 #include "agi/core/NonCopyable.hpp"
 #include "agi/core/Types.hpp"
+#include "agi/math/Mat4.hpp"
+#include "agi/math/Vec4.hpp"
+#include "agi/physics/Collider.hpp"
 #include "agi/scene/Scene.hpp"
+#include <array>
 #include <filesystem>
 #include <memory>
 
 namespace agi {
 
 class GraphicsDevice;
+
+// Six clip-space planes extracted from a Direct3D left-handed view-projection
+// matrix (z in [0, 1]), inward-pointing: n.x*x + n.y*y + n.z*z + d >= 0.
+struct Frustum {
+    std::array<math::Vec4, 6> planes{};
+
+    [[nodiscard]] static Frustum fromViewProj(const math::Mat4& vp) noexcept;
+    [[nodiscard]] bool intersectsAabb(const AABB& box) const noexcept;
+};
 
 struct RenderStats {
     u32 drawCalls{0};
@@ -23,6 +36,7 @@ struct RenderStats {
     // v0.3.0 closure: state that is already bound is not sent again.
     u32 geometryBinds{0};         // vertex+index buffer bindings sent (<= draws)
     u32 textureBinds{0};          // albedo descriptor tables sent (<= forward draws)
+    u32 culledDraws{0};           // forward draws skipped by view-frustum culling
 };
 
 class Renderer final : public NonCopyable {
@@ -35,11 +49,15 @@ public:
 
     void renderScene(GraphicsDevice& device, const Scene& scene, const math::Vec3& shadowFocusPoint = math::Vec3::zero());
 
+    void setFrustumCullingEnabled(bool enabled) noexcept { m_frustumCullingEnabled = enabled; }
+    [[nodiscard]] bool isFrustumCullingEnabled() const noexcept { return m_frustumCullingEnabled; }
+
     [[nodiscard]] const RenderStats& lastFrameStats() const noexcept { return m_stats; }
 
 private:
     struct Impl;
     RenderStats           m_stats{};
+    bool                  m_frustumCullingEnabled{false};
     std::unique_ptr<Impl> m_impl;
 };
 
