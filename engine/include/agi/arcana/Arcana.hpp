@@ -61,6 +61,7 @@ enum class EndReason : u8 {
     Impact,     // energy slash: reached a body or a character
     Blocked,    // energy slash: stopped by a guard
     Replaced,   // its caster cast another one over the per-caster limit
+    Exhausted,  // its caster could no longer pay to sustain it (v0.6.1; decided by the game)
     Reset       // ArcanaWorld::clear()
 };
 
@@ -216,6 +217,12 @@ struct ArcanaConfig {
 
     // Enhancement
     f32 enhancementEnergy{30.0f};
+    // Whether update() writes the active enhancement's speed and jump scales
+    // into the character's CharacterModifiers. Off (v0.6.1) when another
+    // system owns those modifiers and derives them from the manifestation
+    // itself (the RPG core's effects, in the village): two writers of the
+    // same value would be two modifier systems.
+    bool driveCharacterModifiers{true};
 };
 
 enum class EventType : u8 {
@@ -228,8 +235,11 @@ enum class EventType : u8 {
     AbsorbRefused      // the absorbing artifact had no room for it
 };
 
-// What happened, for feedback (effects, HUD, audio) and for the game's own
-// bookkeeping. Events are data: nothing in Arcana depends on them being read.
+// What happened, for presentation only: effects, HUD, audio, messages. The
+// list is bounded and drops what does not fit (ArcanaStats::eventsDropped), so
+// nothing a rule depends on may be read from it. What gameplay has to act on
+// is returned by the call that caused it (ArtifactOutcome, the cast handles)
+// or listed by update() in slashContacts() and guardOutcome().
 struct ArcanaEvent {
     EventType           type{EventType::Cast};
     ManifestationKind   kind{ManifestationKind::Telekinesis};
@@ -278,6 +288,30 @@ struct ArtifactOutcome {
     u32 absorbed{0};
     u32 refused{0};       // absorbable, but more than the room left
     f32 energyAbsorbed{0.0f};
+};
+
+// What an energy slash reached in one update() (v0.6.1): the authoritative
+// record for whoever resolves its consequences (damage). A slash ends at the
+// first thing it reaches, so there is at most one contact per slash, and one
+// that an artifact nullified, absorbed or reflected reached nothing.
+enum class SlashContactKind : u8 {
+    Body,      // a physics body (static geometry included)
+    Character, // the character, unguarded
+    Parried    // the character, stopped by its guard
+};
+
+struct SlashContact {
+    SlashContactKind kind{SlashContactKind::Body};
+    u8               reflections{0};
+    u32              serial{0};            // of the manifestation: never reused, the identity of this hit
+    CasterId         source{kNoCaster};    // who cast it
+    CasterId         owner{kNoCaster};     // who answered for it when it landed (its last reflector)
+    CasterId         character{kNoCaster}; // Character, Parried: who was reached
+    BodyHandle       body{};               // Body
+    math::Vec3       point{};
+    math::Vec3       direction{};          // of travel
+    f32              intensity{0.0f};      // of the slash when it landed
+    f32              impulse{0.0f};        // N*s it applied
 };
 
 struct ArcanaStats {
@@ -372,7 +406,18 @@ public:
     // worldGravity) when no field contains the point.
     [[nodiscard]] bool fieldGravityAt(const math::Vec3& point, const math::Vec3& worldGravity, math::Vec3& out) const noexcept;
 
-    // Events since the last clearEvents(), oldest first.
+    // ---- Results of the last update() (v0.6.1) ---------------------------------
+    // Authoritative, and independent of the event list: every energy slash
+    // that reached a body or the character in the last update(), in the order
+    // they were stepped. Replaced by each update(); never drops (there is room
+    // for one contact per manifestation the store can hold).
+    [[nodiscard]] std::span<const SlashContact> slashContacts() const noexcept { return m_slashContacts; }
+    // What the character's guard artifact did in the last update(): slashes
+    // nullified, reflected, absorbed or refused, the enhancement it stripped
+    // from its wielder, and the energy an absorber took.
+    [[nodiscard]] const ArtifactOutcome& guardOutcome() const noexcept { return m_guardOutcome; }
+
+    // Presentation events since the last clearEvents(), oldest first.
     [[nodiscard]] std::span<const ArcanaEvent> events() const noexcept { return m_events; }
     void clearEvents() noexcept { m_events.clear(); }
 
@@ -402,6 +447,8 @@ private:
     void applyFieldsToCharacter(const CharacterLink& character);
     void applyEnhancement(const CharacterLink& character);
     void applyGuardToWielder(const CharacterLink& character, f32& absorbRoom);
+    void pushContact(SlashContactKind kind, const Manifestation& m, CasterId character, BodyHandle body,
+                     const math::Vec3& point, f32 impulse) noexcept;
     void stepTelekinesis(ManifestationHandle handle, f32 dt);
     void stepSlash(ManifestationHandle handle, f32 dt, const CharacterLink& character, f32& absorbRoom);
     void reflect(ManifestationHandle handle, CasterId reflector, const math::Vec3& direction);
@@ -413,6 +460,8 @@ private:
     ArcanaConfig                             m_config;
     SlotMap<Manifestation, ManifestationTag> m_items;
     std::vector<ArcanaEvent>                 m_events;
+    std::vector<SlashContact>                m_slashContacts; // capacity kMaxManifestations, reserved
+    ArtifactOutcome                          m_guardOutcome{};
     ArcanaStats                              m_stats{};
     u32                                      m_nextSerial{1};
     bool                                     m_inUpdate{false};

@@ -15,6 +15,8 @@
 //                 attribution, no duplication, no endless bouncing), absorb
 //                 (within and beyond the room left)
 //   lifecycle     clear, world reset, repeated casting, allocations per tick
+//   results       (v0.6.1) slash contacts and the guard's outcome, exact with
+//                 the event list saturated
 //
 // `--report` prints the measurements the assertions are made on.
 
@@ -1620,6 +1622,174 @@ void testRepeatedCasting() {
     AGI_EXPECT(made == ArcanaWorld::kMaxManifestations && full.arcana.count() == ArcanaWorld::kMaxManifestations);
 }
 
+// ---------------------------------------------------------------------------
+// v0.6.1: results gameplay acts on
+// ---------------------------------------------------------------------------
+// What an update() did that a rule depends on (a slash reaching something,
+// energy taken by the guard) is in slashContacts() and guardOutcome(), and
+// stays exact when the presentation events no longer fit in their list.
+struct Seen {
+    u32             body{0};
+    u32             character{0};
+    u32             parried{0};
+    SlashContact    last{};
+    ArtifactOutcome guard{};
+};
+
+void runAndSee(Lab& lab, int ticks, Seen& seen) {
+    for (int i = 0; i < ticks; ++i) {
+        lab.tick();
+        for (const SlashContact& c : lab.arcana.slashContacts()) {
+            seen.body      += c.kind == SlashContactKind::Body ? 1u : 0u;
+            seen.character += c.kind == SlashContactKind::Character ? 1u : 0u;
+            seen.parried   += c.kind == SlashContactKind::Parried ? 1u : 0u;
+            seen.last       = c;
+        }
+        const ArtifactOutcome& g = lab.arcana.guardOutcome();
+        seen.guard.nullified      += g.nullified;
+        seen.guard.reflected      += g.reflected;
+        seen.guard.absorbed       += g.absorbed;
+        seen.guard.refused        += g.refused;
+        seen.guard.energyAbsorbed += g.energyAbsorbed;
+    }
+}
+
+// Fills the event list and leaves it full: from here on every event is dropped.
+void saturateEvents(Lab& lab) {
+    for (usize i = 0; i < ArcanaWorld::kMaxEvents; ++i) {
+        lab.arcana.castEnhancement(900u, EnhancementDesc{}); // each one replaces the last: two events
+    }
+    lab.arcana.endAll(900u, ManifestationKind::Enhancement, EndReason::Released);
+}
+
+void testAuthoritativeResults() {
+    report("\n== Results of update(): slash contacts and the guard's outcome ==");
+    for (const bool saturated : {false, true}) {
+        const ArcanaConfig defaults{};
+        auto fire = [](Lab& lab, CasterId caster) {
+            return lab.arcana.castEnergySlash(caster, slashFrom({0.0f, 1.0f, 12.0f}, {0.0f, 0.0f, -1.0f}));
+        };
+        auto prepare = [saturated](Lab& lab) {
+            lab.run(60);
+            if (saturated) {
+                saturateEvents(lab);
+            } else {
+                lab.arcana.clearEvents();
+            }
+        };
+        auto droppedAsExpected = [saturated](const Lab& lab, u32 before) {
+            return saturated ? (lab.arcana.events().size() == ArcanaWorld::kMaxEvents && lab.arcana.stats().eventsDropped > before)
+                             : lab.arcana.stats().eventsDropped == 0u;
+        };
+
+        // A body: one contact for the slash, naming the body, with what it carried.
+        {
+            Lab lab;
+            const BodyHandle crate = lab.box({0.4f, 0.8f, 0.3f}, {0.0f, 0.802f, 2.0f}); // tall enough to be in the way
+            prepare(lab);
+            const u32 dropped              = lab.arcana.stats().eventsDropped;
+            const ManifestationHandle slash = fire(lab, kOther);
+            const u32 serial                = lab.arcana.get(slash)->serial;
+            Seen seen;
+            runAndSee(lab, 120, seen);
+            AGI_EXPECT(seen.body == 1u && seen.character == 0u && seen.parried == 0u);
+            AGI_EXPECT(seen.last.body == crate && seen.last.serial == serial && seen.last.source == kOther && seen.last.owner == kOther);
+            AGI_EXPECT(seen.last.reflections == 0u && seen.last.intensity == 1.0f && seen.last.impulse > 0.0f);
+            AGI_EXPECT(near(seen.last.direction, Vec3{0.0f, 0.0f, -1.0f}, 1.0e-5f));
+            AGI_EXPECT(lab.arcana.slashContacts().empty()); // the list is of one update only
+            AGI_EXPECT(droppedAsExpected(lab, dropped));
+        }
+        // The character, unguarded, then behind a plain blade.
+        {
+            Lab lab;
+            lab.addCharacter({0.0f, 0.0f, 0.0f});
+            prepare(lab);
+            const u32 dropped = lab.arcana.stats().eventsDropped;
+            fire(lab, kOther);
+            Seen seen;
+            runAndSee(lab, 120, seen);
+            AGI_EXPECT(seen.character == 1u && seen.body == 0u && seen.parried == 0u);
+            AGI_EXPECT(seen.last.character == kPlayer && seen.last.owner == kOther && near(seen.last.impulse, defaults.slashCharacterImpulse, 1.0e-3f));
+            lab.link.guard.active    = true;
+            lab.link.guard.direction = {0.0f, 0.0f, 1.0f};
+            lab.character->teleport({0.0f, 0.0f, 0.0f});
+            lab.run(30);
+            fire(lab, kOther);
+            runAndSee(lab, 120, seen);
+            AGI_EXPECT(seen.parried == 1u && seen.character == 1u);
+            AGI_EXPECT(near(seen.last.impulse, defaults.slashCharacterImpulse * defaults.parryKnockback, 1.0e-3f));
+            AGI_EXPECT(seen.guard.absorbed == 0u && seen.guard.reflected == 0u && seen.guard.nullified == 0u);
+            AGI_EXPECT(droppedAsExpected(lab, dropped));
+        }
+        // Reflected: the turn itself reaches nothing; what it then hits is
+        // answered for by the reflector and still names who cast it.
+        {
+            Lab lab;
+            lab.addCharacter({0.0f, 0.0f, 0.0f});
+            const BodyHandle emitter = lab.box({1.0f, 1.5f, 0.3f}, {0.0f, 1.5f, 14.0f}, BodyType::Static, PhysicsMaterial::stone());
+            prepare(lab);
+            const u32 dropped = lab.arcana.stats().eventsDropped;
+            lab.link.guard.active    = true;
+            lab.link.guard.artifact  = ArtifactKind::Reflector;
+            lab.link.guard.direction = {0.0f, 0.0f, 1.0f};
+            fire(lab, kOther);
+            Seen seen;
+            runAndSee(lab, 240, seen);
+            AGI_EXPECT(seen.guard.reflected == 1u && seen.parried == 0u && seen.character == 0u && seen.body == 1u);
+            AGI_EXPECT(seen.last.body == emitter && seen.last.source == kOther && seen.last.owner == kPlayer && seen.last.reflections == 1u);
+            AGI_EXPECT(near(seen.last.intensity, defaults.reflectRetention, 1.0e-5f));
+            AGI_EXPECT(droppedAsExpected(lab, dropped));
+        }
+        // Absorbed by the guard: no contact, and the energy is in the outcome,
+        // to the last unit, whether or not there was room to tell anybody.
+        {
+            Lab lab;
+            lab.addCharacter({0.0f, 0.0f, 0.0f});
+            prepare(lab);
+            const u32 dropped = lab.arcana.stats().eventsDropped;
+            lab.link.guard.active     = true;
+            lab.link.guard.artifact   = ArtifactKind::Absorber;
+            lab.link.guard.direction  = {0.0f, 0.0f, 1.0f};
+            lab.link.guard.absorbRoom = 2.5f * defaults.slashEnergy; // room for two of the three
+            Seen seen;
+            for (int shot = 0; shot < 3; ++shot) {
+                fire(lab, kOther);
+                const f32 before = seen.guard.energyAbsorbed;
+                runAndSee(lab, 120, seen);
+                lab.link.guard.absorbRoom -= seen.guard.energyAbsorbed - before; // the game's own bookkeeping
+            }
+            AGI_EXPECT(seen.guard.absorbed == 2u && seen.guard.refused >= 1u);
+            AGI_EXPECT(near(seen.guard.energyAbsorbed, 2.0f * defaults.slashEnergy, 1.0e-4f));
+            AGI_EXPECT(seen.parried == 1u && seen.character == 0u); // the third did not fit: steel still parried it
+            // An antimagic guard also strips its wielder's enhancement, and says so.
+            lab.arcana.castEnhancement(kPlayer, EnhancementDesc{});
+            lab.link.guard.artifact = ArtifactKind::Nullifier;
+            Seen stripped;
+            runAndSee(lab, 2, stripped);
+            AGI_EXPECT(stripped.guard.nullified == 1u && lab.arcana.find(kPlayer, ManifestationKind::Enhancement).isNull());
+            AGI_EXPECT(droppedAsExpected(lab, dropped));
+        }
+        report(std::format("{}: one contact per slash, guard outcome exact", saturated ? "event list saturated" : "event list read"));
+    }
+
+    // The enhancement's scales with somebody else owning the character's modifiers.
+    {
+        Lab lab;
+        lab.arcana.config().driveCharacterModifiers = false;
+        lab.addCharacter({0.0f, 0.0f, 0.0f});
+        const CharacterModifiers theirs{1.2f, 1.1f};
+        lab.character->setModifiers(theirs);
+        const ManifestationHandle boost = lab.arcana.castEnhancement(kPlayer, EnhancementDesc{});
+        lab.run(30);
+        AGI_EXPECT(lab.arcana.isActive(boost) && lab.character->modifiers() == theirs); // the record lives, the writing is not ours
+        lab.arcana.end(boost, EndReason::Exhausted, kPlayer);
+        lab.run(2);
+        AGI_EXPECT(lab.character->modifiers() == theirs);
+        const ArcanaEvent* ended = lab.lastEvent(EventType::Ended);
+        AGI_EXPECT(ended != nullptr && ended->reason == EndReason::Exhausted && endReasonName(EndReason::Exhausted) == "esgotada");
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1651,6 +1821,7 @@ int main(int argc, char** argv) {
     testAbsorber();
     testClearAndReset();
     testRepeatedCasting();
+    testAuthoritativeResults();
     if (g_failures != 0) {
         std::cerr << g_failures << " arcana test failure(s)\n";
         return 1;

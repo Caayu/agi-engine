@@ -130,6 +130,7 @@ std::string_view endReasonName(EndReason reason) noexcept {
         case EndReason::Impact:     return "impacto";
         case EndReason::Blocked:    return "bloqueada";
         case EndReason::Replaced:   return "substituída";
+        case EndReason::Exhausted:  return "esgotada";
         case EndReason::Reset:      return "reinício";
     }
     return "?";
@@ -138,6 +139,7 @@ std::string_view endReasonName(EndReason reason) noexcept {
 ArcanaWorld::ArcanaWorld(PhysicsWorld& world, const ArcanaConfig& config)
     : m_world(&world), m_config(config) {
     m_events.reserve(kMaxEvents);
+    m_slashContacts.reserve(kMaxManifestations);
     m_items.reserve(32);
 }
 
@@ -177,6 +179,29 @@ void ArcanaWorld::pushEvent(EventType type, const Manifestation& m, Manifestatio
     event.direction     = direction;
     event.magnitude     = magnitude;
     m_events.push_back(event); // capacity reserved in the constructor
+}
+
+// A slash ends at its contact and update() steps each slash once, so the list
+// holds at most one entry per manifestation: the reserved capacity is never
+// exceeded and nothing here can be lost.
+void ArcanaWorld::pushContact(SlashContactKind kind, const Manifestation& m, CasterId character, BodyHandle body,
+                              const Vec3& point, f32 impulse) noexcept {
+    if (m_slashContacts.size() >= m_slashContacts.capacity()) {
+        return; // unreachable by the argument above; kept so that noexcept holds whatever happens
+    }
+    SlashContact contact{};
+    contact.kind        = kind;
+    contact.reflections = m.reflections;
+    contact.serial      = m.serial;
+    contact.source      = m.source;
+    contact.owner       = m.owner;
+    contact.character   = character;
+    contact.body        = body;
+    contact.point       = point;
+    contact.direction   = m.direction;
+    contact.intensity   = m.intensity;
+    contact.impulse     = impulse;
+    m_slashContacts.push_back(contact);
 }
 
 ManifestationHandle ArcanaWorld::add(const Manifestation& m) {
@@ -234,6 +259,8 @@ void ArcanaWorld::clear() {
     m_stats.endedTotal += static_cast<u32>(m_items.size());
     m_items.clear();
     m_events.clear();
+    m_slashContacts.clear();
+    m_guardOutcome = {};
     m_fieldOrder.clear();
     m_stats.active = {};
     // Bodies of a world that was itself cleared are gone: their handles are
@@ -639,8 +666,8 @@ void ArcanaWorld::applyFieldsToCharacter(const CharacterLink& character) {
 // The character's modifiers are derived from the active enhancement on every
 // tick, never accumulated: without one they are the identity.
 void ArcanaWorld::applyEnhancement(const CharacterLink& character) {
-    if (character.controller == nullptr) {
-        return;
+    if (character.controller == nullptr || !m_config.driveCharacterModifiers) {
+        return; // nobody to write to, or somebody else owns the modifiers
     }
     CharacterModifiers modifiers{};
     if (const Manifestation* m = m_items.get(find(character.caster, ManifestationKind::Enhancement))) {
@@ -705,9 +732,8 @@ void ArcanaWorld::applyGuardToWielder(const CharacterLink& character, f32& absor
         return;
     }
     // Raising an antimagic blade in guard strips what is cast on its wielder.
-    ArtifactOutcome outcome{};
     applyArtifact(find(character.caster, ManifestationKind::Enhancement), guard.artifact, character.caster, guard.direction,
-                  absorbRoom, outcome);
+                  absorbRoom, m_guardOutcome);
 }
 
 // ---------------------------------------------------------------------------
@@ -779,19 +805,20 @@ void ArcanaWorld::stepSlash(ManifestationHandle handle, f32 dt, const CharacterL
                               Vec3::dot(-m.direction, guardDir) >= std::cos(std::clamp(m_config.guardArc, 0.0f, math::kPi));
         const f32 impulse   = m_config.slashCharacterImpulse * m.intensity;
         if (guarded) {
-            ArtifactOutcome outcome{};
-            if (applyArtifact(handle, guard.artifact, character.caster, guardDir, absorbRoom, outcome)) {
+            if (applyArtifact(handle, guard.artifact, character.caster, guardDir, absorbRoom, m_guardOutcome)) {
                 return; // nullified, absorbed, or sent back along the aim
             }
             // A plain blade, an artifact this slash is not eligible for, or an
             // absorber that is full: steel still parries, at a price.
             const f32 through = impulse * std::clamp(m_config.parryKnockback, 0.0f, 1.0f);
             character.controller->addImpulse(m.direction * through);
+            pushContact(SlashContactKind::Parried, m, character.caster, {}, m.position, through);
             pushEvent(EventType::SlashBlocked, m, handle, character.caster, m.position, m.direction, through);
             end(handle, EndReason::Blocked, character.caster);
             return;
         }
         character.controller->addImpulse((m.direction + character.controller->up() * 0.2f).normalized() * impulse);
+        pushContact(SlashContactKind::Character, m, character.caster, {}, m.position, impulse);
         pushEvent(EventType::SlashHitCharacter, m, handle, character.caster, m.position, m.direction, impulse);
         end(handle, EndReason::Impact);
         return;
@@ -806,6 +833,7 @@ void ArcanaWorld::stepSlash(ManifestationHandle handle, f32 dt, const CharacterL
             body->applyImpulseAtPoint(m.direction * impulse, bodyHit.point);
         }
         // Static geometry is a barrier: the cut ends against it.
+        pushContact(SlashContactKind::Body, m, kNoCaster, bodyHit.body, bodyHit.point, impulse);
         pushEvent(EventType::SlashHitBody, m, handle, kNoCaster, bodyHit.point, m.direction, impulse, bodyHit.body);
         end(handle, EndReason::Impact);
         return;
@@ -873,6 +901,8 @@ void ArcanaWorld::update(f32 dt, const CharacterLink& character) {
         return;
     }
     m_inUpdate = true;
+    m_slashContacts.clear(); // the results are those of this update
+    m_guardOutcome = {};
 
     // 1. Time. What expires here applies nothing in this tick.
     for (usize i = 0; i < m_items.size();) {
