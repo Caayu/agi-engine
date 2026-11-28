@@ -452,15 +452,15 @@ void PhysicsWorld::computeBroadphasePairs(std::vector<BroadphasePair>& outPairs)
             bodies[i].position, bodies[i].rotation);
     }
 
+    // Same pairs in the same (i, j) order as v0.2; the per-i values are hoisted.
     for (usize i = 0; i < count; ++i) {
+        const bool finiteA = bodies[i].hasFiniteMass();
+        const AABB boundsA = worldBounds[i];
         for (usize j = i + 1; j < count; ++j) {
-            const RigidBody& a = bodies[i];
-            const RigidBody& b = bodies[j];
-
-            if (!a.hasFiniteMass() && !b.hasFiniteMass()) {
+            if (!finiteA && !bodies[j].hasFiniteMass()) {
                 continue;
             }
-            if (!worldBounds[i].overlaps(worldBounds[j])) {
+            if (!boundsA.overlaps(worldBounds[j])) {
                 continue;
             }
             outPairs.push_back(BroadphasePair{static_cast<u32>(i), static_cast<u32>(j)});

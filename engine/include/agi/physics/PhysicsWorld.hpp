@@ -162,7 +162,12 @@ private:
     [[nodiscard]] const CachedManifold* findCachedManifold(BodyHandle a, BodyHandle b) const noexcept;
 
     void markPoseDirty(BodyHandle handle) noexcept;
-    void markPoseDirtyAt(usize denseIndex) noexcept { markPoseDirty(m_bodies.handleAt(denseIndex)); }
+    // Hot path (integration/NGS): check the slot flag before building the handle.
+    void markPoseDirtyAt(usize denseIndex) noexcept {
+        if (m_slotDirty[m_bodies.slotIndexAt(denseIndex)] == 0u) {
+            markPoseDirty(m_bodies.handleAt(denseIndex));
+        }
+    }
     void compactDirtyList() noexcept;
     bool applyPoseToScene(RigidBody& body, Scene& scene, PhysicsSyncStats& stats) noexcept;
 

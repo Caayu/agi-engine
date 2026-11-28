@@ -159,6 +159,11 @@ public:
         return HandleType{slotIndex, m_slots[slotIndex].generation};
     }
 
+    [[nodiscard]] u32 slotIndexAt(usize denseIndex) const noexcept {
+        assert(denseIndex < m_denseToSlot.size());
+        return m_denseToSlot[denseIndex];
+    }
+
     [[nodiscard]] std::span<T> dense() noexcept { return {m_dense.data(), m_dense.size()}; }
     [[nodiscard]] std::span<const T> dense() const noexcept { return {m_dense.data(), m_dense.size()}; }
     [[nodiscard]] T& atDense(usize i) noexcept { assert(i < m_dense.size()); return m_dense[i]; }
