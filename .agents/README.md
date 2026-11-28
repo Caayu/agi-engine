@@ -20,6 +20,7 @@ continua sendo a regra geral do projeto; as skills não a repetem.
 | `agi-responsive-gameplay` | Personagem, câmera, input, laço de tick fixo, sensação de jogo |
 | `agi-testing` | Escrever e escolher testes, gates, ASan, smoke |
 | `agi-assets` | glTF, `.scene`, colisores de cenário, terreno, licenças |
+| `agi-arcana` | Manifestações mágicas, artefatos de antimagia, combate com espada, jogo do vilarejo |
 | `agi-delivery` | Commit, integração, handoff, relato final |
 
 ## Princípios e onde cada um é aplicado
@@ -93,7 +94,7 @@ agente quais skills ele abriu.
    usar** (sintomas e tipos de tarefa, com os nomes de símbolo que apareceriam
    no pedido) e o que **não** cobre, apontando a skill vizinha. Descrição
    genérica faz a skill disparar junto com todas as outras.
-4. Corpo com as seções que as oito atuais usam: escopo, antes de mexer, o que
+4. Corpo com as seções que as atuais usam: escopo, antes de mexer, o que
    saber, invariantes, erros conhecidos, performance, validação, pronto quando,
    referências. Alvo: menos de 150 linhas. O que passar disso vai para `references/`.
 5. Só entra o que foi lido no código ou num handoff. Cite o arquivo. Marque o

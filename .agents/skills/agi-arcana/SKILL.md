@@ -1,0 +1,130 @@
+---
+name: agi-arcana
+description: "Magia sistêmica e combate corpo a corpo da AGI Engine (v0.6): ArcanaWorld e suas manifestações (telecinese, campos gravitacionais, corte de energia, aprimoramento), os três artefatos de antimagia (anulação, reflexão, absorção), SwordFighter (fases do ataque, comando lembrado, varredura da lâmina) e a camada jogável ArcanaGame e ArcanaVisuals do vilarejo, com a área de experimentação. Use ao alterar ou depurar engine/src/arcana, engine/src/combat ou sandbox/src/arcana, ao criar um efeito mágico, mudar regra de campo ou de artefato, ajustar tempos de golpe, ou investigar manifestação que continua agindo depois de encerrada, objeto que não dorme sob um campo, telecinese que oscila ou passa do ponto, golpe que não acerta ou acerta duas vezes. A física por baixo é de agi-physics; personagem, câmera e input são de agi-responsive-gameplay; objetos do .scene são de agi-assets."
+---
+
+# AGI — Arcana e combate
+
+Caminhos relativos à raiz do repositório. Regras de jogo, controles e padrões
+experimentais estão em `docs/V0_6_ARCANA_AND_COMBAT.md`; os contratos, nos
+comentários de `engine/include/agi/arcana/Arcana.hpp` e
+`engine/include/agi/combat/SwordCombat.hpp`. Aqui fica o que governa uma mudança.
+
+## Escopo
+
+| Camada | Onde | Conhece |
+| --- | --- | --- |
+| Manifestações, regras, artefatos, eventos | `engine/src/arcana/Arcana.cpp` | física e `CharacterController` |
+| Espada: fases e varredura | `engine/src/combat/SwordCombat.cpp` | física |
+| Jogo: seleção, comandos, alvos, emissores, reinício | `sandbox/src/arcana/ArcanaGame.cpp` | as duas acima |
+| Feedback visual temporário | `sandbox/src/arcana/ArcanaVisuals.cpp`, `sandbox/src/common/ShapeBatch.cpp` | cena |
+
+Arcana e combate não se incluem. Nada nas três primeiras camadas conhece
+janela, renderer ou dispositivo: é o que deixa `agi_arcana_village_tests` rodar
+o mesmo `ArcanaGame` do executável.
+
+## O que é uma manifestação
+
+Um registro `Manifestation` num `SlotMap` de `ArcanaWorld`, com
+`ManifestationHandle` geracional. Guarda **handles** de corpos, revalidados a
+cada tick. Tem origem (`source`, nunca muda), responsável (`owner`, muda na
+reflexão), `serial` de conjuração, intensidade, duração, energia e
+elegibilidade (`kNullifiable`, `kReflectable`, `kAbsorbable`).
+
+Ordem por tick fixo, em `VillageApp::tick` e nos testes:
+`ArcanaGame::tick` (comandos → `SwordFighter::update` → `ArcanaWorld::update`)
+→ `CharacterController::update` → `PhysicsWorld::stepFixed`.
+
+## Invariantes
+
+- **Encerrada, não age mais.** `ArcanaWorld::end` apaga o registro na hora; as
+  forças são aplicadas em `update` e consumidas pelo passo seguinte. Nada do que
+  uma manifestação escreveu num corpo sobrevive a ela, exceto o que a física já
+  fez (velocidade, posição): encerrar nunca desfaz consequência.
+- **Estado derivado, nunca acumulado.** A gravidade de cada corpo sob campos e
+  os `CharacterModifiers` do personagem são recalculados do zero a cada tick.
+  Não multiplique um valor existente nem guarde "o valor de antes" para restaurar.
+- **Donos.** `ArcanaWorld` é dono de `RigidBody::gravityOverride` nos corpos
+  dentro de seus campos e, no personagem que recebe, do override de gravidade e
+  dos modificadores.
+- **Regra de sobreposição de campos:** o campo direcional conjurado por último
+  substitui a gravidade do mundo; atração e repulsão somam, em ordem de
+  `serial`, com teto. A ordem é a de conjuração, não a do armazenamento (que
+  muda em toda remoção): `fieldGravityAt` percorre uma lista ordenada.
+- **Campo escreve só quando a gravidade muda.** É o que deixa um corpo dormir
+  dentro de um campo e não acorda o resto do vilarejo. Corpos são achados por
+  `overlapSphere`, nunca varrendo o mundo.
+- **Limites por conjurador** (uma telecinese, um aprimoramento, N campos, N
+  cortes): o excedente encerra o mais antigo (`EndReason::Replaced`).
+- **Reflexão é a mesma manifestação** com outro responsável: mesmo handle e
+  `serial`, intensidade nunca acima da original, no máximo
+  `ArcanaConfig::maxReflections` vezes.
+- **Um comando é um tick.** `PlayerCommands` traz bordas já consumidas por
+  `InputMap::consumePress`; a espada lembra um comando (`SwordConfig::inputBuffer`).
+- **Golpe e corte não dependem do tamanho do tick:** o arco é amostrado a cada
+  espessura de lâmina; o corte anda por `capsuleCast`.
+
+## Antes de mexer
+
+1. Rode os três testes da área com `--report` e leia os números de antes.
+2. Um tipo novo de manifestação entra em `ManifestationKind`, ganha campos no
+   registro, um `cast...` que valida e aplica o limite por conjurador, um passo
+   em `ArcanaWorld::update`, um caso em `sweepArtifact` (como a lâmina o toca)
+   e um teste. Não crie interface nem hierarquia para isso.
+3. Fixture nova do cenário: objeto no `.scene` com prefixo `arcana_`, lido em
+   `ArcanaGame::bind`. Rode `agi_village_collision_tests` (skill `agi-assets`).
+4. Valores de jogo vão para `ArcanaConfig`, `SwordConfig` ou
+   `ArcanaGameConfig`, com o porquê do padrão. Quem decide é quem joga.
+
+## Erros conhecidos
+
+- **Corpo sob campo de atração acordava toda vez que adormecia.** A gravidade
+  que ele recebeu veio da posição de um tick antes de congelar; num campo que
+  varia com a posição a diferença de um fio reescrevia o vetor e o acordava.
+  Um adormecido só é reescrito para mudança acima de `kSleeperGravityTolerance`.
+- **Corpo pesado passava do ponto de sustentação.** A mola pedia mais frenagem
+  do que a força permitia. A velocidade de transporte agora cai com a massa
+  (o que sobra da força depois do peso precisa frear). O piso
+  `kMinCarryAcceleration` existe para o que não sai do chão ainda ser arrastado.
+- **Testar a lâmina só no fim do tick** perde um poste de 6 cm a 20 e 30 Hz
+  (controle em `agi_sword_combat_tests`). Mantenha a varredura.
+- **Golpe forte arremessava para fora do alcance** a caixa do levitador:
+  `SwordConfig::maxHitSpeed` limita a velocidade que um golpe dá.
+- **Posição medida logo após teleporte** inclui os 5 cm de assentamento no
+  chão: num teste, espere o personagem assentar antes de medir empurrão.
+- **Pose de repouso e de defesa são só desenho** (`SwordFighter::pose`); o que
+  acerta é o arco de `AttackConfig`. Em primeira pessoa a origem do desenho
+  fica à frente e abaixo do olho, senão o punho enche a tela.
+
+## Performance
+
+Medição de uso (Release, vilarejo, 197 corpos, caminhada de 5 s): Arcana e
+combate ≈ 11 µs por tick sem nada conjurado; o passo da física com a caixa do
+levitador acordada 44,5 µs contra 43,8 µs sem a camada. Nenhuma alocação por
+tick em regime (`agi_arcana_tests`, 2.000 rajadas). Servem para notar
+regressão, não como orçamento.
+
+## Validação
+
+`agi_arcana_tests` (regras sobre o mundo e o personagem reais),
+`agi_sword_combat_tests` (tempos de 30 a 240 Hz, varredura, comandos),
+`agi_arcana_village_tests` (o jogo no `.scene` real, reinício, recarga,
+Playground). Os roteiros `agi_village --arcana-demo NOME --smoke-frames N`
+passam pelo caminho real de input e registram o estado final. Mudança que toca
+`PhysicsWorld` ou `CharacterController` segue as skills dessas áreas.
+**Sensação de combate e de telecinese só se valida jogando.**
+
+## Pronto quando
+
+- o efeito é jogável no vilarejo, aparece no painel `F1` e no documento da entrega;
+- existe teste que mostra o efeito agindo e deixando de agir ao ser encerrado,
+  anulado, com o alvo removido e após reinício;
+- os três testes da área passam e os números do `--report` foram conferidos;
+- padrões novos estão marcados como experimentais, pendentes de playtest.
+
+## Referências
+
+- `engine/include/agi/arcana/Arcana.hpp`, `engine/include/agi/combat/SwordCombat.hpp`
+- `sandbox/src/arcana/ArcanaGame.hpp`, `sandbox/src/village/VillageApp.cpp`
+- `tests/ArcanaTests.cpp`, `tests/SwordCombatTests.cpp`, `tests/ArcanaVillageTests.cpp`
+- `docs/V0_6_ARCANA_AND_COMBAT.md`, `docs/ARCANA_READINESS.md`, `docs/handoffs/v0.6.0.md`

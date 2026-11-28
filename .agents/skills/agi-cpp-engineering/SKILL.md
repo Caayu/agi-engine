@@ -33,7 +33,9 @@ todos os domínios compartilham. Fora daqui: `agi-physics`, `agi-rendering`,
 ## Decisões específicas da AGI
 
 - **Módulos existentes:** `core`, `math`, `scene`, `physics`, `motion`, `input`,
-  `platform`, `renderer`, `assets`. Cabeçalho público em
+  `platform`, `renderer`, `assets` e, desde a v0.6, `arcana` e `combat`
+  (gameplay: dependem de física e `motion`, nunca de `platform` ou
+  `renderer`). Cabeçalho público em
   `engine/include/agi/<módulo>/`, implementação em `engine/src/<módulo>/`,
   detalhes privados do D3D12 em `engine/src/renderer/D3D12Internal.hpp`.
   `agi/Engine.hpp` agrega tudo e declara `kEngineVersion`.

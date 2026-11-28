@@ -66,8 +66,14 @@ o personagem usa são de `agi-physics`.
   preserva orientação e base de movimento.
 - **Efeito externo entra pela interface de influência**
   (`addForce`, `addImpulse`, `addVelocity`, `setVelocity`,
-  `setGravityOverride`, `setUpDirection`), por tick fixo. Não escreva nos
-  campos internos do controlador.
+  `setGravityOverride`, `setUpDirection`, `setModifiers`), por tick fixo. Não
+  escreva nos campos internos do controlador.
+- **Efeito temporário não mexe no `CharacterConfig`.** Velocidade e salto
+  aumentados passam por `CharacterModifiers` (v0.6): encerrar o efeito é
+  escrever a identidade, sem valor antigo para restaurar.
+- **Comando de jogo é consumido no tick**, não lido no frame: no vilarejo,
+  ataque, defesa e conjuração passam por `InputMap::consumePress`, como o salto
+  (`VillageApp::gatherArcanaCommands`).
 
 ## Antes de mexer
 
@@ -106,8 +112,10 @@ o personagem usa são de `agi-physics`.
   ganharam o colisor do modelo: mudança de cenário pede reteste do personagem.
 - Usar `capsuleCast` do mundo para o movimento: devolve só o primeiro contato
   (distância 0) quando o personagem já encosta em algo.
-- Esquecer a altura do salto sob `setGravityOverride`: `jump()` usa o módulo da
-  gravidade do mundo (limite registrado em `docs/ARCANA_READINESS.md`, seção G).
+- Supor que a altura do salto é constante sob `setGravityOverride`: `jump()`
+  decola com a velocidade da gravidade do mundo, então um campo de meia
+  gravidade dobra o salto (1,15 → 2,30 m, medido). É decisão registrada da
+  v0.6, pendente de playtest (`docs/ARCANA_READINESS.md`, seção C).
 
 ## Performance
 

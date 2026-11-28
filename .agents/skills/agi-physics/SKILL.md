@@ -55,9 +55,13 @@ Padrões em `PhysicsConfig`: 120 Hz, 16 iterações de velocidade, 5 de posiçã
 - **Sono é por ilha e é do mundo.** Nunca escreva `RigidBody::isSleeping`. Um
   adormecido não gera par, manifold nem trabalho de solver, mas continua visível
   às consultas. `activeManifolds()` e `isGrounded()` não o incluem.
-- **Edição por aquisição do tick:** pose, colisor, tipo, filtro, `gravityScale`
-  e `canSleep` são escritos por `getBodyMut`, `teleportBody` ou
+- **Edição por aquisição do tick:** pose, colisor, tipo, filtro, `gravityScale`,
+  `gravityOverride` e `canSleep` são escritos por `getBodyMut`, `teleportBody` ou
   `setCollisionFilter` do tick corrente. É isso que acorda o que dependia do corpo.
+- **Gravidade local (v0.6):** com `hasGravityOverride`, `gravityOverride` vale
+  no lugar de `config().gravity` para o corpo (`gravityScale` ainda multiplica).
+  Corpos sem override executam a expressão antiga, bit a bit: é o que mantém os
+  golden. Os campos de `ArcanaWorld` são donos desse vetor (skill `agi-arcana`).
 - **Força é por tick fixo.** `applyForce*` é consumida pelo próximo `stepFixed`
   e zerada; efeito contínuo reaplica a cada tick, na ordem plataformas
   cinemáticas → `CharacterController::update` → `stepFixed`.
@@ -91,6 +95,10 @@ Resumo; diagnóstico completo em [references/lessons.md](references/lessons.md).
 - `+Y` embutido: `isGrounded`, guarda de costura da narrowphase, altura do salto.
   Inventário em `docs/ARCANA_READINESS.md`, seção G; não troque sem critério.
 - Corpo sob aceleração muito fraca adormece no ar (backlog P17).
+- Reescrever a cada tick, por `getBodyMut`, um valor que depende da posição do
+  corpo (gravidade de um campo radial): a diferença de um fio entre a pose de um
+  tick e a do seguinte acorda o corpo toda vez que ele adormece. Compare antes
+  de escrever, com tolerância para adormecidos (v0.6, `applyFieldsToBodies`).
 
 ## Performance
 

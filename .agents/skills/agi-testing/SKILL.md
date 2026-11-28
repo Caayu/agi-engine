@@ -61,6 +61,7 @@ Tabela completa dos testes CTest, com opções:
 | --- | --- |
 | Física (solver, contatos, sono, broadphase, consultas) | `agi_sleep_solver_tests`, `agi_kinematic_contact_tests`, `agi_spatial_physics_tests`, `agi_golden_physics_tests`, `agi_data_foundation_tests`, depois personagem e níveis |
 | Personagem, câmera, input | `agi_character_tests`, `agi_input_camera_tests`, `agi_input_tap_tests`, `agi_playground_level_tests`, `agi_village_level_tests` |
+| Arcana, espada, jogo do vilarejo | `agi_arcana_tests`, `agi_sword_combat_tests`, `agi_arcana_village_tests`, mais os da física e do personagem se a mudança os toca |
 | `.scene`, modelos, importador | `agi_village_collision_tests`, `agi_village_level_tests`, `agi_asset_scene_tests` |
 | Renderer, shaders, device | `agi_gpu_validation`, `agi_gpu_failure_tests`, `agi_gpu_diagnostics`, `agi_engine_tests` |
 | `SlotMap`, cena, sincronização | `agi_data_foundation_tests`, `agi_audit_tests`, `agi_engine_tests` |

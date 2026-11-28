@@ -25,7 +25,8 @@ Conhecimento operacional por domínio fica em `.agents/skills/<nome>/SKILL.md`
 (padrão Agent Skills; fonte única, sem cópias). Antes de trabalhar numa área,
 abra a skill correspondente, mesmo que o seu agente não as descubra sozinho:
 `agi-cpp-engineering`, `agi-physics`, `agi-rendering`, `agi-performance`,
-`agi-responsive-gameplay`, `agi-testing`, `agi-assets`, `agi-delivery`.
+`agi-responsive-gameplay`, `agi-testing`, `agi-assets`, `agi-arcana`,
+`agi-delivery`.
 Elas não repetem este arquivo; em conflito, este arquivo vence. Descoberta por
 agente, como adicionar e como atualizar: [.agents/README.md](.agents/README.md).
 
@@ -92,7 +93,13 @@ Vilarejo (v0.5.2+): `agi_village.exe` (`F3` desenha os colisores e nomeia o da
 mira e o que bloqueou o personagem). Colisor de prop é a caixa ajustada ao modelo;
 ao editar `assets/village/nordic_village.scene` rode `agi_village_collision_tests`
 (`--report` mede cada objeto contra o modelo e o terreno físico contra a malha).
-Sensação de movimentação e câmera só se valida jogando: não declare playtest.
+Arcana e combate (v0.6): área de experimentação no Círculo Rúnico (tecla `9`;
+`F1` lista os controles). `agi_village --arcana-demo NOME --smoke-frames N`
+roda o roteiro de uma mecânica pelo caminho real de input e sai;
+`agi_arcana_village_tests` joga o mesmo `ArcanaGame` sem janela. Com Arcana, a
+ordem por tick é: plataformas cinemáticas, `ArcanaGame::tick`,
+`CharacterController::update`, `PhysicsWorld::stepFixed`.
+Sensação de movimentação, câmera e combate só se valida jogando: não declare playtest.
 O fluxo normal também aceita `cmake --preset msvc-x64`, `cmake --build --preset
 release` e `ctest --preset release`. MSBuild serial com `/nr:false` foi o caminho
 funcional nesta auditoria. Use [Quality Gates](docs/QUALITY_GATES.md) para
