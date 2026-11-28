@@ -10,8 +10,8 @@ namespace {
 using math::Vec3;
 
 // Where the blade rests and where it is held in guard (yaw, pitch, extend).
-constexpr SwordPose kRestPose{math::radians(26.0f), math::radians(-34.0f), 0.72f};
-constexpr SwordPose kGuardPose{math::radians(-58.0f), math::radians(32.0f), 0.62f};
+constexpr SwordPose kRestPose{math::radians(6.0f), math::radians(30.0f), 0.72f};
+constexpr SwordPose kGuardPose{math::radians(-50.0f), math::radians(18.0f), 0.80f};
 
 [[nodiscard]] f32 smooth(f32 t) noexcept {
     t = std::clamp(t, 0.0f, 1.0f);

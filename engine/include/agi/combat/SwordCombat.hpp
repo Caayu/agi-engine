@@ -72,7 +72,7 @@ struct SwordConfig {
     f32 gripDistance{0.45f}; // from the shoulder to where the blade begins
     f32 reach{1.80f};        // from the shoulder to the tip
     f32 bladeRadius{0.11f};
-    f32 maxHitSpeed{9.0f};   // a blow never gives a body more than this, m/s
+    f32 maxHitSpeed{6.0f};   // a blow never gives a body more than this, m/s
 };
 
 // Commands of one tick. The *Pressed fields are edges: true in the tick the
