@@ -93,14 +93,19 @@ struct ClipPolygon {
         return true;
     }
 
+    // Each vertex distance is evaluated once and carried to the next edge: dB
+    // of edge (i -> i+1) is the same expression, on the same inputs, as dA of
+    // edge (i+1 -> i+2), so the values are bit-identical to recomputing them.
+    // The wrap-around index is a compare instead of a 64-bit division.
     const usize count = poly.count;
+    const f32 dFirst  = math::Vec3::dot(poly.v[0] - planeOrigin, planeNormal) - maxExtent;
+    f32 dA            = dFirst;
     bool ok = true;
     for (usize i = 0; i < count; ++i) {
+        const usize next    = (i + 1u == count) ? 0u : i + 1u;
         const math::Vec3& a = poly.v[i];
-        const math::Vec3& b = poly.v[(i + 1) % count];
-
-        const f32 dA = math::Vec3::dot(a - planeOrigin, planeNormal) - maxExtent;
-        const f32 dB = math::Vec3::dot(b - planeOrigin, planeNormal) - maxExtent;
+        const math::Vec3& b = poly.v[next];
+        const f32 dB = (next == 0u) ? dFirst : math::Vec3::dot(b - planeOrigin, planeNormal) - maxExtent;
 
         const bool aInside = (dA <= 0.0f);
         const bool bInside = (dB <= 0.0f);
@@ -117,6 +122,7 @@ struct ClipPolygon {
             ok &= out.push(math::lerp(a, b, t));
             ok &= out.push(b);
         }
+        dA = dB;
     }
 
     return ok;
@@ -352,66 +358,84 @@ bool collideBoxBox(
 
     enum class AxisCategory { FaceA, FaceB, EdgeEdge };
 
-    AxisCategory bestCategory = AxisCategory::FaceA;
-    usize        bestIndexA   = 0;
-    usize        bestIndexB   = 0;
-    f32          bestPen      = std::numeric_limits<f32>::max();
-    math::Vec3   bestAxis     = math::Vec3::up();
+    // Separating-axis test. Arithmetic, operand order and comparisons are those
+    // of the v0.2 implementation, so every penetration and the selected axis
+    // are bit-identical (golden hashes). What changed is the amount of work:
+    //   - The v0.2 code negated the axis when dot(d, axis) < 0 before
+    //     projecting. Negation is exact, |dot(u, -n)| == |dot(u, n)| and
+    //     |dot(d, -n)| == |dot(d, n)|, so the projections use the axis as is and
+    //     the sign is applied only to the axis that wins. This removes a
+    //     data-dependent branch and a second dot(d, axis) per axis.
+    //   - dot(uA[i], uB[j]) is needed by the face tests of both boxes; the
+    //     products commute and are added in the same x, y, z order, so one
+    //     evaluation serves both.
+    //   - The seam guard reuses the face penetrations instead of projecting
+    //     the static box axes again.
+    // Slot numbering: 0..2 face of A, 3..5 face of B, 6 + 3 i + j edge pair.
+    f32  dotAB[3][3];   // dotAB[i][j] = dot(uB[j], uA[i]) == dot(uA[i], uB[j])
+    f32  facePen[6];
+    bool faceFlip[6];
 
-    auto testFaceAxis = [&](const math::Vec3& candidate, AxisCategory cat, usize idx) -> bool {
-        math::Vec3 axis = candidate;
-        if (math::Vec3::dot(d, axis) < 0.0f) {
-            axis = -axis;
-        }
-        const f32 rA   = projectObbRadius(uA, eA, axis);
-        const f32 rB   = projectObbRadius(uB, eB, axis);
-        const f32 dist = std::fabs(math::Vec3::dot(d, axis));
-        const f32 pen  = (rA + rB) - dist;
+    for (usize i = 0; i < 3; ++i) {
+        const math::Vec3& axis = uA[i];
+        const f32 s = math::Vec3::dot(d, axis);
+        dotAB[i][0] = math::Vec3::dot(uB[0], axis);
+        dotAB[i][1] = math::Vec3::dot(uB[1], axis);
+        dotAB[i][2] = math::Vec3::dot(uB[2], axis);
+        const f32 rA  = projectObbRadius(uA, eA, axis);
+        const f32 rB  = eB.x * std::fabs(dotAB[i][0]) + eB.y * std::fabs(dotAB[i][1]) + eB.z * std::fabs(dotAB[i][2]);
+        const f32 pen = (rA + rB) - std::fabs(s);
         if (pen <= 0.0f) {
             return false;
         }
-        if (pen < bestPen) {
-            bestPen      = pen;
-            bestAxis     = axis;
-            bestCategory = cat;
-            bestIndexA   = idx;
-            bestIndexB   = idx;
+        facePen[i]  = pen;
+        faceFlip[i] = (s < 0.0f);
+    }
+    for (usize j = 0; j < 3; ++j) {
+        const math::Vec3& axis = uB[j];
+        const f32 s   = math::Vec3::dot(d, axis);
+        const f32 rA  = eA.x * std::fabs(dotAB[0][j]) + eA.y * std::fabs(dotAB[1][j]) + eA.z * std::fabs(dotAB[2][j]);
+        const f32 rB  = projectObbRadius(uB, eB, axis);
+        const f32 pen = (rA + rB) - std::fabs(s);
+        if (pen <= 0.0f) {
+            return false;
         }
-        return true;
-    };
+        facePen[3u + j]  = pen;
+        faceFlip[3u + j] = (s < 0.0f);
+    }
 
-    for (usize i = 0; i < 3; ++i) {
-        if (!testFaceAxis(uA[i], AxisCategory::FaceA, i)) return false;
+    constexpr usize kNoSlot = 15;
+    usize bestSlot = kNoSlot;
+    f32   bestPen  = std::numeric_limits<f32>::max();
+    for (usize slot = 0; slot < 6; ++slot) {
+        if (facePen[slot] < bestPen) {
+            bestPen  = facePen[slot];
+            bestSlot = slot;
+        }
     }
-    for (usize i = 0; i < 3; ++i) {
-        if (!testFaceAxis(uB[i], AxisCategory::FaceB, i)) return false;
-    }
+    // Face axis of a slot, oriented from A towards B (the v0.2 "axis").
+    const auto faceAxis = [&](usize slot) noexcept -> math::Vec3 {
+        const math::Vec3& n = (slot < 3u) ? uA[slot] : uB[slot - 3u];
+        return faceFlip[slot] ? -n : n;
+    };
 
     // Internal-edge / coplanar-seam guard:
     // When a dynamic box slides onto a flush static tile seam, both horizontal and upward
     // overlaps are tiny (< 1.5 cm). Prefer the upward support normal so sliding never snags on seams.
     if ((a.type == BodyType::Static) != (b.type == BodyType::Static) && bestPen < 0.015f) {
-        const bool aIsStatic  = (a.type == BodyType::Static);
-        const f32 supportUpY  = aIsStatic ? bestAxis.y : (-bestAxis.y);
+        const bool aIsStatic = (a.type == BodyType::Static);
+        const f32 bestY      = (bestSlot == kNoSlot) ? 1.0f : faceAxis(bestSlot).y;
+        const f32 supportUpY = aIsStatic ? bestY : (-bestY);
         if (supportUpY < 0.5f) {
-            const auto& uStatic = aIsStatic ? uA : uB;
             for (usize i = 0; i < 3; ++i) {
-                math::Vec3 axis = uStatic[i];
-                if (math::Vec3::dot(d, axis) < 0.0f) {
-                    axis = -axis;
-                }
-                const f32 candidateSupportY = aIsStatic ? axis.y : (-axis.y);
+                const usize slot            = aIsStatic ? i : (3u + i);
+                const f32 axisY             = faceAxis(slot).y;
+                const f32 candidateSupportY = aIsStatic ? axisY : (-axisY);
                 if (candidateSupportY > 0.85f) {
-                    const f32 rA   = projectObbRadius(uA, eA, axis);
-                    const f32 rB   = projectObbRadius(uB, eB, axis);
-                    const f32 dist = std::fabs(math::Vec3::dot(d, axis));
-                    const f32 pen  = (rA + rB) - dist;
+                    const f32 pen = facePen[slot];
                     if (pen > 0.0f && pen < 0.015f) {
-                        bestPen      = pen;
-                        bestAxis     = axis;
-                        bestCategory = aIsStatic ? AxisCategory::FaceA : AxisCategory::FaceB;
-                        bestIndexA   = i;
-                        bestIndexB   = i;
+                        bestPen  = pen;
+                        bestSlot = slot;
                         break;
                     }
                 }
@@ -422,32 +446,46 @@ bool collideBoxBox(
     const f32 bestFacePen = bestPen;
 
     // 9 Edge-Edge cross axes
+    math::Vec3 edgeAxis{};     // unit axis of the selected edge pair, before orientation
+    bool       edgeFlip = false;
     for (usize i = 0; i < 3; ++i) {
         for (usize j = 0; j < 3; ++j) {
             const math::Vec3 raw = math::Vec3::cross(uA[i], uB[j]);
             if (raw.lengthSquared() < 1.0e-5f) {
                 continue; // Parallel edges already handled by face axes
             }
-            math::Vec3 axis = raw.normalized();
-            if (math::Vec3::dot(d, axis) < 0.0f) {
-                axis = -axis;
-            }
-            const f32 rA   = projectObbRadius(uA, eA, axis);
-            const f32 rB   = projectObbRadius(uB, eB, axis);
-            const f32 dist = std::fabs(math::Vec3::dot(d, axis));
-            const f32 pen  = (rA + rB) - dist;
+            const math::Vec3 axis = raw.normalized();
+            const f32 s   = math::Vec3::dot(d, axis);
+            const f32 rA  = projectObbRadius(uA, eA, axis);
+            const f32 rB  = projectObbRadius(uB, eB, axis);
+            const f32 pen = (rA + rB) - std::fabs(s);
             if (pen <= 0.0f) {
                 return false;
             }
             // Slight bias favoring face manifolds to prevent edge-face oscillation on resting boxes
             if (pen * 1.03f + 0.002f < bestFacePen && pen < bestPen) {
-                bestPen      = pen;
-                bestAxis     = axis;
-                bestCategory = AxisCategory::EdgeEdge;
-                bestIndexA   = i;
-                bestIndexB   = j;
+                bestPen  = pen;
+                bestSlot = 6u + i * 3u + j;
+                edgeAxis = axis;
+                edgeFlip = (s < 0.0f);
             }
         }
+    }
+
+    AxisCategory bestCategory = AxisCategory::FaceA;
+    usize        bestIndexA   = 0;
+    usize        bestIndexB   = 0;
+    math::Vec3   bestAxis     = math::Vec3::up(); // kept when no axis qualifies (non-finite input)
+    if (bestSlot >= 6u && bestSlot != kNoSlot) {
+        bestCategory = AxisCategory::EdgeEdge;
+        bestIndexA   = (bestSlot - 6u) / 3u;
+        bestIndexB   = (bestSlot - 6u) % 3u;
+        bestAxis     = edgeFlip ? -edgeAxis : edgeAxis;
+    } else if (bestSlot != kNoSlot) {
+        bestCategory = (bestSlot < 3u) ? AxisCategory::FaceA : AxisCategory::FaceB;
+        bestIndexA   = (bestSlot < 3u) ? bestSlot : (bestSlot - 3u);
+        bestIndexB   = bestIndexA;
+        bestAxis     = faceAxis(bestSlot);
     }
 
     outManifold.normal = bestAxis;
@@ -589,7 +627,7 @@ bool collide(
     const RigidBody& bodyB,
     ContactManifold& outManifold) noexcept {
 
-    outManifold             = ContactManifold{};
+    outManifold               = detail::kDefaultContactManifold;
     outManifold.materialProps = combineMaterials(bodyA.material, bodyB.material);
 
     bool hit = false;

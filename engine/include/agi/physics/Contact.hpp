@@ -43,15 +43,26 @@ struct ContactManifold {
     u32                                  pointCount{0};
     CombinedMaterialProps                materialProps{};
 
-    void addPoint(const math::Vec3& worldPos, f32 penetrationDepth) noexcept {
-        if (pointCount < kMaxPoints) {
-            ContactPoint cp{};
-            cp.position    = worldPos;
-            cp.penetration = penetrationDepth;
-            points[pointCount++] = cp;
-        }
-    }
+    void addPoint(const math::Vec3& worldPos, f32 penetrationDepth) noexcept;
 };
+
+namespace detail {
+// Default-valued instances in read-only storage. Resetting from them is a
+// plain block copy; building a temporary on the stack and copying it writes
+// the fields as 4-byte stores and then reloads them as 16-byte blocks, which
+// cannot be store-forwarded (measured in the v0.3.0 closure).
+inline constexpr ContactPoint    kDefaultContactPoint{};
+inline constexpr ContactManifold kDefaultContactManifold{};
+} // namespace detail
+
+inline void ContactManifold::addPoint(const math::Vec3& worldPos, f32 penetrationDepth) noexcept {
+    if (pointCount < kMaxPoints) {
+        ContactPoint& cp = points[pointCount++];
+        cp             = detail::kDefaultContactPoint;
+        cp.position    = worldPos;
+        cp.penetration = penetrationDepth;
+    }
+}
 
 struct RaycastHit {
     bool       hit{false};
