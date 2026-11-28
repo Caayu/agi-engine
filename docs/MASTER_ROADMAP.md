@@ -149,7 +149,39 @@ O documento [PERFORMANCE_ROADMAP.md](PERFORMANCE_ROADMAP.md) é um conjunto de p
 
 ---
 
-## 4. Documentos Relacionados
+## 4. Agent Skills: especializações atuais e futuras
+
+O conhecimento operacional de cada área vive em [`.agents/skills/`](../.agents/README.md).
+Uma skill só é escrita para um sistema que **existe no código**: ela registra
+contratos, invariantes e erros já observados, e não há o que registrar antes da
+entrega. A lista abaixo reserva os nomes e diz o que precisa existir primeiro;
+nenhuma dessas skills futuras foi criada.
+
+**Existentes (v0.5.3):** `agi-cpp-engineering`, `agi-physics`, `agi-rendering`,
+`agi-performance`, `agi-responsive-gameplay`, `agi-testing`, `agi-assets`,
+`agi-delivery`.
+
+| Skill futura | Fase | Criar quando existir no código |
+| :--- | :---: | :--- |
+| `agi-arcana` | 4 | A bancada de magias físicas (telecinese, gravidade local, antimagia). Até lá os pontos de extensão estão em [Arcana Readiness](ARCANA_READINESS.md) e em `agi-physics` |
+| `agi-parallel-runtime` | 5 | Job system e grafo de tarefas por frame; pré-requisito: [ADR 0002](adr/0002-profiler-publication.md) |
+| `agi-animation` | 7 | Esqueleto, blending e IK |
+| `agi-world-streaming` | 8 | Terreno contínuo, células, streaming e persistência de deltas |
+| `agi-radiance-weather` | 9 | Ciclo solar, iluminação global e clima regional |
+| `agi-elements` | 10 | Campos de calor, umidade, combustão, neve, água e acústica |
+| `agi-forge` | 11 | Geração paramétrica de personagens com curadoria e aprovação humana |
+| `agi-combat` | 12 | Combate corpo a corpo e à distância com paridade 1ª/3ª pessoa |
+| `agi-society-cognition` | 12 | Utility AI, rotinas, economia, reputação |
+| `agi-dialogue` | 13 | Diálogo generativo local (fase opcional) |
+
+Evoluções previstas das skills atuais, sem skill nova: juntas e restrições
+(Fase 3) entram em `agi-physics`; culling por oclusão, instancing e submissão
+GPU-driven (Fase 6) entram em `agi-rendering`, que se divide quando deixar de
+caber em um `SKILL.md` conciso.
+
+---
+
+## 5. Documentos Relacionados
 
 - [Game Design — *The Northern Valley* (`vision/GAME_DESIGN.md`)](vision/GAME_DESIGN.md)
 - [Visão Técnica e Subsistemas (`vision/TECHNICAL_VISION.md`)](vision/TECHNICAL_VISION.md)

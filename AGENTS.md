@@ -19,6 +19,16 @@ ainda não está implementada. Comece por [docs/README.md](docs/README.md).
   gameplay, jobs, GPU-driven rendering, render graph ou dependências por iniciativa
   de uma tarefa de auditoria. Não crie infraestrutura de agentes sem necessidade.
 
+## Skills por área
+
+Conhecimento operacional por domínio fica em `.agents/skills/<nome>/SKILL.md`
+(padrão Agent Skills; fonte única, sem cópias). Antes de trabalhar numa área,
+abra a skill correspondente, mesmo que o seu agente não as descubra sozinho:
+`agi-cpp-engineering`, `agi-physics`, `agi-rendering`, `agi-performance`,
+`agi-responsive-gameplay`, `agi-testing`, `agi-assets`, `agi-delivery`.
+Elas não repetem este arquivo; em conflito, este arquivo vence. Descoberta por
+agente, como adicionar e como atualizar: [.agents/README.md](.agents/README.md).
+
 ## Git Workflow
 
 A `main` é a fonte única de verdade do projeto.
@@ -91,7 +101,8 @@ regressões adversariais, ASan e validação D3D12. Um teste pulado não é apro
 ## Memória, concorrência e medição
 
 - Ponteiros/referências de `Scene`/`PhysicsWorld` expiram com crescimento/remoção
-  dos vetores. Guarde IDs e readquira; IDs atuais ainda não são geracionais.
+  dos vetores. Guarde handles (`EntityHandle`, `BodyHandle`; geracionais desde a
+  v0.3, ADR 0003) e readquira.
   Recursos GPU e descriptors só podem ser reciclados após fence válida.
 - Verifique limites, overflow antes de casts, alinhamento e lifetime. Não
   esconda falhas de HRESULT nem confunda device removal com conclusão de fence.

@@ -36,6 +36,7 @@ e os encerramentos da [v0.2.2](releases/v0.2.2_CLOSURE_REPORT.md) e da
 | Pergunta | Documento responsável |
 | --- | --- |
 | Como contribuir e validar? | [AGENTS.md](../AGENTS.md), [Quality Gates](QUALITY_GATES.md) |
+| Que conhecimento por área os agentes carregam? | [Agent Skills](../.agents/README.md): oito skills em `.agents/skills/`, fonte única para Claude Code, Codex e Gemini |
 | Qual experiência estamos construindo? | [Game Design](vision/GAME_DESIGN.md) |
 | Que responsabilidades técnicas serão necessárias? | [Visão técnica](vision/TECHNICAL_VISION.md) |
 | O que existe no código hoje? | [Arquitetura](ARCHITECTURE.md) e evidências da auditoria |
