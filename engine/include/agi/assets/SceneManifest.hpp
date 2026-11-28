@@ -14,6 +14,7 @@
 #include "agi/scene/Transform.hpp"
 
 #include <filesystem>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -90,6 +91,18 @@ struct DynamicVisualLink {
     std::vector<PartOffset> parts;
 };
 
+// What created one PhysicsWorld body of a manifest (v0.5.3): lets debug views
+// and diagnostics name the object or collider behind any body, instead of
+// guessing from positions.
+struct SceneBodyInfo {
+    BodyHandle      body{};
+    std::string     name;               // object or standalone collider name
+    std::string     archetypeId;        // empty for standalone colliders
+    SceneObjectRole role{SceneObjectRole::Static};
+    u32             colliderIndex{0};   // position in the archetype compound
+    bool            fittedToBounds{false}; // box derived from the model bounds (no archetype collider)
+};
+
 // Parsed representation of a .scene description file.
 class SceneManifest {
 public:
@@ -109,10 +122,13 @@ public:
     );
 
     // Populates only the PhysicsWorld (static compound colliders + dynamic
-    // bodies) without requiring a window or D3D12 GraphicsDevice.
+    // bodies) without requiring a window or D3D12 GraphicsDevice. Creates
+    // exactly the bodies instantiate() creates, in the same order: archetypes
+    // without colliders read their model bounds from disk (CPU only).
     [[nodiscard]] bool instantiatePhysicsOnly(
         PhysicsWorld& world,
-        std::string* outError = nullptr
+        std::string* outError = nullptr,
+        std::vector<SceneBodyInfo>* outBodies = nullptr
     ) const;
 
     // Loads all referenced glTF/GLB assets through `cache`, populates `scene`
@@ -124,8 +140,29 @@ public:
         PhysicsWorld& world,
         AssetCache& cache,
         std::vector<DynamicVisualLink>& outDynamicLinks,
-        std::string* outError = nullptr
+        std::string* outError = nullptr,
+        std::vector<SceneBodyInfo>* outBodies = nullptr
     ) const;
+
+    // The pieces instantiate() and instantiatePhysicsOnly() are made of, for
+    // tools and tests that build part of a scene. None of them refreshes the
+    // broadphase: call PhysicsWorld::updateBroadphase() after bulk creation.
+
+    // Creates the body of one standalone collider.
+    BodyHandle createStandaloneBody(PhysicsWorld& world, const StandaloneColliderDesc& col,
+                                    std::vector<SceneBodyInfo>* outBodies = nullptr) const;
+    // Creates the bodies of one object: every archetype collider for a static
+    // object, the first one for a dynamic object (its single rigid body), or
+    // a box fitted to `modelBounds` when the archetype declares none. Decor
+    // objects create nothing. Returns the dynamic body (null otherwise).
+    BodyHandle createObjectBodies(PhysicsWorld& world, const SceneObjectDesc& obj, const AABB& modelBounds,
+                                  std::vector<SceneBodyInfo>* outBodies = nullptr) const;
+    // Creates the visual entities and the bodies of one object of a known
+    // archetype (`model` is that archetype's model) and, for a dynamic object,
+    // appends its visual link. Returns the dynamic body (null otherwise).
+    BodyHandle instantiateObject(Scene& scene, PhysicsWorld& world, AssetCache& cache, const ModelAsset& model,
+                                 const SceneObjectDesc& obj, std::vector<DynamicVisualLink>& dynamicLinks,
+                                 std::vector<SceneBodyInfo>* outBodies = nullptr) const;
 
     // Updates the visual entities of dynamic glTF objects from their current
     // RigidBody poses.

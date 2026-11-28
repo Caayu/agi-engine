@@ -344,17 +344,82 @@ bool SceneManifest::loadFromString(
     return true;
 }
 
-bool SceneManifest::instantiatePhysicsOnly(
+BodyHandle SceneManifest::createStandaloneBody(
     PhysicsWorld& world,
-    std::string* outError) const {
-    for (const StandaloneColliderDesc& col : m_standaloneColliders) {
-        const BodyType bodyType = (col.role == SceneObjectRole::Dynamic) ? BodyType::Dynamic : BodyType::Static;
-        const Collider shape = (col.type == ColliderType::Sphere)
-            ? Collider::makeSphere(col.radius)
-            : Collider::makeBox(col.halfExtents);
-        world.createBody(bodyType, shape, resolvePhysicsMaterial(col.materialPreset), col.position, col.rotation);
+    const StandaloneColliderDesc& col,
+    std::vector<SceneBodyInfo>* outBodies) const {
+    const BodyType bodyType = (col.role == SceneObjectRole::Dynamic) ? BodyType::Dynamic : BodyType::Static;
+    const Collider shape = (col.type == ColliderType::Sphere)
+        ? Collider::makeSphere(col.radius)
+        : Collider::makeBox(col.halfExtents);
+    const BodyHandle body = world.createBody(bodyType, shape, resolvePhysicsMaterial(col.materialPreset), col.position, col.rotation);
+    if (outBodies != nullptr) {
+        SceneBodyInfo info{};
+        info.body = body;
+        info.name = col.name;
+        info.role = col.role;
+        outBodies->push_back(std::move(info));
+    }
+    return body;
+}
+
+BodyHandle SceneManifest::createObjectBodies(
+    PhysicsWorld& world,
+    const SceneObjectDesc& obj,
+    const AABB& modelBounds,
+    std::vector<SceneBodyInfo>* outBodies) const {
+    const SceneArchetypeDesc* arch = findArchetype(obj.archetypeId);
+    if (arch == nullptr || obj.role == SceneObjectRole::Decor) {
+        return {};
     }
 
+    // Archetypes without declared colliders get one box fitted to the model.
+    ArchetypeColliderDesc fitted{};
+    fitted.type        = ColliderType::Box;
+    fitted.localOffset = (modelBounds.min + modelBounds.max) * 0.5f;
+    fitted.halfExtents = (modelBounds.max - modelBounds.min) * 0.5f;
+    const bool useFitted = arch->colliders.empty();
+    const std::span<const ArchetypeColliderDesc> colliders = useFitted
+        ? std::span<const ArchetypeColliderDesc>(&fitted, 1)
+        : std::span<const ArchetypeColliderDesc>(arch->colliders);
+
+    const PhysicsMaterial physMat = resolvePhysicsMaterial(obj.materialPreset);
+    const bool dynamic            = obj.role == SceneObjectRole::Dynamic;
+    // A dynamic object is one rigid body: only its first collider.
+    const usize count             = dynamic ? 1u : colliders.size();
+    BodyHandle dynamicBody{};
+    for (usize i = 0; i < count; ++i) {
+        const ArchetypeColliderDesc& c = colliders[i];
+        const Collider shape      = scaleArchetypeCollider(c, obj.scale);
+        const math::Vec3 worldPos = obj.position + obj.rotation.rotate(scaleOffset(c.localOffset, obj.scale));
+        const math::Quat worldRot = (obj.rotation * c.localRotation).normalized();
+        const BodyHandle body     = world.createBody(dynamic ? BodyType::Dynamic : BodyType::Static, shape, physMat, worldPos, worldRot);
+        if (dynamic) {
+            dynamicBody = body;
+        }
+        if (outBodies != nullptr) {
+            SceneBodyInfo info{};
+            info.body           = body;
+            info.name           = obj.name;
+            info.archetypeId    = obj.archetypeId;
+            info.role           = obj.role;
+            info.colliderIndex  = static_cast<u32>(i);
+            info.fittedToBounds = useFitted;
+            outBodies->push_back(std::move(info));
+        }
+    }
+    return dynamicBody;
+}
+
+bool SceneManifest::instantiatePhysicsOnly(
+    PhysicsWorld& world,
+    std::string* outError,
+    std::vector<SceneBodyInfo>* outBodies) const {
+    for (const StandaloneColliderDesc& col : m_standaloneColliders) {
+        createStandaloneBody(world, col, outBodies);
+    }
+
+    std::unordered_map<std::string, AABB> fittedBounds; // archetypes without colliders
     for (const SceneObjectDesc& obj : m_objects) {
         if (obj.role == SceneObjectRole::Decor) {
             continue;
@@ -364,25 +429,19 @@ bool SceneManifest::instantiatePhysicsOnly(
             reportError(outError, std::format("SceneManifest: missing archetype '{}'.", obj.archetypeId));
             return false;
         }
+        AABB bounds{};
         if (arch->colliders.empty()) {
-            continue;
-        }
-
-        const PhysicsMaterial physMat = resolvePhysicsMaterial(obj.materialPreset);
-        if (obj.role == SceneObjectRole::Dynamic) {
-            const ArchetypeColliderDesc& c0 = arch->colliders.front();
-            const Collider shape            = scaleArchetypeCollider(c0, obj.scale);
-            const math::Vec3 worldPos       = obj.position + obj.rotation.rotate(scaleOffset(c0.localOffset, obj.scale));
-            const math::Quat worldRot       = (obj.rotation * c0.localRotation).normalized();
-            world.createBody(BodyType::Dynamic, shape, physMat, worldPos, worldRot);
-        } else {
-            for (const ArchetypeColliderDesc& c : arch->colliders) {
-                const Collider shape      = scaleArchetypeCollider(c, obj.scale);
-                const math::Vec3 worldPos = obj.position + obj.rotation.rotate(scaleOffset(c.localOffset, obj.scale));
-                const math::Quat worldRot = (obj.rotation * c.localRotation).normalized();
-                world.createBody(BodyType::Static, shape, physMat, worldPos, worldRot);
+            auto it = fittedBounds.find(arch->id);
+            if (it == fittedBounds.end()) {
+                GltfModelData data{};
+                if (!loadGltfModelData(m_baseDir / arch->modelRelativePath, data, outError)) {
+                    return false;
+                }
+                it = fittedBounds.emplace(arch->id, data.modelBounds).first;
             }
+            bounds = it->second;
         }
+        createObjectBodies(world, obj, bounds, outBodies);
     }
 
     world.updateBroadphase();
@@ -395,7 +454,8 @@ bool SceneManifest::instantiate(
     PhysicsWorld& world,
     AssetCache& cache,
     std::vector<DynamicVisualLink>& outDynamicLinks,
-    std::string* outError) const {
+    std::string* outError,
+    std::vector<SceneBodyInfo>* outBodies) const {
     outDynamicLinks.clear();
 
     scene.directionalLight() = m_directionalLight;
@@ -415,11 +475,7 @@ bool SceneManifest::instantiate(
 
     // 2. Standalone physics colliders (terrain slabs, invisible barriers, etc.)
     for (const StandaloneColliderDesc& col : m_standaloneColliders) {
-        const BodyType bodyType = (col.role == SceneObjectRole::Dynamic) ? BodyType::Dynamic : BodyType::Static;
-        const Collider shape = (col.type == ColliderType::Sphere)
-            ? Collider::makeSphere(col.radius)
-            : Collider::makeBox(col.halfExtents);
-        world.createBody(bodyType, shape, resolvePhysicsMaterial(col.materialPreset), col.position, col.rotation);
+        createStandaloneBody(world, col, outBodies);
     }
 
     // 3. Instantiate scene objects (visual entities + static compound or dynamic colliders)
@@ -430,85 +486,67 @@ bool SceneManifest::instantiate(
             reportError(outError, std::format("SceneManifest: model for archetype '{}' not loaded.", obj.archetypeId));
             return false;
         }
-        const ModelAsset& model = *modelIt->second;
-
-        Transform instTransform{};
-        instTransform.position = obj.position;
-        instTransform.rotation = obj.rotation;
-        instTransform.scale    = obj.scale;
-
-        std::vector<EntityHandle> createdEntities;
-        cache.instantiate(
-            scene,
-            model,
-            instTransform,
-            obj.name,
-            arch->castsShadow,
-            &createdEntities,
-            arch->tintColor,
-            arch->uvScale
-        );
-
-        if (obj.role == SceneObjectRole::Decor) {
-            continue;
-        }
-
-        const PhysicsMaterial physMat = resolvePhysicsMaterial(obj.materialPreset);
-
-        if (obj.role == SceneObjectRole::Static) {
-            if (!arch->colliders.empty()) {
-                for (const ArchetypeColliderDesc& c : arch->colliders) {
-                    const Collider shape      = scaleArchetypeCollider(c, obj.scale);
-                    const math::Vec3 worldPos = obj.position + obj.rotation.rotate(scaleOffset(c.localOffset, obj.scale));
-                    const math::Quat worldRot = (obj.rotation * c.localRotation).normalized();
-                    world.createBody(BodyType::Static, shape, physMat, worldPos, worldRot);
-                }
-            } else {
-                // Automatic fallback box collider from the model's bounds
-                const math::Vec3 localCenter = (model.bounds.min + model.bounds.max) * 0.5f;
-                const math::Vec3 localHalf   = (model.bounds.max - model.bounds.min) * 0.5f;
-                ArchetypeColliderDesc autoCol{};
-                autoCol.type        = ColliderType::Box;
-                autoCol.localOffset = localCenter;
-                autoCol.halfExtents = localHalf;
-                const Collider shape      = scaleArchetypeCollider(autoCol, obj.scale);
-                const math::Vec3 worldPos = obj.position + obj.rotation.rotate(scaleOffset(localCenter, obj.scale));
-                world.createBody(BodyType::Static, shape, physMat, worldPos, obj.rotation);
-            }
-        } else if (obj.role == SceneObjectRole::Dynamic) {
-            ArchetypeColliderDesc c0{};
-            if (!arch->colliders.empty()) {
-                c0 = arch->colliders.front();
-            } else {
-                c0.type        = ColliderType::Box;
-                c0.localOffset = (model.bounds.min + model.bounds.max) * 0.5f;
-                c0.halfExtents = (model.bounds.max - model.bounds.min) * 0.5f;
-            }
-            const Collider shape      = scaleArchetypeCollider(c0, obj.scale);
-            const math::Vec3 worldPos = obj.position + obj.rotation.rotate(scaleOffset(c0.localOffset, obj.scale));
-            const math::Quat worldRot = (obj.rotation * c0.localRotation).normalized();
-            const BodyHandle body     = world.createBody(BodyType::Dynamic, shape, physMat, worldPos, worldRot);
-
-            DynamicVisualLink link{};
-            link.name = obj.name;
-            link.body = body;
-            const math::Quat invBodyRot = worldRot.conjugate();
-            for (const EntityHandle eh : createdEntities) {
-                if (const Entity* e = scene.get(eh)) {
-                    DynamicVisualLink::PartOffset po{};
-                    po.entity        = eh;
-                    po.localPosition = invBodyRot.rotate(e->transform.position - worldPos);
-                    po.localRotation = (invBodyRot * e->transform.rotation).normalized();
-                    po.worldScale    = e->transform.scale;
-                    link.parts.push_back(po);
-                }
-            }
-            outDynamicLinks.push_back(std::move(link));
-        }
+        instantiateObject(scene, world, cache, *modelIt->second, obj, outDynamicLinks, outBodies);
     }
 
     world.updateBroadphase();
     return true;
+}
+
+BodyHandle SceneManifest::instantiateObject(
+    Scene& scene,
+    PhysicsWorld& world,
+    AssetCache& cache,
+    const ModelAsset& model,
+    const SceneObjectDesc& obj,
+    std::vector<DynamicVisualLink>& dynamicLinks,
+    std::vector<SceneBodyInfo>* outBodies) const {
+    const SceneArchetypeDesc* arch = findArchetype(obj.archetypeId);
+    if (arch == nullptr) {
+        return {};
+    }
+
+    Transform instTransform{};
+    instTransform.position = obj.position;
+    instTransform.rotation = obj.rotation;
+    instTransform.scale    = obj.scale;
+
+    std::vector<EntityHandle> createdEntities;
+    cache.instantiate(
+        scene,
+        model,
+        instTransform,
+        obj.name,
+        arch->castsShadow,
+        &createdEntities,
+        arch->tintColor,
+        arch->uvScale
+    );
+
+    const BodyHandle body = createObjectBodies(world, obj, model.bounds, outBodies);
+    const RigidBody* rb   = (obj.role == SceneObjectRole::Dynamic) ? world.getBody(body) : nullptr;
+    if (rb == nullptr) {
+        return {};
+    }
+    const math::Vec3 worldPos = rb->position;
+    const math::Quat worldRot = rb->rotation;
+
+    DynamicVisualLink link{};
+    link.name = obj.name;
+    link.body = body;
+    const math::Quat invBodyRot = worldRot.conjugate();
+    for (const EntityHandle eh : createdEntities) {
+        if (const Entity* e = scene.get(eh)) {
+            DynamicVisualLink::PartOffset po{};
+            po.entity        = eh;
+            po.localPosition = invBodyRot.rotate(e->transform.position - worldPos);
+            po.localRotation = (invBodyRot * e->transform.rotation).normalized();
+            po.worldScale    = e->transform.scale;
+            link.parts.push_back(po);
+        }
+    }
+    dynamicLinks.push_back(std::move(link));
+    return body;
 }
 
 void SceneManifest::syncDynamicVisuals(
