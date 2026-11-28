@@ -17,7 +17,7 @@ baselines [v0.2.0](../../v0.2.0/ryzen5800x-rx7700xt/README.md) e
 | `summary.csv` | Mediana das cinco medianas, mín./máx. das medianas, P95/P99, CV, alocações e contagem GPU por workload/perfil/protocolo |
 | `comparison_audit.csv` | Mesmos IDs da [auditoria](../../../audits/2026-11-27/README.md) (mediana das medianas) |
 | `summarize.cjs` | Gera os dois CSV acima: `node benchmarks/baselines/v0.2.2/ryzen5800x-rx7700xt/summarize.cjs` |
-| `SHA256SUMS.txt` | SHA-256 de JSON/CSV/script deste diretório (exceto README e metadados) |
+| `SHA256SUMS.txt` | SHA-256 de JSON/CSV/script deste diretório (exceto README e metadados), calculado sobre a cópia de trabalho com CRLF (`core.autocrlf=true`), como nas baselines anteriores |
 
 JSON `schemaVersion: 2` contém **amostras individuais** CPU (`cpuSamples`) e
 GPU por pass (`gpuSamples`, com o ID da submissão), contagens esperadas/
