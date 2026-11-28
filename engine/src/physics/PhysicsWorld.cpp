@@ -442,9 +442,11 @@ void PhysicsWorld::computeBroadphasePairs(std::vector<BroadphasePair>& outPairs)
         return;
     }
 
-    // Every element in [0, count) is overwritten before use.
+    // Every element in [0, count) is overwritten before use. A local pointer
+    // (not the member vector) lets the compiler keep it in a register across
+    // outPairs.push_back, which could otherwise alias *this.
     m_boundsScratch.resize(count);
-    std::vector<AABB>& worldBounds = m_boundsScratch;
+    AABB* const worldBounds = m_boundsScratch.data();
     for (usize i = 0; i < count; ++i) {
         worldBounds[i] = bodies[i].collider.computeWorldAABB(
             bodies[i].position, bodies[i].rotation);

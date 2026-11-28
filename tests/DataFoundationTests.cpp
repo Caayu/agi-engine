@@ -1,7 +1,9 @@
 // v0.3 data-foundation tests: generational storage, handle invalidation,
 // physics/scene identity and change-driven synchronization.
 #include "agi/Engine.hpp"
+#include <algorithm>
 #include <cmath>
+#include <functional>
 #include <iostream>
 #include <map>
 #include <random>
@@ -496,6 +498,65 @@ void testDirtyListBoundedWithoutSync() {
     AGI_EXPECT(world.bodyStore().slotCount() == 32u);
 }
 
+// ---------------------------------------------------------------------------
+// D04: steady-state heap allocations. Counters exist only when profiling hooks
+// are compiled in (Debug/Release/Profiling); Distribution reports 0 because
+// the counter is disabled, so the check is skipped there, not passed.
+// ---------------------------------------------------------------------------
+u64 allocationsDuring(const std::function<void()>& fn) {
+    const CpuMemorySnapshot before = MemoryTracker::captureSnapshot();
+    fn();
+    return MemoryTracker::diff(before, MemoryTracker::captureSnapshot()).allocations;
+}
+
+void testZeroAllocationSteadyState() {
+    if constexpr (!kProfilingEnabled) {
+        std::cout << "[SKIP] allocation counters disabled in this configuration\n";
+        return;
+    }
+    // Box-box face clipping: the path that used six heap vectors per contact.
+    std::mt19937_64 rng(0xA61E0305ULL);
+    std::uniform_real_distribution<f32> u(-0.35f, 0.35f);
+    std::vector<std::pair<RigidBody, RigidBody>> pairs(512);
+    for (auto& [a, b] : pairs) {
+        a.collider = Collider::makeBox({0.5f, 0.5f, 0.5f});
+        b.collider = Collider::makeBox({0.5f, 0.5f, 0.5f});
+        a.rotation = math::Quat::fromEuler(u(rng), u(rng), u(rng));
+        b.position = {u(rng) * 0.3f, 0.94f, u(rng) * 0.3f};
+        b.rotation = math::Quat::fromEuler(u(rng) * 0.1f, u(rng), 0.0f);
+    }
+    u32 points = 0;
+    const u64 narrowAllocs = allocationsDuring([&] {
+        ContactManifold m{};
+        for (const auto& [a, b] : pairs) {
+            if (Narrowphase::collide(a, b, m)) points += m.pointCount;
+        }
+    });
+    AGI_EXPECT(points > 512u);
+    AGI_EXPECT(narrowAllocs == 0u);
+
+    // Full world: after warmup (capacities settled) a step allocates nothing.
+    PhysicsConfig cfg{};
+    cfg.enableSleeping = false;
+    PhysicsWorld world{cfg};
+    world.createBody(BodyType::Static, Collider::makeBox({25.0f, 0.5f, 25.0f}), PhysicsMaterial::stone(), {0.0f, -0.5f, 0.0f});
+    for (int row = 0; row < 8; ++row) {
+        for (int i = 0; i < 8 - row; ++i) {
+            world.createBody(BodyType::Dynamic, (i % 2) ? Collider::makeSphere(0.5f) : Collider::makeBox({0.5f, 0.5f, 0.5f}),
+                             PhysicsMaterial::wood(), {static_cast<f32>(i) * 1.04f - 3.5f + 0.52f * static_cast<f32>(row), 0.5f + static_cast<f32>(row), 0.0f});
+        }
+    }
+    Scene scene;
+    for (int s = 0; s < 120; ++s) world.stepFixed(1.0f / 120.0f);
+    u64 worstStep = 0;
+    for (int s = 0; s < 240; ++s) {
+        worstStep = std::max(worstStep, allocationsDuring([&] { world.stepFixed(1.0f / 120.0f); }));
+    }
+    AGI_EXPECT(worstStep == 0u);
+    AGI_EXPECT(allocationsDuring([&] { world.syncToScene(scene); }) == 0u);
+    AGI_EXPECT(Narrowphase::clipCapacityOverflowCount() == 0u);
+}
+
 } // namespace
 
 int main() {
@@ -515,6 +576,7 @@ int main() {
     testSyncCcdAndSubsteps();
     testSyncEquivalenceRandom();
     testDirtyListBoundedWithoutSync();
+    testZeroAllocationSteadyState();
     std::cout << "sizeof(Entity)=" << sizeof(Entity) << " sizeof(RigidBody)=" << sizeof(RigidBody)
               << " sizeof(EntityHandle)=" << sizeof(EntityHandle) << '\n';
     if (g_failures == 0) {

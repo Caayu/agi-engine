@@ -239,6 +239,7 @@ int main(int argc, char** argv) {
         expect(got.pyramidSleep, g.pyramidSleep, "pyramid (sleep on)");
         expect(got.arena, g.arena, "mixed arena");
         expect(got.ccd, g.ccd, "CCD barrage");
+        expect(Narrowphase::clipCapacityOverflowCount(), 0u, "clip capacity guard must never trigger");
         if (failures == 0) std::cout << "[PASS] golden physics hashes match v0.2.2 (" << config << ", " << hits << " hits, " << points << " points)\n";
         return failures == 0 ? 0 : 1;
     }

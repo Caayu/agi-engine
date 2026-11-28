@@ -22,4 +22,8 @@ namespace agi::Narrowphase {
     f32 maxDistance,
     RaycastHit& outHit) noexcept;
 
+// Times the bounded clip scratch refused a vertex (proven unreachable; see
+// Narrowphase.cpp). Process-wide, for tests and diagnostics.
+[[nodiscard]] u64 clipCapacityOverflowCount() noexcept;
+
 } // namespace agi::Narrowphase

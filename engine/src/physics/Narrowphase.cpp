@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include <vector>
+#include <array>
+#include <atomic>
+#include <span>
 
 namespace agi::Narrowphase {
 
@@ -40,23 +42,62 @@ void setAxisComponent(math::Vec3& v, usize idx, f32 val) noexcept {
            halfExtents.z * std::fabs(math::Vec3::dot(axes[2], axis));
 }
 
-// Clips a convex 3D polygon against half-space: dot(p - planeOrigin, planeNormal) <= maxExtent
-std::vector<math::Vec3> clipPolygonAgainstPlane(
-    const std::vector<math::Vec3>& poly,
+// ---------------------------------------------------------------------------
+// Bounded clipping scratch (v0.3, D04). Replaces six heap vectors per
+// face-face box contact with fixed stack storage.
+//
+// Capacity proof (independent of convexity and of floating-point rounding):
+// one Sutherland-Hodgman pass emits, per input edge (a -> b), b when b is
+// inside, plus one intersection when the inside flag changes. So
+// out = I + C, where I = inside vertices and C = sign changes around the
+// cycle. Every outside run is bounded by two changes and there are at most
+// min(I, O) runs, so C <= 2 min(I, O) with I + O = n, giving
+// out <= n + floor(n / 2). Starting from the 4-vertex incident face, the four
+// side planes give 4 -> 6 -> 9 -> 13 -> 19 vertices at most. NaN distances
+// compare as outside and obey the same count. Overflow is therefore
+// unreachable; the guard below still refuses (and counts) instead of writing
+// out of bounds or truncating silently.
+// ---------------------------------------------------------------------------
+[[nodiscard]] constexpr usize clipOutputBound(usize n) noexcept { return n + n / 2u; }
+constexpr usize kMaxClipVertices = clipOutputBound(clipOutputBound(clipOutputBound(clipOutputBound(4u))));
+static_assert(kMaxClipVertices == 19u, "4 incident vertices clipped by 4 side planes");
+
+std::atomic<u64> g_clipCapacityOverflows{0};
+
+struct ClipPolygon {
+    std::array<math::Vec3, kMaxClipVertices> v{};
+    usize count{0};
+
+    [[nodiscard]] bool push(const math::Vec3& p) noexcept {
+        if (count >= kMaxClipVertices) {
+            g_clipCapacityOverflows.fetch_add(1u, std::memory_order_relaxed);
+            return false;
+        }
+        v[count++] = p;
+        return true;
+    }
+};
+
+// Clips a convex 3D polygon against half-space: dot(p - planeOrigin, planeNormal) <= maxExtent.
+// Same arithmetic and vertex order as the v0.2 std::vector version. Returns
+// false only on the (unreachable) capacity guard.
+[[nodiscard]] bool clipPolygonAgainstPlane(
+    const ClipPolygon& poly,
+    ClipPolygon& out,
     const math::Vec3& planeOrigin,
     const math::Vec3& planeNormal,
-    f32 maxExtent) {
+    f32 maxExtent) noexcept {
 
-    std::vector<math::Vec3> out;
-    if (poly.empty()) {
-        return out;
+    out.count = 0;
+    if (poly.count == 0) {
+        return true;
     }
-    out.reserve(poly.size() + 2);
 
-    const usize count = poly.size();
+    const usize count = poly.count;
+    bool ok = true;
     for (usize i = 0; i < count; ++i) {
-        const math::Vec3& a = poly[i];
-        const math::Vec3& b = poly[(i + 1) % count];
+        const math::Vec3& a = poly.v[i];
+        const math::Vec3& b = poly.v[(i + 1) % count];
 
         const f32 dA = math::Vec3::dot(a - planeOrigin, planeNormal) - maxExtent;
         const f32 dB = math::Vec3::dot(b - planeOrigin, planeNormal) - maxExtent;
@@ -65,20 +106,20 @@ std::vector<math::Vec3> clipPolygonAgainstPlane(
         const bool bInside = (dB <= 0.0f);
 
         if (aInside && bInside) {
-            out.push_back(b);
+            ok &= out.push(b);
         } else if (aInside && !bInside) {
             const f32 denom = dA - dB;
             const f32 t     = (std::fabs(denom) > 1.0e-7f) ? (dA / denom) : 0.0f;
-            out.push_back(math::lerp(a, b, t));
+            ok &= out.push(math::lerp(a, b, t));
         } else if (!aInside && bInside) {
             const f32 denom = dA - dB;
             const f32 t     = (std::fabs(denom) > 1.0e-7f) ? (dA / denom) : 0.0f;
-            out.push_back(math::lerp(a, b, t));
-            out.push_back(b);
+            ok &= out.push(math::lerp(a, b, t));
+            ok &= out.push(b);
         }
     }
 
-    return out;
+    return ok;
 }
 
 struct CandidateContact {
@@ -87,7 +128,7 @@ struct CandidateContact {
 };
 
 // Reduces >4 manifold points down to 4 maximally spread support points (PhysX/Bullet style)
-void reduceContactsToFour(const std::vector<CandidateContact>& candidates, ContactManifold& manifold) noexcept {
+void reduceContactsToFour(std::span<const CandidateContact> candidates, ContactManifold& manifold) noexcept {
     if (candidates.size() <= ContactManifold::kMaxPoints) {
         for (const auto& c : candidates) {
             manifold.addPoint(c.pos, c.penetration);
@@ -484,47 +525,58 @@ bool collideBoxBox(
     const math::Vec3 span1       = uInc[incS1] * getAxisComponent(eInc, incS1);
     const math::Vec3 span2       = uInc[incS2] * getAxisComponent(eInc, incS2);
 
-    std::vector<math::Vec3> poly = {
-        incCenter - span1 - span2,
-        incCenter + span1 - span2,
-        incCenter + span1 + span2,
-        incCenter - span1 + span2
-    };
+    // Ping-pong between two bounded buffers (2 x 19 x 12 B on the stack).
+    ClipPolygon polyA{};
+    ClipPolygon polyB{};
+    polyA.v[0]  = incCenter - span1 - span2;
+    polyA.v[1]  = incCenter + span1 - span2;
+    polyA.v[2]  = incCenter + span1 + span2;
+    polyA.v[3]  = incCenter - span1 + span2;
+    polyA.count = 4;
 
-    poly = clipPolygonAgainstPlane(poly, refCenter,  uRef[side1], extSide1);
-    poly = clipPolygonAgainstPlane(poly, refCenter, -uRef[side1], extSide1);
-    poly = clipPolygonAgainstPlane(poly, refCenter,  uRef[side2], extSide2);
-    poly = clipPolygonAgainstPlane(poly, refCenter, -uRef[side2], extSide2);
+    bool clipOk = clipPolygonAgainstPlane(polyA, polyB, refCenter,  uRef[side1], extSide1);
+    clipOk &= clipPolygonAgainstPlane(polyB, polyA, refCenter, -uRef[side1], extSide1);
+    clipOk &= clipPolygonAgainstPlane(polyA, polyB, refCenter,  uRef[side2], extSide2);
+    clipOk &= clipPolygonAgainstPlane(polyB, polyA, refCenter, -uRef[side2], extSide2);
+    if (!clipOk) {
+        // Unreachable by the bound above; refuse the manifold (counted) rather
+        // than solve with a truncated polygon.
+        outManifold.pointCount = 0;
+        return false;
+    }
+    const ClipPolygon& poly = polyA;
 
-    std::vector<CandidateContact> surviving;
-    surviving.reserve(poly.size());
+    // At most poly.count candidates survive, so the same bound applies.
+    std::array<CandidateContact, kMaxClipVertices> surviving{};
+    usize survivingCount = 0;
 
-    for (const math::Vec3& v : poly) {
+    for (usize vi = 0; vi < poly.count; ++vi) {
+        const math::Vec3& v = poly.v[vi];
         const f32 depth = math::Vec3::dot(refCenter - v, refNormal);
         if (depth >= -0.005f) {
             const f32 clampedPen = std::max(depth, 0.0f);
             // Deduplicate nearly identical vertices
             bool duplicate = false;
-            for (const auto& existing : surviving) {
-                if ((existing.pos - v).lengthSquared() < 1.0e-5f) {
+            for (usize k = 0; k < survivingCount; ++k) {
+                if ((surviving[k].pos - v).lengthSquared() < 1.0e-5f) {
                     duplicate = true;
                     break;
                 }
             }
             if (!duplicate) {
-                surviving.push_back(CandidateContact{
+                surviving[survivingCount++] = CandidateContact{
                     v + refNormal * (0.5f * clampedPen),
                     clampedPen
-                });
+                };
             }
         }
     }
 
-    if (surviving.empty()) {
+    if (survivingCount == 0) {
         // Fallback single midpoint if numerical grazing clipped all vertices
         outManifold.addPoint(refCenter, bestPen);
     } else {
-        reduceContactsToFour(surviving, outManifold);
+        reduceContactsToFour(std::span<const CandidateContact>(surviving.data(), survivingCount), outManifold);
     }
 
     return outManifold.pointCount > 0;
@@ -643,6 +695,10 @@ bool raycastBody(
     outHit.point    = rayOrigin + rayDirNormalized * tMin;
     outHit.normal   = (rot * localN).normalized();
     return true;
+}
+
+u64 clipCapacityOverflowCount() noexcept {
+    return g_clipCapacityOverflows.load(std::memory_order_relaxed);
 }
 
 } // namespace agi::Narrowphase
