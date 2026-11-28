@@ -23,6 +23,15 @@ struct Frustum {
     [[nodiscard]] bool intersectsAabb(const AABB& box) const noexcept;
 };
 
+// View-projection of the directional light's shadow map: an orthographic box
+// light.shadowOrthoSize wide, seen from shadowDistance behind `focusPoint`.
+// The box follows the focus point in steps of one texel of a
+// `shadowMapResolution`-wide map, so moving the focus never moves a point of
+// the world inside its texel (stable shadow edges while the player walks).
+// Resolution 0 does not snap.
+[[nodiscard]] math::Mat4 computeDirectionalShadowViewProj(
+    const DirectionalLight& light, const math::Vec3& focusPoint, u32 shadowMapResolution) noexcept;
+
 struct RenderStats {
     u32 drawCalls{0};
     u32 shadowDrawCalls{0};

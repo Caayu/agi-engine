@@ -41,21 +41,6 @@ static_assert(sizeof(PerObjectCBData) == 160u, "must match cbuffer PerObjectCB")
 static_assert(std::is_trivially_default_constructible_v<PerObjectCBData>, "placement must not write");
 static_assert(sizeof(math::Vec4) == sizeof(f32[4]) && sizeof(math::Vec2) == sizeof(f32[2]));
 
-math::Mat4 computeLightViewProj(const DirectionalLight& light, const math::Vec3& focusPoint) {
-    const math::Vec3 lightDir = light.direction.normalized();
-    const math::Vec3 lightPos = focusPoint - lightDir * light.shadowDistance;
-    const math::Vec3 upRef    = (std::fabs(lightDir.y) > 0.98f) ? math::Vec3::unitZ() : math::Vec3::up();
-
-    const math::Mat4 lightView = math::Mat4::lookAtLH(lightPos, focusPoint, upRef);
-    const math::Mat4 lightProj = math::Mat4::orthographicLH(
-        light.shadowOrthoSize,
-        light.shadowOrthoSize,
-        1.0f,
-        light.shadowDistance * 2.2f
-    );
-    return lightProj * lightView;
-}
-
 bool createRootSignature(ID3D12Device* device, ComPtr<ID3D12RootSignature>& outRootSig) {
     // Descriptor ranges for Albedo (t0) and ShadowMap (t1)
     D3D12_DESCRIPTOR_RANGE srvRangeAlbedo{};
@@ -231,6 +216,45 @@ D3D12_GRAPHICS_PIPELINE_STATE_DESC makeBasePsoDesc(
 
 } // namespace
 
+math::Mat4 computeDirectionalShadowViewProj(
+    const DirectionalLight& light, const math::Vec3& focusPoint, u32 shadowMapResolution) noexcept {
+    // The axes of the light depend on its direction only (lookAtLH's rule).
+    const math::Vec3 forward = light.direction.normalized();
+    const math::Vec3 upRef   = (std::fabs(forward.y) > 0.98f) ? math::Vec3::unitZ() : math::Vec3::up();
+    const math::Vec3 right   = math::Vec3::cross(upRef, forward).normalized();
+    const math::Vec3 up      = math::Vec3::cross(forward, right);
+
+    // The centre of the map follows the focus point in steps of one texel.
+    // Following it exactly slides every shadow edge across the texel grid by
+    // a fraction of a texel per frame while the focus moves (the player
+    // walking): the edges crawl. In whole texels, a point of the world always
+    // lands on the same place inside its texel.
+    const f32 texel = (shadowMapResolution > 0u && light.shadowOrthoSize > 0.0f)
+        ? light.shadowOrthoSize / static_cast<f32>(shadowMapResolution)
+        : 0.0f;
+    auto snapped = [texel](f32 value) noexcept {
+        return (texel > 0.0f) ? std::floor(value / texel + 0.5f) * texel : value;
+    };
+    const f32 focusRight   = snapped(math::Vec3::dot(focusPoint, right));
+    const f32 focusUp      = snapped(math::Vec3::dot(focusPoint, up));
+    const f32 focusForward = snapped(math::Vec3::dot(focusPoint, forward));
+
+    // View matrix of an eye at focus - forward * shadowDistance, written from
+    // the snapped coordinates so no rounding of the eye position comes back in.
+    math::Mat4 view = math::Mat4::identity();
+    view.m[0][0] = right.x;   view.m[0][1] = right.y;   view.m[0][2] = right.z;   view.m[0][3] = -focusRight;
+    view.m[1][0] = up.x;      view.m[1][1] = up.y;      view.m[1][2] = up.z;      view.m[1][3] = -focusUp;
+    view.m[2][0] = forward.x; view.m[2][1] = forward.y; view.m[2][2] = forward.z; view.m[2][3] = light.shadowDistance - focusForward;
+
+    const math::Mat4 proj = math::Mat4::orthographicLH(
+        light.shadowOrthoSize,
+        light.shadowOrthoSize,
+        1.0f,
+        light.shadowDistance * 2.2f
+    );
+    return proj * view;
+}
+
 Frustum Frustum::fromViewProj(const math::Mat4& vp) noexcept {
     const math::Vec4 r0{vp.m[0][0], vp.m[0][1], vp.m[0][2], vp.m[0][3]};
     const math::Vec4 r1{vp.m[1][0], vp.m[1][1], vp.m[1][2], vp.m[1][3]};
@@ -361,8 +385,12 @@ bool Renderer::initialize(GraphicsDevice& device, const std::filesystem::path& s
         shadowPsoDesc.NumRenderTargets = 0;
         shadowPsoDesc.DSVFormat        = DXGI_FORMAT_D32_FLOAT;
 
+        // The caster side of the bias. The slope term covers the 3x3 PCF
+        // kernel of the lit shader (it reads up to two texels away from the
+        // texel a surface was drawn into); the receiver side is a normal
+        // offset in world units (computeShadowFactor).
         shadowPsoDesc.RasterizerState.DepthBias            = 1200;
-        shadowPsoDesc.RasterizerState.SlopeScaledDepthBias = 1.5f;
+        shadowPsoDesc.RasterizerState.SlopeScaledDepthBias = 2.0f;
         shadowPsoDesc.RasterizerState.DepthBiasClamp       = 0.01f;
 
         const HRESULT hr = d3dDevice->CreateGraphicsPipelineState(
@@ -423,7 +451,8 @@ void Renderer::renderScene(GraphicsDevice& device, const Scene& scene, const mat
     const Camera& camera             = scene.camera();
 
     const math::Mat4 viewProj      = camera.viewProjectionMatrix();
-    const math::Mat4 lightViewProj = computeLightViewProj(dirLight, shadowFocusPoint);
+    const math::Mat4 lightViewProj =
+        computeDirectionalShadowViewProj(dirLight, shadowFocusPoint, m_impl->shadowMap.resolution());
     const Frustum viewFrustum      = m_frustumCullingEnabled ? Frustum::fromViewProj(viewProj) : Frustum{};
     const Frustum lightFrustum     = (m_frustumCullingEnabled && dirLight.castsShadows)
         ? Frustum::fromViewProj(lightViewProj)

@@ -1,4 +1,5 @@
 #include "agi/Engine.hpp"
+#include <algorithm>
 #include <atomic>
 #include <barrier>
 #include <cmath>
@@ -1416,10 +1417,72 @@ void testGpuTimestampProfilerAsyncReadback() {
     device.waitIdle();
 }
 
+// v0.5.3: the shadow map follows its focus point (the player) in whole
+// texels. Following it exactly moved every point of the world inside its
+// texel a little each frame, so every shadow edge crawled while walking.
+void testShadowProjectionFollowsTheFocusInWholeTexels() {
+    using namespace agi;
+    using math::Mat4;
+    using math::Vec3;
+    using math::Vec4;
+
+    DirectionalLight light{};
+    light.direction       = Vec3{0.42f, -0.76f, 0.49f}.normalized(); // the sun of the village scene
+    light.shadowOrthoSize = 72.0f;
+    light.shadowDistance  = 95.0f;
+    constexpr u32 kResolution = 2048;
+    constexpr f32 kHalf       = 0.5f * static_cast<f32>(kResolution);
+
+    struct Texel {
+        f32 x, y;
+    };
+    auto texelOf = [](const Mat4& lightViewProj, const Vec3& p) {
+        const Vec4 clip = lightViewProj * Vec4{p.x, p.y, p.z, 1.0f};
+        return Texel{(clip.x * 0.5f + 0.5f) * static_cast<f32>(kResolution), (-clip.y * 0.5f + 0.5f) * static_cast<f32>(kResolution)};
+    };
+    // How far two map coordinates are from being a whole number of texels apart.
+    auto drift = [](f32 a, f32 b) {
+        const f32 d = std::fabs((a - b) - std::round(a - b));
+        return d;
+    };
+
+    const Vec3 start{0.0f, 0.0f, -24.0f};
+    const Vec3 points[] = {{0.0f, 0.0f, 0.0f}, {5.2f, 0.35f, 2.3f}, {-14.5f, 2.0f, 34.0f}, {16.0f, 2.4f, -7.5f}, {-12.0f, 8.0f, -31.0f}};
+    const Mat4 snappedStart = computeDirectionalShadowViewProj(light, start, kResolution);
+    const Mat4 exactStart   = computeDirectionalShadowViewProj(light, start, 0u); // resolution 0: no snapping
+
+    f32 worstSnapped = 0.0f;
+    f32 worstExact   = 0.0f;
+    f32 worstCentre  = 0.0f;
+    for (int frame = 1; frame <= 400; ++frame) {
+        // A player walking up a slope: under 2 cm per frame, half a texel.
+        const f32 f = static_cast<f32>(frame);
+        const Vec3 focus{start.x + 0.011f * f, start.y + 0.002f * f, start.z + 0.013f * f};
+        const Mat4 snapped = computeDirectionalShadowViewProj(light, focus, kResolution);
+        const Mat4 exact   = computeDirectionalShadowViewProj(light, focus, 0u);
+        for (const Vec3& p : points) {
+            const Texel s0 = texelOf(snappedStart, p), s1 = texelOf(snapped, p);
+            const Texel e0 = texelOf(exactStart, p), e1 = texelOf(exact, p);
+            worstSnapped   = std::max({worstSnapped, drift(s1.x, s0.x), drift(s1.y, s0.y)});
+            worstExact     = std::max({worstExact, drift(e1.x, e0.x), drift(e1.y, e0.y)});
+        }
+        // The map stays centred on the focus, to the texel.
+        const Texel centre = texelOf(snapped, focus);
+        worstCentre        = std::max({worstCentre, std::fabs(centre.x - kHalf), std::fabs(centre.y - kHalf)});
+    }
+    AGI_EXPECT(worstSnapped < 0.02f); // a point of the world keeps its place inside its texel
+    AGI_EXPECT(worstExact > 0.4f);    // it did not when the map followed the focus exactly
+    AGI_EXPECT(worstCentre < 0.52f);
+
+    // The focus is shadowDistance in front of the light, inside the depth range.
+    const Vec4 clip = snappedStart * Vec4{start.x, start.y, start.z, 1.0f};
+    const f32 expectedDepth = (light.shadowDistance - 1.0f) / (light.shadowDistance * 2.2f - 1.0f);
+    AGI_EXPECT(std::fabs(clip.z - expectedDepth) < 1.0e-3f && std::fabs(clip.w - 1.0f) < 1.0e-6f);
+}
+
 } // namespace
 
-int main() {
-    std::cout << "Running AGI Engine unit, physics & Direct3D 12 render tests...\n";
+int main() {    std::cout << "Running AGI Engine unit, physics & Direct3D 12 render tests...\n";
 
     testMathVectorsAndQuaternions();
     testMatricesAndTransforms();
@@ -1431,6 +1494,7 @@ int main() {
     testRotatedCubeTumbleAndSphereRolling();
     testInputSceneAndRaycast();
     testHeadlessRenderCubeMovementAndLighting();
+    testShadowProjectionFollowsTheFocusInWholeTexels();
     testUploadArenaCapacityOverflowAndGrowth();
     testGpuInFlightResourceLifetimeAndOutliveSafety();
     testMemoryAndGraphicsResourceMetrics();

@@ -83,9 +83,16 @@ float computeShadowFactor(float3 worldPos, float3 N, float3 L)
         return 1.0f;
     }
 
-    // Normal offset bias reduces shadow acne on both steep and flat surfaces
-    float slopeBias = (1.0f - saturate(dot(N, L))) * 0.03f;
-    float3 biasedWorldPos = worldPos + N * (0.015f + slopeBias);
+    // The light is orthographic: rows 0 and 2 of its matrix are unit axes
+    // scaled by 2 / width and 1 / depth range. Every bias below is a length
+    // in the world, so it stays the same whatever range a scene gives the
+    // light (a constant in depth units was 8 cm in one scene and 25 cm in
+    // another, enough to detach every shadow from its caster).
+    float texelWorld    = 2.0f * uShadowTexelSize / length(uLightViewProj[0].xyz);
+    float depthPerMetre = length(uLightViewProj[2].xyz);
+
+    // Normal offset: one texel, up to three on surfaces at a grazing angle
+    float3 biasedWorldPos = worldPos + N * (texelWorld * (1.0f + 2.0f * (1.0f - saturate(dot(N, L)))));
 
     float4 lightClip = mul(uLightViewProj, float4(biasedWorldPos, 1.0f));
     float3 proj = lightClip.xyz / lightClip.w;
@@ -98,7 +105,7 @@ float computeShadowFactor(float3 worldPos, float3 N, float3 L)
         return 1.0f;
     }
 
-    float compareDepth = proj.z - 0.0012f;
+    float compareDepth = proj.z - 0.5f * texelWorld * depthPerMetre;
 
     // 3x3 Percentage-Closer Filtering (PCF)
     float shadowSum = 0.0f;
@@ -113,9 +120,12 @@ float computeShadowFactor(float3 worldPos, float3 N, float3 L)
         }
     }
 
-    return shadowSum / 9.0f;
+    // Shadows end where the map ends: fade over its last tenth instead of
+    // cutting them along a line that follows the player.
+    float2 fromCentre = abs(shadowUV - 0.5f) * 2.0f;
+    float fade = saturate((1.0f - max(fromCentre.x, fromCentre.y)) * 10.0f);
+    return lerp(1.0f, shadowSum / 9.0f, fade);
 }
-
 float4 PSMain(PSInput input) : SV_Target
 {
     float3 N = normalize(input.normal);
