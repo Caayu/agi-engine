@@ -74,6 +74,38 @@ int main(int argc, char**) {
         CHECK(!terminal.beginFrame({0,0,0,1}));
         CHECK(terminal.shutdown()); // only terminal cleanup may retry a fence
     }
+    {
+        // Wrappers from a previous backend generation must never record commands into
+        // the new one: their resources were released by the old generation's teardown.
+        GraphicsDevice reinit;
+        CHECK(reinit.initialize(desc));
+        Renderer oldRenderer;
+        CHECK(oldRenderer.initialize(reinit));
+        auto oldMesh = Primitives::createCube(reinit, 1.0f);
+        const u32 pixel = 0xff00ffff;
+        auto oldTexture = std::make_shared<Texture2D>();
+        CHECK(oldMesh && oldTexture->createRGBA8(reinit, 1, 1, &pixel));
+        Scene scene;
+        scene.camera().setPerspective(math::radians(60.0f), 1.0f, 0.1f, 100.0f);
+        scene.camera().setPosition({0.0f, 2.0f, -4.0f});
+        scene.camera().lookAt({0.0f, 0.0f, 0.0f});
+        Entity& cube = scene.createEntity("StaleCube");
+        cube.mesh = oldMesh; cube.castsShadow = true; cube.material.albedoTexture = oldTexture;
+        CHECK(reinit.beginFrame({0,0,0,1})); oldRenderer.renderScene(reinit, scene); CHECK(reinit.endFrame());
+        CHECK(oldRenderer.lastFrameStats().drawCalls == 1);
+        CHECK(reinit.initialize(desc)); // new generation; old wrappers keep weak ownership only
+        CHECK(reinit.beginFrame({0,0,0,1}));
+        oldRenderer.renderScene(reinit, scene); // stale renderer: rejected before recording
+        CHECK(oldRenderer.lastFrameStats().drawCalls == 0);
+        Renderer newRenderer;
+        CHECK(newRenderer.initialize(reinit));
+        newRenderer.renderScene(reinit, scene); // stale mesh/texture: skipped / white fallback
+        CHECK(reinit.endFrame()); CHECK(reinit.waitIdle());
+        CHECK(reinit.state() == GraphicsBackendState::Ready);
+        CHECK(reinit.diagnostics().errors == 0);
+        newRenderer.shutdown(); oldRenderer.shutdown();
+        CHECK(reinit.shutdown());
+    }
     GraphicsDevice device;
     CHECK(device.initialize(desc));
     std::set<u64> ids;
