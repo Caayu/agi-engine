@@ -30,6 +30,8 @@ enum Action : u16 {
     CycleFrameCap, ToggleVsync, Release,
     // v0.6 Arcana and sword combat
     LightAttack, HeavyAttack, Guard, CastArcana, EndArcana, NextAbility, NextVariant, NextSword, ResetArcana,
+    // v0.6.1 RPG test bench: not gameplay
+    BenchHeal, BenchRestore, BenchDrain, BenchBuild, BenchEffect,
     ActionCount
 };
 
@@ -161,6 +163,47 @@ struct DemoStep {
                 buttonStep(1.0f, T::ButtonDown, MouseButton::Right),                     // guard through five shots: four fit
                 finish(11.4f)};
     }
+    // ---- v0.6.1: the RPG core, through the same input path -------------------
+    const Vec3 atTheCommonTarget{46.0f, 2.45f, 4.55f}; // in front of the middle target
+    const Vec3 nearTheEmitter{43.2f, 2.45f, -26.0f};   // 4 m in front of the first emitter: pushed along the lane, not out of it
+    if (name == "rpg-attack") {
+        return {stand(0.0f, atTheCommonTarget, 0.0f, 4.0f),
+                buttonStep(0.5f, T::Click, MouseButton::Left), buttonStep(0.82f, T::Click, MouseButton::Left),
+                buttonStep(1.14f, T::Click, MouseButton::Left),                          // three light attacks in a chain
+                buttonStep(1.7f, T::Click, MouseButton::Middle),                         // heavy
+                buttonStep(2.7f, T::Click, MouseButton::Middle),                         // heavy
+                buttonStep(3.7f, T::Click, MouseButton::Middle),                         // refused: the stamina is not back yet
+                buttonStep(5.2f, T::Click, MouseButton::Middle),                         // heavy: the target is defeated
+                finish(5.75f)};
+    }
+    if (name == "rpg-guard") {
+        return {stand(0.0f, inTheLane, 185.7f, 0.0f),
+                buttonStep(0.4f, T::ButtonDown, MouseButton::Right),                     // plain steel through three shots
+                keyStep(7.0f, T::Tap, Key::F9),                                          // bench: stamina gone
+                finish(9.0f)};                                                           // the fourth breaks the guard
+    }
+    if (name == "rpg-defeat") {
+        return {stand(0.0f, nearTheEmitter, 180.0f, 0.0f),                               // unguarded until defeated
+                keyStep(16.0f, T::Tap, Key::Num0),                                       // reset the experiment
+                finish(16.6f)};
+    }
+    if (name == "rpg-mana") {
+        return {stand(0.0f, byTheCrates, 270.0f, 20.0f),                                 // facing away from the crates
+                keyStep(0.3f, T::Tap, Key::Tab),                                         // gravity field
+                keyStep(0.6f, T::Tap, Key::F), keyStep(0.9f, T::Tap, Key::F), keyStep(1.2f, T::Tap, Key::F), // three: 75 mana
+                keyStep(1.5f, T::Tap, Key::Tab), keyStep(1.8f, T::Tap, Key::Tab), keyStep(2.1f, T::Tap, Key::Tab), // telekinesis again
+                look(2.4f, 90.0f, 26.0f),
+                keyStep(2.9f, T::Tap, Key::F),                                           // take the small crate with what is left
+                look(3.4f, 90.0f, 6.0f),                                                 // and hold it up until the mana ends
+                finish(13.5f)};
+    }
+    if (name == "rpg-throw") {
+        return {stand(0.0f, byTheCrates, 90.0f, 26.0f),
+                keyStep(0.5f, T::Tap, Key::F),                                           // take the small crate ahead
+                look(1.2f, 18.8f, 0.5f),                                                 // swing it towards the nearest target, 9 m away
+                keyStep(2.8f, T::Tap, Key::E),                                           // throw: blunt damage by impact
+                finish(3.6f)};
+    }
     return {};
 }
 
@@ -259,6 +302,12 @@ void VillageApp::setupInput() {
     key(NextVariant, Key::Z);
     key(NextSword, Key::X);
     key(ResetArcana, Key::Num0);
+    // v0.6.1 test bench of the RPG core: function keys and two letters nothing else uses.
+    key(BenchHeal, Key::F7);
+    key(BenchRestore, Key::F8);
+    key(BenchDrain, Key::F9);
+    key(BenchBuild, Key::N);
+    key(BenchEffect, Key::M);
     m_input.bindAxis(RotateYaw, AxisBinding::keys(Key::Left, Key::Right));
     m_input.bindAxis(RotatePitch, AxisBinding::keys(Key::Down, Key::Up));
 }
@@ -332,7 +381,7 @@ bool VillageApp::onInit() {
     }
 
     if (m_options.smokeFrames == 0u) {
-        if (!m_overlay.create(window().nativeHandle(), 920, 178)) {
+        if (!m_overlay.create(window().nativeHandle(), 1180, 290)) {
             AGI_LOG_WARN("Overlay unavailable; metrics go to the window title only.");
         }
         resizeOverlay();
@@ -348,6 +397,7 @@ bool VillageApp::onInit() {
     AGI_LOG_INFO("  Controls: WASD move | Mouse look | Space jump | Shift sprint | Ctrl/C crouch | V 1st/3rd person");
     AGI_LOG_INFO("  Sword: LMB light attack | MMB/4 heavy attack | RMB guard | X next sword (steel, nullifier, reflector, absorber)");
     AGI_LOG_INFO("  Arcana: Tab ability | Z gravity field kind | F cast | H end | wheel/arrows/E distance, turn, throw the held body | 0 reset");
+    AGI_LOG_INFO("  RPG bench: F7 heal | F8 restore health, mana, stamina | F9 drain mana and stamina | N attribute set | M temporary effect");
     AGI_LOG_INFO("  Interact: E push | 1 spawn barrel | 2 spawn crate | 3 spawn stool | F5/Backspace hot-reload .scene");
     AGI_LOG_INFO("  Arcana yard: {} targets, {} emitters, {} levitators, {} props around the Runestone Circle (key 9)",
                  m_arcanaGame.targets().size(), m_arcanaGame.emitters().size(), m_arcanaGame.levitators().size(),
@@ -425,8 +475,8 @@ bool VillageApp::checkReloads(u32 count) {
         arcana::GravityFieldDesc field{};
         field.center = {42.0f, 3.2f, -2.5f};
         field.scale  = -0.6f;
-        m_arcanaGame.arcana().castGravityField(sandbox::kPlayerCaster, field);
-        m_arcanaGame.arcana().castEnhancement(sandbox::kPlayerCaster, arcana::EnhancementDesc{});
+        m_arcanaGame.arcana().castGravityField(m_arcanaGame.playerCaster(), field);
+        m_arcanaGame.arcana().castEnhancement(m_arcanaGame.playerCaster(), arcana::EnhancementDesc{});
         for (int step = 0; step < 150; ++step) {
             tick(kFixedDt);
         }
@@ -458,7 +508,7 @@ bool VillageApp::checkReloads(u32 count) {
 }
 
 void VillageApp::resizeOverlay() {
-    m_overlay.resize(920, (m_overlayMode == 1u ? 344 : 178) + (m_collisionView.enabled() ? 66 : 0));
+    m_overlay.resize(1180, (m_overlayMode == 1u ? 506 : 290) + (m_collisionView.enabled() ? 66 : 0));
 }
 
 void VillageApp::respawnAt(const Vec3& feet, f32 yawDeg, f32 pitchDeg, bool applyLook) {
@@ -775,6 +825,12 @@ void VillageApp::tick(f32 dt) {
 
 CharacterInput VillageApp::gatherCharacterInput() {
     CharacterInput in{};
+    if (m_arcanaGame.isDefeated()) {
+        // Defeated: no orders reach the character until the experiment is
+        // reset. A jump pressed meanwhile is taken, not kept for later.
+        (void)m_input.consumePress(Jump, 0.15f);
+        return in;
+    }
     const f32 x   = m_input.axis(MoveX);
     const f32 y   = m_input.axis(MoveY);
     Vec3 move     = m_camera.moveRight() * x + m_camera.moveForward() * y;
@@ -787,7 +843,7 @@ CharacterInput VillageApp::gatherCharacterInput() {
     }
     const bool forwards = m_camera.view() == CameraView::ThirdPerson || y > 0.3f;
     in.move        = move;
-    in.sprint      = (m_input.isDown(Sprint) || m_sprintToggled) && forwards;
+    in.sprint      = (m_input.isDown(Sprint) || m_sprintToggled) && forwards && m_arcanaGame.canSprint();
     in.crouch      = m_input.isDown(CrouchHold) || m_crouchToggled;
     in.jumpHeld    = m_input.isDown(Jump);
     in.jumpPressed = m_input.consumePress(Jump, 0.15f);
@@ -881,6 +937,11 @@ sandbox::PlayerCommands VillageApp::gatherArcanaCommands() {
     c.nextVariant     = pressed(NextVariant);
     c.nextSword       = pressed(NextSword);
     c.resetExperiment = pressed(ResetArcana);
+    c.benchHeal       = pressed(BenchHeal);
+    c.benchRestore    = pressed(BenchRestore);
+    c.benchDrain      = pressed(BenchDrain);
+    c.benchNextBuild  = pressed(BenchBuild);
+    c.benchNextEffect = pressed(BenchEffect);
     c.guardHeld       = m_gameplayInput && m_input.isDown(Guard);
     c.rotateYaw       = m_input.axis(RotateYaw);
     c.rotatePitch     = m_input.axis(RotatePitch);
@@ -927,6 +988,9 @@ void VillageApp::updateArcanaVisuals(const CharacterCameraTarget& target, const 
     } else {
         view.swordOrigin = target.feetPosition + target.up * (m_visualHeight - 0.42f) + right * 0.32f;
     }
+    view.cameraForward = m_scene.camera().forward();
+    view.tanHalfFovY   = std::tan(0.5f * m_scene.camera().fovY());
+    view.aspect        = m_scene.camera().aspectRatio();
     m_arcanaVisuals.update(m_scene, m_arcanaGame, m_physics, view, dt);
 }
 
@@ -1022,7 +1086,7 @@ void VillageApp::arcanaDemoScript() {
     static const std::vector<DemoStep> steps = buildDemo(m_options.arcanaDemo); // one demo per run
     if (steps.empty()) {
         if (!m_demoDone) {
-            AGI_LOG_ERROR("Unknown --arcana-demo '{}' (telekinesis, gravity, combat, slash, enhance, nullify, reflect, absorb)",
+            AGI_LOG_ERROR("Unknown --arcana-demo '{}' (telekinesis, gravity, combat, slash, enhance, nullify, reflect, absorb, rpg-attack, rpg-guard, rpg-defeat, rpg-mana, rpg-throw)",
                           m_options.arcanaDemo);
         }
         m_demoDone = true;
@@ -1097,9 +1161,31 @@ void VillageApp::logArcanaDemo() const {
     AGI_LOG_INFO("  player: speed {:.2f} m/s, sword charge {:.0f}/{:.0f}, blows x{:.2f}; {} shapes drawn",
                  m_character->velocity().length(), m_arcanaGame.charge(), m_arcanaGame.config().absorberCapacity,
                  m_arcanaGame.strength(), m_arcanaVisuals.shapesDrawn());
+    const rpg::RpgWorld& rpg = m_arcanaGame.rpg();
+    if (const rpg::Combatant* p = rpg.get(m_arcanaGame.player())) {
+        AGI_LOG_INFO("  player vitals: health {:.1f}/{:.0f}, mana {:.1f}/{:.0f}, stamina {:.1f}/{:.0f}, {} | dealt {:.1f}, taken {:.1f}, kills {}",
+                     p->resource(rpg::Resource::Health), p->resourceMax(rpg::Resource::Health), p->resource(rpg::Resource::Mana),
+                     p->resourceMax(rpg::Resource::Mana), p->resource(rpg::Resource::Stamina), p->resourceMax(rpg::Resource::Stamina),
+                     p->alive ? "alive" : "DEFEATED", p->damageDealt, p->damageTaken, p->kills);
+    }
+    const sandbox::HitReport& dealt = m_arcanaGame.lastDealt();
+    const sandbox::HitReport& taken = m_arcanaGame.lastTaken();
+    if (dealt.age < 600.0f) {
+        AGI_LOG_INFO("  last hit given: {:.1f} {} on {}{}", dealt.amount, rpg::damageTypeName(dealt.type), dealt.who, dealt.killed ? " (defeated)" : "");
+    }
+    if (taken.age < 600.0f) {
+        AGI_LOG_INFO("  last hit taken: {:.1f} {} from {} ({:.1f} blocked{})", taken.amount, rpg::damageTypeName(taken.type), taken.who,
+                     taken.blocked, taken.guardBroken ? ", guard broken" : "");
+    }
+    AGI_LOG_INFO("  last message: {}", m_arcanaGame.message());
     for (const sandbox::TrainingTarget& target : m_arcanaGame.targets()) {
-        if (target.hits > 0u) {
-            AGI_LOG_INFO("  target {}: {} hit(s), last {} of {:.0f} N*s", target.name, target.hits, target.lastBy, target.lastImpulse);
+        const rpg::Combatant* c = rpg.get(target.combatant);
+        if (target.hits > 0u || (c != nullptr && c->damageTaken > 0.0f)) {
+            AGI_LOG_INFO("  target {} ({}): {} hit(s), last {} of {:.0f} N*s{}", target.name, target.label, target.hits, target.lastBy,
+                         target.lastImpulse,
+                         c != nullptr ? std::format(", health {:.1f}/{:.0f}{}, last hit took {:.1f}", c->resource(rpg::Resource::Health),
+                                                    c->resourceMax(rpg::Resource::Health), c->alive ? "" : " DEFEATED", target.lastDamage)
+                                      : std::string(" (plain object)"));
         }
     }
     for (const sandbox::Emitter& emitter : m_arcanaGame.emitters()) {
@@ -1207,7 +1293,7 @@ void VillageApp::updateOverlay(f32 dt) {
     const std::string gpuStr = m_gpuUs >= 0.0 ? std::format("{:.2f} ms", m_gpuUs / 1000.0) : std::string("n/d");
     const std::string statusLine = m_statusTimer > 0.0f
         ? ("> " + m_status)
-        : std::string("F1: controles · 9: área de Arcana · F3: colisores · 0: reiniciar experimentação · F5/Backspace: recarregar .scene");
+        : std::string("F1: controles · 9: área de Arcana · 0: reiniciar experimentação · F7/F8/F9, N, M: bancada do RPG · F5: recarregar .scene");
 
     std::string text = std::format(
         "AGI v{} — Nordic Living Village   {:.0f} FPS   frame {:.2f} ms   render {:.0f} µs   GPU {}\n"
@@ -1236,10 +1322,12 @@ void VillageApp::updateOverlay(f32 dt) {
     if (m_overlayMode == 1u) {
         text +=
             "\n\n"
-            "WASD mover · Mouse olhar · Espaço pular · Shift correr · Ctrl/C agachar · V 1ª/3ª pessoa · Q ombro\n"
-            "ESPADA  clique esq. ataque leve · botão do meio ou 4 ataque forte · clique dir. defesa · X trocar espada\n"
-            "ARCANA  Tab habilidade · Z tipo de campo · F conjurar (telecinese: pegar/soltar) · H encerrar efeito\n"
-            "        segurando: roda do mouse distância · setas girar · E arremessar   |   0 reiniciar experimentação\n"
+            "WASD mover · Mouse olhar · Espaço pular · Shift correr (gasta stamina) · Ctrl/C agachar · V 1ª/3ª pessoa · Q ombro\n"
+            "ESPADA  clique esq. ataque leve · botão do meio ou 4 ataque forte · clique dir. defesa · X trocar espada  [stamina]\n"
+            "ARCANA  Tab habilidade · Z tipo de campo · F conjurar (telecinese: pegar/soltar) · H encerrar efeito  [mana]\n"
+            "        segurando: roda do mouse distância · setas girar · E arremessar   |   0 reiniciar experimentação (revive)\n"
+            "BANCADA F7 curar · F8 restaurar vida, mana e stamina · F9 esgotar mana e stamina · N atributos · M efeito temporário\n"
+            "ALVOS   ao norte do altar: blindado · comum · protegido (anulável) · vulnerável a corte · imune a arcano | emissores ao sul\n"
             "E empurrar · 1 barril · 2 caixa · 3 banqueta · G gravidade do mundo · L impulso · T câmera lenta · P pausa\n"
             "6 Portão Sul · 7 Praça · 8 Longhouse · 9 Círculo Rúnico (área de Arcana) · R respawn\n"
             "F5/Backspace recarregar .scene · F1 painel · F2 culling · F3 colisores · F4 VSync · F6 FPS · Esc sair";

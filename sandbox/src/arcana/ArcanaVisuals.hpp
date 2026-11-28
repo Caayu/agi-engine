@@ -23,8 +23,14 @@ namespace agi::sandbox {
 //                for what gravity does inside; fades as it runs out
 //   slashes      a crescent and its trail: cyan the player's, magenta an
 //                emitter's, orange a sealed one, white once reflected
-//   fixtures     emitter lanes on the ground, hit markers over the targets
-//   bursts       hit, block, nullify, reflect, absorb, refuse
+//   fixtures     emitter lanes on the ground; over each target a marker in the
+//                colour of what it is, a health bar and hit pips
+//   vitals       (v0.6.1) health, mana and stamina bars in the lower left of
+//                the view, drawn every frame; a bar blinks when an action was
+//                refused for want of it, and the view is framed in red while
+//                the player is defeated
+//   bursts       hit, block, nullify, reflect, absorb, refuse, damage, defeat,
+//                broken guard, dispel
 class ArcanaVisuals {
 public:
     void initialize(std::shared_ptr<Mesh> unitCube) noexcept { m_shapes.initialize(std::move(unitCube)); }
@@ -38,6 +44,10 @@ public:
         math::Vec3 up{0.0f, 1.0f, 0.0f};
         math::Vec3 feet{};                    // the character as drawn in this frame
         bool       firstPerson{true};
+        // The rendered camera, for what is drawn on the view itself.
+        math::Vec3 cameraForward{0.0f, 0.0f, 1.0f};
+        f32        tanHalfFovY{0.65f};
+        f32        aspect{16.0f / 9.0f};
     };
 
     // Once per frame, after the ticks of the frame. Takes the game's feedback.
@@ -55,8 +65,9 @@ private:
     void drawTelekinesis(Scene& scene, const ArcanaGame& game, const PhysicsWorld& world, const View& view);
     void drawFields(Scene& scene, const ArcanaGame& game, const PhysicsWorld& world);
     void drawSlashes(Scene& scene, const ArcanaGame& game);
-    void drawFixtures(Scene& scene, const ArcanaGame& game, const PhysicsWorld& world);
+    void drawFixtures(Scene& scene, const ArcanaGame& game, const PhysicsWorld& world, const View& view);
     void drawPlayerEffects(Scene& scene, const ArcanaGame& game, const View& view);
+    void drawVitals(Scene& scene, const ArcanaGame& game, const View& view);
     void drawBursts(Scene& scene, f32 frameDt);
 
     ShapeBatch         m_shapes;

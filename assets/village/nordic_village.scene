@@ -311,12 +311,20 @@ object arcane_dyn_barrel_1   barrel           dynamic 49.9 2.42 -2.0     0 0 0  
 object arcane_dyn_barrel_2   barrel           dynamic 49.9 2.42  2.0    40 0 0   1.0 1.0 1.0 wood
 
 # ----------------------------------------------------------------------------
-# 7b. Arcana experimentation yard (v0.6) — temporary geometry, existing models
+# 7b. Arcana experimentation yard (v0.6, RPG test bench v0.6.1) — temporary
+#     geometry, existing models
 # ----------------------------------------------------------------------------
 # The game finds these by name (sandbox/src/arcana/ArcanaGame.cpp):
-#   arcana_target_*           training targets: count the blows they take
+#   arcana_target_*           training targets. A static one is a combatant with
+#                             health; the end of its name says which (v0.6.1):
+#                             _1 armoured (physical defence), _2 common,
+#                             _3 warded (a magical ward against arcane damage),
+#                             _4 vulnerable (cuts hurt it twice as much),
+#                             _5 immune (to arcane damage). A dynamic one is a
+#                             plain object: it only counts the blows it takes.
 #   arcana_emitter_*          fire energy slashes at whoever stands in the lane
-#                             in front of them (local +Z, 2.5 to 17 m, 3.4 m wide)
+#                             in front of them (local +Z, 2.5 to 17 m, 3.4 m wide);
+#                             they have health and stop firing when defeated
 #   arcana_emitter_sealed*    slashes that only the nullifying sword ends
 #   arcana_levitator_N        keeps arcana_levitated_N in the air by telekinesis
 #   arcana_* / arcane_*       dynamic: put back by "reset the experiment" (key 0)
@@ -339,11 +347,13 @@ object arcana_stack_b3       crate            dynamic 43.6 3.125 -4.88    0 0 0 
 # Too heavy for telekinesis to lift: it can only be dragged
 object arcana_heavy_barrel   barrel           dynamic 50.6 2.42  -5.0     0 0 0   1.25 1.25 1.25 wood
 
-# Training targets north of the altar: three standing stones and a stool that
-# a blow sends flying
+# Training targets north and north-west of the altar: five standing stones (the
+# common one in the middle) and a stool that a blow sends flying
 object arcana_target_1       runestone_pillar static  43.6 2.4   5.6    180 0 0   0.5 0.5 0.5 stone
 object arcana_target_2       runestone_pillar static  46.0 2.4   6.2    180 0 0   0.5 0.5 0.5 stone
 object arcana_target_3       runestone_pillar static  48.4 2.4   5.6    180 0 0   0.5 0.5 0.5 stone
+object arcana_target_4       runestone_pillar static  41.3 2.4   6.6    180 0 0   0.5 0.5 0.5 stone
+object arcana_target_5       runestone_pillar static  39.6 2.4   8.0    180 0 0   0.5 0.5 0.5 stone
 object arcana_target_stool   stool            dynamic 44.8 2.42  4.3      0 0 0   1.0 1.0 1.0 wood
 
 # The levitator and the crate it holds 2.2 m above where the crate is placed

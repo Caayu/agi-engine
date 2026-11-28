@@ -51,10 +51,23 @@ constexpr Vec4 kWhite{1.0f, 1.0f, 1.0f, 1.0f};
     return f.scale < 1.0f ? Vec4{0.45f, 0.85f, 1.00f, 1.0f} : Vec4{1.00f, 0.52f, 0.20f, 1.0f};
 }
 
-[[nodiscard]] Vec4 slashColor(const Manifestation& s) noexcept {
+[[nodiscard]] Vec4 slashColor(const Manifestation& s, CasterId player) noexcept {
     if (s.reflections > 0u) return kWhite;
     if ((s.eligibility & (kReflectable | kAbsorbable)) == 0u) return {1.00f, 0.60f, 0.10f, 1.0f}; // sealed
-    return s.source == kPlayerCaster ? Vec4{0.50f, 0.95f, 1.00f, 1.0f} : Vec4{1.00f, 0.45f, 0.90f, 1.0f};
+    return s.source == player ? Vec4{0.50f, 0.95f, 1.00f, 1.0f} : Vec4{1.00f, 0.45f, 0.90f, 1.0f};
+}
+
+[[nodiscard]] Vec4 profileColor(TargetProfile profile) noexcept {
+    switch (profile) {
+        case TargetProfile::Plain:      return {0.30f, 0.30f, 0.34f, 1.0f};
+        case TargetProfile::Common:     return {0.85f, 0.85f, 0.82f, 1.0f};
+        case TargetProfile::Armoured:   return {0.35f, 0.55f, 0.95f, 1.0f};
+        case TargetProfile::Warded:     return {0.70f, 0.35f, 1.00f, 1.0f};
+        case TargetProfile::Vulnerable: return {1.00f, 0.60f, 0.15f, 1.0f};
+        case TargetProfile::Immune:     return {0.30f, 0.95f, 0.95f, 1.0f};
+        case TargetProfile::Emitter:    return {1.00f, 0.40f, 0.85f, 1.0f};
+    }
+    return {0.30f, 0.30f, 0.34f, 1.0f};
 }
 
 // Eight directions spread over the sphere, for bursts.
@@ -125,7 +138,7 @@ void ArcanaVisuals::drawTelekinesis(Scene& scene, const ArcanaGame& game, const 
         if (body == nullptr) {
             continue;
         }
-        const bool mine   = m.owner == kPlayerCaster;
+        const bool mine   = m.owner == game.playerCaster();
         const Vec4 color  = mine ? (m.load > 1.0f ? kHoldLimit : kHold) : kForeignHold;
         const Vec3 margin{0.035f, 0.035f, 0.035f};
         if (body->collider.type == ColliderType::Sphere) {
@@ -217,7 +230,7 @@ void ArcanaVisuals::drawSlashes(Scene& scene, const ArcanaGame& game) {
         if (s.kind != ManifestationKind::EnergySlash) {
             continue;
         }
-        const Vec4 color    = slashColor(s);
+        const Vec4 color    = slashColor(s, game.playerCaster());
         const f32 thickness = 0.045f * (0.7f + 0.3f * std::min(s.intensity, 3.0f));
         // A crescent bowed backwards, across the direction of travel.
         constexpr int kPoints = 8;
@@ -234,11 +247,11 @@ void ArcanaVisuals::drawSlashes(Scene& scene, const ArcanaGame& game) {
     }
 }
 
-void ArcanaVisuals::drawFixtures(Scene& scene, const ArcanaGame& game, const PhysicsWorld& world) {
+void ArcanaVisuals::drawFixtures(Scene& scene, const ArcanaGame& game, const PhysicsWorld& world, const View& view) {
     const ArcanaGameConfig& cfg = game.config();
     for (const Emitter& e : game.emitters()) {
-        // The lane on the ground: stand in it and the stone fires.
-        const Vec4 color = e.active ? (e.sealed ? Vec4{1.0f, 0.6f, 0.1f, 1.0f} : Vec4{1.0f, 0.45f, 0.9f, 1.0f})
+        // The lane on the ground: stand in it and the stone fires (unless it was defeated).
+        const Vec4 color = !game.rpg().isAlive(e.combatant) ? Vec4{0.2f, 0.2f, 0.22f, 1.0f} : e.active ? (e.sealed ? Vec4{1.0f, 0.6f, 0.1f, 1.0f} : Vec4{1.0f, 0.45f, 0.9f, 1.0f})
                                     : Vec4{0.45f, 0.42f, 0.5f, 1.0f};
         const Vec3 side  = Vec3::cross(Vec3::unitY(), e.forward).normalized() * cfg.laneHalfWidth;
         const Vec3 base  = e.muzzle - Vec3{0.0f, 1.31f, 0.0f};
@@ -261,22 +274,41 @@ void ArcanaVisuals::drawFixtures(Scene& scene, const ArcanaGame& game, const Phy
         }
         const AABB bounds = body->collider.computeWorldAABB(body->position, body->rotation);
         const Vec3 top{body->position.x, bounds.max.y + 0.30f, body->position.z};
-        // A marker that flashes on a hit, and a pip per hit taken (up to ten).
+        const rpg::Combatant* combatant = game.rpg().get(t.combatant);
+        const bool defeated             = combatant != nullptr && !combatant->alive;
+        // A marker in the colour of what the target is; it flashes on a hit
+        // and lies flat and grey once the target is defeated.
         const f32 flash  = std::clamp(1.0f - t.sinceHit / 0.6f, 0.0f, 1.0f);
-        const Vec4 color = mix({0.30f, 0.30f, 0.34f, 1.0f}, {1.0f, 0.25f, 0.15f, 1.0f}, flash);
+        const Vec4 color = defeated ? Vec4{0.22f, 0.22f, 0.24f, 1.0f} : mix(profileColor(t.profile), {1.0f, 0.25f, 0.15f, 1.0f}, flash);
         const f32 size   = 0.07f + 0.07f * flash;
-        m_shapes.solidBox(scene, top, Quat::fromAxisAngle(Vec3::unitY(), m_time), {size, size, size}, color);
+        m_shapes.solidBox(scene, top, Quat::fromAxisAngle(Vec3::unitY(), defeated ? 0.0f : m_time),
+                          defeated ? Vec3{0.16f, 0.02f, 0.16f} : Vec3{size, size, size}, color);
+        if (combatant != nullptr) {
+            // Health: a bar facing the viewer, green to red as it empties.
+            Vec3 across = Vec3::cross(Vec3::unitY(), view.eye - top);
+            across      = across.lengthSquared() > 1.0e-6f ? across.normalized() : Vec3::unitX();
+            const Quat facing  = rotationFromZ(Vec3::cross(across, Vec3::unitY()).normalized());
+            const f32 fraction = std::clamp(combatant->resource(rpg::Resource::Health) / std::max(combatant->resourceMax(rpg::Resource::Health), 1.0f), 0.0f, 1.0f);
+            const Vec3 centre  = top + Vec3{0.0f, 0.20f, 0.0f};
+            constexpr f32 kHalf = 0.34f;
+            m_shapes.solidBox(scene, centre, facing, {kHalf + 0.012f, 0.034f, 0.006f}, {0.05f, 0.05f, 0.06f, 1.0f});
+            if (fraction > 0.0f) {
+                m_shapes.solidBox(scene, centre - across * (kHalf * (1.0f - fraction)) + (view.eye - centre).normalized() * 0.01f, facing,
+                                  {kHalf * fraction, 0.024f, 0.006f}, mix({0.95f, 0.16f, 0.12f, 1.0f}, {0.25f, 0.9f, 0.3f, 1.0f}, fraction));
+            }
+        }
         const u32 pips = std::min(t.hits, 10u);
         for (u32 i = 0; i < pips; ++i) {
             const f32 x = (static_cast<f32>(i) - 0.5f * static_cast<f32>(pips - 1u)) * 0.09f;
-            m_shapes.solidBox(scene, top + Vec3{x, 0.24f, 0.0f}, Quat::identity(), {0.03f, 0.03f, 0.03f}, {1.0f, 0.85f, 0.3f, 1.0f});
+            m_shapes.solidBox(scene, top + Vec3{x, combatant != nullptr ? 0.36f : 0.24f, 0.0f}, Quat::identity(), {0.03f, 0.03f, 0.03f},
+                              {1.0f, 0.85f, 0.3f, 1.0f});
         }
     }
 }
 
 void ArcanaVisuals::drawPlayerEffects(Scene& scene, const ArcanaGame& game, const View& view) {
     const ArcanaWorld& arcana = game.arcana();
-    const Manifestation* boost = arcana.get(arcana.find(kPlayerCaster, ManifestationKind::Enhancement));
+    const Manifestation* boost = arcana.get(arcana.find(game.playerCaster(), ManifestationKind::Enhancement));
     if (boost == nullptr) {
         return;
     }
@@ -289,6 +321,68 @@ void ArcanaVisuals::drawPlayerEffects(Scene& scene, const ArcanaGame& game, cons
     m_shapes.circle(scene, base, Vec3::unitX(), Vec3::unitZ(), 0.55f + 0.5f * left - pulse, color, 0.018f, 28);
     if (!view.firstPerson) {
         m_shapes.circle(scene, view.feet + view.up * 1.0f, Vec3::unitX(), Vec3::unitZ(), 0.48f - pulse, color, 0.018f, 24);
+    }
+}
+
+// Health, mana and stamina on the view itself: three bars in the lower left,
+// drawn every frame from the game state, so what a blow or a cast did is seen
+// in the frame it happened (the text panel is refreshed five times a second).
+// Boxes on a plane a short way in front of the camera: the renderer has no 2D path.
+void ArcanaVisuals::drawVitals(Scene& scene, const ArcanaGame& game, const View& view) {
+    const rpg::Combatant* player = game.rpg().get(game.player());
+    if (player == nullptr) {
+        return;
+    }
+    const Vec3 forward = view.cameraForward.normalized();
+    const f32 yaw      = std::atan2(forward.x, forward.z);
+    const f32 pitch    = std::asin(std::clamp(forward.y, -1.0f, 1.0f));
+    const Quat facing  = Quat::fromAxisAngle(Vec3::unitY(), yaw) * Quat::fromAxisAngle(Vec3::unitX(), -pitch);
+    const Vec3 right   = facing.rotate(Vec3::unitX());
+    const Vec3 above   = facing.rotate(Vec3::unitY());
+    constexpr f32 kDistance = 0.30f;
+    const f32 halfHeight    = kDistance * std::max(view.tanHalfFovY, 0.05f);
+    const f32 halfWidth     = halfHeight * std::max(view.aspect, 0.1f);
+    // Positions in units of half the view: (-1, -1) is the lower left corner.
+    const auto at = [&](f32 x, f32 y, f32 nearer) {
+        return view.eye + forward * (kDistance - nearer) + right * (x * halfWidth) + above * (y * halfHeight);
+    };
+    const auto box = [&](f32 x0, f32 x1, f32 y, f32 half, f32 nearer, const Vec4& color) {
+        if (x1 > x0) {
+            m_shapes.solidBox(scene, at(0.5f * (x0 + x1), y, nearer), facing, {0.5f * (x1 - x0) * halfWidth, half * halfHeight, 0.0004f}, color);
+        }
+    };
+
+    struct Bar {
+        rpg::Resource resource;
+        Vec4          color;
+    };
+    const Bar bars[] = {{rpg::Resource::Health, {0.90f, 0.16f, 0.14f, 1.0f}},
+                        {rpg::Resource::Mana, {0.22f, 0.50f, 1.00f, 1.0f}},
+                        {rpg::Resource::Stamina, {0.30f, 0.88f, 0.34f, 1.0f}}};
+    constexpr f32 kLeft = -0.95f, kRight = -0.55f;
+    for (usize i = 0; i < 3u; ++i) {
+        const f32 y        = -0.74f - 0.075f * static_cast<f32>(i);
+        const f32 maximum  = std::max(player->resourceMax(bars[i].resource), 1.0f);
+        const f32 fraction = std::clamp(player->resource(bars[i].resource) / maximum, 0.0f, 1.0f);
+        // Refused for want of this: the bar's frame blinks for a moment.
+        const f32 refused  = game.refusalAge(bars[i].resource);
+        const bool blink   = refused < 0.9f && std::fmod(refused, 0.3f) < 0.15f;
+        box(kLeft - 0.006f, kRight + 0.006f, y, 0.027f, 0.0f, blink ? Vec4{1.0f, 0.95f, 0.2f, 1.0f} : Vec4{0.04f, 0.04f, 0.05f, 1.0f});
+        box(kLeft, kLeft + (kRight - kLeft) * fraction, y, 0.019f, 0.001f, player->alive ? bars[i].color : dim(bars[i].color, 0.3f));
+    }
+    // The absorbing sword's charge, under the bars, while that sword is in hand.
+    if (game.sword() == Sword::Absorber) {
+        const f32 charge = std::clamp(game.charge() / std::max(game.config().absorberCapacity, 1.0f), 0.0f, 1.0f);
+        box(kLeft - 0.006f, kRight + 0.006f, -0.965f, 0.014f, 0.0f, {0.04f, 0.04f, 0.05f, 1.0f});
+        box(kLeft, kLeft + (kRight - kLeft) * charge, -0.965f, 0.009f, 0.001f, mix(kAbsorberEmpty, kAbsorberFull, charge));
+    }
+    // Defeated: the view is framed until the experiment is reset.
+    if (!player->alive) {
+        const Vec4 frame{0.75f, 0.06f, 0.06f, 1.0f};
+        box(-1.0f, 1.0f, 0.97f, 0.03f, 0.0f, frame);
+        box(-1.0f, 1.0f, -0.97f, 0.03f, 0.0f, frame);
+        m_shapes.solidBox(scene, at(-0.985f, 0.0f, 0.0f), facing, {0.015f * halfWidth, halfHeight, 0.0004f}, frame);
+        m_shapes.solidBox(scene, at(0.985f, 0.0f, 0.0f), facing, {0.015f * halfWidth, halfHeight, 0.0004f}, frame);
     }
 }
 
@@ -360,6 +454,37 @@ void ArcanaVisuals::drawBursts(Scene& scene, f32 frameDt) {
                 m_shapes.sphere(scene, p + dir * (2.0f * t), 0.3f + 0.8f * t, color, 0.03f, 14);
                 break;
             }
+            case Feedback::Kind::Damage: {
+                // Health lost: red shards thrown upwards, more of them the more it took.
+                const Vec4 color = dim({1.0f, 0.12f, 0.10f, 1.0f}, 0.4f + 0.6f * fade);
+                const f32 reach  = 0.20f + 0.50f * std::clamp(burst.feedback.magnitude / 40.0f, 0.15f, 1.5f);
+                for (const Vec3& spoke : kSpokes) {
+                    const Vec3 out = Vec3{spoke.x, std::fabs(spoke.y) + 0.4f, spoke.z};
+                    m_shapes.line(scene, p + out * (reach * t), p + out * (reach * (t + 0.25f * fade)), color, 0.03f);
+                }
+                break;
+            }
+            case Feedback::Kind::Defeated: {
+                // A ring that closes and a cross through it.
+                const Vec4 color = dim({0.9f, 0.9f, 0.9f, 1.0f}, 0.4f + 0.6f * fade);
+                m_shapes.circle(scene, p, Vec3::unitX(), Vec3::unitZ(), 1.2f * fade + 0.1f, color, 0.035f, 24);
+                m_shapes.line(scene, p + Vec3{-0.5f, 0.0f, -0.5f}, p + Vec3{0.5f, 0.9f, 0.5f}, color, 0.035f);
+                m_shapes.line(scene, p + Vec3{-0.5f, 0.9f, -0.5f}, p + Vec3{0.5f, 0.0f, 0.5f}, color, 0.035f);
+                break;
+            }
+            case Feedback::Kind::GuardBreak: {
+                const Vec4 color = dim({1.0f, 0.55f, 0.1f, 1.0f}, 0.5f + 0.5f * fade);
+                for (const Vec3& spoke : kSpokes) {
+                    m_shapes.line(scene, p + spoke * 0.15f, p + spoke * (0.15f + 0.6f * t), color, 0.04f);
+                }
+                break;
+            }
+            case Feedback::Kind::Dispelled: {
+                const Vec4 color = dim(kNullifier, 0.5f + 0.5f * fade);
+                m_shapes.circle(scene, p, Vec3::unitX(), Vec3::unitZ(), 0.3f + 0.9f * t, color, 0.03f, 20);
+                m_shapes.circle(scene, p + Vec3{0.0f, 0.4f * t, 0.0f}, Vec3::unitX(), Vec3::unitZ(), 0.2f + 0.6f * t, color, 0.02f, 20);
+                break;
+            }
         }
         ++i;
     }
@@ -379,8 +504,9 @@ void ArcanaVisuals::update(Scene& scene, ArcanaGame& game, const PhysicsWorld& w
     drawTelekinesis(scene, game, world, view);
     drawFields(scene, game, world);
     drawSlashes(scene, game);
-    drawFixtures(scene, game, world);
+    drawFixtures(scene, game, world, view);
     drawPlayerEffects(scene, game, view);
+    drawVitals(scene, game, view);
     drawBursts(scene, std::max(frameDt, 0.0f));
     m_shapes.end(scene);
 }

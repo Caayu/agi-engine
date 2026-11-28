@@ -190,3 +190,17 @@ add_executable(agi_arcana_village_tests
 target_link_libraries(agi_arcana_village_tests PRIVATE agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_arcana_village_tests)
 add_test(NAME agi_arcana_village_tests COMMAND agi_arcana_village_tests)
+
+# v0.6.1: the RPG core played in the real village through the same game logic:
+# costs, damage, resistances, guard, attribution, impacts, defeat and reset,
+# and Arcana's event list saturated in every tick. `--report` prints the
+# measurements. Shares VillageYardHarness.hpp with the test above.
+add_executable(agi_rpg_village_tests
+    RpgVillageTests.cpp
+    ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/ArcanaGame.cpp
+    ${PROJECT_SOURCE_DIR}/sandbox/src/playground/PlaygroundLevel.cpp
+    ${PROJECT_SOURCE_DIR}/sandbox/src/village/VillageAssetBuilder.cpp
+)
+target_link_libraries(agi_rpg_village_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_rpg_village_tests)
+add_test(NAME agi_rpg_village_tests COMMAND agi_rpg_village_tests)

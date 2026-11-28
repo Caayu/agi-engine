@@ -20,174 +20,16 @@
 //
 // `--report` prints the measurements.
 
-#include "../sandbox/src/arcana/ArcanaGame.hpp"
-#include "../sandbox/src/playground/PlaygroundLevel.hpp"
-#include "../sandbox/src/village/VillageAssetBuilder.hpp"
-#include "agi/Engine.hpp"
-
-#include <algorithm>
-#include <cmath>
-#include <cstring>
-#include <filesystem>
-#include <format>
-#include <iostream>
-#include <memory>
-#include <string>
-#include <vector>
+#include "VillageYardHarness.hpp"
 
 namespace {
-
-using namespace agi;
-using namespace agi::arcana;
-using namespace agi::sandbox;
-using math::Quat;
-using math::Vec3;
-
-int  g_failures = 0;
-bool g_report   = false;
-
-void check(bool condition, const char* expr, const char* file, int line) {
-    if (!condition) {
-        std::cerr << "[FAIL] " << file << ":" << line << " -> " << expr << "\n";
-        ++g_failures;
-    }
-}
-#define AGI_EXPECT(cond) check((cond), #cond, __FILE__, __LINE__)
-
-void report(const std::string& text) {
-    if (g_report) {
-        std::cout << text << "\n";
-    }
-}
-
-constexpr f32 kDt = 1.0f / 120.0f;
-
-bool near(f32 a, f32 b, f32 eps) { return std::fabs(a - b) <= eps; }
-bool near(const Vec3& a, const Vec3& b, f32 eps) { return (a - b).length() <= eps; }
-
-[[nodiscard]] std::filesystem::path findVillageAssetsDir() {
-    const std::filesystem::path candidates[] = {
-        std::filesystem::current_path() / "assets" / "village",
-        std::filesystem::current_path().parent_path() / "assets" / "village",
-        std::filesystem::current_path().parent_path().parent_path() / "assets" / "village",
-        std::filesystem::current_path().parent_path().parent_path().parent_path() / "assets" / "village",
-    };
-    for (const auto& dir : candidates) {
-        std::error_code ec;
-        if (std::filesystem::exists(dir / "polyhaven", ec) || std::filesystem::exists(dir / "kenney", ec)) {
-            return std::filesystem::weakly_canonical(dir, ec);
-        }
-    }
-    return std::filesystem::current_path() / "assets" / "village";
-}
-
-// Where the scripted scenes of the executable stand too.
-constexpr Vec3 kByTheCrates{38.4f, 2.45f, -1.9f};
-constexpr Vec3 kInTheLane{43.9f, 2.45f, -21.0f};
-constexpr Vec3 kInTheSealedLane{50.9f, 2.45f, -21.0f};
-
-struct Yard {
-    PhysicsWorld                         world{};
-    SceneManifest                        manifest{};
-    std::vector<SceneBodyInfo>           bodies;
-    std::unique_ptr<CharacterController> character;
-    ArcanaGame                           game{world};
-    Vec3                                 lookDir{0.0f, 0.0f, 1.0f};
-    bool                                 ok{false};
-
-    Yard() {
-        const std::filesystem::path assetsDir = findVillageAssetsDir();
-        std::string err;
-        ok = village::ensureVillageAssetsOnDisk(assetsDir, &err) && manifest.loadFromFile(assetsDir / "nordic_village.scene", &err);
-        AGI_EXPECT(ok);
-        world.config().fixedDeltaTime = kDt;
-        load();
-    }
-
-    // What the executable does to load, and to reload, the scene.
-    void load() {
-        character.reset();
-        bodies.clear();
-        world.clear();
-        std::string err;
-        ok = ok && manifest.instantiatePhysicsOnly(world, &err, &bodies);
-        AGI_EXPECT(ok);
-        character = std::make_unique<CharacterController>(world);
-        game.bind(bodies);
-    }
-
-    [[nodiscard]] BodyHandle find(std::string_view name) const {
-        for (const SceneBodyInfo& info : bodies) {
-            if (info.name == name) {
-                return info.body;
-            }
-        }
-        return {};
-    }
-    [[nodiscard]] const RigidBody& body(BodyHandle handle) const { return *world.getBody(handle); }
-    [[nodiscard]] const RigidBody& body(std::string_view name) const { return *world.getBody(find(name)); }
-    [[nodiscard]] Vec3 eye() const { return character->position() + character->up() * (character->height() - 0.16f); }
-
-    void stand(const Vec3& feet) {
-        character->teleport(feet);
-        run(0.25f);
-    }
-    void look(const Vec3& direction) { lookDir = direction.normalized(); }
-    void lookAt(const Vec3& point) { lookDir = (point - eye()).normalized(); }
-
-    [[nodiscard]] AimFrame aim() const {
-        AimFrame a{};
-        a.eye       = eye();
-        a.direction = lookDir;
-        a.up        = character->up();
-        a.yaw       = std::atan2(lookDir.x, lookDir.z);
-        return a;
-    }
-
-    void tick(const PlayerCommands& commands = {}, const CharacterInput& input = {}) {
-        game.tick(commands, aim(), *character, kDt);
-        character->update(input, kDt);
-        world.stepFixed(kDt);
-    }
-    // `held`: the levels kept down for the whole time (guard, rotation).
-    void run(f32 seconds, const PlayerCommands& held = {}, const CharacterInput& input = {}) {
-        const int ticks = static_cast<int>(std::lround(seconds / kDt));
-        for (int i = 0; i < ticks; ++i) tick(held, input);
-    }
-    // One press: a command that is true for exactly one tick.
-    void press(bool PlayerCommands::*command, const PlayerCommands& held = {}) {
-        PlayerCommands c = held;
-        c.*command       = true;
-        tick(c);
-    }
-    void select(Ability ability) {
-        for (u32 i = 0; i < kAbilityCount && game.ability() != ability; ++i) press(&PlayerCommands::nextAbility);
-    }
-    void select(FieldVariant variant) {
-        for (u32 i = 0; i < kFieldVariantCount && game.fieldVariant() != variant; ++i) press(&PlayerCommands::nextVariant);
-    }
-    void select(Sword sword) {
-        for (u32 i = 0; i < kSwordCount && game.sword() != sword; ++i) press(&PlayerCommands::nextSword);
-    }
-    [[nodiscard]] const TrainingTarget* target(std::string_view name) const {
-        for (const TrainingTarget& t : game.targets()) {
-            if (t.name == name) return &t;
-        }
-        return nullptr;
-    }
-    [[nodiscard]] u32 active(ManifestationKind kind) const { return game.arcana().stats().active[static_cast<usize>(kind)]; }
-    [[nodiscard]] u32 overrides() const {
-        u32 n = 0;
-        for (const RigidBody& b : world.bodies()) n += b.hasGravityOverride ? 1u : 0u;
-        return n;
-    }
-};
 
 // ---------------------------------------------------------------------------
 void testYardIsFound() {
     Yard y;
     AGI_EXPECT(y.target("arcana_target_1") != nullptr && y.target("arcana_target_2") != nullptr &&
-               y.target("arcana_target_3") != nullptr && y.target("arcana_target_stool") != nullptr);
+               y.target("arcana_target_3") != nullptr && y.target("arcana_target_4") != nullptr &&
+               y.target("arcana_target_5") != nullptr && y.target("arcana_target_stool") != nullptr);
     AGI_EXPECT(y.game.emitters().size() == 2u);
     u32 sealed = 0;
     for (const Emitter& e : y.game.emitters()) {
@@ -229,7 +71,7 @@ void testTelekinesisInTheYard() {
     y.press(&PlayerCommands::cast);
     AGI_EXPECT(y.game.isHolding());
     const Manifestation* link = y.game.arcana().get(y.game.hold());
-    AGI_EXPECT(link != nullptr && link->target == crate && link->owner == kPlayerCaster);
+    AGI_EXPECT(link != nullptr && link->target == crate && link->owner == y.game.playerCaster());
     const f32 mass = y.body(crate).mass;
 
     // Lift: the aim goes up and the crate follows it.
@@ -381,10 +223,11 @@ void testGravityFieldsInTheYard() {
     const Vec3 g = y.world.config().gravity;
     for (u32 v = 0; v < kFieldVariantCount; ++v) {
         const FieldVariant variant = static_cast<FieldVariant>(v);
+        y.rest();
         y.select(variant);
         y.lookAt({40.5f, 2.4f, 1.5f});
         y.press(&PlayerCommands::cast);
-        const ManifestationHandle field = y.game.arcana().find(kPlayerCaster, ManifestationKind::GravityField);
+        const ManifestationHandle field = y.game.arcana().find(y.game.playerCaster(), ManifestationKind::GravityField);
         const Manifestation* f         = y.game.arcana().get(field);
         AGI_EXPECT(f != nullptr);
         if (f == nullptr) continue;
@@ -403,9 +246,11 @@ void testGravityFieldsInTheYard() {
         }
         report(std::format("{:24s} gravity 1.5 m east of the centre: ({:6.2f}, {:6.2f}, {:6.2f})", fieldVariantName(variant), inside.x,
                            inside.y, inside.z));
-        AGI_EXPECT(y.game.arcana().endAll(kPlayerCaster, ManifestationKind::GravityField, EndReason::Released) == 1u);
+        AGI_EXPECT(y.game.arcana().endAll(y.game.playerCaster(), ManifestationKind::GravityField, EndReason::Released) == 1u);
     }
-    // No more than the limit at once, however many are cast.
+    // No more than the limit at once, however many are cast (the mana of one
+    // bar pays for four).
+    y.rest();
     for (int i = 0; i < 8; ++i) y.press(&PlayerCommands::cast);
     AGI_EXPECT(y.active(ManifestationKind::GravityField) == y.game.arcana().config().maxFieldsPerCaster);
 
@@ -426,6 +271,7 @@ void testGravityFieldsInTheYard() {
         return top;
     };
     const f32 plain = jumpApex();
+    y.rest();
     y.select(FieldVariant::Light);
     y.lookAt(y.character->position() + Vec3{0.3f, 0.0f, 0.3f});
     y.press(&PlayerCommands::cast);
@@ -509,8 +355,8 @@ void testEnergySlashFromTheBlade() {
     }
     const combat::AttackConfig& arcane = y.game.fighter().config().arcane;
     AGI_EXPECT(released >= arcane.windup - 1.0e-4f && released <= arcane.windup + 2.0f * kDt);
-    const Manifestation* slash = y.game.arcana().get(y.game.arcana().find(kPlayerCaster, ManifestationKind::EnergySlash));
-    AGI_EXPECT(slash != nullptr && near(slash->direction, y.lookDir, 1.0e-4f) && slash->owner == kPlayerCaster);
+    const Manifestation* slash = y.game.arcana().get(y.game.arcana().find(y.game.playerCaster(), ManifestationKind::EnergySlash));
+    AGI_EXPECT(slash != nullptr && near(slash->direction, y.lookDir, 1.0e-4f) && slash->owner == y.game.playerCaster());
     y.run(0.6f);
     AGI_EXPECT(y.active(ManifestationKind::EnergySlash) == 0u);
     AGI_EXPECT(y.game.arcana().stats().castTotal == castBefore + 1u); // one command, one cut
@@ -689,7 +535,7 @@ void testReflectingSword() {
     const Vec3 start = sealedLane.character->position();
     sealedLane.run(2.7f, guard);
     AGI_EXPECT(sealed->fired == 1u && sealedLane.target(sealed->name)->hits == 0u);
-    AGI_EXPECT(sealedLane.game.message().find("aparado") != std::string::npos);
+    AGI_EXPECT(sealedLane.game.message().find("defesa contra") != std::string::npos);
     const f32 parried = (sealedLane.character->position() - start).length();
     report(std::format("sealed slash: not reflected, parried; the wielder was pushed {:.3f} m", parried));
     AGI_EXPECT(parried > 0.002f && parried < 0.5f); // a quarter of the push, stopped by the ground within a step
@@ -726,7 +572,7 @@ void testAbsorbingSword() {
     y.run(1.6f, guard);
     AGI_EXPECT(emitter->fired == 5u);
     AGI_EXPECT(mostCharge <= capacity + 1.0e-3f && near(y.game.charge(), capacity, 1.0e-3f));
-    AGI_EXPECT(y.game.message().find("aparado") != std::string::npos);
+    AGI_EXPECT(y.game.message().find("defesa contra") != std::string::npos);
     const f32 pushed = (y.character->position() - feet).length();
     AGI_EXPECT(pushed > 0.002f);
     report(std::format("five shots: charge {:.0f}/{:.0f} after four, the fifth refused and parried (pushed {:.3f} m)", y.game.charge(), capacity, pushed));
@@ -737,7 +583,7 @@ void testAbsorbingSword() {
     y.run(0.3f);
     y.press(&PlayerCommands::heavyAttack);
     y.run(y.game.fighter().config().heavy.windup + 0.03f);
-    const Manifestation* discharge = y.game.arcana().get(y.game.arcana().find(kPlayerCaster, ManifestationKind::EnergySlash));
+    const Manifestation* discharge = y.game.arcana().get(y.game.arcana().find(y.game.playerCaster(), ManifestationKind::EnergySlash));
     AGI_EXPECT(discharge != nullptr && near(discharge->intensity, 3.0f, 1.0e-4f));
     AGI_EXPECT(y.game.charge() == 0.0f);
     y.run(2.5f);
@@ -746,7 +592,7 @@ void testAbsorbingSword() {
     y.press(&PlayerCommands::heavyAttack);
     y.run(1.2f);
     u32 mine = 0;
-    for (const Manifestation& m : y.game.arcana().manifestations()) mine += (m.kind == ManifestationKind::EnergySlash && m.source == kPlayerCaster) ? 1u : 0u;
+    for (const Manifestation& m : y.game.arcana().manifestations()) mine += (m.kind == ManifestationKind::EnergySlash && m.source == y.game.playerCaster()) ? 1u : 0u;
     AGI_EXPECT(mine == 0u && y.game.arcana().stats().castTotal <= cast + 1u);
 
     // A field struck at its core is absorbed too, and counted.
@@ -797,7 +643,7 @@ void testResetAndReload() {
         yard.select(Ability::Enhancement);
         yard.press(&PlayerCommands::cast);
         yard.select(Sword::Absorber);
-        yard.game.arcana().castGravityField(kPlayerCaster, GravityFieldDesc{.center = yard.eye() + Vec3{1.2f, -0.2f, 0.0f}, .radius = 2.0f});
+        yard.game.arcana().castGravityField(yard.game.playerCaster(), GravityFieldDesc{.center = yard.eye() + Vec3{1.2f, -0.2f, 0.0f}, .radius = 2.0f});
         yard.look({1.0f, 0.0f, 0.0f});
         yard.press(&PlayerCommands::lightAttack);
         yard.run(0.5f);
@@ -854,7 +700,7 @@ void testResetAndReload() {
         AGI_EXPECT(y.game.arcana().count() == 0u && !y.game.arcana().isActive(held) && !y.game.isHolding());
         AGI_EXPECT(!y.world.isAlive(oldCrate));              // handles of the scene before are stale
         AGI_EXPECT(y.game.charge() == 0.0f && y.overrides() == 0u);
-        AGI_EXPECT(y.game.targets().size() == 6u && y.game.emitters().size() == 2u && y.game.propCount() == 16u);
+        AGI_EXPECT(y.game.targets().size() == 8u && y.game.emitters().size() == 2u && y.game.propCount() == 16u);
         y.run(0.5f);
         AGI_EXPECT(y.character->modifiers() == CharacterModifiers{});
         AGI_EXPECT(near(y.character->gravity(), y.world.config().gravity * y.character->config().gravityScale, 0.0f));
