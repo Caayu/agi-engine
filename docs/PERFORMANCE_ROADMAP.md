@@ -10,7 +10,7 @@
 
 ## Pré-condições da próxima entrega
 
-A [auditoria de 2026-11-27](audits/2026-11-27-engineering-audit.md) precede as otimizações: fechar tratamento de falhas/fences DX12, definir publicação coerente do profiler antes de jobs e corrigir a identidade/amostragem dos benchmarks. Aplicar os [Quality Gates](QUALITY_GATES.md). Metas abaixo são hipóteses de orçamento, não garantias de ganho; zero-alloc deve especificar capacidade reservada, warmup e comportamento de overflow. Broadphase espacial requer oracle exaustivo sem falsos negativos, inclusive em teleportes e mudanças de tamanho/campo.
+A `v0.2.2` executou as correções abaixo; os gates ainda abertos e a nova referência de medição (`*_v2`, janela GPU completa) estão no [encerramento v0.2.2](releases/v0.2.2_CLOSURE_REPORT.md), e a ordem executável da Fase 1 tática está em [V0_3_DATA_ORIENTED_FOUNDATION.md](V0_3_DATA_ORIENTED_FOUNDATION.md). Os números `math.*_1k` citados abaixo são IDs históricos sem sufixo, não comparáveis com `_v2`. A [auditoria de 2026-11-27](audits/2026-11-27-engineering-audit.md) precede as otimizações: fechar tratamento de falhas/fences DX12, definir publicação coerente do profiler antes de jobs e corrigir a identidade/amostragem dos benchmarks. Aplicar os [Quality Gates](QUALITY_GATES.md). Metas abaixo são hipóteses de orçamento, não garantias de ganho; zero-alloc deve especificar capacidade reservada, warmup e comportamento de overflow. Broadphase espacial requer oracle exaustivo sem falsos negativos, inclusive em teleportes e mudanças de tamanho/campo.
 
 ## Visão Geral das Fases Táticas
 

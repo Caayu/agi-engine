@@ -57,7 +57,8 @@ O documento [PERFORMANCE_ROADMAP.md](PERFORMANCE_ROADMAP.md) é um conjunto de p
 | Ciclo no `PERFORMANCE_ROADMAP.md` | Correspondência no Master Roadmap | Escopo Técnico Principal |
 | :--- | :--- | :--- |
 | **`v0.2.0` / `v0.2.1`** (*Entregas históricas; aceitação independente pendente*) | **Fase 1 — Performance Foundation** | Profiler CPU com acumuladores atômicos, timestamps GPU assíncronos, telemetria de memória/VRAM, upload arena, suíte `agi_benchmarks` e baselines arquivadas; garantias limitadas pela auditoria. |
-| **`v0.3.0`** (*Próxima entrega após revisão*) | **Fase 2 — Data-Oriented Core** (Etapa inicial) | Zero alocações no hot path da física, matemática TRS direta + cache por frame e indexação $O(1)$ com handles geracionais. |
+| **`v0.2.2`** (*Engineering Hardening; gates abertos no [encerramento](releases/v0.2.2_CLOSURE_REPORT.md)*) | **Fase 1 — Performance Foundation** (correções) | Falhas DX12 fail-closed e UINT64_MAX como remoção, profiler por epoch com bancos privados e acknowledgment, workloads matemáticos `_v2` observáveis e janela GPU completa. Nenhuma otimização. |
+| **`v0.3.0`** (*Próxima entrega; [plano executável](V0_3_DATA_ORIENTED_FOUNDATION.md)*) | **Fase 2 — Data-Oriented Core** (Etapa inicial) | Zero alocações no hot path da física, matemática TRS direta + cache por frame e indexação $O(1)$ com handles geracionais. |
 | **`v0.4.0`** | **Fase 3 — Scalable Physics** & base **Fase 6** | Broadphase espacial (BVH/SAP), frustum culling, ordenação de draws, subalocação `ID3D12Heap` e fila `COPY` assíncrona. |
 | **`v0.5.0+`** | **Fase 2 (SoA/SIMD)**, **Fase 5 (Parallel Runtime)** & **Fase 6 (GPU-Driven)** | Separação quente/frio SoA + SIMD `AVX2`, Job System *work-stealing* e submissão *bindless* / `ExecuteIndirect`. |
 
@@ -68,7 +69,7 @@ O documento [PERFORMANCE_ROADMAP.md](PERFORMANCE_ROADMAP.md) é um conjunto de p
 ### Fase 1 — Performance Foundation (`v0.2.0` – `v0.2.1`)
 - **Subsistemas:** `AGI Performance Lab`, base `AGI Core`, `AGI Render` inicial, `AGI Physics` inicial.
 - **Escopo:** Instrumentação de baixo overhead (CPU `thread_local` com publicação atômica lock-free + timestamps assíncronos D3D12), rastreamento de heap/VRAM/descriptors, correção de lifetimes D3D12 em voo, suíte determinística `agi_benchmarks` e preservação imutável de baselines históricas.
-- **Critério de Conclusão:** Suíte de testes e concorrência 100% verde em `Debug`, `Profiling`, `Release` e `Distribution`; baselines `v0.2.0` e `v0.2.1` arquivadas e auditadas. (**Status: entrega histórica em `v0.2.1`; aprovação independente condicionada às pendências da auditoria**). Testes verdes não encerram snapshot concorrente, falhas de fence/device removal ou validade dos benchmarks. Antes de promover a próxima release, cumprir [Quality Gates](QUALITY_GATES.md) e [plano de correção](audits/2026-11-27-engineering-audit.md).
+- **Critério de Conclusão:** Suíte de testes e concorrência 100% verde em `Debug`, `Profiling`, `Release` e `Distribution`; baselines `v0.2.0` e `v0.2.1` arquivadas e auditadas. (**Status: entrega histórica em `v0.2.1`; aprovação independente condicionada às pendências da auditoria**). Testes verdes não encerram snapshot concorrente, falhas de fence/device removal ou validade dos benchmarks. Antes de promover a próxima release, cumprir [Quality Gates](QUALITY_GATES.md) e [plano de correção](audits/2026-11-27-engineering-audit.md). A `v0.2.2` endereça CPU-01/02, GPU-01/02 e BENCH-01/02; o que permanece aberto está no [encerramento da v0.2.2](releases/v0.2.2_CLOSURE_REPORT.md).
 
 ### Fase 2 — Data-Oriented Core (`v0.3.0+`)
 - **Subsistemas:** `AGI Core`, refatoração estrutural de dados em cena e matemática.

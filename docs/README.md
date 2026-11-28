@@ -1,10 +1,11 @@
 # Documentação da AGI Engine
 
-A versão declarada é **0.2.1**; o ponto de partida desta consolidação é
-`1904cc4` em `main`, sem tag de release. O código implementa a fundação,
+A versão declarada é **0.2.2** (*Engineering Hardening*), na branch
+`codex/v0.2.2-hardening`, sem tag de release. O código implementa a fundação,
 física rígida e renderer DX12. O RPG e os laboratórios do HTML são visão e
 protótipos independentes. Leia primeiro a [auditoria independente](audits/2026-11-27-engineering-audit.md)
-para os limites da validação anterior.
+e o [encerramento da v0.2.2](releases/v0.2.2_CLOSURE_REPORT.md), que diz quais
+gates continuam abertos.
 
 ## Fontes de verdade e navegação
 
@@ -14,14 +15,17 @@ para os limites da validação anterior.
 | Qual experiência estamos construindo? | [Game Design](vision/GAME_DESIGN.md) |
 | Que responsabilidades técnicas serão necessárias? | [Visão técnica](vision/TECHNICAL_VISION.md) |
 | O que existe no código hoje? | [Arquitetura](ARCHITECTURE.md) e evidências da auditoria |
+| Que garantias o backend DX12 oferece? | [Estados, sincronização e lifetime GPU](GPU_LIFETIME.md) |
 | Quais princípios governam mudanças? | [Princípios de engenharia](ENGINE_PRINCIPLES.md) |
 | Qual a ordem de evolução? | [Master Roadmap](MASTER_ROADMAP.md) |
 | Como detalhar as primeiras entregas de performance? | [Roadmap de performance](PERFORMANCE_ROADMAP.md), subordinado ao Master Roadmap |
+| Qual o plano executável da próxima versão? | [v0.3 — Data-Oriented Foundation](V0_3_DATA_ORIENTED_FOUNDATION.md) |
 | O que é pesquisa ainda incerta? | [Research Backlog](RESEARCH_BACKLOG.md) |
 | Por que uma decisão foi tomada? | [ADRs](adr/README.md) |
 | Como medir e interpretar? | [Metodologia](BENCHMARK_METHODOLOGY.md) |
-| Onde estão os resultados originais? | [Baseline comentada](PERFORMANCE_BASELINE.md), [v0.2.0](../benchmarks/baselines/v0.2.0/ryzen5800x-rx7700xt/README.md), [v0.2.1](../benchmarks/baselines/v0.2.1/ryzen5800x-rx7700xt/README.md) |
-| O que foi reportado em uma entrega? | [Encerramento histórico v0.2.1](releases/v0.2.1_CLOSURE_REPORT.md) |
+| Onde estão os resultados originais? | [Baseline comentada](PERFORMANCE_BASELINE.md), [v0.2.0](../benchmarks/baselines/v0.2.0/ryzen5800x-rx7700xt/README.md), [v0.2.1](../benchmarks/baselines/v0.2.1/ryzen5800x-rx7700xt/README.md), [v0.2.2](../benchmarks/baselines/v0.2.2/ryzen5800x-rx7700xt/README.md) |
+| O que foi reportado em uma entrega? | [Encerramento v0.2.2](releases/v0.2.2_CLOSURE_REPORT.md), [histórico v0.2.1](releases/v0.2.1_CLOSURE_REPORT.md) |
+| Como continuar um trabalho interrompido? | [Handoff v0.2.2](handoffs/v0.2.2.md) |
 | Como estudar os fundamentos? | [Formação técnica](learning/README.md) |
 | Onde explorar a visão interativamente? | [Design Bible HTML](vision/AGI_Master_Roadmap.html) |
 
