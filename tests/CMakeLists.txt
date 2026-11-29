@@ -241,6 +241,17 @@ target_link_libraries(agi_inventory_village_tests PRIVATE agi_arcana_game agi_pl
 agi_apply_optimization_policy(agi_inventory_village_tests)
 add_test(NAME agi_inventory_village_tests COMMAND agi_inventory_village_tests WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 
+# v0.6.5 Identity & Karma: agi::identity::Registry and agi::social::SocialWorld
+# over a real PhysicsWorld: events, witnesses (range, view, occlusion,
+# identification), knowledge without omniscience, opinions that diverge, law
+# apart from morality, rumours (decay, circles, echoes, contradiction), limits,
+# save and restore, damaged saves, the steady state. `--report` prints the
+# measurements, `--bench` times a record and a rumour.
+add_executable(agi_social_tests SocialTests.cpp)
+target_link_libraries(agi_social_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_social_tests)
+add_test(NAME agi_social_tests COMMAND agi_social_tests)
+
 add_executable(agi_ui_tests UiTests.cpp)
 target_link_libraries(agi_ui_tests PRIVATE agi_player_ui agi_arcana_game agi_playground_level agi_village_assets agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_ui_tests)
@@ -277,5 +288,5 @@ set_property(TEST
     agi_golden_physics_tests agi_kinematic_contact_tests agi_character_tests
     agi_input_camera_tests agi_arcana_tests agi_sword_combat_tests
     agi_contact_impact_tests agi_rpg_core_tests agi_elements_tests
-    agi_progression_tests agi_inventory_tests
+    agi_progression_tests agi_inventory_tests agi_social_tests
     APPEND PROPERTY LABELS fast)

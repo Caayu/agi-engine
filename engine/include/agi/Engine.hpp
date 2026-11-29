@@ -83,13 +83,15 @@ inline constexpr std::string_view kEngineVersion  = "0.6.4";
 
 // Gameplay foundations (v0.6): systemic magic and melee; (v0.6.1) the RPG core;
 // (v0.6.2) matter: heat, water, ice, charge and wind; (v0.6.3) organic progression;
-// (v0.6.4) inventory and equipment
+// (v0.6.4) inventory and equipment; (v0.6.5) identity, social knowledge, law and rumours
 #include "agi/elements/Elements.hpp"
 #include "agi/arcana/Arcana.hpp"
 #include "agi/combat/SwordCombat.hpp"
 #include "agi/rpg/RpgWorld.hpp"
 #include "agi/progression/Progression.hpp"
 #include "agi/inventory/Inventory.hpp"
+#include "agi/identity/Identity.hpp"
+#include "agi/social/Social.hpp"
 
 // Screen-space UI (v0.6.3.1): canvas of rectangles, images and text, and its D3D12 pass
 #include "agi/ui/Ui.hpp"

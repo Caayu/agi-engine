@@ -2,6 +2,7 @@
 
 #include "agi/core/NonCopyable.hpp"
 #include "agi/core/Types.hpp"
+#include "agi/identity/Identity.hpp"
 #include "agi/rpg/RpgWorld.hpp"
 #include <array>
 #include <span>
@@ -51,8 +52,9 @@ namespace agi::progression {
 
 // Who a character is, for as long as the game exists. Chosen by the game or
 // read from a save; never a handle, never reused for somebody else. 0: nobody.
-using CharacterId = u64;
-inline constexpr CharacterId kNoCharacter = 0;
+// Since v0.6.5 it is the identity of agi::identity, the same number everywhere.
+using CharacterId = identity::CharacterId;
+inline constexpr CharacterId kNoCharacter = identity::kNoCharacter;
 
 // What a definition is called by saves and by code: stable across versions of
 // the content, unique inside its table. 0: none.

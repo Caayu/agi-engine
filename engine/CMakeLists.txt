@@ -34,6 +34,7 @@ add_library(agi_engine STATIC
     src/core/Profiler.cpp
     src/core/Time.cpp
     src/elements/Elements.cpp
+    src/identity/Identity.cpp
     src/input/InputMap.cpp
     src/inventory/Inventory.cpp
     src/motion/CharacterCamera.cpp
@@ -58,6 +59,7 @@ add_library(agi_engine STATIC
     src/renderer/UiRenderer.cpp
     src/ui/Ui.cpp
     src/rpg/RpgWorld.cpp
+    src/social/Social.cpp
     src/scene/Camera.cpp
     src/scene/Scene.cpp
     src/scene/Transform.cpp
