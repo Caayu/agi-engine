@@ -17,6 +17,9 @@
 namespace agi::village {
 
 struct VillageOptions {
+    std::string perfCsv{}; // opt-in buffered export of existing instruments; no disk IO in frames
+    std::string perfScenario{"walk"};
+    u32 perfSeconds{8};
     u32 width{1280}, height{720};
     // Real captures of the executable. A menu opened on the first frame: magic, gravity, favorites,
     // equipment, lab, pause, and with a bench kit in the bag: inventory, armor, legacy. A short script
@@ -69,6 +72,41 @@ protected:
     void onShutdown() override;
 
 private:
+    void perfCollect(); // previous completed CPU frame, start-to-start wall cadence
+    void perfScript(f32 dt);
+    void perfExport(); // after Application's waitIdle, including the GPU tail
+    struct PerfFrame {
+        u64 submission{};
+        f64 seconds{}, wallUs{}, collectUs{}, updateUs{}, renderUs{}, uiBuildUs{}, uiSubmitUs{};
+        f64 physicsUs{}, characterUs{}, arcanaUs{};
+        u64 ticks{};
+        f32 simTime{};
+        math::Vec3 feet{};
+        bool paused{};
+        CpuFrameProfile cpu{};
+        CpuFrameMemoryStats heap{};
+        RenderStats render{};
+        ui::RenderStats ui{};
+        PhysicsStepStats physics{};
+        UploadArenaStats upload{};
+        u32 casts{}, activeMagic{}, fieldBodies{}, width{}, height{};
+    };
+    struct PerfMemory {
+        f64 seconds{}, queryUs{};
+        u64 workingSet{}, privateBytes{};
+        bool ramValid{};
+        GraphicsMemoryStats gpu{};
+    };
+    static constexpr usize kPerfCapacity = 32768;
+    std::vector<PerfFrame> m_perfFrames;
+    std::vector<GpuFrameProfile> m_perfGpu;
+    std::vector<PerfMemory> m_perfMemory;
+    std::chrono::steady_clock::time_point m_perfStart{}, m_perfLast{};
+    f64 m_perfElapsed{}, m_perfPhysics{}, m_perfCharacter{}, m_perfArcana{};
+    u64 m_perfTicks{};
+    i32 m_perfMenuStep{-1};
+    bool m_perfFailed{};
+    UploadArenaStats m_perfUpload{};
     struct CharacterSnapshot {
         math::Vec3 feet{};
         math::Vec3 velocity{};
