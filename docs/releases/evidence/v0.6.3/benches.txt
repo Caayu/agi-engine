@@ -1,0 +1,21 @@
+progression bench: practice() 40.7 ns, factor() 16.3 ns, advance() 2.85 ns, save+restore 1701 ns (339 bytes) [1031333]
+progression bench: practice() 41.1 ns, factor() 16.2 ns, advance() 2.86 ns, save+restore 1739 ns (339 bytes) [1031333]
+progression village bench: game tick idle 8260 ns, holding the barrel 1133 ns (24000 practice reports in 24000 ticks)
+progression village bench: game tick idle 8162 ns, holding the barrel 1135 ns (24000 practice reports in 24000 ticks)
+idle tick of the game: 8583 ns (mean of 24000 ticks, 14 combatants, 1 effect); RpgWorld::update alone: 31 ns
+idle tick of the game: 8588 ns (mean of 24000 ticks, 14 combatants, 1 effect); RpgWorld::update alone: 30 ns
+idle tick of the game: 8590 ns (mean of 24000 ticks, 14 combatants, 1 effect); RpgWorld::update alone: 30 ns
+elements village bench: idle tick (game + character + physics) 39.24 us, of which ElementWorld::update 0.493 us (15 records, 3 puddles, 0 active)
+elements village bench: busy tick (pile alight, pulses and gusts) 68.97 us, of which ElementWorld::update 2.34 us (peak 4 active, 3 alight)
+elements village bench: idle tick (game + character + physics) 39.40 us, of which ElementWorld::update 0.494 us (15 records, 3 puddles, 0 active)
+elements village bench: busy tick (pile alight, pulses and gusts) 67.13 us, of which ElementWorld::update 2.23 us (peak 4 active, 3 alight)
+
+A/B, alternating runs of agi_rpg_village_tests --bench (v0.6.2 executable of build/v062 in the main checkout, v0.6.3 of this tree):
+v0.6.2: idle tick of the game: 8786 ns
+v0.6.3: idle tick of the game: 8486 ns
+v0.6.2: idle tick of the game: 8469 ns
+v0.6.3: idle tick of the game: 8542 ns
+v0.6.2: idle tick of the game: 8407 ns
+v0.6.3: idle tick of the game: 8561 ns
+
+agi_village --smoke-frames 3000 (walk), arcana and combat per tick: v0.6.2 executable 15.5, 15.2, 15.4 us; v0.6.3 15.8, 15.8, 16.5 us (physics 31.9 to 32.3 us against 32.9 to 33.6 us)

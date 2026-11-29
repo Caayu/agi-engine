@@ -1,0 +1,34 @@
+
+== Levels: 1 at 100, 2 at 250, 3 at 475, 5 at 1319, 10 at 11333 points ==
+
+== Stages: attempt 0.0, execution 0.0 (5000 more: 0.0), result 10.0 points ==
+with execution worth 10%: 1000 empty casts 302.5 points, 1000 effective ones 1430.8
+
+== Repetition: 40 uses a second apart give 147 points on one thing, 221 on four in turn ==
+
+== One action: a hold of a minute gives 30.00 points (limit 30); two holds of 2 s of one thing, 20.00 then 17.18 ==
+
+== Freshness: 150 points in full, then 2.5 of 10; 4 s later 7.00 ==
+
+== Challenge: trivial 1.50, half 5.75, at the limit 10.00, beyond it 12.50 points ==
+
+== Tick rate: two holds of 6 s: 30 Hz 32.481 60 Hz 32.481 120 Hz 32.481 240 Hz 32.480 points ==
+
+== Attributes from practice: Will 10 -> 15 over a whole skill (5 points from practice, the limit) ==
+
+== Permanent and temporary: Strength 10 +2 grown under a +8 effect: 20 with it, 12 after; saved as 12 ==
+
+== Resource maxima: mana 10/100 -> 10/400 after every growth there is; health 40/130 ==
+
+== Sources: parcel once (+15), training 3 of 3 (Will 13), vestige once, its twin gives nada de novo ==
+
+== Factors: cost of Flame by level 0..10: 1.00 0.96 0.92 0.88 0.84 0.80 0.76 0.72 0.68 0.64 0.60 ==
+
+== Persistence: 383 bytes for one character; round trip, another catalog order and a replaced character agree ==
+
+== Corruption: 383 truncations and 3064 single-bit errors of a 383-byte save, 0 accepted ==
+
+== Saturation: level 10 at 11333 points after 284 reports of the most one report gives; nothing after ==
+
+== 200000 reports, queries and acquisitions: 0 allocations (checksum 570143.9) ==
+agi_progression_tests: all tests passed

@@ -26,7 +26,7 @@ Conhecimento operacional por domínio fica em `.agents/skills/<nome>/SKILL.md`
 abra a skill correspondente, mesmo que o seu agente não as descubra sozinho:
 `agi-cpp-engineering`, `agi-physics`, `agi-rendering`, `agi-performance`,
 `agi-responsive-gameplay`, `agi-testing`, `agi-assets`, `agi-arcana`,
-`agi-rpg-core`, `agi-elements`, `agi-delivery`.
+`agi-rpg-core`, `agi-elements`, `agi-progression`, `agi-delivery`.
 Elas não repetem este arquivo; em conflito, este arquivo vence. Descoberta por
 agente, como adicionar e como atualizar: [.agents/README.md](.agents/README.md).
 
@@ -114,6 +114,15 @@ por tick é: plataformas cinemáticas, `ArcanaGame::tick` (que termina em
 `PhysicsWorld::stepFixed`. Roteiros `--arcana-demo elements-a` a `elements-e`,
 `elements-reflect`, `elements-nullify`; `agi_elements_tests` e
 `agi_elements_village_tests` jogam as regras sem janela.
+Organic Progression (v0.6.3): bancada de Progressão a leste do Círculo (tecla `U`;
+`J` usa a estação na mira, `O` troca o perfil, `,` e `.` salvam e carregam a
+progressão). O personagem é do `progression::ProgressionWorld` e tem identidade
+própria (`CharacterId`): não é o combatente, que é recriado a cada recarga. Só a
+progressão escreve a base do combatente do jogador; prática é relatada de
+resultados, nunca de eventos; custo, sustentação e intensidade recebem o fator
+da perícia uma vez. `ProgressionWorld::advance` abre `ArcanaGame::tick`.
+Roteiros `--arcana-demo progress-a` a `progress-g`; `agi_progression_tests` e
+`agi_progression_village_tests` jogam as regras sem janela.
 Sensação de movimentação, câmera e combate só se valida jogando: não declare playtest.
 O fluxo normal também aceita `cmake --preset msvc-x64`, `cmake --build --preset
 release` e `ctest --preset release`. MSBuild serial com `/nr:false` foi o caminho

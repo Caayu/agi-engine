@@ -1,0 +1,82 @@
+
+== Bench: 12 skills, 12 things to know, 1 unique capability, 15 sources, 4 stations in the scene ==
+
+== A: meaningful practice ==
+before: holding 318 kg costs 5.12 mana/s at load 0.519; 14.2 points of telekinesis after 4.5 s of it
+practice: level 1 after 4 more holds and 35 s of game (100.0 points); 'PROGRESSO: Telecinese chegou ao grau 1 — sustentação x0.95 · força x1.05'
+after: the same hold costs 4.72 mana/s at load 0.495: 92.3% of before (force x1.05, sustain x0.95)
+
+== B: artificial repetition ==
+30 casts of fire on bare rock: 420 mana spent, 0.0 points of fire ('projétil em rocha nua')
+10 casts of fire on targets and wood: 139 mana spent, 111.7 points of fire
+8 s holding 16.5 kg: 0.54 points of telekinesis; 8 s holding 318 kg: 24.9
+8 light attacks on one target: 4.00 points for the first, 1.40 for the last, 19.9 in all (repetition x0.35)
+
+== C: knowledge and capacity ==
+learned: 'Estação de ensinamentos: Lição: singularidade — a técnica 'Singularidade' (1 de 1)'
+known, not controlled: 'Singularidade: conhecida, mas falta controle — exige Gravidade no grau 1 e o seu é 0'
+control: gravity level 1 after 5 fields over the wall of crates (110.5 points)
+controlled, beyond the reserve: 'Singularidade: conhecida, mas falta capacidade — custa 125 de mana e a sua reserva máxima é 100'
+cast with a reserve of 145: 124.8 mana, 6 of 6 crates pulled off the ground in 1.5 s
+
+== D: permanent development ==
+three parcels: maximum mana 100 -> 145, mana in the reserve 40.0 ('Estação de ressonância: Parcela de ressonância — mana máxima +15 permanente (1 de 1) · mana 40/145 (era 40: a reserva cresce, nada é restaurado)')
+training before any practice: 'Estação de treinamento: Condicionamento arcano exige 60 pontos de prática conquistados (você tem 0)'
+training after 111 points of practice: 'Estação de treinamento: Condicionamento arcano — Vontade +1 permanente, mana máxima +5 permanente (1 de 5) · mana 145/150 (era 145: a reserva cresce, nada é restaurado)'
+after effects ended, a reset and a reload: Will 11 (+1), maximum mana 150 (+50 permanent), Strength 10
+
+== E: a unique capability ==
+acquired: 'Estação do vestígio: Vestígio de bancada — a capacidade única 'Ancoragem', a técnica 'Zona ancorada' (1 de 1)'
+again: 'Estação do vestígio: nada mais a adquirir aqui — o que uma fonte dá, dá uma vez; nada foi duplicado'
+used: a zone of fire anchored on the crate, 32 mana; 3 s later the crate is at 328 C, burning; 2.9 points of fire
+
+== F: proficiency and cost ==
+fire: 14.00 mana at intensity 1.000  ->  12.32 mana at 1.155 (ArcanePower 1.06 x 1.09)
+energy slash on the common target: 18.00  ->  20.80 damage; field 14.0 -> 16.52 s; enhancement 10.0 -> 11.6 s
+light attack 10.0 -> 8.80 stamina; guard 16.20 -> 14.26 stamina for 13.5 and 13.5 stopped; absorbing sword 100 -> 116
+
+== G: persistence ==
+saved: 513 bytes; practice 259, maximum mana 138, knowledge 0xfff, unlocks 0x1
+restored over a novice, after a reload and in another game: the same state; saved again, the same 513 bytes
+this is the state of progression only: the world, the yard and the player's place are not in it
+
+== Practice from the results of each system ==
+fire on a living target: 23.0 points of Fogo (last: 'calor que feriu', integral)
+frost on a puddle: 1.2 points of Frio (last: 'calor que feriu', integral)
+lightning through wet ground: 7.8 points of Eletricidade (last: 'calor que feriu', integral)
+water on a target: 10.0 points of Água (last: 'calor que feriu', integral)
+wind on four masses: 17.0 points of Vento (last: 'frio que feriu', integral)
+a heavy attack that took 30: 25.0 points of Espada (last: 'golpe que feriu', integral)
+an energy slash that took 18: 15.0 points of Corte de energia (last: 'corte que feriu', integral)
+a crate thrown into a target: 6.0 points of Telecinese (last: 'objeto lançado que feriu', integral)
+two seconds of running and a jump: 1.9 points of Atletismo (last: 'salto', integral)
+an emitter's cut reflected back into it: 25.5 points of Artefatos de antimagia (last: 'corte refletido que feriu', integral)
+then one nullified and one absorbed: 49.5 points of Artefatos de antimagia (last: 'magia alheia anulada, refletida ou absorvida', integral)
+one's own enhancement stripped by the nullifying blade: 1.22 points (a foreign one is worth about 12)
+a heavy attack while enhanced: 9.0 points of Aprimoramento (last: 'golpe com o corpo aprimorado', integral)
+
+== A novice ==
+with five lessons taken: 'Estação de ensinamentos: Lição: campo gravitacional exige Telecinese no grau 1 (o seu é 0)'
+a novice: 88 of mana, intensity 0.94; 8 of 11 techniques known after practice opened the way
+
+== Reset, reload, defeat ==
+progression after a reset, four reloads and a defeat: unchanged; three rounds of the same kill: 138.0 points of blade
+
+== The repertoire, as a menu will ask for it ==
+  Movimento e gravidade  Telecinese               known   · level 4 ·   4.0 mana
+  Movimento e gravidade  Campo gravitacional      known   · level 3 ·  22.0 mana
+  Armas                  Corte de energia         known   · level 3 ·  10.6 mana
+  Corpo                  Aprimoramento físico     known   · level 2 ·  28.2 mana
+  Elementos              Fogo                     known   · level 3 ·  12.3 mana
+  Elementos              Gelo                     known   · level 2 ·  12.9 mana
+  Elementos              Raio                     known   · level 2 ·  14.7 mana
+  Elementos              Água                     known   · level 1 ·   7.7 mana
+  Elementos              Vento                    known   · level 1 ·   9.6 mana
+  Movimento e gravidade  Singularidade            known   · level 3 · 114.4 mana
+  Elementos              Zona ancorada            unknown · level 3 ·  28.2 mana · needs a capability
+
+== Tick rate: 6 s holding the barrel: 60 Hz 18.81 120 Hz 18.78 240 Hz 18.77 points ==
+
+== 1200 idle ticks of the game with progression: 0 allocations ==
+== 480 ticks holding the barrel: 480 practice reports, 0 allocations ==
+All progression village tests passed.
