@@ -17,7 +17,8 @@ governa uma mudança.
 `sandbox/src/village/VillageApp.cpp`. **Não existem:** árvore retida de
 widgets, layout automático, temas, animação declarativa, fonte própria,
 texto fora do Latin-1, ícones desenhados (os sigilos são retângulos),
-remapeamento geral de teclas, inventário. O painel de `F1` (`DemoOverlay`,
+remapeamento geral de teclas, itens em favoritos e atalhos. As páginas de
+inventário e de armas (v0.6.4, `drawInventory`) seguem as regras de `agi-inventory`. O painel de `F1` (`DemoOverlay`,
 uma janela Win32) é diagnóstico e não faz parte desta camada.
 
 ## Como está montado
@@ -52,7 +53,8 @@ uma janela Win32) é diagnóstico e não faz parte desta camada.
 - **`SelectionId { domain, definition, variant }` é a identidade persistente.**
   Nunca serialize índice de linha, ponteiro ou o valor do enum `Ability`.
   Definições 100 a 110 são de magia; 101 tem variantes 0 a 6, 110 tem 0 e 1.
-  Os domínios `Equipment` e `Consumable` estão reservados para a v0.6.4.
+  Os domínios `Equipment` e `Consumable` continuam reservados: a v0.6.4 trouxe
+  o inventário, mas não itens em favoritos nem em atalhos.
 - **Menu aberto = nenhum tick.** `VillageApp::simulate` retorna com o
   acumulador zerado; o frame que abre e o que fecha também não simulam. Não
   existe compensação pelo tempo passado no menu.
@@ -82,7 +84,8 @@ uma janela Win32) é diagnóstico e não faz parte desta camada.
 
 1. Abra a tela real: `agi_village --smoke-frames 20 --pose 36 2.45 0 90 2
    --ui-page magic --screenshot arq.bmp` (páginas: `magic`, `gravity`,
-   `favorites`, `equipment`, `lab`, `pause`; roteiros `hud` e `progress`).
+   `favorites`, `equipment`, `inventory`, `armor`, `legacy`, `lab`, `pause`;
+   roteiros `hud`, `progress` e `pickup`).
    `--resolution W H` e `--ui-scale N` reproduzem os outros tamanhos.
 2. Texto ao lado de texto: meça com `Canvas::textWidth` em vez de fixar `x`.
    Fundo atrás de texto quebrado: `wrappedHeight` antes, `wrappedText` depois,

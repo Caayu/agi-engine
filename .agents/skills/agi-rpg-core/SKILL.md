@@ -80,6 +80,10 @@ corpos podem ser o mesmo combatente, e um corpo sem vínculo não tem vida.
    redução fora de `applyDamage`.
 4. Efeito novo: um `EffectDesc` por propriedade, mesmo `group`; escolha a
    `StackRule` e diga se é `kEffectMagical`. Não crie tipo de efeito.
+   `kEffectWorn` (v0.6.4) é do que o combatente veste: morte, `reset` e
+   `dispel` não o tiram, e pode ser posto num morto. Quem o escreve é
+   `agi::inventory` (ver `agi-inventory`); não use a marca para outra coisa.
+   `RpgWorld::physicalFactor` é a fração de um golpe físico que a defesa deixa passar.
 5. Ação nova com custo: o valor vai para `CombatRules`, a recusa passa por
    `ArcanaGame::refuse` (mensagem e barra piscando no mesmo tick).
 
