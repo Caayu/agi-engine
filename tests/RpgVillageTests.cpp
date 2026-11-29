@@ -29,9 +29,12 @@
 //   sprint       running drains stamina and stops at zero
 //   idle         ticks with nothing going on allocate nothing
 //
-// `--report` prints the measurements.
+// `--report` prints the measurements. `--bench` times an idle tick instead of
+// running the tests.
 
 #include "VillageYardHarness.hpp"
+
+#include <chrono>
 
 namespace {
 
@@ -1017,12 +1020,40 @@ void testIdleTicksAllocateNothing() {
     AGI_EXPECT(vital(y, Resource::Health) == 100.0f && vital(y, Resource::Mana) == 100.0f && vital(y, Resource::Stamina) == 100.0f);
 }
 
+// `--bench`: what an idle tick of the game costs, and how much of it is the
+// RPG core's own update. A measurement of use, not a benchmark.
+void benchIdleTick() {
+    using Clock = std::chrono::steady_clock;
+    Yard y;
+    y.run(8.0f);
+    constexpr int kTicks = 24000;
+    f64 gameNs = 0.0;
+    for (int i = 0; i < kTicks; ++i) {
+        const auto t0 = Clock::now();
+        y.game.tick({}, y.aim(), *y.character, kDt);
+        gameNs += std::chrono::duration<f64, std::nano>(Clock::now() - t0).count();
+        y.character->update({}, kDt);
+        y.world.stepFixed(kDt);
+    }
+    const auto t0 = Clock::now();
+    for (int i = 0; i < kTicks * 10; ++i) {
+        y.game.rpg().update(kDt);
+    }
+    const f64 rpgNs = std::chrono::duration<f64, std::nano>(Clock::now() - t0).count() / (kTicks * 10.0);
+    std::cout << std::format("idle tick of the game: {:.0f} ns (mean of {} ticks, {} combatants, {} effect); RpgWorld::update alone: {:.0f} ns\n",
+                             gameNs / kTicks, kTicks, y.game.rpg().count(), y.game.rpg().effectCount(), rpgNs);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--report") == 0) {
             g_report = true;
+        }
+        if (std::strcmp(argv[i], "--bench") == 0) {
+            benchIdleTick();
+            return 0;
         }
     }
     testYardOfCombatants();
