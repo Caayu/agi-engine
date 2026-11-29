@@ -430,3 +430,96 @@ está no caminho. Uma tábua solta sem a categoria continua sendo um objeto comu
 - A lâmina é testada por raios (ombro → ponto, base → ponto), não por volume:
   uma fresta mais estreita que a lâmina deixa passar o golpe.
 - Um tronco redondo não é degrau para o personagem (6.6D).
+
+## 6.6F — Bancada de integridade de colisão
+
+Uma bancada pequena e permanente (`sandbox/src/lab/CollisionLab.{hpp,cpp}`,
+biblioteca `agi_collision_lab`): só usa a API pública da física e não sabe nada
+do jogo que a hospeda. O `agi_village` a constrói numa plataforma própria, 160 m
+ao norte da entrada e 40 m acima do chão (`VillageApp::buildCollisionLab`), dá
+aos corpos algo para serem desenhados e chama `CollisionLab::tick` uma vez por
+tick fixo, antes de `PhysicsWorld::stepFixed`.
+
+Parada, a bancada não roda nada: 51 corpos, 11 juntas e 2 sensores, tudo
+dormindo; `tick` 126 ns e `stepFixed` 155 ns (`agi_collision_lab_tests --bench`,
+Release, mundo só com a bancada).
+
+| Estação | Onde (x, z locais) | O que tem |
+| --- | --- | --- |
+| Portas | (−9, −5) | Uma porta livre, uma que fecha sozinha (motor), uma trancada (limites sem folga). As folhas são barreiras para a lâmina |
+| Mecanismo | (−3, −5) | Alavanca que fica onde é virada; grade em corrediça vertical; placa de pressão. A grade sobe com a alavanca para cima **ou** com a placa pisada |
+| Zona | (2, −5) | Sensor esférico que conta entradas e saídas, e uma bola para rolar por ele |
+| Colisores | (7, −5) | Tronco (cápsula), pedra (casco de 12 pontos), dois caixotes de casco empilhados, um L e uma mesa (compostos), uma rampa (casco estático), uma laje no alto |
+| Conectados | (7, 0) | Corrente de quatro elos, martelo soldado, bola numa amarra |
+| Corredor | (−9, 1) | Parede de 5 cm, canto e três degraus de 20 cm |
+| Lâmina | (0, 1) | Um boneco em campo aberto e um atrás de uma parede de 6 cm |
+| Estande | z = 5,8 | Lançador, placa de 2 cm e uma parede atrás dela |
+
+**Visualização (`F3`).** O `CollisionDebugView` desenha os colisores como são
+(cápsula, casco pelas arestas, composto filho a filho), as **juntas** em
+amarelo (as duas âncoras, a linha entre elas, o eixo livre), os **sensores** em
+verde-azulado (magenta com algo dentro), os **pontos de contato** do último
+subpasso com a normal em branco e a **trajetória** do último disparo em âmbar.
+O painel de `F1` mostra a linha de estado da bancada quando o jogador está nela.
+
+Capturas (bancada pausada, sem pessoa): [visão geral](releases/evidence/v0.6.6/lab-overview.png),
+[portas com `F3`](releases/evidence/v0.6.6/lab-doors-debug.png),
+[corpos conectados com `F3`](releases/evidence/v0.6.6/lab-connected-debug.png).
+
+### Roteiro de playtest humano
+
+Nenhuma pessoa jogou esta entrega. O que segue é o que vale a pena tentar e o
+que observar; o que os testes automáticos já afirmam está entre parênteses.
+
+```powershell
+.\tools\agi.ps1 -Target agi_village
+```
+
+```powershell
+.\build\dev\sandbox\agi_village.exe
+```
+
+`F10` abre o laboratório; a linha **Bancada de colisão** leva até lá. `F3` liga
+a visualização. As outras quatro linhas da bancada disparam os dois tipos de
+projétil, trancam ou destrancam a terceira porta e viram a alavanca.
+
+1. **Portas.** Ande contra a primeira: ela abre e para a 100°. A segunda volta
+   sozinha. A terceira não abre: corra contra ela, empurre um caixote, jogue um
+   objeto com a telecinese (`M`, depois `F`). Destranque em `F10` e repita.
+   *Observar:* a folha nunca atravessa o batente nem se solta da dobradiça
+   (teste: 0,115° trancada; folga da dobradiça abaixo de 2 mm).
+2. **Lâmina.** Golpeie (botão esquerdo, leve; do meio, forte) o boneco em campo
+   aberto e depois o que está atrás da parede fina, de frente para a parede.
+   Tente também através da porta trancada. *Observar:* o de trás não se mexe;
+   dando a volta na parede, é atingido.
+3. **Mecanismo.** Vire a alavanca em `F10`: a grade sobe e fica. Vire de volta.
+   Empurre o caixote para cima da placa amarela de pressão ou suba nela: a grade
+   sobe enquanto houver algo ali. *Observar:* com `F3`, a placa fica magenta
+   quando pisada; a grade não tranca nem treme no fim do curso.
+4. **Estande.** Dispare o projétil varrido: para na placa de 2 cm e quica de
+   volta. Dispare o de subpassos: atravessa a placa e bate na parede do fundo.
+   Com `F3` a trajetória aparece em âmbar. *Observar:* é o mesmo projétil à
+   mesma velocidade (250 m/s); a diferença é só `sweptCcd`.
+5. **Colisores.** Empurre, pegue com a telecinese e empilhe o tronco, a pedra,
+   a mesa e o L. Suba a rampa andando. Lance um campo de gravidade invertida
+   sobre a estação (`M`, gravidade): as peças sobem até a laje ou param na
+   borda do campo, e descem inteiras quando o campo acaba. *Observar:* nada
+   afunda no chão, nada atravessa a laje, a mesa repousa nas quatro pernas.
+6. **Conectados.** Bata na corrente e na bola com a espada; arraste o martelo
+   com a telecinese. *Observar:* os elos não se separam (`F3`: as cruzes
+   amarelas das duas âncoras de cada junta ficam juntas).
+7. **Corredor.** Corra e salte contra a parede fina e no canto; suba os degraus.
+   *Observar:* a câmera nunca vê o outro lado da parede.
+8. **Telecinese e parede.** Segure um caixote e mire através da parede fina do
+   corredor: ele fica prensado do lado de cá. Arremesse-o contra ela.
+
+O que só uma pessoa pode dizer: se o peso das portas, a velocidade da grade e o
+som imaginado dos impactos fazem sentido; se a porta que fecha sozinha
+atrapalha; se a parada do projétil na placa é legível; se `sweepHeldBodies`
+deveria ficar ligado (arremesso que para no primeiro toque) ou desligado.
+
+**Limites da bancada.** Não tem modelos nem texturas: os corpos são desenhados
+com a própria forma de colisão. Sair da plataforma é cair no vazio (`F10` volta).
+Juntas, sensores e formas novas não existem no `.scene`: a bancada é montada em
+código. O roteiro acima não tem versão `--arcana-demo`; a versão sem janela é
+`agi_collision_lab_tests`.
