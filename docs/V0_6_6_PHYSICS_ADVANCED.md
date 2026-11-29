@@ -332,3 +332,101 @@ viabilidade:
 | O que esta entrega já deixou pronto | Vários manifolds por par de corpos com identificador de feição (o composto usa); `convex::Polytope` aceita um triângulo como poliedro de duas faces; registro de formas; descarte por caixa de filho |
 | O que falta | BVH sobre os triângulos (a `DynamicAabbTree` com reconstrução SAH serve); marcação de arestas ativas para não haver colisão-fantasma em emendas internas; fusão de manifolds entre triângulos; a malha em cada consulta (raio: BVH + Möller–Trumbore; sobreposições e *casts* por triângulo); face única. *Heightfield* é o mesmo caminho com triângulos implícitos |
 | Quando | Junto com o terreno real do *First Playable* ou com a `v0.6.7`, o que vier primeiro. Decisão do responsável |
+
+## 6.6E — CCD avançado e integridade de colisão
+
+### Dois mecanismos de colisão contínua, os dois com limite explícito
+
+| | Subpassos (padrão, desde a `v0.2`) | Varredura (`RigidBody::sweptCcd`, `v0.6.6`) |
+| --- | --- | --- |
+| Como | O passo inteiro é dividido para que o corpo mais rápido ande no máximo 45% do seu raio interno (nunca menos de 5 cm) por subpasso | Só o corpo marcado é avançado ao longo do próprio trajeto contra tudo com que pode colidir, por avanço conservativo |
+| Quem paga | Todos os corpos do mundo | Só o corpo varrido |
+| Limite | 16 subpassos; além disso pode atravessar algo fino | 24 avanços por par e 4 impactos por subpasso; além disso o corpo **para** onde chegou com segurança (perde tempo, não atravessa) |
+| Movimento | Linear | Linear e angular, dos dois corpos (o outro pode ser estático, cinemático ou dinâmico) |
+| Resposta | Contato do solver | Impulso no instante do toque (restituição e atrito dos dois materiais, no contato que a narrowphase acha ali); listado em `impacts()` e nos eventos de contato como qualquer outro |
+
+Os subpassos continuam sendo o padrão e o *fallback*: nada do que existia mudou
+de comportamento. A varredura é escolha de quem cria o corpo: projéteis,
+objetos arremessados, o que é pequeno e rápido ou comprido e girando.
+
+**Como a varredura funciona** (`engine/src/physics/ContinuousCollision.cpp`).
+Entre o solver de velocidade e a integração de poses, para cada corpo marcado
+que andaria mais de 1 cm no subpasso: a qualquer instante os dois corpos estão a
+uma distância e não conseguem fechá-la mais rápido que a velocidade relativa
+mais o que os giros somam nos pontos mais afastados; avança-se até esse
+instante com segurança, e de novo, até tocar ou o subpasso acabar. A distância
+vem de `convex::separation` (exata para formas redondas; para dois poliedros, a
+maior folga num eixo separador, que nunca passa da distância real).
+
+- O avanço termina **um pouco dentro** do outro corpo (40% da folga do solver),
+  não um pouco antes: o subpasso seguinte encontra ali um contato comum. Parar
+  antes não deixaria nada para a narrowphase ver.
+- Se o que foi atingido é estático ou cinemático, o corpo segue com o que resta
+  do subpasso (vários impactos num subpasso, por exemplo num canto). Se é
+  dinâmico, espera ali o subpasso seguinte: o outro foi respondido como livre e
+  pode não ser (uma porta trancada).
+- Depois que os dois se tocam, só uma esfera no centro do corpo (metade do raio
+  interno) continua sendo varrida.
+
+**Garantia, com as palavras certas:** o **centro** de um corpo varrido não
+atravessa aquilo com que colide. Um corpo comprido que encosta uma ponta e
+gira a outra através de algo fino dentro de um passo **não** é pego. Corpo
+cinemático movido por velocidade não é varrido; teleporte não é movimento.
+
+### Medições (`agi_collision_integrity_tests --report`, Release)
+
+| Caso | Subpassos | Varredura |
+| --- | --- | --- |
+| Bola de 4 cm contra parede de 3 cm a 60 m/s | para (10 subpassos) | para, 1 subpasso |
+| Idem a 150, 400 e 900 m/s | **atravessa** (16 subpassos) | para; impacto relatado a 150,0 · 400,0 · 900,0 m/s; sai a 33 · 88 · 198 m/s |
+| Caixa, cápsula, casco e composto a 200 m/s, girando, contra placa de 2 cm | — | o centro fica a 9,4 · 1,7 · 10,4 · 10,7 cm antes da placa |
+| Duas bolas a 300 m/s de frente (fecham 5 m por passo) | — | não se cruzam; saem a ∓67 m/s |
+| Bola a 250 m/s contra parede cinemática vindo a 40 m/s | — | não passa; sai a −103,5 m/s |
+| Bola a 200 m/s contra placa livre de 26 kg | — | não passa; momento 822,05 → 822,05 kg·m/s |
+| Bola de borracha a 350 m/s numa sala de paredes de 4 cm, 5 s | — | 50 impactos; nunca passa de 1,949 m (parede a 2,0, raio 0,05) |
+| Barra de 2 m girando a 80 rad/s com um poste no caminho, 1 s | gira 12,7 rad (atravessa o poste) | gira 4,4 rad no total: nunca completa a volta |
+| 120 caixotes assentando e uma bola a 170 m/s | 16 subpassos, 3.425 µs por passo | 1 subpasso, 319 µs por passo |
+| Porta trancada, caixote de 140 kg a 15 m/s | o caixote afunda 79,5 mm na folha | **1,2 mm**; a porta abre 0,115° nos dois casos |
+
+### Contratos de integridade verificados
+
+Cada linha é um teste que falha se o contrato quebrar. "Envelope" é o que foi
+exercitado; fora dele nada é prometido.
+
+| Problema | Contrato | Envelope testado |
+| --- | --- | --- |
+| Jogador atravessando paredes | O eixo da cápsula nunca fica a menos de um raio da face de uma parede estática | Correr e saltar num canto de paredes de 5 cm por 6 s; lançado a 60 m/s (0,5 m por tick); empurrado por impulso a cada tick por 2 s: eixo em 3,650 m com a face em 4,0 e raio 0,35 |
+| Objetos empurrando o personagem através de obstáculos | Geometria estática tem a última palavra: ser empurrado para fora de um corpo cinemático é um movimento varrido contra o que é estático. O personagem fica na parede, `events().crushed` avisa e o cinemático passa | Laje cinemática a 1,5 m/s contra o personagem encostado na parede: eixo em 3,650 m. **Antes desta entrega: 5,04 m, isto é, 1,04 m além da parede** (defeito corrigido em `CharacterController::depenetrate`) |
+| Burla física de porta trancada | Uma porta trancada (dobradiça com limites sem folga) não abre nem deixa passar | Caixote de 140 kg a 15 m/s: 0,115°; personagem correndo contra ela por 5 s: 0,030°, eixo a 2,610 m com a folha em 2,96 |
+| Telecinese através de paredes | O corpo seguro ou arremessado fica do seu lado | Caixote de 16,5 kg com o ponto de sustentação 2 m atrás de paredes de 10 e 3 cm por 5 s, depois arremessado a 17 m/s: com subpassos o centro chega a 2,769 m (face em 3,0); com varredura a 2,914 m (afunda 1,2 cm sob 6 kN, não atravessa) |
+| Arma causando dano através de geometria | Um alvo só é atingido se nada sólido estiver entre o ombro e o ponto atingido **nem** entre a base da lâmina e esse ponto | Parede de 6 cm e porta trancada entre os dois: 0 golpes em ataque leve e forte (11 e 16 poses da varredura bloqueadas); alvo encostado numa parede atrás dele: atingido |
+| Arma rápida ignorando obstáculo na rotação | A varredura da lâmina (já existente) cobre o arco em poses a menos de uma espessura de lâmina; cada pose passa pelo teste acima | Ataques leve e forte |
+| Mudança gravitacional | Coberto na 6.6A (sono, suporte, borda do campo) | — |
+| Cinemático contra o que não cede | **Comportamento inalterado:** o contato cede no limite de impulso e o cinemático passa, em vez de esmagar. Novo: `PhysicsWorld::kinematicBlocks()` lista esses contatos para quem dirige o corpo parar ou inverter | Grade descendo sobre um caixote: avisada com a face de baixo a 0,587 m (o topo do caixote está a 0,60); parada ali, o caixote fica inteiro |
+
+**Barreiras que se movem** (`kBarrierCollisionCategory`). Geometria estática
+sempre barra a lâmina. Um corpo cinemático ou dinâmico só barra se tiver uma
+categoria que a arma trata como barreira (`SwordConfig::blockerCategories`, por
+padrão a de barreira): um caixote no caminho é golpeado; uma porta no caminho
+está no caminho. Uma tábua solta sem a categoria continua sendo um objeto comum.
+
+### Limites e tolerâncias
+
+- **Penetração numérica tolerável × atravessamento.** O solver deixa 3 mm de
+  folga (`penetrationSlop`); contatos em repouso ficam nessa ordem. Sob carga
+  extrema foram medidos 1,2 cm (caixote prensado por 6 kN de telecinese) e
+  9 mm no golpe de uma porta motorizada no batente. Atravessamento é o centro
+  do corpo passar para o outro lado: é isso que os contratos acima impedem.
+- Nenhuma promessa de ausência universal de *tunneling*: corpo não varrido além
+  de 16 subpassos, a ponta de um corpo comprido girando em torno de um contato,
+  cinemático rápido contra dinâmico parado e teleportes ficam de fora.
+- A varredura responde ao **primeiro toque**. Uma caixa que chega de quina
+  entrega nesse toque o que uma quina entrega; o passo discreto chega já
+  sobreposto e golpeia com a face. Por isso `ArcanaConfig::sweepHeldBodies` é
+  **desligado por padrão**: o caixote arremessado do vilarejo desloca o topo da
+  pilha 1,43 m sem varredura e 0,24 m com ela. À velocidade da telecinese os
+  subpassos já mantêm o objeto do lado certo da parede; a escolha é de
+  sensação de jogo e fica para o responsável.
+- A lâmina é testada por raios (ombro → ponto, base → ponto), não por volume:
+  uma fresta mais estreita que a lâmina deixa passar o golpe.
+- Um tronco redondo não é degrau para o personagem (6.6D).
