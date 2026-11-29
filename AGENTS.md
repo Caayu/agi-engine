@@ -166,6 +166,17 @@ social roda por tick além de um relógio. O `ArcanaGame` só chama ganchos de
 `sandbox/src/social/VillageSociety`. `agi_social_tests` e
 `agi_social_village_tests` jogam as regras sem janela; `--ui-page social`
 captura a página. Regras e limites: [v0.6.5](docs/V0_6_5_IDENTITY_AND_KARMA.md).
+Physics Advanced (v0.6.6): a física tem juntas (`PhysicsWorld::createHingeJoint`
+e as outras três), sensores (`createSensor`, `sensorEvents`), eventos de contato
+(`RigidBody::reportContacts`), colisores cápsula, casco e composto
+(`CollisionShapes`) e CCD por varredura por corpo (`RigidBody::sweptCcd`); o
+CCD por subpassos continua o padrão. Eventos saem uma vez por `stepFixed`, sem
+callback. Caixa e esfera seguem nos caminhos dos golden. A *Bancada de colisão*
+(laboratório `F10`; `F3` desenha formas, juntas, sensores, contatos e a
+trajetória do último disparo) fica em `sandbox/src/lab/CollisionLab`, numa
+plataforma fora do `.scene`; `agi_collision_lab_tests` a joga sem janela e o
+rótulo `physics` do CTest roda a física inteira. Matriz de colisores, limites e
+tolerâncias: [v0.6.6](docs/V0_6_6_PHYSICS_ADVANCED.md).
 Sensação de movimentação, câmera e combate só se valida jogando: não declare playtest.
 Os presets antigos (`msvc-x64`, `cmake --build --preset release`, `ctest --preset
 release`) continuam válidos. O build serial de 2026-11-27 vinha de um MSBuild

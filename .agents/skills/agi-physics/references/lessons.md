@@ -45,10 +45,13 @@ Ver "Decisões e descartes registrados" em `docs/PERFORMANCE_BACKLOG.md`.
 - Um cinemático sustenta ≈ 25 corpos da massa do que ele toca (250 / 9,81);
   acima disso a pilha afunda nele. O teste cobre 4.
 - Ilha grande acorda inteira (P16); acordar é a frio, sem impulsos guardados (P15).
-- Objeto dinâmico de cenário é uma caixa: um barril rola como caixa.
-- `activeManifolds()` mostra só o último subpasso de CCD; não há eventos de
-  contato início/fim nem corpo sensor. O que usar no lugar:
-  `docs/ARCANA_READINESS.md`, seções D e E.
+- Objeto dinâmico de cenário é uma caixa: um barril rola como caixa (cápsula,
+  casco e composto existem desde a v0.6.6, mas não no `.scene`).
+- `activeManifolds()` mostra só o último subpasso de CCD. Eventos de contato e
+  sensores existem desde a v0.6.6: `docs/ARCANA_READINESS.md`, seções D e E.
+- v0.6.6: corrente com razão de massa 100:1 estica 1,5 cm; casco × casco de 32
+  vértices custa 44 µs por par (P32); composto tem um ponto mais próximo por
+  corpo nas consultas; malha estática e *heightfield* não existem.
 
 ## Achados que eram falsos
 

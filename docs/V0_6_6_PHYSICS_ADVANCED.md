@@ -6,9 +6,15 @@ Regras de trabalho na área: skill [`agi-physics`](../.agents/skills/agi-physics
 O cabeçalho `engine/include/agi/physics/PhysicsWorld.hpp` vence este documento
 quanto ao que o código faz hoje.
 
-> **Em construção.** Este documento cresce unidade a unidade (6.6A a 6.6F). Só o
-> que está numa seção abaixo foi implementado e testado; o que ainda não tem
-> seção não existe.
+> **Implementado e testado; playtest humano pendente.** Só o que está numa
+> seção abaixo existe. Não existem: malha de triângulos estática e
+> *heightfield* (avaliados e adiados, seção 6.6D), fluidos, destruição, tecidos,
+> veículos, cordas, *ragdolls* e a locomoção do jogador em parede e teto
+> (`v0.6.7`). Onde procurar: o que a física garante sob gravidade arbitrária
+> (6.6A), contratos das juntas (6.6B), dos sensores e eventos (6.6C), a
+> **matriz de combinações de colisores suportadas** (6.6D), os dois mecanismos
+> de CCD e os **limites e tolerâncias** (6.6E), a bancada e o **roteiro de
+> playtest** (6.6F).
 
 ## 6.6A — Gravidade e estabilidade
 

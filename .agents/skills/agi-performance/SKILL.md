@@ -93,6 +93,20 @@ Casos reais com números em [references/decisions.md](references/decisions.md).
 - Otimização "óbvia" que piorou: `Mat3::fromQuat` direto (−0,7% num workload,
   +5% a +12% em outro) foi medida e rejeitada.
 - Separação hot/cold de `Entity` renderia ≈ 2%: medida e **não feita**.
+- **Código novo num caminho raro deixou lento o caminho comum do mesmo
+  arquivo** (v0.6.6, as duas causas achadas comparando `dumpbin /disasm` do
+  objeto com o da versão anterior, não lendo o diff): um segundo uso de
+  `Mat3::fromQuat` em `RigidBody.cpp` fez o MSVC parar de embutir essa função e
+  os produtos de matriz em `RigidBody::updateWorldInertia` (+23% em
+  `physics.world_ccd_barrage_48`); um vetor local de 16 manifolds num ramo de
+  `Narrowphase::collide` deu à função ~6 KB de pilha e uma sonda de pilha em
+  toda chamada (+16% em esfera × esfera). Caso raro vai para fora da função,
+  e se preciso para outro arquivo. Regressão sem mudança no trecho executado
+  não é automaticamente "layout": bisseção por commit com o benchmark,
+  contadores de ciclo por fase num worktree descartável, depois o assembly.
+- Medir com outro processo ocupando a máquina: o controle A/A da própria
+  campanha foi de ≤ 2% a 13% conforme a carga. Sem A/A limpo a rodada não
+  vale; fixar o benchmark num núcleo com prioridade alta ajudou, não resolveu.
 - Diferença entre `Profiling` e `Distribution` lida como custo do profiler: ela
   mistura hooks, flags, layout e consultas de GPU.
 - Explicação térmica sem log de temperatura: é hipótese, não causa.

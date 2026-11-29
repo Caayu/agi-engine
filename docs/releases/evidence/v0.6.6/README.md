@@ -30,4 +30,8 @@ Parada, a bancada custa 126 ns por `CollisionLab::tick` e 155 ns por
 `stepFixed` (`--bench`, mundo só com a bancada; mesma máquina, sem A/A: ordem
 de grandeza, não orçamento).
 
+Comparação de performance contra a v0.6.5 nos cenários que já existiam, com
+controle A/A, e as duas regressões achadas e corrigidas no fechamento:
+[performance-ab.md](performance-ab.md).
+
 Nenhuma pessoa jogou. O roteiro de playtest está no documento técnico.

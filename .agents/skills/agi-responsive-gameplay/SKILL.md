@@ -56,6 +56,14 @@ o personagem usa são de `agi-physics`.
   Corpos dinâmicos a sentem por quatro esferas cinemáticas de proxy.
 - **Nada assume `+Y` nem gravidade constante** no controlador: use `up()` e
   `gravity()`. A vista da câmera ainda assume `+Y` (limitação registrada).
+- **Empurrão de corpo cinemático não atravessa parede (v0.6.6):**
+  `CharacterController::depenetrate` varre contra os estáticos o deslocamento
+  que um cinemático impõe; se não há para onde ir, o personagem fica e
+  `CharacterEvents::crushed` é relatado. Antes, uma laje a 1,5 m/s punha o
+  eixo da cápsula 1 m além de uma parede de 5 cm.
+- **O degrau exige topo andável:** cápsula, casco e composto (v0.6.6) colidem
+  com o personagem, mas um tronco redondo de 24 cm o barra em vez de ser
+  subido. É contrato do controlador até a `v0.6.7`, não defeito da física.
 - **Mouse é deslocamento, analógico é taxa.** Só o analógico multiplica por `dt`.
 - **Borda de input nunca vem de comparar dois níveis:** a taxa de quadros
   decide quando um toque é visto, nunca se. Limites em `InputMap.hpp`: um press

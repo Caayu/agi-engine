@@ -128,12 +128,18 @@ Não há callbacks. O que existe é leitura depois do passo:
   `leftGround`, `steppedUp`, `crushed`, `teleported`) e
   `CharacterDebugInfo::contacts` (ponto, normal e tipo de cada contato do
   último `update()`).
-- Falta, nesta ordem de utilidade para dano por impacto e áudio: (1) eventos
-  início/persistência/fim por par — o cache de warm start já mantém as chaves
-  de par ordenadas de um passo para o outro (`m_cacheKeys`), e a diferença
-  entre duas listas ordenadas é o lugar natural para emiti-los; (2) o maior
-  impulso do tick inteiro quando há subpassos de CCD (hoje só o último
-  subpasso fica visível); (3) corpos sensores.
+- *v0.6.6:* **início e fim de contato por par**, para corpos com
+  `RigidBody::reportContacts`: `PhysicsWorld::contactEvents()` (um evento por
+  par e por passo, deduplicado entre subpassos de CCD; fim = um passo inteiro
+  sem manifold, e adormecer não encerra), `contactPairs()` e `areTouching()`
+  para o estado. "Persistir" é estado, não evento. Remoção de corpo encerra o
+  par no mesmo passo. Toques do CCD por varredura entram nos impactos e nos
+  eventos. Contratos: [v0.6.6, seção 6.6C](V0_6_6_PHYSICS_ADVANCED.md).
+- *v0.6.6:* `PhysicsWorld::kinematicBlocks()`: o corpo cinemático que não pôde
+  seguir no último passo, quem o barrou e a normal.
+- Falta: o maior impulso do tick inteiro quando há subpassos de CCD (só o
+  último subpasso fica visível em `activeManifolds()`; `impacts()` cobre a
+  velocidade de fechamento de todos).
 
 ## E. Volumes de influência
 
@@ -150,9 +156,16 @@ Não há callbacks. O que existe é leitura depois do passo:
 - `CollisionFilter` (categoria/máscara por corpo) separa quem colide com
   quem; o personagem usa `kCharacterCollisionCategory`. Um corpo com máscara
   zero não colide com nada e fica invisível às consultas com filtro padrão.
-- Falta: corpo sensor (sobreposição sem resposta) com eventos de entrada e
-  saída. Até existir, entrada/saída é a diferença entre os conjuntos de
-  handles de dois ticks, mantida por quem é dono do volume.
+- *v0.6.6:* **sensores** (`PhysicsWorld::createSensor`, `SensorHandle`):
+  volume de caixa, esfera ou cápsula sem resposta física, com filtro próprio,
+  fora das árvores de colisão e invisível às consultas. `sensorEvents()` dá
+  entrada e saída por passo (com o motivo da saída: saiu, corpo removido,
+  sensor removido); "estar dentro" é estado (`sensorOverlaps`,
+  `sensorContains`), sem evento por tick: um corpo adormecido dentro de um
+  sensor parado custa zero. Um volume de gameplay que só precisa saber quem
+  entrou e saiu deve usar um sensor em vez de consultar a forma a cada tick;
+  os campos da Arcana continuam por consulta (não foram migrados). Contratos:
+  [v0.6.6, seção 6.6C](V0_6_6_PHYSICS_ADVANCED.md).
 
 ## F. Identidade de manifestações mágicas
 

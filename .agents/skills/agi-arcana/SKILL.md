@@ -66,6 +66,19 @@ Ordem por tick fixo, em `VillageApp::tick` e nos testes:
 - **Campo escreve só quando a gravidade muda.** É o que deixa um corpo dormir
   dentro de um campo e não acorda o resto do vilarejo. Corpos são achados por
   `overlapSphere`, nunca varrendo o mundo.
+- **Todo campo desvanece na borda (v0.6.6).** O peso do campo cai linearmente
+  na faixa `ArcanaWorld::fieldEdgeWidth` e, onde o campo se opõe à gravidade
+  que o corpo teria sem ele, a velocidade ao longo dessa oposição é freada
+  (`ArcanaConfig::fieldEdgeDamping`). O freio é uma mudança de velocidade, não
+  uma força: não acorda o corpo nem zera o timer de sono, e nunca age no
+  movimento lateral nem num campo que só deixa mais leve ou mais pesado. As
+  duas frações em zero devolvem a borda dura da v0.6.0. Medições:
+  `docs/V0_6_6_PHYSICS_ADVANCED.md`, seção 6.6A.
+- **Barreira para a lâmina é categoria (v0.6.6).** Um golpe não fere através
+  de corpo estático nem de corpo com `kBarrierCollisionCategory` (uma folha de
+  porta): `SwordFighter::blockedFrom` testa do ombro e da base da lâmina até o
+  ponto, e conta em `SwordEvents::hitsBlocked`. Um caixote no caminho não é
+  barreira: é golpeado. Quem cria uma porta ou parede móvel marca a categoria.
 - **Limites por conjurador** (uma telecinese, um aprimoramento, N campos, N
   cortes): o excedente encerra o mais antigo (`EndReason::Replaced`).
 - **Reflexão é a mesma manifestação** com outro responsável: mesmo handle e
@@ -111,6 +124,17 @@ Ordem por tick fixo, em `VillageApp::tick` e nos testes:
   (controle em `agi_sword_combat_tests`). Mantenha a varredura.
 - **Golpe forte arremessava para fora do alcance** a caixa do levitador:
   `SwordConfig::maxHitSpeed` limita a velocidade que um golpe dá.
+- **Objeto oscilando para sempre na fronteira de um campo invertido** (v0.6.0
+  a v0.6.5): a gravidade trocava de sinal num degrau. Resolvido pela borda que
+  desvanece; o teste mantém a reprodução com a borda dura
+  (`agi_gravity_stability_tests`).
+- **Resto de ponto flutuante lido como oposição:** um campo sem peso deixa
+  ≈ 1e-6 m/s² de gravidade, e o freio da borda tirava 6% da velocidade de uma
+  bola que só atravessava. O teste de oposição tem um limiar de 0,01 m/s².
+- **Telecinese varrida muda o arremesso** (`ArcanaConfig::sweepHeldBodies`,
+  desligado): com o CCD por varredura o caixote arremessado golpeia no
+  primeiro toque e desloca a pilha do vilarejo 0,24 m em vez de 1,43 m. Ligar
+  é decisão de sensação, do responsável; não ligue para passar num teste.
 - **Posição medida logo após teleporte** inclui os 5 cm de assentamento no
   chão: num teste, espere o personagem assentar antes de medir empurrão.
 - **Pose de repouso e de defesa são só desenho** (`SwordFighter::pose`); o que
@@ -150,3 +174,4 @@ passam pelo caminho real de input e registram o estado final. Mudança que toca
 - `sandbox/src/arcana/ArcanaGame.hpp`, `sandbox/src/village/VillageApp.cpp`
 - `tests/ArcanaTests.cpp`, `tests/SwordCombatTests.cpp`, `tests/ArcanaVillageTests.cpp`
 - `docs/V0_6_ARCANA_AND_COMBAT.md`, `docs/V0_6_1_RPG_CORE.md`, `docs/ARCANA_READINESS.md`, `docs/handoffs/v0.6.0.md`
+- `docs/V0_6_6_PHYSICS_ADVANCED.md` (borda dos campos, telecinese e parede, lâmina e barreira), `tests/GravityStabilityTests.cpp`, `tests/CollisionIntegrityTests.cpp`
