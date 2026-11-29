@@ -212,7 +212,7 @@ de bancada em `SocialBench.cpp`; conteúdo em `SocialContent.cpp`. O
 | `ArcanaGame::tick` | `advance(dt, olho)` | o relógio social e onde o jogador olha; nada mais |
 | `ArcanaGame::resolve` | `onDamage` | agressão ou morte entre pessoas (o jogador é uma), proteção de quem o golpeado agredia |
 | `updateSword`, objeto sem vida | `onObjectStruck` | dano à propriedade |
-| `takeAimedItem` | `onTake` | roubo |
+| `takeAimedItem` | `beforeTake`, `onTaken` | roubo, registrado só se o item foi de fato pego |
 | comando `interact` | `interact` | devolver, dar algo que cura (ajuda), ou ouvir uma fala |
 | `resetExperiment` | `reset` | todos de pé, Hilda ferida de novo; o que se sabe fica |
 

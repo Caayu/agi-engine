@@ -58,7 +58,7 @@ namespace agi::sandbox {
 // Identity & Karma (v0.6.5) meets the others through VillageSociety, which
 // this game owns and only calls into: a hit resolved between two persons, a
 // blade landing on somebody's object and an owned item taken are reported
-// where they are decided (resolve, updateSword, takeAimedItem); E on a person
+// where they are decided (resolve, updateSword, takeAimedItem, after the take); E on a person
 // is interact(). The rules are agi::social's, the words SocialText's, the
 // bench's actions SocialBench's: none of them live here.
 //

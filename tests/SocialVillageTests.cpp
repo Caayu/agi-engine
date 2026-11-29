@@ -327,6 +327,13 @@ void testTheft() {
     report(std::format("   Bjorn's opinion: {:+.1f} after the theft he saw, {:+.1f} after both returns", robbed, opinionOf(y, person::Bjorn)));
     // The law: a theft Bjorn saw, but the guard did not (nobody told her yet).
     AGI_EXPECT(social(y).lawStanding(kVillageRegion, kPlayerCharacter).crimes == 0u);
+
+    // A bag that cannot take one more record takes nothing, and nothing is stolen.
+    Yard full;
+    full.run(1.0f);
+    (void)full.game.inventory().add(kPlayerHolder, item::Dagger, inventory::InventoryWorld::kMaxEntries);
+    AGI_EXPECT(!takeItem(full, "item_iron_axe_2"));
+    AGI_EXPECT(social(full).events().empty() && full.game.message().find("carregar mais") != std::string::npos);
 }
 
 void testHelp() {

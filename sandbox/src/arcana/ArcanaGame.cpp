@@ -3134,7 +3134,7 @@ ItemOutcome ArcanaGame::takeAimedItem() {
     const inventory::ItemDef* def = m_inventory.catalog().find(loose->def);
     const std::string_view name   = m_inventory.present(kPlayerHolder, loose->id).name; // as the character knows it
     const bool wasBurdened        = m_inventory.burdened(kPlayerHolder);
-    const std::string owned       = m_society.onTake(loose->id); // somebody's? (v0.6.5) Told before the body goes
+    const VillageSociety::PendingTake pending = m_society.beforeTake(loose->id); // somebody's? (v0.6.5) Read before the body goes
     const inventory::TakeResult taken = m_inventory.take(kPlayerHolder, loose->id);
     if (taken.taken == 0u) {
         say("você não tem como carregar mais nada");
@@ -3146,6 +3146,7 @@ ItemOutcome ArcanaGame::takeAimedItem() {
         weighItemBody(taken.body, def->weight * static_cast<f32>(taken.left));
     }
     m_aimedItem = inventory::kNoItem;
+    const std::string owned = m_society.onTaken(pending); // taken: now it is a theft, if it was somebody else's
     const std::string what = taken.taken > 1u ? std::format("você pegou {} ({})", name, taken.taken) : std::format("você pegou {}", name);
     say(owned.empty() ? what : std::format("{} — {}", what, owned));
     noteBurden(wasBurdened);

@@ -95,9 +95,19 @@ public:
     void onDamage(const rpg::DamageRequest& request, const rpg::DamageResult& result, const math::Vec3& point);
     // A blow of `by` landed on a body that is no combatant: damage to property if it is somebody's.
     void onObjectStruck(BodyHandle body, const math::Vec3& point, rpg::CombatantHandle by);
-    // The player is about to take a loose item: a theft if it is somebody
-    // else's. Returns what to tell the player ("" for nothing to say).
-    std::string onTake(inventory::ItemId item);
+    // Taking a loose item, in two steps: what it is and where it lies are
+    // read before the inventory takes it (the body may go), and the theft is
+    // recorded only once it was taken (a full bag takes nothing).
+    struct PendingTake {
+        inventory::ItemId     item{inventory::kNoItem};
+        identity::CharacterId owner{identity::kNoCharacter}; // none: nobody else's, nothing to record
+        math::Vec3            position{};
+        BodyHandle            body{};
+        f32                   value{0.0f};
+    };
+    [[nodiscard]] PendingTake beforeTake(inventory::ItemId item) const;
+    // A theft if it was somebody else's. Returns what to tell the player ("" for nothing to say).
+    std::string onTaken(const PendingTake& taken);
 
     // ---- Interaction ---------------------------------------------------------------
     // The person whose body the ray from `eye` along `direction` meets first, within reach.

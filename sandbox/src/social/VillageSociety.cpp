@@ -284,23 +284,38 @@ void VillageSociety::onObjectStruck(BodyHandle body, const Vec3& point, rpg::Com
     keepLast(m_social.record(d));
 }
 
-std::string VillageSociety::onTake(inventory::ItemId item) {
+VillageSociety::PendingTake VillageSociety::beforeTake(inventory::ItemId item) const {
+    PendingTake p{};
     const inventory::LooseItem* lying = m_inventory->loose(item);
     const CharacterId owner           = m_social.ownerOf(item);
     if (lying == nullptr || owner == kNoCharacter || owner == m_player) {
+        return p;
+    }
+    const RigidBody* body         = m_world->getBody(lying->body);
+    const inventory::ItemDef* def = m_inventory->catalog().find(lying->def);
+    p.item     = item;
+    p.owner    = owner;
+    p.position = body != nullptr ? body->position : m_playerEye;
+    p.body     = lying->body;
+    p.value    = def != nullptr ? static_cast<f32>(def->value) : 0.0f;
+    return p;
+}
+
+std::string VillageSociety::onTaken(const PendingTake& taken) {
+    if (taken.owner == kNoCharacter) {
         return {};
     }
-    const RigidBody* body = m_world->getBody(lying->body);
+    const CharacterId owner = taken.owner;
     social::EventDesc d{};
     d.kind       = social::kTheft;
     d.actor      = m_player;
     d.owner      = owner;
-    d.object     = item;
-    d.position   = body != nullptr ? body->position : m_playerEye;
+    d.object     = taken.item;
+    d.position   = taken.position; // where it lay: a witness sees the place, the body may be gone
     d.region     = regionAt(d.position);
     d.actorPoint = m_playerEye;
-    d.magnitude  = static_cast<f32>(m_inventory->catalog().find(lying->def) != nullptr ? m_inventory->catalog().find(lying->def)->value : 0u);
-    d.involved   = involved(m_player, owner, lying->body);
+    d.magnitude  = taken.value;
+    d.involved   = involved(m_player, owner, taken.body);
     const social::RecordResult r = m_social.record(d);
     keepLast(r);
     if (r.status == social::RecordStatus::Duplicate) {
