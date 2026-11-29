@@ -24,6 +24,44 @@ constexpr Vec4 kHold{0.35f, 0.92f, 1.00f, 1.0f};
 constexpr Vec4 kHoldLimit{1.00f, 0.68f, 0.12f, 1.0f};
 constexpr Vec4 kForeignHold{0.72f, 0.48f, 1.00f, 1.0f};
 constexpr Vec4 kWhite{1.0f, 1.0f, 1.0f, 1.0f};
+// v0.6.2. Above 1 on purpose: the renderer has no unlit material, and these
+// have to read in the shade (see the vitals).
+constexpr Vec4 kFlameCore{3.2f, 2.0f, 0.45f, 1.0f};
+constexpr Vec4 kFlameEdge{2.8f, 0.65f, 0.10f, 1.0f};
+constexpr Vec4 kFrostColor{0.85f, 1.70f, 2.30f, 1.0f};
+constexpr Vec4 kWaterColor{0.30f, 0.80f, 2.20f, 1.0f};
+constexpr Vec4 kIceColor{1.70f, 1.95f, 2.10f, 1.0f};
+constexpr Vec4 kSparkColor{2.70f, 2.60f, 1.30f, 1.0f};
+constexpr Vec4 kWindColor{1.50f, 1.60f, 1.65f, 1.0f};
+constexpr Vec4 kCharred{0.07f, 0.06f, 0.06f, 1.0f};
+
+[[nodiscard]] Vec4 elementColor(Element element) noexcept {
+    switch (element) {
+        case Element::Fire:      return kFlameEdge;
+        case Element::Frost:     return kFrostColor;
+        case Element::Lightning: return kSparkColor;
+        case Element::Water:     return kWaterColor;
+    }
+    return kWhite;
+}
+
+// A number in [0, 1] that wanders with time, differently for each index.
+[[nodiscard]] f32 flicker(f32 time, u32 index) noexcept {
+    const f32 i = static_cast<f32>(index);
+    return 0.5f + 0.5f * std::sin(time * (7.0f + 1.3f * i) + 2.1f * i);
+}
+
+// A fixed number in [0, 1] for an index.
+[[nodiscard]] f32 scatter(u32 index) noexcept {
+    const f32 v = std::sin(static_cast<f32>(index) * 12.9898f) * 43758.5453f;
+    return v - std::floor(v);
+}
+
+// From dull red at 60 deg C to white-hot at 600.
+[[nodiscard]] Vec4 glowColor(f32 temperature) noexcept {
+    const f32 k = std::clamp((temperature - 60.0f) / 540.0f, 0.0f, 1.0f);
+    return {0.55f + 2.6f * k, 0.06f + 1.6f * k * k, 0.04f + 0.9f * k * k * k, 1.0f};
+}
 
 [[nodiscard]] Vec4 mix(const Vec4& a, const Vec4& b, f32 t) noexcept {
     t = std::clamp(t, 0.0f, 1.0f);
@@ -66,6 +104,10 @@ constexpr Vec4 kWhite{1.0f, 1.0f, 1.0f, 1.0f};
         case TargetProfile::Vulnerable: return {1.00f, 0.60f, 0.15f, 1.0f};
         case TargetProfile::Immune:     return {0.30f, 0.95f, 0.95f, 1.0f};
         case TargetProfile::Emitter:    return {1.00f, 0.40f, 0.85f, 1.0f};
+        case TargetProfile::Fireproof:  return {1.00f, 0.35f, 0.10f, 1.0f};
+        case TargetProfile::FrostWeak:  return {0.55f, 0.85f, 1.00f, 1.0f};
+        case TargetProfile::Grounded:   return {1.00f, 0.95f, 0.30f, 1.0f};
+        case TargetProfile::Wooden:     return {0.62f, 0.42f, 0.22f, 1.0f};
     }
     return {0.30f, 0.30f, 0.34f, 1.0f};
 }
@@ -324,6 +366,195 @@ void ArcanaVisuals::drawPlayerEffects(Scene& scene, const ArcanaGame& game, cons
     }
 }
 
+// What matter is doing (v0.6.2): everything here is read from the ElementWorld
+// and from Arcana's elemental manifestations, and nothing is written back.
+void ArcanaVisuals::drawElements(Scene& scene, const ArcanaGame& game, const PhysicsWorld& world, const View& view) {
+    const elements::ElementWorld& matter = game.elements();
+    const f32 ambient                    = matter.config().ambientTemperature;
+
+    // Water and ice on the ground: two thin squares turned 45 degrees, an octagon.
+    for (const elements::SurfacePatch& patch : matter.patches()) {
+        const f32 area      = std::max(patch.area(), 1.0e-3f);
+        const Quat flat     = rotationFromZ(patch.normal);
+        const Quat turned   = (flat * Quat::fromAxisAngle(Vec3::unitZ(), 0.25f * math::kPi)).normalized();
+        const f32 half      = 0.72f * patch.radius;
+        const bool frozen   = patch.frozen();
+        const f32 film      = std::clamp((patch.water / area) / 2.0f, 0.25f, 1.0f);
+        if (frozen || patch.ice / area > 0.05f) {
+            const Vec3 at = patch.center + patch.normal * 0.021f;
+            m_shapes.solidBox(scene, at, flat, {half, half, 0.0025f}, kIceColor, 0.9f);
+            m_shapes.solidBox(scene, at, turned, {half, half, 0.0025f}, dim(kIceColor, 0.92f), 0.9f);
+            m_shapes.circle(scene, patch.center + patch.normal * 0.03f, flat.rotate(Vec3::unitX()), flat.rotate(Vec3::unitY()), patch.radius,
+                            kWhite, 0.012f, 32);
+        }
+        if (patch.water / area > 0.05f) {
+            const f32 lift  = frozen ? 0.026f : 0.008f;
+            const f32 size  = frozen ? 0.6f * half : half;
+            const Vec4 blue = dim(kWaterColor, 0.55f + 0.45f * film);
+            m_shapes.solidBox(scene, patch.center + patch.normal * lift, flat, {size, size, 0.002f}, blue, 0.8f);
+            m_shapes.solidBox(scene, patch.center + patch.normal * lift, turned, {size, size, 0.002f}, dim(blue, 0.9f), 0.8f);
+        }
+        if (patch.temperature > 60.0f && patch.water > 0.0f) {
+            // Steam: a few pale wisps rising.
+            for (u32 i = 0; i < 4u; ++i) {
+                const f32 a    = 6.2832f * scatter(i + 3u);
+                const f32 rise = std::fmod(m_time * 0.9f + scatter(i), 1.0f);
+                const Vec3 p   = patch.center + Vec3{std::cos(a), 0.0f, std::sin(a)} * (0.5f * patch.radius) + patch.normal * (0.1f + 0.9f * rise);
+                m_shapes.line(scene, p, p + patch.normal * 0.25f, dim(kWhite, 1.2f * (1.0f - rise)), 0.02f);
+            }
+        }
+    }
+
+    // Bodies out of equilibrium.
+    const std::span<const elements::ElementObject> objects = matter.objects();
+    for (usize index = 0; index < objects.size(); ++index) {
+        const elements::ElementObject& o = objects[index];
+        if (o.has(elements::kObjectConsumed) || o.has(elements::kObjectActor)) {
+            continue;
+        }
+        const RigidBody* body = world.getBody(o.body);
+        if (body == nullptr) {
+            continue;
+        }
+        const AABB bounds   = body->collider.computeWorldAABB(body->position, body->rotation);
+        const Vec3 top{body->position.x, bounds.max.y, body->position.z};
+        const f32 spread    = 0.5f * std::min(bounds.max.x - bounds.min.x, bounds.max.z - bounds.min.z);
+        const auto outline  = [&](const Vec4& color, f32 margin, f32 thickness) {
+            if (body->collider.type == ColliderType::Sphere) {
+                m_shapes.sphere(scene, body->position, body->collider.radius + margin, color, thickness, 14);
+            } else {
+                m_shapes.wireBox(scene, body->position, body->rotation, body->collider.halfExtents + Vec3{margin, margin, margin}, color, thickness);
+            }
+        };
+        if (o.burning()) {
+            // Flames: tongues over the top and up the sides, taller as the fire establishes itself.
+            const u32 tongues = 7u;
+            for (u32 i = 0; i < tongues; ++i) {
+                const f32 a      = 2.39996f * static_cast<f32>(i) + 0.7f * static_cast<f32>(index);
+                const f32 r      = spread * (0.2f + 0.75f * scatter(i + 11u * static_cast<u32>(index)));
+                const f32 f      = flicker(m_time, i + 5u * static_cast<u32>(index));
+                const f32 height = (0.18f + 0.55f * f) * (0.35f + 0.9f * std::min(o.extent, 1.6f)) * (0.35f + 0.65f * o.flame);
+                const f32 base   = (i % 3u == 2u) ? bounds.min.y + 0.4f * (bounds.max.y - bounds.min.y) : bounds.max.y;
+                const Vec3 foot  = Vec3{body->position.x + std::cos(a) * r, base, body->position.z + std::sin(a) * r};
+                const f32 width  = 0.035f + 0.05f * std::min(o.extent, 1.5f);
+                m_shapes.solidBox(scene, foot + Vec3{0.0f, 0.5f * height, 0.0f}, Quat::fromAxisAngle(Vec3::unitY(), a + m_time),
+                                  {width, 0.5f * height, width}, mix(kFlameEdge, kFlameCore, f));
+            }
+            outline(dim(kFlameEdge, 0.7f), 0.01f, 0.012f);
+            continue;
+        }
+        if (o.has(elements::kObjectCharred)) {
+            outline(kCharred, 0.012f, 0.03f);
+        }
+        if (o.temperature > 60.0f) {
+            outline(glowColor(o.temperature), 0.02f, 0.016f);
+        } else if (o.temperature < 2.0f && !matter.props(o.substance).melts) {
+            outline(dim(kFrostColor, std::clamp((2.0f - o.temperature) / 40.0f, 0.35f, 1.0f)), 0.02f, 0.014f);
+        }
+        if (o.wetness() > 0.08f) {
+            // Drops on top, more of them the wetter it is.
+            const u32 drops = 2u + static_cast<u32>(4.0f * o.wetness());
+            for (u32 i = 0; i < drops; ++i) {
+                const f32 a = 2.39996f * static_cast<f32>(i) + static_cast<f32>(index);
+                const f32 r = spread * (0.25f + 0.6f * scatter(i + 7u));
+                m_shapes.solidBox(scene, top + Vec3{std::cos(a) * r, 0.02f, std::sin(a) * r}, Quat::identity(), {0.03f, 0.012f, 0.03f},
+                                  kWaterColor, 0.9f);
+            }
+        }
+    }
+
+    // The player's own matter, at the feet: hot, cold or wet.
+    if (const elements::ElementObject* self = matter.get(game.playerMatter())) {
+        const Vec3 base = view.feet + view.up * 0.05f;
+        if (self->temperature > matter.config().burnThreshold) {
+            m_shapes.circle(scene, base, Vec3::unitX(), Vec3::unitZ(), 0.5f + 0.04f * std::sin(m_time * 11.0f), glowColor(self->temperature + 200.0f), 0.03f, 24);
+        } else if (self->temperature < matter.config().chillThreshold) {
+            m_shapes.circle(scene, base, Vec3::unitX(), Vec3::unitZ(), 0.5f, kFrostColor, 0.03f, 24);
+        }
+        if (self->wetness() > 0.08f) {
+            m_shapes.circle(scene, base + view.up * 0.02f, Vec3::unitX(), Vec3::unitZ(), 0.42f, kWaterColor, 0.02f, 24);
+        }
+        (void)ambient;
+    }
+}
+
+void ArcanaVisuals::drawElementalManifestations(Scene& scene, const ArcanaGame& game) {
+    u32 index = 0;
+    for (const Manifestation& m : game.arcana().manifestations()) {
+        ++index;
+        switch (m.kind) {
+            case ManifestationKind::ElementBolt: {
+                const Vec4 color = m.reflections > 0u ? mix(elementColor(m.element), kWhite, 0.6f) : elementColor(m.element);
+                if (m.element == Element::Lightning) {
+                    // A jagged line behind the head of the bolt.
+                    Vec3 previous = m.position;
+                    for (u32 k = 1; k <= 6u; ++k) {
+                        const f32 back = 0.35f * static_cast<f32>(k);
+                        const f32 j    = 0.14f * (flicker(m_time * 3.0f, k + index) - 0.5f) * 2.0f;
+                        const Vec3 p   = m.position - m.direction * back + m.lateral * j + Vec3{0.0f, 0.12f * (flicker(m_time * 2.3f, k * 3u) - 0.5f), 0.0f};
+                        m_shapes.line(scene, previous, p, color, 0.03f);
+                        previous = p;
+                    }
+                    m_shapes.solidBox(scene, m.position, Quat::fromAxisAngle(m.direction, m_time * 20.0f), {0.07f, 0.07f, 0.07f}, kWhite);
+                } else {
+                    const f32 size = 0.10f * (0.8f + 0.25f * std::min(m.intensity, 3.0f));
+                    m_shapes.solidBox(scene, m.position, Quat::fromAxisAngle(m.direction, m_time * 9.0f), {size, size, size},
+                                      m.element == Element::Fire ? mix(kFlameEdge, kFlameCore, flicker(m_time, index)) : color, 0.6f);
+                    m_shapes.line(scene, m.position - m.direction * 0.12f, m.position - m.direction * 1.1f, dim(color, 0.7f), 0.04f);
+                    m_shapes.sphere(scene, m.position, m.slashRadius + 0.05f, dim(color, 0.6f), 0.012f, 10);
+                }
+                break;
+            }
+            case ManifestationKind::ElementZone: {
+                f32 life = 1.0f;
+                if (m.duration > 0.0f) {
+                    const f32 left = std::max(m.duration - m.age, 0.0f);
+                    life           = 0.4f + 0.6f * std::min(left / m.duration, 1.0f);
+                    if (left < 0.8f && std::fmod(m_time, 0.2f) < 0.08f) {
+                        life *= 0.5f;
+                    }
+                }
+                const Vec4 color = dim(elementColor(m.element), life);
+                m_shapes.sphere(scene, m.center, m.radius, color, 0.022f, 28);
+                m_shapes.sphere(scene, m.center, m.coreRadius, mix(color, kWhite, 0.4f), 0.016f, 14);
+                for (u32 i = 0; i < 8u; ++i) {
+                    const f32 a = 2.39996f * static_cast<f32>(i) + static_cast<f32>(index);
+                    const f32 r = m.radius * (0.15f + 0.6f * scatter(i + index));
+                    const f32 f = flicker(m_time, i + 3u * index);
+                    const Vec3 p = m.center + Vec3{std::cos(a) * r, -0.5f * m.radius * scatter(i + 2u), std::sin(a) * r};
+                    if (m.element == Element::Fire) {
+                        const f32 h = (0.25f + 0.7f * f) * m.radius * 0.6f * life;
+                        m_shapes.solidBox(scene, p + Vec3{0.0f, 0.5f * h, 0.0f}, Quat::fromAxisAngle(Vec3::unitY(), a + m_time), {0.06f, 0.5f * h, 0.06f},
+                                          mix(kFlameEdge, kFlameCore, f));
+                    } else {
+                        // Crystals: thin shards, slowly turning.
+                        const Quat turn = Quat::fromAxisAngle(Vec3{std::cos(a), 0.6f, std::sin(a)}.normalized(), 0.8f * m_time + a);
+                        m_shapes.solidBox(scene, p + Vec3{0.0f, 0.5f * m.radius * f, 0.0f}, turn, {0.015f, 0.16f * life, 0.05f}, kFrostColor, 0.9f);
+                    }
+                }
+                break;
+            }
+            case ManifestationKind::WindGust: {
+                // Streaks running down the column.
+                Vec3 side = Vec3::cross(m.direction, Vec3::unitY());
+                side      = side.lengthSquared() > 1.0e-4f ? side.normalized() : Vec3::unitX();
+                const Vec3 over = Vec3::cross(side, m.direction);
+                for (u32 i = 0; i < 26u; ++i) {
+                    const f32 phase = std::fmod(m_time * 2.4f + scatter(i), 1.0f);
+                    const f32 a     = 2.39996f * static_cast<f32>(i);
+                    const f32 r     = m.radius * (0.15f + 0.75f * scatter(i + 9u));
+                    const Vec3 from = m.origin + m.direction * (phase * m.range) + (side * std::cos(a) + over * std::sin(a)) * r;
+                    m_shapes.line(scene, from, from + m.direction * 1.6f, dim(kWindColor, 0.35f + 0.65f * (1.0f - phase)), 0.035f);
+                }
+                m_shapes.circle(scene, m.origin + m.direction * 0.5f, side, over, m.radius, dim(kWindColor, 0.6f), 0.014f, 24);
+                break;
+            }
+            default:
+                break;
+        }
+    }
+}
+
 // Health, mana and stamina on the view itself: three bars in the lower left,
 // drawn every frame from the game state, so what a blow or a cast did is seen
 // in the frame it happened (the text panel is refreshed five times a second).
@@ -489,6 +720,73 @@ void ArcanaVisuals::drawBursts(Scene& scene, f32 frameDt) {
                 m_shapes.circle(scene, p + Vec3{0.0f, 0.4f * t, 0.0f}, Vec3::unitX(), Vec3::unitZ(), 0.2f + 0.6f * t, color, 0.02f, 20);
                 break;
             }
+            case Feedback::Kind::Flame: {
+                // Sparks thrown upwards and a ring that opens.
+                const Vec4 color = dim(mix(kFlameCore, kFlameEdge, t), 0.4f + 0.6f * fade);
+                for (const Vec3& spoke : kSpokes) {
+                    const Vec3 out = Vec3{spoke.x, std::fabs(spoke.y) + 0.5f, spoke.z};
+                    m_shapes.line(scene, p + out * (0.7f * t), p + out * (0.7f * t + 0.3f * fade), color, 0.035f);
+                }
+                m_shapes.circle(scene, p, Vec3::unitX(), Vec3::unitZ(), 0.2f + 0.8f * t, color, 0.025f, 18);
+                break;
+            }
+            case Feedback::Kind::Smoke: {
+                const Vec4 color = dim({0.45f, 0.45f, 0.48f, 1.0f}, 0.3f + 0.7f * fade);
+                m_shapes.circle(scene, p + Vec3{0.0f, 0.3f + 1.0f * t, 0.0f}, Vec3::unitX(), Vec3::unitZ(), 0.25f + 0.5f * t, color, 0.04f, 16);
+                m_shapes.circle(scene, p + Vec3{0.0f, 0.1f + 0.7f * t, 0.0f}, Vec3::unitX(), Vec3::unitZ(), 0.18f + 0.35f * t, color, 0.03f, 16);
+                break;
+            }
+            case Feedback::Kind::Frost: {
+                // A six-pointed star that grows, and a ring on the ground.
+                const Vec4 color = dim(kFrostColor, 0.4f + 0.6f * fade);
+                const f32 reach  = 0.25f + 0.9f * t;
+                for (u32 k = 0; k < 3u; ++k) {
+                    const f32 a    = math::kPi * static_cast<f32>(k) / 3.0f;
+                    const Vec3 arm = Vec3{std::cos(a), 0.0f, std::sin(a)} * reach;
+                    m_shapes.line(scene, p - arm, p + arm, color, 0.03f);
+                }
+                m_shapes.line(scene, p - Vec3{0.0f, 0.5f * reach, 0.0f}, p + Vec3{0.0f, 0.5f * reach, 0.0f}, color, 0.03f);
+                m_shapes.circle(scene, p, Vec3::unitX(), Vec3::unitZ(), reach, color, 0.02f, 20);
+                break;
+            }
+            case Feedback::Kind::Splash: {
+                const Vec4 color = dim(kWaterColor, 0.4f + 0.6f * fade);
+                m_shapes.circle(scene, p, Vec3::unitX(), Vec3::unitZ(), 0.2f + 1.1f * t, color, 0.03f, 22);
+                for (u32 k = 0; k < 6u; ++k) {
+                    const f32 a    = 1.0472f * static_cast<f32>(k);
+                    const Vec3 out = Vec3{std::cos(a) * 0.5f, 1.0f, std::sin(a) * 0.5f};
+                    m_shapes.line(scene, p + out * (0.6f * t), p + out * (0.6f * t + 0.2f * fade) - Vec3{0.0f, 0.9f * t * t, 0.0f}, color, 0.03f);
+                }
+                break;
+            }
+            case Feedback::Kind::Arc: {
+                // Charge that jumped from p along dir (its whole length): a
+                // jagged line that flickers and fades. Thicker for more charge.
+                const f32 length = dir.length();
+                if (length > 1.0e-3f) {
+                    const Vec3 along = dir / length;
+                    Vec3 side        = Vec3::cross(along, Vec3::unitY());
+                    side             = side.lengthSquared() > 1.0e-4f ? side.normalized() : Vec3::unitX();
+                    const Vec3 over  = Vec3::cross(side, along);
+                    const Vec4 color = dim(kSparkColor, 0.35f + 0.65f * fade);
+                    const f32 width  = 0.02f + 0.03f * std::clamp(burst.feedback.magnitude / 100.0f, 0.0f, 1.0f);
+                    const u32 seed   = static_cast<u32>(i) * 17u + static_cast<u32>(burst.age * 40.0f);
+                    Vec3 previous    = p;
+                    constexpr u32 kSegments = 6u;
+                    for (u32 k = 1; k <= kSegments; ++k) {
+                        const f32 s = static_cast<f32>(k) / static_cast<f32>(kSegments);
+                        Vec3 point  = p + dir * s;
+                        if (k < kSegments) {
+                            const f32 wobble = 0.12f * std::min(length, 2.0f);
+                            point += side * (wobble * (scatter(seed + k) - 0.5f) * 2.0f) + over * (wobble * (scatter(seed + 7u * k) - 0.5f) * 2.0f);
+                        }
+                        m_shapes.line(scene, previous, point, color, width);
+                        previous = point;
+                    }
+                }
+                m_shapes.sphere(scene, p + dir, 0.12f + 0.2f * fade, dim(kSparkColor, fade), 0.02f, 10);
+                break;
+            }
         }
         ++i;
     }
@@ -509,6 +807,8 @@ void ArcanaVisuals::update(Scene& scene, ArcanaGame& game, const PhysicsWorld& w
     drawFields(scene, game, world);
     drawSlashes(scene, game);
     drawFixtures(scene, game, world, view);
+    drawElements(scene, game, world, view);
+    drawElementalManifestations(scene, game);
     drawPlayerEffects(scene, game, view);
     drawVitals(scene, game, view);
     drawBursts(scene, std::max(frameDt, 0.0f));

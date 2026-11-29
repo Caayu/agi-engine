@@ -71,6 +71,7 @@ bool near(const Vec3& a, const Vec3& b, f32 eps) { return (a - b).length() <= ep
 constexpr Vec3 kByTheCrates{38.4f, 2.45f, -1.9f};
 constexpr Vec3 kInTheLane{43.9f, 2.45f, -21.0f};
 constexpr Vec3 kInTheSealedLane{50.9f, 2.45f, -21.0f};
+constexpr Vec3 kElementsYard{41.0f, 2.45f, 29.0f}; // v0.6.2: where key 5 puts the player
 
 struct Yard {
     PhysicsWorld                         world{};
@@ -100,7 +101,7 @@ struct Yard {
         ok = ok && manifest.instantiatePhysicsOnly(world, &err, &bodies);
         AGI_EXPECT(ok);
         character = std::make_unique<CharacterController>(world);
-        game.bind(bodies);
+        game.bind(bodies, manifest.waters());
     }
 
     [[nodiscard]] BodyHandle find(std::string_view name) const {

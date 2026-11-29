@@ -35,7 +35,8 @@ struct VillageOptions {
 
 // AGI Nordic Living Village (v0.5.2 Asset Foundation & Living Village; v0.5.3
 // playtest fixes and collision debug view; v0.6 Arcana and sword combat, with
-// the experimentation yard around the Runestone Circle).
+// the experimentation yard around the Runestone Circle; v0.6.2 Elements, with
+// its own yard north of the circle).
 // Loads a 150 x 150 m Nordic settlement from a text-based .scene manifest
 // referencing real glTF/GLB 3D assets (Poly Haven CC0, Kenney CC0, and custom
 // Nordic architectural GLBs with an accessible Longhouse interior and Arcane
@@ -180,7 +181,7 @@ private:
     f64  m_totalCharacterUs{0.0};
     f64  m_totalArcanaUs{0.0};
     u64  m_totalTicks{0};
-    std::string m_status{"clique na janela para capturar o mouse | WASD caminhar | 9 área de Arcana | F1 controles"};
+    std::string m_status{"clique na janela para capturar o mouse | WASD caminhar | 9 área de Arcana | 5 área de Elementos | F1 controles"};
     f32  m_statusTimer{7.0f};
 };
 

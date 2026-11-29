@@ -213,3 +213,18 @@ add_executable(agi_elements_tests ElementsTests.cpp)
 target_link_libraries(agi_elements_tests PRIVATE agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_elements_tests)
 add_test(NAME agi_elements_tests COMMAND agi_elements_tests)
+
+# v0.6.2: Elements played in the real village through the same game logic: the
+# five experiments of the delivery as ordinary casts, the three swords on
+# elemental manifestations, the RPG core's answer to heat, cold and charge,
+# removal, reset and reload. `--report` prints the measurements, `--bench`
+# times the game's tick. Shares VillageYardHarness.hpp with the two above.
+add_executable(agi_elements_village_tests
+    ElementsVillageTests.cpp
+    ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/ArcanaGame.cpp
+    ${PROJECT_SOURCE_DIR}/sandbox/src/playground/PlaygroundLevel.cpp
+    ${PROJECT_SOURCE_DIR}/sandbox/src/village/VillageAssetBuilder.cpp
+)
+target_link_libraries(agi_elements_village_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_elements_village_tests)
+add_test(NAME agi_elements_village_tests COMMAND agi_elements_village_tests)

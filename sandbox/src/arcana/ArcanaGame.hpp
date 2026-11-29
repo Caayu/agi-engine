@@ -10,26 +10,39 @@
 
 namespace agi::sandbox {
 
-// The playable side of Arcana, sword combat and the RPG core (v0.6, v0.6.1):
-// what the player can select, cast and swing, what it costs, what it does to
-// whoever it reaches, and the fixtures of the experimentation yard (training
-// targets, emitters, a levitator). Logic only: it knows the physics world,
-// ArcanaWorld, SwordFighter and RpgWorld, never a window, a renderer or a
-// device, so the headless tests drive exactly what the executable runs.
+// The playable side of Arcana, sword combat, the RPG core and Elements (v0.6,
+// v0.6.1, v0.6.2): what the player can select, cast and swing, what it costs,
+// what it does to whoever it reaches, and the fixtures of the experimentation
+// yards (training targets, emitters, a levitator, puddles, ice). Logic only:
+// it knows the physics world, ArcanaWorld, ElementWorld, SwordFighter and
+// RpgWorld, never a window, a renderer or a device, so the headless tests
+// drive exactly what the executable runs.
 //
-// This is where the three engine systems meet, and the only place: Arcana,
-// combat and the RPG core do not know each other. Every consequence that
-// matters (health, mana, stamina, the sword's charge, death) is decided here
-// from results the systems hand back in the same tick (SwordFighter::hits,
-// ArcanaWorld::slashContacts and guardOutcome, PhysicsWorld::impacts,
-// RpgWorld::applyDamage). The bounded lists (Arcana's events, Feedback) are
-// read for messages and effects only: losing one changes nothing.
+// This is where the engine systems meet, and the only place: combat and the
+// RPG core know nobody; Elements knows physics; Arcana knows physics and
+// Elements. Every consequence that matters (health, mana, stamina, the
+// sword's charge, death) is decided here from results the systems hand back
+// in the same tick (SwordFighter::hits, ArcanaWorld::slashContacts,
+// elementContacts and guardOutcome, ElementWorld::exposures and electricHits,
+// PhysicsWorld::impacts, RpgWorld::applyDamage). The bounded lists (Arcana's
+// and Elements' events, Feedback) are read for messages and effects only:
+// losing one changes nothing.
+//
+// Elements deals no damage and has no health: it reports how long a
+// combatant's matter spent how far past a temperature, and how much charge
+// reached it. What that takes from health is a rule of this game
+// (CombatRules), asked of RpgWorld::applyDamage like every other hit.
 //
 // Names of abilities and swords are internal and provisional. Every number
 // here is an experimental default to be judged by playing.
 
-enum class Ability : u8 { Telekinesis, GravityField, EnergySlash, Enhancement };
-inline constexpr u32 kAbilityCount = 4;
+enum class Ability : u8 { Telekinesis, GravityField, EnergySlash, Enhancement, Fire, Frost, Lightning, Water, Wind };
+inline constexpr u32 kAbilityCount          = 9;
+inline constexpr u32 kFirstElementalAbility = 4; // Fire .. Wind (v0.6.2)
+
+// What the yard's emitters fire at whoever stands in their lane (bench, v0.6.2).
+enum class EmitterMode : u8 { Slash, Fire, Frost, Lightning, Water };
+inline constexpr u32 kEmitterModeCount = 5;
 
 enum class FieldVariant : u8 { Light, Heavy, Weightless, Inverted, Sideways, Attract, Repel };
 inline constexpr u32 kFieldVariantCount = 7;
@@ -45,7 +58,13 @@ enum class TargetProfile : u8 {
     Warded,     // a magical ward against arcane damage (the nullifying sword removes it)
     Vulnerable, // takes twice as much from a cut
     Immune,     // takes nothing from arcane damage
-    Emitter     // a hostile fixture: it can be defeated, and then stops firing
+    Emitter,    // a hostile fixture: it can be defeated, and then stops firing
+    // v0.6.2, the Elements yard. The first three differ in how the RPG core
+    // answers the damage, not in what heat, cold or charge do to their matter.
+    Fireproof,  // resists most fire damage (it is heated all the same)
+    FrostWeak,  // takes half as much again from frost
+    Grounded,   // immune to electric damage (and still a conductor)
+    Wooden      // a dummy of wood, not of flesh: it can catch fire, and passes no charge while dry
 };
 
 // Attribute sets to try on the player (test bench). They are combinations to
@@ -58,6 +77,7 @@ inline constexpr u32 kBuildCount = 3;
 [[nodiscard]] std::string_view swordName(Sword sword) noexcept;
 [[nodiscard]] std::string_view targetProfileName(TargetProfile profile) noexcept;
 [[nodiscard]] std::string_view buildName(Build build) noexcept;
+[[nodiscard]] std::string_view emitterModeName(EmitterMode mode) noexcept;
 [[nodiscard]] arcana::ArtifactKind artifactOf(Sword sword) noexcept;
 
 // What the player asked for in one fixed tick. The first two groups are edges:
@@ -67,6 +87,7 @@ struct PlayerCommands {
     bool endEffect{false};       // end what the selected ability has active
     bool throwObject{false};     // throw the held body
     bool nextAbility{false};
+    bool nextElement{false};     // straight to the elemental abilities, then the next of them (v0.6.2)
     bool nextVariant{false};     // next kind of gravity field
     bool nextSword{false};
     bool lightAttack{false};
@@ -79,6 +100,7 @@ struct PlayerCommands {
     bool benchDrain{false};      // mana and stamina to zero
     bool benchNextBuild{false};  // next set of attributes
     bool benchNextEffect{false}; // apply the next temporary effect of the list
+    bool benchNextEmitterMode{false}; // what the emitters fire: slash, fire, frost, lightning, water (v0.6.2)
 
     bool guardHeld{false};
     f32  rotateYaw{0.0f};        // -1..1: turn the held body about the vertical
@@ -129,6 +151,28 @@ struct CombatRules {
     f32 impactHitWindow{0.35f};      // s during which the same body does not hurt the same combatant again
     f32 fallSafeSpeed{10.0f};        // m/s of landing below which nothing is hurt (a jump lands at 5.8)
     f32 moverMemory{6.0f};           // s a body answers to whoever last threw or struck it
+
+    // Elemental manifestations (v0.6.2): mana, paid when the manifestation exists.
+    f32 fireMana{14.0f};
+    f32 frostMana{14.0f};
+    f32 lightningMana{16.0f};
+    f32 waterMana{8.0f};
+    f32 windMana{10.0f};
+    // What matter does to a combatant, turned into health before its
+    // defences. Elements reports physics (K*s past a threshold, units of
+    // charge); these three numbers are the only place it becomes points.
+    f32 heatDamagePerDegreeSecond{0.04f}; // fire: 4 s inside a blaze are about 700 K*s
+    f32 coldDamagePerDegreeSecond{0.5f};  // frost: 4 s inside a magical cold are about 57 K*s
+    f32 electricDamagePerCharge{0.25f};   // electric: a bolt carries 100
+    // Effects of the same physics on what a combatant can do. Consequences,
+    // not magic: the nullifying sword does not remove them.
+    f32 chillSlow{0.5f};                  // share of speed lost at chillFullDepth below the chill threshold
+    f32 chillFullDepth{20.0f};            // K
+    f32 shockSlow{0.4f};                  // share of speed lost for shockSeconds after a pulse
+    f32 shockSeconds{1.0f};
+    // Fixtures of the Elements yard.
+    f32 fireproofResistance{0.6f};        // fire damage x 0.4
+    f32 frostWeakness{0.5f};              // frost damage x 1.5
 
     // Test bench.
     f32 benchHealAmount{25.0f};
@@ -228,7 +272,13 @@ struct Feedback {
         Damage,     // a combatant lost health (magnitude: points)
         Defeated,   // a combatant died
         GuardBreak, // the guard could not pay for what it would have stopped
-        Dispelled   // magical effects were removed from a combatant
+        Dispelled,  // magical effects were removed from a combatant
+        // v0.6.2, from what matter did:
+        Flame,      // something caught fire, or a bolt of fire landed
+        Smoke,      // a fire went out
+        Frost,      // water froze, or a bolt of frost landed
+        Splash,     // water landed, or ice thawed
+        Arc         // charge jumped: from position along direction (its full length)
     };
     Kind       kind{Kind::MeleeHit};
     math::Vec3 position{};
@@ -257,12 +307,15 @@ public:
     // ends everything, forgets the old fixtures and combatants and finds the
     // new ones by name. `arcana_target_*` are training targets (the scene's
     // 1 to 5 are armoured, common, warded, vulnerable and immune; a dynamic
-    // one is a plain object), `arcana_emitter_*` emitters
-    // (`arcana_emitter_sealed*` fire slashes only the nullifier ends),
+    // one is a plain object), `element_target_*` the targets of the Elements
+    // yard (1 and 6 common, 2 fireproof, 3 weak to frost, 4 immune to
+    // electric damage, 5 a wooden dummy), `arcana_emitter_*` emitters
+    // (`arcana_emitter_sealed*` fire what only the nullifier ends),
     // `arcana_levitator_N` holds the prop `arcana_levitated_N`, and every
-    // dynamic body named `arcana_*` or `arcane_*` is a prop that
-    // resetExperiment() puts back. The player is a new combatant, rested.
-    void bind(std::span<const SceneBodyInfo> bodies);
+    // dynamic body named `arcana_*`, `arcane_*` or `element_*` is a prop
+    // that resetExperiment() puts back. `waters` are the scene's puddles and
+    // sheets of ice. The player is a new combatant, rested.
+    void bind(std::span<const SceneBodyInfo> bodies, std::span<const SceneWaterDesc> waters = {});
 
     // One fixed tick: before CharacterController::update and
     // PhysicsWorld::stepFixed. It first answers for what the previous step
@@ -271,8 +324,10 @@ public:
 
     // Ends every manifestation, puts the yard's props back where the scene
     // placed them, revives and rests every combatant (the player too), clears
-    // effects, counters and the sword's charge. The player stays where it is
-    // and keeps its attributes. A scene reload does the same through bind().
+    // effects, counters and the sword's charge, and brings matter back to
+    // rest (fires out, burnt and melted things whole, the ground dry, the
+    // scene's puddles and ice as placed). The player stays where it is and
+    // keeps its attributes. A scene reload does the same through bind().
     void resetExperiment();
 
     // ---- The player as a combatant ---------------------------------------------
@@ -309,6 +364,17 @@ public:
 
     [[nodiscard]] arcana::ArcanaWorld& arcana() noexcept { return m_arcana; }
     [[nodiscard]] const arcana::ArcanaWorld& arcana() const noexcept { return m_arcana; }
+    // ---- Matter (v0.6.2) ---------------------------------------------------------
+    [[nodiscard]] elements::ElementWorld& elements() noexcept { return m_elements; }
+    [[nodiscard]] const elements::ElementWorld& elements() const noexcept { return m_elements; }
+    // The player as matter: temperature, water on it.
+    [[nodiscard]] elements::ObjectHandle playerMatter() const noexcept { return m_playerMatter; }
+    [[nodiscard]] EmitterMode emitterMode() const noexcept { return m_emitterMode; }
+    // What the scene called a body ("" for one it did not create).
+    [[nodiscard]] std::string_view bodyName(BodyHandle body) const noexcept;
+    // One line about the matter under the crosshair: substance, intrinsic
+    // properties and present state of the body, or of the puddle or ice there.
+    [[nodiscard]] std::string describeMatter(const PhysicsWorld& world) const;
     [[nodiscard]] combat::SwordFighter& fighter() noexcept { return m_fighter; }
     [[nodiscard]] const combat::SwordFighter& fighter() const noexcept { return m_fighter; }
     [[nodiscard]] std::span<const TrainingTarget> targets() const noexcept { return m_targets; }
@@ -371,6 +437,11 @@ private:
     void resolveImpacts(const CharacterController& character);
     void resolveFall(const CharacterController& character);
     void resolveSlashContacts();
+    void resolveElementContacts();
+    void resolveElements();
+    void readElementEvents();
+    void bindMatter(BodyHandle body, rpg::CombatantHandle combatant);
+    void castElement(const AimFrame& aim);
     void takeCharge(f32 energy) noexcept;
     void onPlayerDefeated();
 
@@ -386,9 +457,15 @@ private:
     void updateSprint(const CharacterController& character, f32 dt);
     void readEvents();
 
-    PhysicsWorld*        m_world;
-    ArcanaGameConfig     m_config;
-    arcana::ArcanaWorld  m_arcana;
+    struct NamedBody {
+        u64         body{0};
+        std::string name;
+    };
+
+    PhysicsWorld*          m_world;
+    ArcanaGameConfig       m_config;
+    elements::ElementWorld m_elements; // before m_arcana: Arcana keeps a pointer to it
+    arcana::ArcanaWorld    m_arcana;
     combat::SwordFighter m_fighter{};
     rpg::RpgWorld        m_rpg{};
 
@@ -405,6 +482,10 @@ private:
     std::array<f32, rpg::kResourceCount> m_refusalAge{1000.0f, 1000.0f, 1000.0f};
     HitReport            m_lastDealt{};
     HitReport            m_lastTaken{};
+
+    elements::ObjectHandle m_playerMatter{};
+    EmitterMode            m_emitterMode{EmitterMode::Slash};
+    std::vector<NamedBody> m_names; // sorted by body bits
 
     Ability      m_ability{Ability::Telekinesis};
     FieldVariant m_variant{FieldVariant::Light};

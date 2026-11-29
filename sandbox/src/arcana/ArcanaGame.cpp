@@ -21,6 +21,8 @@ constexpr usize kMaxFeedback = 96;
 // Groups of the effects this game puts on combatants (rpg::EffectDesc::group).
 constexpr u32 kEnhancementGroup = 1u;   // the Arcana enhancement, while its manifestation lives
 constexpr u32 kWardGroup        = 2u;   // the warded target's protection
+constexpr u32 kChillGroup       = 3u;   // slowed by cold, while its matter is below the chill threshold (v0.6.2)
+constexpr u32 kShockGroup       = 4u;   // slowed for a moment by a pulse of charge (v0.6.2)
 constexpr u32 kBenchGroupBase   = 100u; // + index into kBenchEffects
 
 // Identity of a hit (rpg::DamageRequest::hitKey): the source kind in the top
@@ -30,6 +32,12 @@ constexpr u64 kMeleeKey   = 0x1000000000000000ull;
 constexpr u64 kSlashKey   = 0x2000000000000000ull;
 constexpr u64 kImpactKey  = 0x4000000000000000ull;
 constexpr u64 kFallKey    = 0x8000000000000001ull;
+// v0.6.2. Exposure: the kind, who it is on and the pulse of its matter (counts
+// up, never repeats). A discharge: the pulse of the ElementWorld, so that one
+// pulse is one damage per combatant by however many ways it arrived.
+constexpr u64 kExposureKey = 0x3000000000000000ull;
+constexpr u64 kColdBit     = 0x0800000000000000ull;
+constexpr u64 kPulseKey    = 0x5000000000000000ull;
 constexpr u64 kKeyPayload = 0x0FFFFFFFFFFFFFFFull;
 constexpr f32 kBlowWindow = 1.5f; // s: longer than any attack's active window; attack numbers never repeat
 
@@ -65,17 +73,58 @@ constexpr BuildPreset kBuilds[kBuildCount] = {
 
 [[nodiscard]] bool isFinite(const Vec3& v) noexcept { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
 
+constexpr std::string_view kArcanaTarget  = "arcana_target_";
+constexpr std::string_view kElementTarget = "element_target_";
+
 // What the scene's training targets are, by the end of their name.
 [[nodiscard]] TargetProfile profileOf(const std::string& name, bool dynamic) noexcept {
     if (dynamic) {
         return TargetProfile::Plain;
     }
-    const std::string_view suffix = std::string_view(name).substr(std::string_view("arcana_target_").size());
+    if (startsWith(name, kElementTarget)) {
+        const std::string_view number = std::string_view(name).substr(kElementTarget.size());
+        if (number == "2") return TargetProfile::Fireproof;
+        if (number == "3") return TargetProfile::FrostWeak;
+        if (number == "4") return TargetProfile::Grounded;
+        if (number == "5") return TargetProfile::Wooden;
+        return TargetProfile::Common;
+    }
+    const std::string_view suffix = std::string_view(name).substr(kArcanaTarget.size());
     if (suffix == "1") return TargetProfile::Armoured;
     if (suffix == "3") return TargetProfile::Warded;
     if (suffix == "4") return TargetProfile::Vulnerable;
     if (suffix == "5") return TargetProfile::Immune;
     return TargetProfile::Common;
+}
+
+[[nodiscard]] bool isElemental(Ability ability) noexcept { return static_cast<u32>(ability) >= kFirstElementalAbility; }
+
+[[nodiscard]] Element elementOf(Ability ability) noexcept {
+    switch (ability) {
+        case Ability::Frost:     return Element::Frost;
+        case Ability::Lightning: return Element::Lightning;
+        case Ability::Water:     return Element::Water;
+        default:                 return Element::Fire;
+    }
+}
+
+[[nodiscard]] Element elementOf(EmitterMode mode) noexcept {
+    switch (mode) {
+        case EmitterMode::Frost:     return Element::Frost;
+        case EmitterMode::Lightning: return Element::Lightning;
+        case EmitterMode::Water:     return Element::Water;
+        default:                     return Element::Fire;
+    }
+}
+
+[[nodiscard]] const char* boltName(Element element) noexcept {
+    switch (element) {
+        case Element::Fire:      return "projétil de fogo";
+        case Element::Frost:     return "projétil de gelo";
+        case Element::Lightning: return "raio";
+        case Element::Water:     return "orbe de água";
+    }
+    return "projétil";
 }
 
 [[nodiscard]] std::string textBar(f32 value, f32 maximum) {
@@ -97,6 +146,22 @@ std::string_view abilityName(Ability ability) noexcept {
         case Ability::GravityField: return "Campo gravitacional";
         case Ability::EnergySlash:  return "Corte de energia";
         case Ability::Enhancement:  return "Aprimoramento físico";
+        case Ability::Fire:         return "Fogo";
+        case Ability::Frost:        return "Gelo";
+        case Ability::Lightning:    return "Raio";
+        case Ability::Water:        return "Água";
+        case Ability::Wind:         return "Vento";
+    }
+    return "?";
+}
+
+std::string_view emitterModeName(EmitterMode mode) noexcept {
+    switch (mode) {
+        case EmitterMode::Slash:     return "cortes de energia";
+        case EmitterMode::Fire:      return "fogo";
+        case EmitterMode::Frost:     return "gelo";
+        case EmitterMode::Lightning: return "raios";
+        case EmitterMode::Water:     return "água";
     }
     return "?";
 }
@@ -133,6 +198,10 @@ std::string_view targetProfileName(TargetProfile profile) noexcept {
         case TargetProfile::Vulnerable: return "alvo vulnerável";
         case TargetProfile::Immune:     return "alvo imune";
         case TargetProfile::Emitter:    return "emissor";
+        case TargetProfile::Fireproof:  return "alvo resistente a fogo";
+        case TargetProfile::FrostWeak:  return "alvo vulnerável a frio";
+        case TargetProfile::Grounded:   return "alvo imune a eletricidade";
+        case TargetProfile::Wooden:     return "boneco de madeira";
     }
     return "?";
 }
@@ -157,14 +226,52 @@ ArtifactKind artifactOf(Sword sword) noexcept {
 }
 
 ArcanaGame::ArcanaGame(PhysicsWorld& world, const ArcanaGameConfig& config)
-    : m_world(&world), m_config(config), m_arcana(world) {
+    : m_world(&world), m_config(config), m_elements(world), m_arcana(world) {
     m_feedback.reserve(kMaxFeedback);
+    m_arcana.setElements(&m_elements); // what an elemental manifestation acts on
     // One modifier system: the enhancement's scales reach the character
     // through the RPG core's effects, not through Arcana writing them too.
     m_arcana.config().driveCharacterModifiers = false;
     // There is a player from the start, also before any scene is bound.
     m_player       = m_rpg.create();
     m_playerCaster = m_rpg.actorOf(m_player);
+    elements::ActorDesc matter{};
+    matter.actor   = m_playerCaster;
+    m_playerMatter = m_elements.createActor(matter);
+}
+
+std::string_view ArcanaGame::bodyName(BodyHandle body) const noexcept {
+    const u64 bits = body.bits();
+    const auto it  = std::lower_bound(m_names.begin(), m_names.end(), bits,
+                                      [](const NamedBody& entry, u64 key) noexcept { return entry.body < key; });
+    return (it != m_names.end() && it->body == bits) ? std::string_view(it->name) : std::string_view{};
+}
+
+// A combatant's body as matter: one object for all of its bodies, reported
+// (its exposure becomes damage), under the combatant's own number. A fixture
+// with health stands for a creature, so it is flesh whatever its model looks
+// like, unless the scene made it of wood or of flesh itself.
+void ArcanaGame::bindMatter(BodyHandle body, CombatantHandle combatant) {
+    const RigidBody* rigid = m_world->getBody(body);
+    const u32 actor        = m_rpg.actorOf(combatant);
+    if (rigid == nullptr || actor == rpg::kNoActor) {
+        return;
+    }
+    const std::span<const elements::ElementObject> all = m_elements.objects();
+    for (usize i = 0; i < all.size(); ++i) {
+        if (all[i].actor == actor) {
+            m_elements.addBody(m_elements.objectAt(i), body);
+            return;
+        }
+    }
+    elements::BindDesc desc{};
+    desc.reportExposure = true;
+    desc.actor          = actor;
+    if (rigid->material.substance != Substance::Wood && rigid->material.substance != Substance::Flesh) {
+        desc.setSubstance = true;
+        desc.substance    = Substance::Flesh;
+    }
+    m_elements.bind(body, desc);
 }
 
 void ArcanaGame::say(std::string text) {
@@ -280,10 +387,12 @@ void ArcanaGame::linkPlayerBodies(CharacterController& character) {
     }
     for (usize i = 0; i < m_playerBodies.size(); ++i) {
         m_rpg.unlinkBody(m_playerBodies[i]);
+        m_elements.removeBody(m_playerBodies[i]);
         m_playerBodies[i] = i < proxies.size() ? proxies[i] : BodyHandle{};
         if (RigidBody* body = m_world->getBodyMut(m_playerBodies[i])) {
             body->reportImpacts = true;
             m_rpg.linkBody(m_player, m_playerBodies[i]);
+            m_elements.addBody(m_playerMatter, m_playerBodies[i]); // charge and water that reach a proxy reach the player
         }
     }
 }
@@ -317,10 +426,12 @@ CombatantHandle ArcanaGame::moverOf(BodyHandle body) const noexcept {
 // ---------------------------------------------------------------------------
 // Yard
 // ---------------------------------------------------------------------------
-void ArcanaGame::bind(std::span<const SceneBodyInfo> bodies) {
+void ArcanaGame::bind(std::span<const SceneBodyInfo> bodies, std::span<const SceneWaterDesc> waters) {
     m_arcana.clear();
+    m_elements.clear(); // the world it described was cleared: every binding, state and puddle goes
     m_fighter.reset();
     m_rpg.clear();
+    m_names.clear();
     m_targets.clear();
     m_emitters.clear();
     m_levitators.clear();
@@ -338,6 +449,9 @@ void ArcanaGame::bind(std::span<const SceneBodyInfo> bodies) {
     m_player       = m_rpg.create();
     m_playerCaster = m_rpg.actorOf(m_player);
     applyBuild();
+    elements::ActorDesc playerMatter{};
+    playerMatter.actor = m_playerCaster;
+    m_playerMatter     = m_elements.createActor(playerMatter);
     m_playerBodies   = {};
     m_movers         = {};
     m_lastDealt      = {};
@@ -368,9 +482,19 @@ void ArcanaGame::bind(std::span<const SceneBodyInfo> bodies) {
             case TargetProfile::Emitter:
                 desc.base[static_cast<usize>(Stat::MaxHealth)] = rules.emitterHealth - 100.0f; // the formula gives 100
                 break;
+            case TargetProfile::Fireproof:
+                desc.base[static_cast<usize>(Stat::ResistFire)] = rules.fireproofResistance;
+                break;
+            case TargetProfile::FrostWeak:
+                desc.base[static_cast<usize>(Stat::ResistFrost)] = -rules.frostWeakness;
+                break;
+            case TargetProfile::Grounded:
+                desc.immunities = rpg::immunityBit(rpg::DamageType::Electric);
+                break;
             case TargetProfile::Plain:
             case TargetProfile::Common:
             case TargetProfile::Warded:
+            case TargetProfile::Wooden:
                 break;
         }
         return m_rpg.create(desc);
@@ -380,7 +504,16 @@ void ArcanaGame::bind(std::span<const SceneBodyInfo> bodies) {
         if (RigidBody* edit = m_world->getBodyMut(body)) {
             edit->reportImpacts = true; // what strikes it is heard
         }
+        bindMatter(body, combatant); // and what heats, chills or charges it is reported
     };
+
+    m_names.reserve(bodies.size());
+    for (const SceneBodyInfo& info : bodies) {
+        if (m_world->isAlive(info.body)) {
+            m_names.push_back({info.body.bits(), info.name});
+        }
+    }
+    std::sort(m_names.begin(), m_names.end(), [](const NamedBody& a, const NamedBody& b) noexcept { return a.body < b.body; });
 
     for (const SceneBodyInfo& info : bodies) {
         const RigidBody* body = m_world->getBody(info.body);
@@ -388,7 +521,7 @@ void ArcanaGame::bind(std::span<const SceneBodyInfo> bodies) {
             continue;
         }
         const AABB bounds = body->collider.computeWorldAABB(body->position, body->rotation);
-        if (info.colliderIndex == 0u && startsWith(info.name, "arcana_target_")) {
+        if (info.colliderIndex == 0u && (startsWith(info.name, kArcanaTarget) || startsWith(info.name, kElementTarget))) {
             TrainingTarget target{};
             target.body    = info.body;
             target.name    = info.name;
@@ -431,9 +564,15 @@ void ArcanaGame::bind(std::span<const SceneBodyInfo> bodies) {
             levitator.timer  = 1.0f;
             m_levitators.push_back(std::move(levitator));
         }
-        if (info.role == SceneObjectRole::Dynamic && (startsWith(info.name, "arcana_") || startsWith(info.name, "arcane_"))) {
+        if (info.role == SceneObjectRole::Dynamic &&
+            (startsWith(info.name, "arcana_") || startsWith(info.name, "arcane_") || startsWith(info.name, "element_"))) {
             m_props.push_back({info.body, body->position, body->rotation});
         }
+    }
+    // The scene's water: puddles, and sheets of ice where it says below zero.
+    for (const SceneWaterDesc& water : waters) {
+        m_elements.addPatch(water.position, water.radius, water.depth * math::kPi * water.radius * water.radius, water.conductivity,
+                            water.temperature, true);
     }
     // A fixture made of several bodies is still one combatant: a blow that
     // touches two of them is one blow.
@@ -462,6 +601,7 @@ void ArcanaGame::bind(std::span<const SceneBodyInfo> bodies) {
 
 void ArcanaGame::resetExperiment() {
     m_arcana.clear();
+    m_elements.reset(); // fires out, the burnt and the melted whole again, the ground as the scene had it
     m_fighter.reset();
     m_feedback.clear();
     m_hold         = {};
@@ -508,7 +648,7 @@ void ArcanaGame::resetExperiment() {
     m_enhancedSerial = 0;
     m_benchEffect    = 0;
     m_strength       = m_rpg.stat(m_player, Stat::PhysicalPower);
-    say("experimentação reiniciada: manifestações encerradas, objetos no lugar, todos de pé e descansados");
+    say("experimentação reiniciada: manifestações encerradas, matéria em repouso, objetos no lugar, todos de pé e descansados");
 }
 
 // ---------------------------------------------------------------------------
@@ -727,6 +867,163 @@ void ArcanaGame::resolveSlashContacts() {
     }
 }
 
+// What the elemental bolts reached in this tick's ArcanaWorld::update: counted
+// and told. No damage is decided here. What the bolt carried went into matter
+// and comes back, if it hurt anybody, through resolveElements().
+void ArcanaGame::resolveElementContacts() {
+    for (const ElementContact& contact : m_arcana.elementContacts()) {
+        const CombatantHandle instigator = m_rpg.findByActor(contact.owner);
+        const std::string what = std::string(boltName(contact.element)) + (contact.reflections > 0u ? " refletido" : "");
+        if (contact.element != Element::Lightning) { // a pulse shows itself as arcs
+            push(contact.element == Element::Fire ? Feedback::Kind::Flame
+                 : contact.element == Element::Frost ? Feedback::Kind::Frost : Feedback::Kind::Splash,
+                 contact.point, contact.direction, contact.intensity);
+        }
+        if (contact.kind != SlashContactKind::Body) {
+            say(std::format("{} de {} atingiu você", what, nameOf(m_rpg.findByActor(contact.source))));
+            continue;
+        }
+        TrainingTarget* target = targetOf(contact.body);
+        if (target == nullptr) {
+            target = targetOf(m_rpg.combatantOfBody(contact.body));
+        }
+        if (target != nullptr) {
+            ++target->hits;
+            target->lastImpulse = 0.0f;
+            target->sinceHit    = 0.0f;
+            target->lastBy      = what;
+            if (target->combatant.isNull()) {
+                say(std::format("{}: {} ({} golpes)", target->name, target->lastBy, target->hits));
+            }
+        }
+        if (contact.element == Element::Water) {
+            noteMover(contact.body, instigator); // it was pushed: it now moves on the caster's account
+        }
+    }
+}
+
+// What matter did to the combatants in this tick's ElementWorld::update. Two
+// lists, both authoritative: how long each one's matter spent how far past a
+// temperature, and how much charge reached it. Each entry becomes one request
+// to the RPG core, with the identity Elements gave it; resistance, immunity
+// and death are decided there. A body may conduct charge it is immune to, and
+// be heated by a fire it resists: those are different questions.
+void ArcanaGame::resolveElements() {
+    const CombatRules& rules              = m_config.rules;
+    const elements::ElementConfig& matter = m_elements.config();
+    for (const elements::ThermalExposure& exposure : m_elements.exposures()) {
+        const elements::ElementObject* object = m_elements.get(exposure.object);
+        if (object == nullptr || object->actor == 0u) {
+            continue;
+        }
+        const CombatantHandle victim = m_rpg.findByActor(object->actor);
+        if (victim.isNull()) {
+            continue;
+        }
+        const bool heat = exposure.kind == elements::ExposureKind::Heat;
+        rpg::DamageRequest request{};
+        request.target     = victim;
+        request.instigator = m_rpg.findByActor(exposure.by.owner);  // whoever answers for the source, or lit the fire
+        request.origin     = m_rpg.findByActor(exposure.by.origin);
+        request.cause      = rpg::DamageCause::Exposure;
+        request.hitKey     = kExposureKey | (heat ? 0ull : kColdBit) | ((static_cast<u64>(object->actor) & 0x07FFFFFFull) << 32u) | exposure.pulse;
+        request.hitWindow  = 2.0f * std::max(matter.exposureInterval, 0.01f);
+        request.add(heat ? rpg::DamageType::Fire : rpg::DamageType::Frost,
+                    exposure.dose * std::max(heat ? rules.heatDamagePerDegreeSecond : rules.coldDamagePerDegreeSecond, 0.0f));
+        const rpg::DamageResult result = resolve(request, object->position, Vec3::up(),
+                                                 heat ? (exposure.burning ? "fogo no próprio corpo" : "calor") : "frio");
+        if (!heat && result.status != DamageStatus::Duplicate && m_rpg.isAlive(victim)) {
+            // Cold slows, more the colder: an effect that lasts while the cold does.
+            rpg::EffectDesc chill{};
+            chill.target    = victim;
+            chill.source    = request.instigator;
+            chill.group     = kChillGroup;
+            chill.stat      = Stat::MoveSpeed;
+            chill.op        = rpg::ModifierOp::Percent;
+            chill.rule      = rpg::StackRule::Replace;
+            chill.magnitude = -std::clamp(rules.chillSlow, 0.0f, 0.9f) *
+                              std::clamp((matter.chillThreshold - exposure.temperature) / std::max(rules.chillFullDepth, 1.0f), 0.2f, 1.0f);
+            chill.duration  = 4.0f * std::max(matter.exposureInterval, 0.01f);
+            m_rpg.addEffect(chill);
+        }
+    }
+    for (const elements::ElectricHit& hit : m_elements.electricHits()) {
+        const elements::ElementObject* object = m_elements.get(hit.object);
+        if (object == nullptr || object->actor == 0u) {
+            continue; // a block of metal, a puddle: charge went through it, nobody was hurt
+        }
+        const CombatantHandle victim = m_rpg.findByActor(object->actor);
+        if (victim.isNull()) {
+            continue;
+        }
+        rpg::DamageRequest request{};
+        request.target     = victim;
+        request.instigator = m_rpg.findByActor(hit.by.owner);
+        request.origin     = m_rpg.findByActor(hit.by.origin);
+        request.cause      = rpg::DamageCause::Discharge;
+        request.hitKey     = kPulseKey | hit.pulse; // one pulse, one damage per combatant
+        request.hitWindow  = 1.0f;
+        request.add(rpg::DamageType::Electric, hit.level * std::max(rules.electricDamagePerCharge, 0.0f));
+        const Vec3 along = hit.point - hit.from;
+        const rpg::DamageResult result = resolve(request, hit.point, along.lengthSquared() > 1.0e-6f ? along.normalized() : Vec3::up(),
+                                                 hit.hop == 0u ? "raio" : "descarga conduzida");
+        if (result.applied > 0.0f && m_rpg.isAlive(victim)) {
+            rpg::EffectDesc shock{};
+            shock.target    = victim;
+            shock.source    = request.instigator;
+            shock.group     = kShockGroup;
+            shock.stat      = Stat::MoveSpeed;
+            shock.op        = rpg::ModifierOp::Percent;
+            shock.rule      = rpg::StackRule::Replace;
+            shock.magnitude = -std::clamp(rules.shockSlow, 0.0f, 0.9f);
+            shock.duration  = std::max(rules.shockSeconds, 0.05f);
+            m_rpg.addEffect(shock);
+        }
+    }
+}
+
+// Messages and bursts for what matter did. Presentation only: Elements' list
+// is bounded and drops what does not fit.
+void ArcanaGame::readElementEvents() {
+    for (const elements::ElementEvent& event : m_elements.events()) {
+        switch (event.type) {
+            case elements::ElementEvent::Type::Ignited:
+                push(Feedback::Kind::Flame, event.position, Vec3::up(), event.magnitude);
+                say("pegou fogo: combustão comum, que continua sem a magia que a começou");
+                break;
+            case elements::ElementEvent::Type::Extinguished:
+                push(Feedback::Kind::Smoke, event.position, Vec3::up(), event.magnitude);
+                say("um fogo se apagou (resfriado, molhado ou soprado)");
+                break;
+            case elements::ElementEvent::Type::BurntOut:
+                push(Feedback::Kind::Smoke, event.position, Vec3::up(), event.magnitude);
+                say("um fogo consumiu todo o seu combustível");
+                break;
+            case elements::ElementEvent::Type::Froze:
+                push(Feedback::Kind::Frost, event.position, Vec3::up(), event.magnitude);
+                say("a água congelou: uma superfície de gelo, escorregadia");
+                break;
+            case elements::ElementEvent::Type::Thawed:
+                push(Feedback::Kind::Splash, event.position, Vec3::up(), event.magnitude);
+                say("o gelo derreteu: a água continua no chão");
+                break;
+            case elements::ElementEvent::Type::Melted:
+                push(Feedback::Kind::Splash, event.position, Vec3::up(), event.magnitude);
+                say("um bloco de gelo derreteu por inteiro");
+                break;
+            case elements::ElementEvent::Type::Splash:
+                push(Feedback::Kind::Splash, event.position, Vec3::up(), event.magnitude);
+                break;
+            case elements::ElementEvent::Type::Steam:
+                break;
+            case elements::ElementEvent::Type::Arc:
+                push(Feedback::Kind::Arc, event.position, event.other - event.position, event.magnitude);
+                break;
+        }
+    }
+    m_elements.clearEvents();
+}
+
 // Death ends what its bearer was sustaining, and only that: a field already
 // cast and a cut already in flight go on without their caster.
 void ArcanaGame::onPlayerDefeated() {
@@ -770,6 +1067,10 @@ void ArcanaGame::benchCommands(const PlayerCommands& commands) {
         m_rpg.drain(m_player, Resource::Mana, 1.0e9f);
         m_rpg.drain(m_player, Resource::Stamina, 1.0e9f);
         say("bancada: mana e stamina esgotadas");
+    }
+    if (commands.benchNextEmitterMode) {
+        m_emitterMode = static_cast<EmitterMode>((static_cast<u32>(m_emitterMode) + 1u) % kEmitterModeCount);
+        say(std::format("bancada: os emissores agora disparam {}", emitterModeName(m_emitterMode)));
     }
     if (commands.benchNextEffect) {
         const u32 index           = m_benchEffect % kBenchEffectCount;
@@ -920,6 +1221,13 @@ void ArcanaGame::castSelected(const AimFrame& aim, CharacterController& characte
         }
         case Ability::EnergySlash:
             return; // released by the sword: see updateSword
+        case Ability::Fire:
+        case Ability::Frost:
+        case Ability::Lightning:
+        case Ability::Water:
+        case Ability::Wind:
+            castElement(aim);
+            return;
         case Ability::Enhancement:
             if (!canPay(Resource::Mana, rules.enhancementMana)) {
                 refuse(Resource::Mana, std::format("mana insuficiente para o aprimoramento ({:.0f} de {:.0f})",
@@ -934,6 +1242,55 @@ void ArcanaGame::castSelected(const AimFrame& aim, CharacterController& characte
             }
             return;
     }
+}
+
+// The elemental abilities: a bolt that carries its element to what it
+// strikes, or a gust. Their intensity is the caster's ArcanePower, folded in
+// here once: what the manifestation then does to matter, and what matter does
+// to health, is not scaled by it again.
+void ArcanaGame::castElement(const AimFrame& aim) {
+    const CombatRules& rules = m_config.rules;
+    const f32 power          = m_rpg.stat(m_player, Stat::ArcanePower);
+    const f32 cost           = m_ability == Ability::Fire ? rules.fireMana : m_ability == Ability::Frost ? rules.frostMana
+                             : m_ability == Ability::Lightning ? rules.lightningMana
+                             : m_ability == Ability::Water ? rules.waterMana : rules.windMana;
+    if (!canPay(Resource::Mana, cost)) {
+        refuse(Resource::Mana, std::format("mana insuficiente para {} ({:.0f} de {:.0f})", abilityName(m_ability),
+                                           m_rpg.resource(m_player, Resource::Mana), cost));
+        return;
+    }
+    ManifestationHandle cast{};
+    if (m_ability == Ability::Wind) {
+        WindGustDesc gust{};
+        gust.origin    = aim.eye + aim.direction * 0.5f - aim.up * 0.35f;
+        gust.direction = aim.direction;
+        gust.intensity = power;
+        cast           = m_arcana.castWindGust(m_playerCaster, gust);
+    } else {
+        // It leaves from the hand, a little below the eye, towards what the
+        // crosshair is on: a bolt aimed at a spot on the ground lands on that
+        // spot, not short of it by the height of the hand.
+        QueryFilter sight{};
+        sight.maskBits       = ~kCharacterCollisionCategory;
+        const f32 range      = m_arcana.config().boltRange;
+        const RaycastHit hit = m_world->raycast(aim.eye, aim.direction, range, sight);
+        ElementBoltDesc bolt{};
+        bolt.element   = elementOf(m_ability);
+        bolt.origin    = aim.eye + aim.direction * 0.9f - aim.up * 0.15f;
+        const Vec3 to  = (hit.hit ? hit.point : aim.eye + aim.direction * range) - bolt.origin;
+        bolt.direction = (hit.hit && hit.distance > 1.5f && to.lengthSquared() > 1.0e-4f) ? to.normalized() : aim.direction;
+        bolt.intensity = power;
+        cast           = m_arcana.castElementBolt(m_playerCaster, bolt);
+    }
+    if (cast.isNull()) {
+        say(std::format("{}: não conjurado", abilityName(m_ability)));
+        return; // refused: no mana is taken
+    }
+    m_rpg.spend(m_player, Resource::Mana, cost);
+    say(m_ability == Ability::Wind
+            ? std::format("vento: rajada de {:.0f} m/s por {:.0f} de mana", m_arcana.get(cast)->speed, cost)
+            : std::format("{}: {} lançado por {:.0f} de mana (intensidade {:.2f})", abilityName(m_ability), boltName(elementOf(m_ability)),
+                          cost, power));
 }
 
 void ArcanaGame::endSelected() {
@@ -960,6 +1317,20 @@ void ArcanaGame::endSelected() {
                 say("aprimoramento encerrado");
             }
             return;
+        case Ability::Fire:
+        case Ability::Frost:
+        case Ability::Lightning:
+        case Ability::Water:
+        case Ability::Wind: {
+            // What is magic ends. What it did to matter is not undone: a fire
+            // goes on burning, water stays, what was pushed keeps moving.
+            const u32 ended = m_arcana.endAll(m_playerCaster, ManifestationKind::ElementBolt, EndReason::Released) +
+                              m_arcana.endAll(m_playerCaster, ManifestationKind::ElementZone, EndReason::Released) +
+                              m_arcana.endAll(m_playerCaster, ManifestationKind::WindGust, EndReason::Released);
+            say(ended > 0u ? std::format("{} manifestação(ões) elemental(is) encerrada(s): o que já fizeram à matéria continua", ended)
+                           : std::string("nenhuma manifestação elemental sua ativa"));
+            return;
+        }
     }
 }
 
@@ -1209,11 +1580,24 @@ void ArcanaGame::updateEmitters(const CharacterController& character, f32 dt) {
             continue;
         }
         emitter.timer += std::max(m_config.emitterPeriod, 0.1f);
-        EnergySlashDesc desc = m_config.slash;
-        desc.origin          = emitter.muzzle;
-        desc.direction       = to.normalized();
-        desc.eligibility     = emitter.sealed ? kNullifiable : kEligibleAll;
-        if (!m_arcana.castEnergySlash(emitter.caster, desc).isNull()) {
+        bool fired = false;
+        if (m_emitterMode == EmitterMode::Slash) {
+            EnergySlashDesc desc = m_config.slash;
+            desc.origin          = emitter.muzzle;
+            desc.direction       = to.normalized();
+            desc.eligibility     = emitter.sealed ? kNullifiable : kEligibleAll;
+            fired                = !m_arcana.castEnergySlash(emitter.caster, desc).isNull();
+        } else {
+            ElementBoltDesc bolt{};
+            bolt.element   = elementOf(m_emitterMode);
+            bolt.origin    = emitter.muzzle;
+            bolt.direction = to.normalized();
+            if (emitter.sealed) {
+                bolt.eligibility = kNullifiable;
+            }
+            fired = !m_arcana.castElementBolt(emitter.caster, bolt).isNull();
+        }
+        if (fired) {
             ++emitter.fired;
         }
     }
@@ -1295,8 +1679,9 @@ void ArcanaGame::readEvents() {
                 break;
             case EventType::Reflected: {
                 const Manifestation* m = m_arcana.get(event.manifestation);
-                say(std::format("reflexão: corte redirecionado ({} de {}), intensidade {:.2f}", m != nullptr ? m->reflections : 0u,
-                                m_arcana.config().maxReflections, event.magnitude));
+                say(std::format("reflexão: {} redirecionado ({} de {}), intensidade {:.2f}",
+                                event.kind == ManifestationKind::ElementBolt ? boltName(event.element) : "corte",
+                                m != nullptr ? m->reflections : 0u, m_arcana.config().maxReflections, event.magnitude));
                 push(Feedback::Kind::Reflected, event.position, event.direction, event.magnitude);
                 break;
             }
@@ -1314,6 +1699,8 @@ void ArcanaGame::readEvents() {
                                 m_config.absorberCapacity));
                 push(Feedback::Kind::Refused, event.position, event.direction, event.magnitude);
                 break;
+            case EventType::ElementImpact:
+                break; // told from elementContacts(), which never drops
         }
     }
     m_arcana.clearEvents();
@@ -1354,6 +1741,7 @@ void ArcanaGame::tick(const PlayerCommands& commandsIn, const AimFrame& aimIn, C
     // 1. What the last physics step and the character's last update did to
     // the combatants: these happened after the previous tick() returned.
     linkPlayerBodies(character);
+    m_elements.setActorCapsule(m_playerMatter, character.capsule()); // where the player is, as matter
     resolveImpacts(character);
     resolveFall(character);
 
@@ -1374,6 +1762,14 @@ void ArcanaGame::tick(const PlayerCommands& commandsIn, const AimFrame& aimIn, C
     if (commands.nextAbility) {
         m_ability = static_cast<Ability>((static_cast<u32>(m_ability) + 1u) % kAbilityCount);
         say(std::format("habilidade: {}", abilityName(m_ability)));
+    }
+    if (commands.nextElement) {
+        // Straight to the elemental abilities, then round them.
+        const u32 current = static_cast<u32>(m_ability);
+        const u32 count   = kAbilityCount - kFirstElementalAbility;
+        m_ability = static_cast<Ability>(current < kFirstElementalAbility ? kFirstElementalAbility
+                                                                           : kFirstElementalAbility + (current - kFirstElementalAbility + 1u) % count);
+        say(std::format("elemento: {}", abilityName(m_ability)));
     }
     if (commands.nextVariant) {
         m_variant = static_cast<FieldVariant>((static_cast<u32>(m_variant) + 1u) % kFieldVariantCount);
@@ -1429,14 +1825,22 @@ void ArcanaGame::tick(const PlayerCommands& commandsIn, const AimFrame& aimIn, C
     link.guard.artifact   = artifactOf(m_sword);
     link.guard.direction  = aim.direction;
     link.guard.absorbRoom = absorbRoom();
+    link.matter           = m_playerMatter;
     m_arcana.update(dt, link);
+    // Matter, with the sources Arcana has just placed or moved: heat, charge,
+    // water, and the wind that is a force of the physics step to come.
+    m_elements.update(dt);
+    character.addForce(m_elements.actorWindForce(m_playerMatter));
 
-    // 4. What that update did, from its results (never from its events). The
-    // events are told first, so that the consequence of a hit is the last
-    // thing said in the tick it lands.
+    // 4. What those updates did, from their results (never from their
+    // events). The events are told first, so that the consequence of a hit is
+    // the last thing said in the tick it lands.
     takeCharge(m_arcana.guardOutcome().energyAbsorbed);
     readEvents();
+    readElementEvents();
     resolveSlashContacts();
+    resolveElementContacts();
+    resolveElements();
     if (link.guard.active && link.guard.artifact == ArtifactKind::Nullifier) {
         // Raised in guard, the nullifying blade strips what is magical on its wielder.
         const u32 ended = m_rpg.dispel(m_player);
@@ -1545,6 +1949,18 @@ std::string ArcanaGame::describe(const PhysicsWorld& world) const {
     if (slashes > 0u) {
         add(std::format("cortes em voo {}", slashes));
     }
+    const u32 bolts = stats.active[static_cast<usize>(ManifestationKind::ElementBolt)];
+    const u32 zones = stats.active[static_cast<usize>(ManifestationKind::ElementZone)];
+    const u32 gusts = stats.active[static_cast<usize>(ManifestationKind::WindGust)];
+    if (bolts + zones + gusts > 0u) {
+        add(std::format("elementais: {} projétil(eis), {} zona(s), {} rajada(s)", bolts, zones, gusts));
+    }
+    if (m_rpg.hasEffect(m_player, kChillGroup)) {
+        add("com frio (lento)");
+    }
+    if (m_rpg.hasEffect(m_player, kShockGroup)) {
+        add("em choque (lento)");
+    }
     active = "Ativo: " + (active.empty() ? std::string("nada") : active);
 
     // The fixture under the crosshair.
@@ -1567,6 +1983,15 @@ std::string ArcanaGame::describe(const PhysicsWorld& world) const {
             }
             if ((c->immunities & rpg::immunityBit(rpg::DamageType::Arcane)) != 0u) {
                 focus += "  ·  imune a dano arcano";
+            }
+            if (c->stat(Stat::ResistFire) != 0.0f) {
+                focus += std::format("  ·  resistência a fogo {:+.0f}%", 100.0f * c->stat(Stat::ResistFire));
+            }
+            if (c->stat(Stat::ResistFrost) != 0.0f) {
+                focus += std::format("  ·  resistência a frio {:+.0f}%", 100.0f * c->stat(Stat::ResistFrost));
+            }
+            if ((c->immunities & rpg::immunityBit(rpg::DamageType::Electric)) != 0u) {
+                focus += "  ·  imune a dano elétrico (e ainda condutor)";
             }
         } else {
             focus = std::format("Alvo na mira: {} — objeto comum, sem vida ({} golpes)", target->name, target->hits);
@@ -1599,10 +2024,77 @@ std::string ArcanaGame::describe(const PhysicsWorld& world) const {
         hits += std::format("  ·  totais {:.0f} / {:.0f}", player->damageDealt, player->damageTaken);
     }
 
+    // Matter: what the crosshair is on, and the elemental layer as a whole.
+    const elements::ElementStats& es = m_elements.stats();
+    std::string matter = std::format("Elementos: {} estado(s) ativo(s) de {} · {} em chamas · {} poça(s), {} congelada(s) · {} fonte(s) de calor · {} vento(s) · {:.1f} µs",
+                                     es.activeObjects, es.objects, es.burning, es.patches, es.frozenPatches, es.heatSources, es.winds,
+                                     es.updateMicros);
+    if (const elements::ElementObject* self = m_elements.get(m_playerMatter)) {
+        matter += std::format("  ·  você: {:.0f} °C{}", self->temperature,
+                              self->wetness() > 0.02f ? std::format(", molhado {:.0f}%", 100.0f * self->wetness()) : std::string());
+    }
+    matter += std::format("  ·  emissores [K]: {}", emitterModeName(m_emitterMode));
+
     const std::string message = (m_messageAge < 6.0f && !m_message.empty())
         ? "> " + m_message
-        : std::string("F conjura · H encerra · clique ataca · botão direito defende · 0 reinicia · F7 a F9, N e M: bancada");
-    return vitals + "\n" + selection + "\n" + active + "\n" + focus + "\n" + hits + "\n" + message;
+        : std::string("F conjura · H encerra · I elemento · clique ataca · botão direito defende · 0 reinicia · F7 a F9, N, M e K: bancada");
+    return vitals + "\n" + selection + "\n" + active + "\n" + focus + "\n" + describeMatter(world) + "\n" + matter + "\n" + hits + "\n" + message;
+}
+
+// The matter under the crosshair, in a line: what it is made of and what that
+// means (intrinsic), and how it is now (state). A body too large to have a
+// temperature of its own is ground, and what is told is the water or ice on it.
+std::string ArcanaGame::describeMatter(const PhysicsWorld& world) const {
+    QueryFilter filter{};
+    filter.maskBits      = ~kCharacterCollisionCategory;
+    const RaycastHit hit = world.raycast(m_aim.eye, m_aim.direction, 30.0f, filter);
+    const RigidBody* body = hit.hit ? world.getBody(hit.body) : nullptr;
+    if (body == nullptr) {
+        return "Matéria na mira: nada";
+    }
+    const auto puddle = [&](elements::PatchHandle handle) {
+        const elements::SurfacePatch* patch = m_elements.get(handle);
+        if (patch == nullptr) {
+            return std::string();
+        }
+        return std::format("{}: {:.1f} kg de água, {:.1f} kg de gelo, {:.0f} °C, raio {:.1f} m, condutividade da água {:.2f}{}",
+                           patch->frozen() ? "GELO no chão" : "poça", patch->water, patch->ice, patch->temperature, patch->radius,
+                           patch->conductivity, patch->frozen() ? " (escorregadio; quase não conduz)" : "");
+    };
+    const elements::PatchHandle slabOf = m_elements.patchOfSlab(hit.body);
+    if (!slabOf.isNull()) {
+        return "Matéria na mira: " + puddle(slabOf);
+    }
+    const std::string_view scene = bodyName(hit.body);
+    const std::string name       = scene.empty() ? std::string("objeto") : std::string(scene);
+    const elements::ObjectView view = m_elements.inspect(hit.body);
+    const f32 extent = body->collider.type == ColliderType::Sphere ? body->collider.radius : body->collider.halfExtents.length();
+    if (!view.tracked && extent > m_elements.config().maxLumpedExtent) {
+        const std::string onIt = puddle(m_elements.patchAt(hit.point));
+        return std::format("Matéria na mira: {} — {}, chão (grande demais para ter temperatura própria){}", name,
+                           elements::substanceName(view.substance), onIt.empty() ? std::string(" · seco") : " · " + onIt);
+    }
+    const elements::SubstanceProps& p = *view.props;
+    std::string text = std::format("Matéria na mira: {} — {}", name, p.name);
+    if (body->hasFiniteMass()) {
+        text += std::format(", {:.0f} kg", body->mass);
+    }
+    text += std::format(" · {:.0f} °C", view.temperature);
+    if (view.consumed) {
+        return text + " · DERRETIDO por inteiro";
+    }
+    text += view.water > 0.005f ? std::format(" · molhado {:.0f}% ({:.2f} kg)", 100.0f * view.wetness, view.water) : std::string(" · seco");
+    text += std::format(" · conduz {:.2f}", view.conductivity);
+    if (p.melts) {
+        text += std::format(" · gelo: {:.0f}% restante ({:.1f} kg)", 100.0f * view.massFraction, view.ice);
+    } else if (p.flammability > 0.0f) {
+        text += view.burning ? std::format(" · EM CHAMAS (chama {:.0f}%, combustível {:.0f}%)", 100.0f * view.flame, 100.0f * view.fuel)
+              : view.charred ? std::string(" · carbonizado")
+                             : std::format(" · inflamável (ignição {:.0f} °C, combustível {:.0f}%)", p.ignitionTemperature, 100.0f * view.fuel);
+    } else {
+        text += " · não queima";
+    }
+    return text;
 }
 
 } // namespace agi::sandbox

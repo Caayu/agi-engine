@@ -785,6 +785,29 @@ void addPrimitive(GltfModelData& model, MeshData&& mesh, i32 materialIndex) {
     return model;
 }
 
+// v0.6.2: plain blocks for the Elements yard. A cube of side `size` standing
+// on its origin. What it is made of is not the model's business: the scene
+// gives the object its material, and the same shape could be anything.
+[[nodiscard]] GltfModelData buildNordicBlockGlb(const char* name, const Vec3& colorA, const Vec3& colorB, u32 seed, f32 size,
+                                                f32 roughness, f32 specular) {
+    GltfModelData model{};
+    model.images.push_back(makeFoliageOrGroundTexture(std::string(name) + "_tex", colorA, colorB, seed));
+
+    GltfMaterialData mat{};
+    mat.name                = std::string(name) + "_mat";
+    mat.baseColorImageIndex = 0;
+    mat.roughnessFactor     = roughness;
+    mat.specularStrength    = specular;
+    model.materials.push_back(mat);
+
+    MeshData mesh{};
+    const f32 half = 0.5f * size;
+    appendBox(mesh, {0.0f, half, 0.0f}, {half, half, half}, {1.0f, 1.0f});
+    addPrimitive(model, std::move(mesh), 0);
+    finalizeModelSingleNode(model, name);
+    return model;
+}
+
 [[nodiscard]] GltfModelData buildNordicRunestonePillarGlb() {
     GltfModelData model{};
     model.images.push_back(makeRunestoneTexture("runestone_tex"));
@@ -1162,6 +1185,9 @@ bool ensureVillageAssetsOnDisk(
         {"nordic_road_segment.glb",     []() { return buildNordicPlazaOrRoadGlb(false); }},
         {"nordic_terrain.glb",          []() { return buildNordicTerrainGlb(); }},
         {"nordic_mountains.glb",        []() { return buildNordicMountainsGlb(); }},
+        {"nordic_ice_block.glb",        []() { return buildNordicBlockGlb("nordic_ice_block", {0.60f, 0.80f, 0.94f}, {0.88f, 0.96f, 1.00f}, 811u, 0.5f, 0.15f, 0.70f); }},
+        {"nordic_iron_block.glb",       []() { return buildNordicBlockGlb("nordic_iron_block", {0.17f, 0.18f, 0.21f}, {0.36f, 0.37f, 0.41f}, 823u, 0.4f, 0.40f, 0.55f); }},
+        {"nordic_stone_block.glb",      []() { return buildNordicBlockGlb("nordic_stone_block", {0.40f, 0.40f, 0.38f}, {0.60f, 0.59f, 0.54f}, 829u, 0.5f, 0.90f, 0.08f); }},
     };
 
     for (const Entry& entry : entries) {

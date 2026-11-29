@@ -32,6 +32,8 @@ enum Action : u16 {
     LightAttack, HeavyAttack, Guard, CastArcana, EndArcana, NextAbility, NextVariant, NextSword, ResetArcana,
     // v0.6.1 RPG test bench: not gameplay
     BenchHeal, BenchRestore, BenchDrain, BenchBuild, BenchEffect,
+    // v0.6.2 Elements
+    TeleportElements, NextElement, BenchEmitter,
     ActionCount
 };
 
@@ -63,12 +65,12 @@ constexpr Vec4 kColorVisor{0.12f, 0.16f, 0.22f, 1.0f};
 // run exercises what a person's hands would: bindings, presses consumed per
 // tick, the game logic and the effects. Times are seconds of simulation.
 struct DemoStep {
-    enum class Type : u8 { Stand, Look, Tap, KeyDown, KeyUp, Click, ButtonDown, ButtonUp, Wheel, End };
+    enum class Type : u8 { Stand, Look, Aim, Tap, KeyDown, KeyUp, Click, ButtonDown, ButtonUp, Wheel, End };
     f32         time{0.0f};
     Type        type{Type::End};
     Key         key{Key::Unknown};
     MouseButton button{MouseButton::Left};
-    Vec3        position{};   // Stand: feet
+    Vec3        position{};   // Stand: feet. Aim: the point to look at
     f32         yaw{0.0f};    // Stand, Look: degrees
     f32         pitch{0.0f};
     f32         amount{0.0f}; // Wheel: notches
@@ -82,6 +84,12 @@ struct DemoStep {
 [[nodiscard]] DemoStep look(f32 t, f32 yaw, f32 pitch) {
     DemoStep s{};
     s.time = t; s.type = DemoStep::Type::Look; s.yaw = yaw; s.pitch = pitch;
+    return s;
+}
+// Look at a point of the world from wherever the character's eye is then (v0.6.2).
+[[nodiscard]] DemoStep aimAt(f32 t, const Vec3& point) {
+    DemoStep s{};
+    s.time = t; s.type = DemoStep::Type::Aim; s.position = point;
     return s;
 }
 [[nodiscard]] DemoStep keyStep(f32 t, DemoStep::Type type, Key key) {
@@ -204,6 +212,89 @@ struct DemoStep {
                 keyStep(2.8f, T::Tap, Key::E),                                           // throw: blunt damage by impact
                 finish(3.6f)};
     }
+    // ---- v0.6.2: Elements, in the yard north of the circle ------------------------
+    // I goes to the elemental abilities (fire first) and then round them: fire,
+    // frost, lightning, water, wind.
+    if (name == "elements-a") { // fire melts ice; the water stays; a pulse follows the water
+        const Vec3 ice{47.0f, 2.6f, 27.0f};
+        const Vec3 wetStone{47.9f, 2.41f, 27.5f};
+        return {stand(0.0f, {44.0f, 2.45f, 27.0f}, 90.0f, 10.0f),
+                aimAt(0.3f, ice),
+                keyStep(0.4f, T::Tap, Key::I),                                           // fire
+                keyStep(0.8f, T::Tap, Key::F),
+                aimAt(5.8f, {47.0f, 2.55f, 27.0f}), keyStep(6.0f, T::Tap, Key::F),
+                aimAt(11.0f, {47.0f, 2.5f, 27.0f}), keyStep(11.2f, T::Tap, Key::F),
+                aimAt(16.4f, wetStone),                                                  // the stone between ice, iron and target: wet now
+                keyStep(16.6f, T::Tap, Key::I), keyStep(16.9f, T::Tap, Key::I),          // frost, lightning
+                keyStep(17.3f, T::Tap, Key::F),
+                finish(17.62f)};                                                         // the arcs
+    }
+    if (name == "elements-b") { // water on stone, frozen, walked on, thawed
+        const Vec3 from{42.5f, 2.45f, 25.7f};
+        const Vec3 spot{45.6f, 2.41f, 25.7f};
+        return {stand(0.0f, from, 90.0f, 20.0f),
+                aimAt(0.2f, spot),
+                keyStep(0.3f, T::Tap, Key::I), keyStep(0.5f, T::Tap, Key::I), keyStep(0.7f, T::Tap, Key::I), keyStep(0.9f, T::Tap, Key::I), // water
+                keyStep(1.2f, T::Tap, Key::F),
+                keyStep(2.0f, T::Tap, Key::I), keyStep(2.2f, T::Tap, Key::I), keyStep(2.4f, T::Tap, Key::I), // wind, fire, frost
+                keyStep(2.7f, T::Tap, Key::F),
+                keyStep(7.2f, T::KeyDown, Key::W), keyStep(7.9f, T::KeyUp, Key::W),      // onto the ice, and let go
+                stand(10.5f, from, 90.0f, 20.0f),
+                aimAt(10.6f, spot),
+                keyStep(10.7f, T::Tap, Key::I), keyStep(10.9f, T::Tap, Key::I), keyStep(11.1f, T::Tap, Key::I), keyStep(11.3f, T::Tap, Key::I), // fire
+                keyStep(11.6f, T::Tap, Key::F),
+                finish(14.0f)};
+    }
+    if (name == "elements-c") { // one cast of fire each on wood, stone and iron
+        return {stand(0.0f, {46.0f, 2.45f, 19.0f}, 0.0f, 10.0f),
+                aimAt(0.2f, {46.0f, 2.6f, 22.0f}),
+                keyStep(0.3f, T::Tap, Key::I),                                           // fire
+                keyStep(0.6f, T::Tap, Key::F),
+                stand(1.2f, {48.5f, 2.45f, 19.0f}, 0.0f, 10.0f), aimAt(1.3f, {48.5f, 2.6f, 22.0f}), keyStep(1.6f, T::Tap, Key::F),
+                stand(2.2f, {51.0f, 2.45f, 19.0f}, 0.0f, 10.0f), aimAt(2.3f, {51.0f, 2.55f, 22.0f}), keyStep(2.6f, T::Tap, Key::F),
+                stand(3.4f, {48.5f, 2.45f, 17.2f}, 0.0f, 9.0f),                          // back, to see the three
+                finish(12.0f)};                                                          // the magic ended five seconds ago
+    }
+    if (name == "elements-d") { // one gust on four masses
+        return {stand(0.0f, {42.0f, 2.45f, 37.6f}, 90.0f, 15.0f),
+                aimAt(0.2f, {46.0f, 2.65f, 37.6f}),
+                keyStep(0.3f, T::Tap, Key::I), keyStep(0.5f, T::Tap, Key::I), keyStep(0.7f, T::Tap, Key::I), keyStep(0.9f, T::Tap, Key::I),
+                keyStep(1.1f, T::Tap, Key::I),                                           // wind
+                keyStep(1.4f, T::Tap, Key::F),
+                finish(5.0f)};
+    }
+    if (name == "elements-e") { // everything at once on the mineral pool and the two targets in it
+        const Vec3 between{46.1f, 2.41f, 32.5f};
+        return {stand(0.0f, {42.6f, 2.45f, 32.0f}, 90.0f, 12.0f),
+                aimAt(0.2f, between),
+                keyStep(0.3f, T::Tap, Key::I), keyStep(0.6f, T::Tap, Key::F),            // fire
+                keyStep(0.9f, T::Tap, Key::I), keyStep(1.2f, T::Tap, Key::F),            // frost
+                keyStep(1.5f, T::Tap, Key::I), keyStep(1.8f, T::Tap, Key::F),            // lightning
+                keyStep(2.1f, T::Tap, Key::I), keyStep(2.4f, T::Tap, Key::F),            // water
+                keyStep(2.7f, T::Tap, Key::I), keyStep(3.0f, T::Tap, Key::F),            // wind
+                keyStep(3.2f, T::Tap, Key::F8),                                          // bench: mana back
+                keyStep(3.4f, T::Tap, Key::I), keyStep(3.6f, T::Tap, Key::I), keyStep(3.8f, T::Tap, Key::I), // fire, frost, lightning
+                keyStep(4.1f, T::Tap, Key::F), keyStep(4.6f, T::Tap, Key::F),            // two more pulses
+                finish(5.0f)};
+    }
+    if (name == "elements-reflect") { // the emitters fire bolts of fire; the reflecting sword sends one back
+        return {stand(0.0f, inTheLane, 185.7f, 0.0f),
+                keyStep(0.1f, T::Tap, Key::K),                                           // emitters: fire
+                keyStep(0.3f, T::Tap, Key::X), keyStep(0.6f, T::Tap, Key::X),            // reflecting sword
+                buttonStep(0.8f, T::ButtonDown, MouseButton::Right),                     // guard
+                finish(5.5f)};                                                           // the emitter in the blaze of its own bolt
+    }
+    if (name == "elements-nullify") { // a crate set alight; the nullifying blade through the zone; the fire is the crate's own
+        return {stand(0.0f, {46.0f, 2.45f, 19.8f}, 0.0f, 12.0f),
+                aimAt(0.2f, {46.0f, 2.6f, 22.0f}),
+                keyStep(0.3f, T::Tap, Key::I), keyStep(0.6f, T::Tap, Key::F),            // fire on the wooden crate
+                keyStep(0.9f, T::Tap, Key::X),                                           // nullifying sword
+                keyStep(1.2f, T::KeyDown, Key::W), keyStep(1.42f, T::KeyUp, Key::W),     // a step towards the blaze
+                aimAt(2.9f, {46.0f, 2.9f, 21.8f}),
+                buttonStep(3.0f, T::Click, MouseButton::Left),                           // the blade through the heart of the zone
+                buttonStep(3.5f, T::Click, MouseButton::Left),
+                finish(8.0f)};                                                           // no zone; the crate burns on
+    }
     return {};
 }
 
@@ -308,6 +399,10 @@ void VillageApp::setupInput() {
     key(BenchDrain, Key::F9);
     key(BenchBuild, Key::N);
     key(BenchEffect, Key::M);
+    // v0.6.2 Elements: 5 was the one digit left, I and K two letters nothing used.
+    key(TeleportElements, Key::Num5);
+    key(NextElement, Key::I);
+    key(BenchEmitter, Key::K);
     m_input.bindAxis(RotateYaw, AxisBinding::keys(Key::Left, Key::Right));
     m_input.bindAxis(RotatePitch, AxisBinding::keys(Key::Down, Key::Up));
 }
@@ -398,12 +493,15 @@ bool VillageApp::onInit() {
     AGI_LOG_INFO("  Sword: LMB light attack | MMB/4 heavy attack | RMB guard | X next sword (steel, nullifier, reflector, absorber)");
     AGI_LOG_INFO("  Arcana: Tab ability | Z gravity field kind | F cast | H end | wheel/arrows/E distance, turn, throw the held body | 0 reset");
     AGI_LOG_INFO("  RPG bench: F7 heal | F8 restore health, mana, stamina | F9 drain mana and stamina | N attribute set | M temporary effect");
+    AGI_LOG_INFO("  Elements: I next element (fire, frost, lightning, water, wind) | F cast | H end | K what the emitters fire | 5 Elements yard");
+    AGI_LOG_INFO("  Elements yard: {} puddles and sheets of ice, {} bodies bound as matter, substances by material (wood, stone, metal, ice, flesh)",
+                 m_arcanaGame.elements().patches().size(), m_arcanaGame.elements().objects().size());
     AGI_LOG_INFO("  Interact: E push | 1 spawn barrel | 2 spawn crate | 3 spawn stool | F5/Backspace hot-reload .scene");
     AGI_LOG_INFO("  Arcana yard: {} targets, {} emitters, {} levitators, {} props around the Runestone Circle (key 9)",
                  m_arcanaGame.targets().size(), m_arcanaGame.emitters().size(), m_arcanaGame.levitators().size(),
                  m_arcanaGame.propCount());
     AGI_LOG_INFO("  Debug: F3 collision view (colliders, capsule, aimed and blocking collider) | F2 frustum culling | F6 FPS cap");
-    AGI_LOG_INFO("  Landmarks: 6 South Gate | 7 Village Square | 8 Longhouse Interior | 9 Arcane Runestone Circle");
+    AGI_LOG_INFO("  Landmarks: 5 Elements Yard | 6 South Gate | 7 Village Square | 8 Longhouse Interior | 9 Arcane Runestone Circle");
     m_frameStart = Clock::now();
     return true;
 }
@@ -451,7 +549,8 @@ bool VillageApp::reloadVillageScene(bool resetLook) {
     m_character = std::make_unique<CharacterController>(m_physics);
     // Nothing magical survives a reload: every manifestation ends, the sword
     // is back at rest, and the yard's fixtures are found again in the new scene.
-    m_arcanaGame.bind(m_bodyInfos);
+    // Nor does any state of matter: the world it described was cleared.
+    m_arcanaGame.bind(m_bodyInfos, m_manifest.waters());
     m_holdWheel = 0.0f;
     m_simTime   = 0.0f;
     respawnAt(m_manifest.spawnPosition(), m_manifest.spawnYawDegrees(), m_manifest.spawnPitchDegrees(), resetLook);
@@ -477,16 +576,42 @@ bool VillageApp::checkReloads(u32 count) {
         field.scale  = -0.6f;
         m_arcanaGame.arcana().castGravityField(m_arcanaGame.playerCaster(), field);
         m_arcanaGame.arcana().castEnhancement(m_arcanaGame.playerCaster(), arcana::EnhancementDesc{});
-        for (int step = 0; step < 150; ++step) {
+        // v0.6.2: matter left out of equilibrium too. A blaze over the wood of
+        // the Elements yard, a cold over its puddle, a gust, water on the
+        // ground and a pulse: fire, ice (a body of its own), wet and hot things.
+        arcana::ElementZoneDesc blaze{};
+        blaze.center = {54.4f, 2.8f, 22.0f};
+        m_arcanaGame.arcana().castElementZone(m_arcanaGame.playerCaster(), blaze);
+        arcana::ElementZoneDesc cold{};
+        cold.element = arcana::Element::Frost;
+        cold.center  = {46.0f, 2.6f, 32.0f};
+        m_arcanaGame.arcana().castElementZone(m_arcanaGame.playerCaster(), cold);
+        arcana::WindGustDesc gust{};
+        gust.origin    = {42.0f, 2.9f, 37.0f};
+        gust.direction = {1.0f, 0.0f, 0.0f};
+        m_arcanaGame.arcana().castWindGust(m_arcanaGame.playerCaster(), gust);
+        m_arcanaGame.elements().addWater({48.0f, 3.0f, 24.0f}, 1.0f, 6.0f, 0.5f);
+        for (int step = 0; step < 600; ++step) {
             tick(kFixedDt);
         }
-        const usize castBefore = m_arcanaGame.arcana().count();
+        const usize castBefore   = m_arcanaGame.arcana().count();
+        const u32 activeBefore   = m_arcanaGame.elements().stats().activeObjects;
+        const u32 frozenBefore   = m_arcanaGame.elements().stats().frozenPatches;
         if (!reloadVillageScene(false)) {
             return false;
         }
         bool residue = m_arcanaGame.arcana().count() != 0u || castBefore == 0u;
         for (const RigidBody& body : m_physics.bodies()) {
             residue |= body.hasGravityOverride;
+        }
+        // Matter: something was out of equilibrium before, and nothing is now
+        // (no source, no state past the bindings, only the scene's own water,
+        // and no slab of ice yet: those are bodies, counted below).
+        const elements::ElementWorld& matter = m_arcanaGame.elements();
+        residue |= activeBefore == 0u || frozenBefore == 0u;
+        residue |= !matter.heatSources().empty() || !matter.winds().empty() || matter.patches().size() != m_manifest.waters().size();
+        for (const elements::ElementObject& object : matter.objects()) {
+            residue |= object.has(elements::kObjectActive) || object.burning() || object.water > 0.0f || !object.has(elements::kObjectPinned);
         }
         const bool same = !residue &&
                           m_scene.entityCount() == entities && m_physics.bodyCount() == bodies &&
@@ -508,7 +633,7 @@ bool VillageApp::checkReloads(u32 count) {
 }
 
 void VillageApp::resizeOverlay() {
-    m_overlay.resize(1180, (m_overlayMode == 1u ? 506 : 290) + (m_collisionView.enabled() ? 66 : 0));
+    m_overlay.resize(1180, (m_overlayMode == 1u ? 598 : 334) + (m_collisionView.enabled() ? 66 : 0));
 }
 
 void VillageApp::respawnAt(const Vec3& feet, f32 yawDeg, f32 pitchDeg, bool applyLook) {
@@ -736,6 +861,10 @@ void VillageApp::handleFrameActions(f32 dt) {
         respawnAt({36.0f, 2.45f, 0.0f}, 90.0f, 2.0f, true);
         say("teleporte: Círculo Rúnico da Arcana");
     }
+    if (m_input.wasPressed(TeleportElements)) {
+        respawnAt({41.0f, 2.45f, 29.0f}, 90.0f, 4.0f, true);
+        say("teleporte: área de Elementos (I escolhe o elemento, F conjura; materiais ao sul, gelo à frente, água e pista de gelo ao norte, vento além)");
+    }
 
     if (m_input.wasPressed(Respawn)) {
         respawnAt(m_manifest.spawnPosition(), m_manifest.spawnYawDegrees(), m_manifest.spawnPitchDegrees(), false);
@@ -893,14 +1022,19 @@ void VillageApp::syncAndInterpolateDynamicVisuals(f32 alpha) {
             interpPos = prev.position + (body->position - prev.position) * alpha;
             interpRot = Quat::slerp(prev.rotation, body->rotation, alpha);
         }
+        // v0.6.2: a body of ice is drawn as much as is left of it, and not at
+        // all once it has melted away (its body is parked until a reset).
+        const f32 left   = m_arcanaGame.elements().massFraction(link.body);
+        const f32 shrink = left >= 1.0f ? 1.0f : std::cbrt(std::max(left, 0.0f));
         for (const DynamicVisualLink::PartOffset& part : link.parts) {
             Entity* entity = m_scene.get(part.entity);
             if (entity == nullptr) {
                 continue;
             }
-            entity->transform.position = interpPos + interpRot.rotate(part.localPosition);
+            entity->visible            = left > 0.0f;
+            entity->transform.position = interpPos + interpRot.rotate(part.localPosition * shrink);
             entity->transform.rotation = (interpRot * part.localRotation).normalized();
-            entity->transform.scale    = part.worldScale;
+            entity->transform.scale    = part.worldScale * shrink;
         }
     }
 }
@@ -934,6 +1068,8 @@ sandbox::PlayerCommands VillageApp::gatherArcanaCommands() {
     c.cast            = pressed(CastArcana);
     c.endEffect       = pressed(EndArcana);
     c.nextAbility     = pressed(NextAbility);
+    c.nextElement     = pressed(NextElement);
+    c.benchNextEmitterMode = pressed(BenchEmitter);
     c.nextVariant     = pressed(NextVariant);
     c.nextSword       = pressed(NextSword);
     c.resetExperiment = pressed(ResetArcana);
@@ -1086,7 +1222,7 @@ void VillageApp::arcanaDemoScript() {
     static const std::vector<DemoStep> steps = buildDemo(m_options.arcanaDemo); // one demo per run
     if (steps.empty()) {
         if (!m_demoDone) {
-            AGI_LOG_ERROR("Unknown --arcana-demo '{}' (telekinesis, gravity, combat, slash, enhance, nullify, reflect, absorb, rpg-attack, rpg-guard, rpg-defeat, rpg-mana, rpg-throw)",
+            AGI_LOG_ERROR("Unknown --arcana-demo '{}' (telekinesis, gravity, combat, slash, enhance, nullify, reflect, absorb, rpg-attack, rpg-guard, rpg-defeat, rpg-mana, rpg-throw, elements-a, elements-b, elements-c, elements-d, elements-e, elements-reflect, elements-nullify)",
                           m_options.arcanaDemo);
         }
         m_demoDone = true;
@@ -1116,6 +1252,14 @@ void VillageApp::arcanaDemoScript() {
             case DemoStep::Type::Look:
                 m_camera.setLook(math::radians(step.yaw), math::radians(step.pitch));
                 break;
+            case DemoStep::Type::Aim: {
+                const Vec3 eye = m_character->position() + m_character->up() * std::max(m_character->height() - 0.16f, 0.3f);
+                const Vec3 to  = (step.position - eye).normalized();
+                if (to.lengthSquared() > 0.5f) {
+                    m_camera.setLook(std::atan2(to.x, to.z), -std::asin(std::clamp(to.y, -1.0f, 1.0f)));
+                }
+                break;
+            }
             case DemoStep::Type::Tap:
                 input().onKeyStateChanged(static_cast<u16>(step.key), true);
                 m_demoReleases.push_back({m_simTime + 0.07f, static_cast<u16>(step.key), false});
@@ -1155,9 +1299,40 @@ void VillageApp::logArcanaDemo() const {
     std::string state = m_arcanaGame.describe(m_physics);
     std::replace(state.begin(), state.end(), '\n', '|');
     AGI_LOG_INFO("VILLAGE ARCANA DEMO '{}' at {:.2f} s: {}", m_options.arcanaDemo, m_simTime, state);
-    AGI_LOG_INFO("  manifestations: {} cast, {} ended, active now: {} telekinesis, {} fields, {} slashes, {} enhancements; {} bodies under fields",
-                 stats.castTotal, stats.endedTotal, stats.active[0], stats.active[1], stats.active[2], stats.active[3],
-                 stats.bodiesUnderFields);
+    AGI_LOG_INFO("  manifestations: {} cast, {} ended, active now: {} telekinesis, {} fields, {} slashes, {} enhancements, {} bolts, {} zones, {} gusts; {} bodies under fields",
+                 stats.castTotal, stats.endedTotal, stats.active[0], stats.active[1], stats.active[2], stats.active[3], stats.active[4],
+                 stats.active[5], stats.active[6], stats.bodiesUnderFields);
+    // v0.6.2: matter, as the scene left it.
+    const elements::ElementWorld& matter = m_arcanaGame.elements();
+    const elements::ElementStats& es     = matter.stats();
+    AGI_LOG_INFO("  elements: {} active of {} states, {} alight, {} puddles ({} frozen), {} heat sources, {} winds, update {:.1f} us | refused: {} records, {} ignitions, {} pulses, {} puddles; {:.1f} kg of water lost",
+                 es.activeObjects, es.objects, es.burning, es.patches, es.frozenPatches, es.heatSources, es.winds, es.updateMicros,
+                 es.recordsRefused, es.ignitionsRefused, es.pulsesRefused, es.patchesRefused, es.waterLost);
+    for (const SceneBodyInfo& info : m_bodyInfos) {
+        if (info.colliderIndex != 0u || info.name.rfind("element_", 0) != 0) {
+            continue;
+        }
+        const elements::ObjectView view     = matter.inspect(info.body);
+        const RigidBody* body               = m_physics.getBody(info.body);
+        const elements::ElementObject* held = matter.get(matter.objectOf(info.body));
+        // Only what is not as the scene placed it: out of equilibrium, burnt, melted or wet.
+        if (held == nullptr || body == nullptr ||
+            !(held->has(elements::kObjectActive) || view.charred || view.consumed || view.massFraction < 1.0f || view.fuel < 1.0f)) {
+            continue;
+        }
+        AGI_LOG_INFO("  matter {} ({}): {:.0f} C{}{}{}, water {:.2f} kg, conducts {:.2f}, fuel {:.0f}%, {:.0f}% of it left, at ({:.2f}, {:.2f}, {:.2f})",
+                     info.name, elements::substanceName(view.substance), view.temperature, view.burning ? " BURNING" : "",
+                     view.charred ? " charred" : "", view.consumed ? " MELTED AWAY" : "", view.water, view.conductivity, 100.0f * view.fuel,
+                     100.0f * view.massFraction, body->position.x, body->position.y, body->position.z);
+    }
+    for (const elements::SurfacePatch& patch : matter.patches()) {
+        AGI_LOG_INFO("  water at ({:.1f}, {:.1f}): {:.1f} kg liquid, {:.1f} kg ice, {:.1f} C, radius {:.2f} m, conductivity {:.2f}{}",
+                     patch.center.x, patch.center.z, patch.water, patch.ice, patch.temperature, patch.radius, patch.conductivity,
+                     patch.frozen() ? " FROZEN (a slab of ice)" : "");
+    }
+    if (const elements::ElementObject* self = matter.get(m_arcanaGame.playerMatter())) {
+        AGI_LOG_INFO("  player as matter: {:.1f} C, water {:.2f} kg, grip {:.2f}", self->temperature, self->water, m_character->groundTraction());
+    }
     AGI_LOG_INFO("  player: speed {:.2f} m/s, sword charge {:.0f}/{:.0f}, blows x{:.2f}; {} shapes drawn",
                  m_character->velocity().length(), m_arcanaGame.charge(), m_arcanaGame.config().absorberCapacity,
                  m_arcanaGame.strength(), m_arcanaVisuals.shapesDrawn());
@@ -1293,17 +1468,17 @@ void VillageApp::updateOverlay(f32 dt) {
     const std::string gpuStr = m_gpuUs >= 0.0 ? std::format("{:.2f} ms", m_gpuUs / 1000.0) : std::string("n/d");
     const std::string statusLine = m_statusTimer > 0.0f
         ? ("> " + m_status)
-        : std::string("F1: controles · 9: área de Arcana · 0: reiniciar experimentação · F7/F8/F9, N, M: bancada do RPG · F5: recarregar .scene");
+        : std::string("F1: controles · 9: área de Arcana · 5: área de Elementos · 0: reiniciar experimentação · F7/F8/F9, N, M, K: bancada · F5: recarregar .scene");
 
     std::string text = std::format(
         "AGI v{} — Nordic Living Village   {:.0f} FPS   frame {:.2f} ms   render {:.0f} µs   GPU {}\n"
-        "Personagem: {} | pos ({:.1f}, {:.2f}, {:.1f}) | vel {:.1f} m/s | estado: {}\n"
+        "Personagem: {} | pos ({:.1f}, {:.2f}, {:.1f}) | vel {:.1f} m/s | estado: {} | aderência {:.0f}%\n"
         "Assets glTF/GLB: {} modelos ({} malhas GPU, {} texturas GPU) -> {} entidades | draws {} (culled {}, shadow {})\n"
         "Física: {:.0f} µs/tick | personagem {:.1f} µs/tick | arcana {:.1f} µs/tick | {} corpos ({} acordados, {} dormindo)\n"
         "{}\n"
         "{}",
         kEngineVersion, fps, frameMs, renderUs, gpuStr,
-        viewName, p.x, p.y, p.z, horizSpeed, characterMoveStateName(m_character->moveState()),
+        viewName, p.x, p.y, p.z, horizSpeed, characterMoveStateName(m_character->moveState()), 100.0f * m_character->groundTraction(),
         cs.gpuModelsLoaded, cs.uniqueMeshesUploaded, cs.uniqueTexturesUploaded,
         m_scene.entityCount(), rs.drawCalls, rs.culledDraws, rs.shadowDrawCalls,
         physicsUs, characterUs, arcanaUs, m_physics.bodyCount(), ps.awakeBodies, ps.sleepingBodies,
@@ -1326,10 +1501,13 @@ void VillageApp::updateOverlay(f32 dt) {
             "ESPADA  clique esq. ataque leve · botão do meio ou 4 ataque forte · clique dir. defesa · X trocar espada  [stamina]\n"
             "ARCANA  Tab habilidade · Z tipo de campo · F conjurar (telecinese: pegar/soltar) · H encerrar efeito  [mana]\n"
             "        segurando: roda do mouse distância · setas girar · E arremessar   |   0 reiniciar experimentação (revive)\n"
-            "BANCADA F7 curar · F8 restaurar vida, mana e stamina · F9 esgotar mana e stamina · N atributos · M efeito temporário\n"
+            "ELEMENTOS  I próximo elemento: Fogo · Gelo · Raio · Água · Vento (Tab também passa por eles) · F conjura · H encerra a magia\n"
+            "        o que a magia já fez à matéria continua: fogo comum, água, gelo, calor. As espadas agem só na manifestação\n"
+            "BANCADA F7 curar · F8 restaurar vida, mana e stamina · F9 esgotar mana e stamina · N atributos · M efeito temporário · K o que os emissores disparam\n"
             "ALVOS   ao norte do altar: blindado · comum · protegido (anulável) · vulnerável a corte · imune a arcano | emissores ao sul\n"
+            "        área de Elementos (5): comum · resistente a fogo · vulnerável a frio · imune a eletricidade · boneco de madeira\n"
             "E empurrar · 1 barril · 2 caixa · 3 banqueta · G gravidade do mundo · L impulso · T câmera lenta · P pausa\n"
-            "6 Portão Sul · 7 Praça · 8 Longhouse · 9 Círculo Rúnico (área de Arcana) · R respawn\n"
+            "5 área de Elementos · 6 Portão Sul · 7 Praça · 8 Longhouse · 9 Círculo Rúnico (área de Arcana) · R respawn\n"
             "F5/Backspace recarregar .scene · F1 painel · F2 culling · F3 colisores · F4 VSync · F6 FPS · Esc sair";
     }
     m_overlay.update(text);

@@ -39,7 +39,7 @@ void testYardIsFound() {
     }
     AGI_EXPECT(sealed == 1u);
     AGI_EXPECT(y.game.levitators().size() == 1u && y.game.levitators()[0].prop == y.find("arcana_levitated_1"));
-    AGI_EXPECT(y.game.propCount() == 16u);
+    AGI_EXPECT(y.game.propCount() == 33u);
     report(std::format("\n== Yard: {} targets, {} emitters, {} levitator, {} props ==", y.game.targets().size(), y.game.emitters().size(),
                        y.game.levitators().size(), y.game.propCount()));
     // A selection that goes round comes back to where it started.
@@ -700,7 +700,7 @@ void testResetAndReload() {
         AGI_EXPECT(y.game.arcana().count() == 0u && !y.game.arcana().isActive(held) && !y.game.isHolding());
         AGI_EXPECT(!y.world.isAlive(oldCrate));              // handles of the scene before are stale
         AGI_EXPECT(y.game.charge() == 0.0f && y.overrides() == 0u);
-        AGI_EXPECT(y.game.targets().size() == 8u && y.game.emitters().size() == 2u && y.game.propCount() == 16u);
+        AGI_EXPECT(y.game.targets().size() == 14u && y.game.emitters().size() == 2u && y.game.propCount() == 33u);
         y.run(0.5f);
         AGI_EXPECT(y.character->modifiers() == CharacterModifiers{});
         AGI_EXPECT(near(y.character->gravity(), y.world.config().gravity * y.character->config().gravityScale, 0.0f));

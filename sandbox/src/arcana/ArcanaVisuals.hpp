@@ -30,7 +30,15 @@ namespace agi::sandbox {
 //                refused for want of it, and the view is framed in red while
 //                the player is defeated
 //   bursts       hit, block, nullify, reflect, absorb, refuse, damage, defeat,
-//                broken guard, dispel
+//                broken guard, dispel; (v0.6.2) flame, smoke, frost, splash, arc
+//   elements     (v0.6.2) what matter is doing, readable without the panel:
+//                flames over what burns, a wire that glows from dull red to
+//                white over what is hot and cyan over what is cold, blue
+//                drops on what is wet, dark grey over what is burnt out;
+//                puddles as blue discs on the ground and ice as pale ones;
+//                bolts by element (orange, cyan, a jagged yellow line, blue),
+//                zones as a sphere with flames or crystals inside, a gust as
+//                streaks along its column; arcs where charge jumped
 class ArcanaVisuals {
 public:
     void initialize(std::shared_ptr<Mesh> unitCube) noexcept { m_shapes.initialize(std::move(unitCube)); }
@@ -67,6 +75,8 @@ private:
     void drawSlashes(Scene& scene, const ArcanaGame& game);
     void drawFixtures(Scene& scene, const ArcanaGame& game, const PhysicsWorld& world, const View& view);
     void drawPlayerEffects(Scene& scene, const ArcanaGame& game, const View& view);
+    void drawElements(Scene& scene, const ArcanaGame& game, const PhysicsWorld& world, const View& view);
+    void drawElementalManifestations(Scene& scene, const ArcanaGame& game);
     void drawVitals(Scene& scene, const ArcanaGame& game, const View& view);
     void drawBursts(Scene& scene, f32 frameDt);
 

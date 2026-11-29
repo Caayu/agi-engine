@@ -151,6 +151,13 @@ archetype_box rock_large    -0.03 0.50 0.05     0.64 0.50 0.58
 archetype rock_wide         kenney/rock-wide.glb
 archetype_box rock_wide      0.00 0.44 0.00     0.44 0.44 0.62
 
+# Plain blocks (v0.6.2, Elements yard): cubes standing on their origin, 0.5 m
+# (ice, stone) and 0.4 m (iron) at scale 1. The model says nothing about what a
+# block is made of: that is the material of each object.
+archetype ice_block         models/nordic_ice_block.glb
+archetype iron_block        models/nordic_iron_block.glb
+archetype stone_block       models/nordic_stone_block.glb
+
 # ============================================================================
 # 2. Compound Terrain Physics Colliders (150 x 150 m Valley Topography)
 # ============================================================================
@@ -367,6 +374,71 @@ object arcana_barrier_2      runestone_pillar static  42.0 2.4 -20.0      0 0 0 
 # Emitters south of the circle, facing north (+Z); the second one is sealed
 object arcana_emitter_1        runestone_pillar static 43.0 2.4 -31.0     0 0 0   0.6 0.6 0.6 stone
 object arcana_emitter_sealed_1 runestone_pillar static 50.0 2.4 -31.0     0 0 0   0.6 0.6 0.6 stone
+
+# ----------------------------------------------------------------------------
+# 7c. Elements yard (v0.6.2) — north of the Runestone Circle (key 5), temporary
+#     geometry
+# ----------------------------------------------------------------------------
+# Four rows on the flat plateau (y = 2.4), seen from the west (x = 41, z = 29):
+#   z = 22  materials: the same heat on wood, stone and iron; a pile to burn
+#   z = 27  ice next to a conductor and a target: melt it, then send a pulse
+#   z = 32  two puddles of different water with targets in them (the rink, a
+#           sheet of ice, lies between this row and the first)
+#   z = 37  a lane for wind: four masses in a row, and firewood beyond them
+# What a thing is made of is its material here (wood, stone, metal, ice,
+# flesh), never its model: the targets are stone-looking pillars of flesh.
+# The game finds by name (sandbox/src/arcana/ArcanaGame.cpp):
+#   element_target_N   _1 and _6 common, _2 resists fire, _3 weak to frost,
+#                      _4 immune to electric damage (and still a conductor),
+#                      _5 a dummy of wood (it can burn; dry, it passes no charge)
+#   element_*          dynamic: put back by "reset the experiment" (key 0)
+#   water              puddles and ice: placed again by the same reset
+# Masses: ice 39 kg, iron 212 kg, stone 154 kg, crate 76.5 kg, small crate 16.5 kg.
+
+# Row C, z = 22: materials and combustion
+object element_wood_crate    crate            dynamic 46.0  2.42 22.0     0 0 0   1.0 1.0 1.0 wood
+object element_stone_block   stone_block      dynamic 48.5  2.42 22.0     0 0 0   0.8 0.8 0.8 stone
+object element_iron_block    iron_block       dynamic 51.0  2.42 22.0     0 0 0   0.75 0.75 0.75 metal
+# A row of three crates side by side (0.48 m apart, as the Arcana stack is) and
+# a fourth out of reach of their flames
+object element_pile_1        crate            dynamic 54.4  2.42 21.52    0 0 0   1.0 1.0 1.0 wood
+object element_pile_2        crate            dynamic 54.4  2.42 22.00    0 0 0   1.0 1.0 1.0 wood
+object element_pile_3        crate            dynamic 54.4  2.42 22.48    0 0 0   1.0 1.0 1.0 wood
+object element_pile_4        crate            dynamic 57.0  2.42 22.00    0 0 0   1.0 1.0 1.0 wood
+object element_target_2      runestone_pillar static  44.2  2.4  23.6    90 0 0   0.5 0.5 0.5 flesh
+object element_target_5      runestone_pillar static  52.6  2.4  23.8    90 0 0   0.5 0.5 0.5 wood
+
+# Row A, z = 27: ice, a conductor and a target within reach of the meltwater
+# (the target and the block of iron stand under 2 m from the first block of
+# ice: half of it melted is a puddle that reaches both)
+object element_ice_block_1   ice_block        dynamic 47.0  2.42 27.0     0 0 0   0.7 0.7 0.7 ice
+object element_ice_block_2   ice_block        dynamic 45.4  2.42 28.2    20 0 0   0.7 0.7 0.7 ice
+object element_conductor_1   iron_block       dynamic 48.3  2.42 26.6     0 0 0   0.75 0.75 0.75 metal
+object element_target_1      runestone_pillar static  48.5  2.4  27.9    90 0 0   0.5 0.5 0.5 flesh
+
+# Row B, z = 32: mineral water (it conducts), nearly pure water (it barely
+# does), and a sheet of ice to walk and slide things on
+water  element_pool_mineral  46.0 2.4 32.0   1.8  3.0  0.80
+water  element_pool_pure     51.5 2.4 32.0   1.6  3.0  0.04
+water  element_rink          53.2 2.4 27.6   2.4 20.0  0.50  -6.0
+object element_target_4      runestone_pillar static  45.2  2.4  32.6    90 0 0   0.5 0.5 0.5 flesh
+object element_target_6      runestone_pillar static  47.0  2.4  32.4    90 0 0   0.5 0.5 0.5 flesh
+object element_target_3      runestone_pillar static  51.9  2.4  33.0    90 0 0   0.5 0.5 0.5 flesh
+object element_conductor_2   iron_block       dynamic 51.0  2.42 31.4     0 0 0   0.75 0.75 0.75 metal
+object element_slider_1      crate            dynamic 52.4  2.42 27.0     0 0 0   0.6 0.6 0.6 wood
+object element_slider_2      crate            dynamic 54.0  2.42 28.4    15 0 0   1.0 1.0 1.0 wood
+
+# Row D, z = 37: wind. Four masses across the lane, firewood further on
+# (side by side inside the 1.5 m radius of one gust blown along +X from x = 42,
+# z = 37.6; the firewood is static, so the wind cannot carry the fire away)
+# The crates stand broadside to that wind (yaw 90): a crate is 0.82 m long and
+# 0.40 m deep, and end-on it shows too little of itself to be moved.
+object element_wind_light    crate            dynamic 46.0  2.42 36.60   90 0 0   0.6 0.6 0.6 wood
+object element_wind_crate    crate            dynamic 46.0  2.42 37.40   90 0 0   1.0 1.0 1.0 wood
+object element_wind_barrel   barrel           dynamic 46.0  2.42 38.35    0 0 0   1.0 1.0 1.0 wood
+object element_wind_iron     iron_block       dynamic 46.0  2.42 39.00    0 0 0   0.75 0.75 0.75 metal
+object element_firewood_1    crate            static  51.0  2.4  37.0     0 0 0   0.8 0.8 0.8 wood
+object element_firewood_2    crate            static  51.0  2.4  38.3    30 0 0   0.8 0.8 0.8 wood
 
 # ============================================================================
 # 8. West Windmill & Overlook Ridge (y = 2.0 m)
