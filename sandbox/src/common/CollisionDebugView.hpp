@@ -21,6 +21,11 @@ namespace agi::sandbox {
 //   pink    kinematic body
 //   white   the body under the crosshair  red    the body blocking the character
 //   capsule green on the ground, amber in the air, red when crushed
+// v0.6.6: capsule, hull and compound colliders are drawn as they are, and also
+//   yellow  joints (the two anchors, the line between them, the axis)
+//   teal    sensors (magenta while something is inside)
+//   white   contact points of the last substep, each with its normal
+//   amber   a path given with path() (the trajectory of a swept body)
 //
 // The renderer has no line path: a line is a thin stretched cube entity that
 // casts no shadow, as in the Playground. They are created on demand, kept
@@ -56,6 +61,11 @@ public:
 
     // Once per frame, after the simulation. Hides every line when disabled.
     void update(Scene& scene, const PhysicsWorld& world, const Viewer& viewer, f32 dt);
+    // A polyline to draw in the next update() (copied; cleared by it).
+    void path(std::span<const math::Vec3> points) { m_path.assign(points.begin(), points.end()); }
+    [[nodiscard]] u32 jointsDrawn() const noexcept { return m_jointsDrawn; }
+    [[nodiscard]] u32 sensorsDrawn() const noexcept { return m_sensorsDrawn; }
+    [[nodiscard]] u32 contactsDrawn() const noexcept { return m_contactsDrawn; }
 
     // What update() found; empty when there is nothing (or the view is off).
     [[nodiscard]] const std::string& aimedLabel() const noexcept { return m_aimedLabel; }
@@ -85,6 +95,9 @@ private:
     void box(Scene& scene, const math::Vec3& center, const math::Quat& rotation, const math::Vec3& halfExtents,
              const math::Vec4& color, f32 thickness);
     void body(Scene& scene, const RigidBody& b, const math::Vec4& color, f32 thickness);
+    void collider(Scene& scene, const Collider& c, const math::Vec3& position, const math::Quat& rotation,
+                  const math::Vec4& color, f32 thickness);
+    void extras(Scene& scene, const PhysicsWorld& world);
     void capsule(Scene& scene, const Viewer& viewer);
     void hideUnused(Scene& scene);
 
@@ -100,6 +113,11 @@ private:
     bool                      m_enabled{false};
     BodyHandle                m_blocking{};
     f32                       m_blockingTimer{0.0f};
+    std::vector<math::Vec3>   m_path;
+    std::vector<BodyHandle>   m_insideSensor;
+    u32                       m_jointsDrawn{0};
+    u32                       m_sensorsDrawn{0};
+    u32                       m_contactsDrawn{0};
     std::string               m_aimedLabel;
     std::string               m_blockingLabel;
 };

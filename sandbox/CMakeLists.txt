@@ -27,6 +27,9 @@ agi_sandbox_library(agi_arcana_game
     src/social/SocialBench.hpp
     src/social/SocialBench.cpp
 )
+# v0.6.6: the Collision Integrity Lab, a bench built from the physics' public
+# API only. The village hosts it; agi_collision_lab_tests runs it without a window.
+agi_sandbox_library(agi_collision_lab src/lab/CollisionLab.hpp src/lab/CollisionLab.cpp)
 agi_sandbox_library(agi_player_ui src/ui/PlayerUi.hpp src/ui/PlayerUi.cpp)
 target_link_libraries(agi_player_ui PUBLIC agi_arcana_game)
 
@@ -82,7 +85,7 @@ add_executable(agi_village
     src/arcana/ArcanaVisuals.hpp
     src/arcana/ArcanaVisuals.cpp
 )
-target_link_libraries(agi_village PRIVATE agi_player_ui agi_arcana_game agi_village_assets agi_demo_overlay agi_engine agi_project_warnings)
+target_link_libraries(agi_village PRIVATE agi_player_ui agi_arcana_game agi_collision_lab agi_village_assets agi_demo_overlay agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_village)
 
 # The sandbox executables share one output directory. Copying the external HLSL

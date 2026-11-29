@@ -3,6 +3,7 @@
 #include "../arcana/ArcanaGame.hpp"
 #include "../arcana/ArcanaVisuals.hpp"
 #include "../common/CollisionDebugView.hpp"
+#include "../lab/CollisionLab.hpp"
 #include "../physics_demo/DemoOverlay.hpp"
 #include "VillageAssetBuilder.hpp"
 #include "../ui/PlayerUi.hpp"
@@ -103,6 +104,12 @@ private:
     [[nodiscard]] CharacterSnapshot snapshot() const;
     void capturePreviousPoses();
     void syncAndInterpolateDynamicVisuals(f32 alpha);
+    // v0.6.6: the Collision Integrity Lab, on a platform of its own away from
+    // the village (sandbox/src/lab). The app only builds it, gives its bodies
+    // something to be drawn with and calls its tick.
+    void buildCollisionLab();
+    void addCollisionLabVisual(BodyHandle body, const math::Vec4& color);
+    [[nodiscard]] std::shared_ptr<Mesh> collisionLabMesh(const Collider& collider);
     void updateCharacterVisual(const CharacterCameraTarget& target, const CharacterCameraPose& pose, f32 dt);
 
     // v0.6: Arcana and combat. Commands are consumed per fixed tick.
@@ -204,6 +211,10 @@ private:
     // Player representation & UI
     std::shared_ptr<Mesh> m_cubeMesh;
     std::shared_ptr<Mesh> m_capsuleMesh;
+    std::shared_ptr<Mesh> m_sphereMesh; // radius 0.5
+    sandbox::CollisionLab m_collisionLab{};
+    std::vector<std::shared_ptr<Mesh>> m_labMeshes; // capsules and hulls of the bench, in the order it makes them
+    usize                              m_labMeshCursor{0};
     EntityHandle          m_bodyEntity{};
     EntityHandle          m_visorEntity{};
     EntityHandle          m_reticleEntity{};

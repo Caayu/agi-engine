@@ -21,6 +21,11 @@ constexpr Vec4 kDynamicAsleep{0.62f, 0.42f, 0.95f, 1.0f};
 constexpr Vec4 kKinematic{1.00f, 0.35f, 0.75f, 1.0f};
 constexpr Vec4 kAimed{1.00f, 1.00f, 1.00f, 1.0f};
 constexpr Vec4 kBlocking{1.00f, 0.12f, 0.12f, 1.0f};
+constexpr Vec4 kJoint{1.00f, 0.90f, 0.15f, 1.0f};
+constexpr Vec4 kSensorEmpty{0.10f, 0.75f, 0.65f, 1.0f};
+constexpr Vec4 kSensorFull{1.00f, 0.20f, 0.90f, 1.0f};
+constexpr Vec4 kContact{1.00f, 1.00f, 1.00f, 1.0f};
+constexpr Vec4 kPath{1.00f, 0.70f, 0.10f, 1.0f};
 
 // How long the last blocking collider stays named after the contact ends:
 // contacts last one tick, a label must be readable.
@@ -104,10 +109,29 @@ std::string CollisionDebugView::describe(const PhysicsWorld& world, BodyHandle b
     if (b == nullptr) {
         return {};
     }
-    const std::string shape = (b->collider.type == ColliderType::Sphere)
-        ? std::format("esfera r {:.2f} m", b->collider.radius)
-        : std::format("caixa {:.2f} x {:.2f} x {:.2f} m", 2.0f * b->collider.halfExtents.x, 2.0f * b->collider.halfExtents.y,
-                      2.0f * b->collider.halfExtents.z);
+    std::string shape;
+    switch (b->collider.type) {
+        case ColliderType::Sphere: shape = std::format("esfera r {:.2f} m", b->collider.radius); break;
+        case ColliderType::Capsule:
+            shape = std::format("cápsula r {:.2f} m, altura {:.2f} m", b->collider.radius, 2.0f * b->collider.halfExtents.y);
+            break;
+        case ColliderType::Hull: {
+            const ConvexHull* hull = CollisionShapes::hull(b->collider);
+            shape = hull != nullptr ? std::format("casco convexo, {} vértices, {} faces", hull->vertices.size(), hull->faces.size())
+                                    : std::string("casco convexo (forma destruída)");
+            break;
+        }
+        case ColliderType::Compound: {
+            const CompoundShape* compound = CollisionShapes::compound(b->collider);
+            shape = compound != nullptr ? std::format("composto de {} filhos", compound->children.size())
+                                        : std::string("composto (forma destruída)");
+            break;
+        }
+        case ColliderType::Box:
+            shape = std::format("caixa {:.2f} x {:.2f} x {:.2f} m", 2.0f * b->collider.halfExtents.x, 2.0f * b->collider.halfExtents.y,
+                                2.0f * b->collider.halfExtents.z);
+            break;
+    }
     const char* state = (b->type == BodyType::Dynamic) ? (b->isSleeping ? ", dormindo" : ", acordado") : "";
     const Info* info  = infoOf(body);
     if (info == nullptr) {
@@ -173,16 +197,100 @@ void CollisionDebugView::box(Scene& scene, const Vec3& center, const Quat& rotat
 }
 
 void CollisionDebugView::body(Scene& scene, const RigidBody& b, const Vec4& color, f32 thickness) {
-    if (b.collider.type == ColliderType::Sphere) {
-        const Vec3 x = b.rotation.rotate({1.0f, 0.0f, 0.0f});
-        const Vec3 y = b.rotation.rotate({0.0f, 1.0f, 0.0f});
-        const Vec3 z = b.rotation.rotate({0.0f, 0.0f, 1.0f});
-        circle(scene, b.position, x, y, b.collider.radius, color, thickness);
-        circle(scene, b.position, y, z, b.collider.radius, color, thickness);
-        circle(scene, b.position, x, z, b.collider.radius, color, thickness);
-    } else {
-        box(scene, b.position, b.rotation, b.collider.halfExtents, color, thickness);
+    collider(scene, b.collider, b.position, b.rotation, color, thickness);
+}
+
+// A collider as it is (v0.6.6): what the narrowphase collides, not its box.
+void CollisionDebugView::collider(Scene& scene, const Collider& c, const Vec3& position, const Quat& rotation, const Vec4& color,
+                                  f32 thickness) {
+    const Vec3 x = rotation.rotate({1.0f, 0.0f, 0.0f});
+    const Vec3 y = rotation.rotate({0.0f, 1.0f, 0.0f});
+    const Vec3 z = rotation.rotate({0.0f, 0.0f, 1.0f});
+    switch (c.type) {
+        case ColliderType::Sphere:
+            circle(scene, position, x, y, c.radius, color, thickness);
+            circle(scene, position, y, z, c.radius, color, thickness);
+            circle(scene, position, x, z, c.radius, color, thickness);
+            return;
+        case ColliderType::Box:
+            box(scene, position, rotation, c.halfExtents, color, thickness);
+            return;
+        case ColliderType::Capsule: {
+            const Vec3 half = y * c.capsuleHalfHeight();
+            for (const Vec3& end : {position - half, position + half}) {
+                circle(scene, end, x, z, c.radius, color, thickness);
+                circle(scene, end, x, y, c.radius, color, thickness);
+                circle(scene, end, z, y, c.radius, color, thickness);
+            }
+            for (const Vec3& side : {x, z, x * -1.0f, z * -1.0f}) {
+                line(scene, position - half + side * c.radius, position + half + side * c.radius, color, thickness);
+            }
+            return;
+        }
+        case ColliderType::Hull:
+            if (const ConvexHull* hull = CollisionShapes::hull(c)) {
+                for (const HullEdge& edge : hull->edges) {
+                    line(scene, position + rotation.rotate(hull->vertices[edge.v0]), position + rotation.rotate(hull->vertices[edge.v1]),
+                         color, thickness);
+                }
+            }
+            return;
+        case ColliderType::Compound:
+            if (const CompoundShape* compound = CollisionShapes::compound(c)) {
+                for (const CompoundChild& child : compound->children) {
+                    collider(scene, child.collider, position + rotation.rotate(child.position), rotation * child.rotation, color, thickness);
+                }
+            }
+            return;
     }
+}
+
+// Joints, sensors, contact points and the path given with path().
+void CollisionDebugView::extras(Scene& scene, const PhysicsWorld& world) {
+    const f32 rangeSq = m_range * m_range;
+    m_jointsDrawn = m_sensorsDrawn = m_contactsDrawn = 0;
+    for (usize i = 0; i < world.jointCount(); ++i) {
+        Vec3 a{}, b{}, axis{};
+        if (!world.jointWorldFrame(world.jointHandleAt(i), a, b, axis) || (a - m_eye).lengthSquared() > rangeSq) {
+            continue;
+        }
+        const Joint& joint = world.joints()[i];
+        line(scene, a, b, kJoint, 0.014f);
+        // A small cross at each anchor, and the axis the joint leaves free.
+        for (const Vec3& p : {a, b}) {
+            line(scene, p - Vec3{0.06f, 0.0f, 0.0f}, p + Vec3{0.06f, 0.0f, 0.0f}, kJoint, 0.014f);
+            line(scene, p - Vec3{0.0f, 0.06f, 0.0f}, p + Vec3{0.0f, 0.06f, 0.0f}, kJoint, 0.014f);
+            line(scene, p - Vec3{0.0f, 0.0f, 0.06f}, p + Vec3{0.0f, 0.0f, 0.06f}, kJoint, 0.014f);
+        }
+        if (joint.type == JointType::Hinge || joint.type == JointType::Slider) {
+            line(scene, a - axis * 0.35f, a + axis * 0.35f, kJoint, 0.02f);
+        }
+        ++m_jointsDrawn;
+    }
+    for (usize i = 0; i < world.sensorCount(); ++i) {
+        const Sensor& sensor = world.sensors()[i];
+        if ((sensor.position - m_eye).lengthSquared() > rangeSq) {
+            continue;
+        }
+        const bool full = world.sensorOverlaps(world.sensorHandleAt(i), m_insideSensor) != 0u;
+        collider(scene, sensor.shape, sensor.position, sensor.rotation,
+                 !sensor.enabled ? Vec4{0.4f, 0.4f, 0.4f, 1.0f} : (full ? kSensorFull : kSensorEmpty), 0.016f);
+        ++m_sensorsDrawn;
+    }
+    for (const ContactManifold& manifold : world.activeManifolds()) {
+        for (u32 p = 0; p < manifold.pointCount; ++p) {
+            const Vec3& point = manifold.points[p].position;
+            if ((point - m_eye).lengthSquared() > rangeSq) {
+                continue;
+            }
+            line(scene, point, point + manifold.normal * 0.18f, kContact, 0.012f);
+            ++m_contactsDrawn;
+        }
+    }
+    for (usize i = 1; i < m_path.size(); ++i) {
+        line(scene, m_path[i - 1], m_path[i], kPath, 0.016f);
+    }
+    m_path.clear();
 }
 
 void CollisionDebugView::capsule(Scene& scene, const Viewer& viewer) {
@@ -217,6 +325,7 @@ void CollisionDebugView::update(Scene& scene, const PhysicsWorld& world, const V
     m_bodiesDrawn = 0;
     m_aimedLabel.clear();
     if (!m_enabled) {
+        m_path.clear();
         m_blocking      = {};
         m_blockingTimer = 0.0f;
         m_blockingLabel.clear();
@@ -287,6 +396,7 @@ void CollisionDebugView::update(Scene& scene, const PhysicsWorld& world, const V
     if (aim.hit) {
         line(scene, aim.point, aim.point + aim.normal * 0.5f, kAimed, 0.02f);
     }
+    extras(scene, world);
     if (viewer.character != nullptr) {
         capsule(scene, viewer);
         const CharacterDebugInfo& info = viewer.character->debugInfo();

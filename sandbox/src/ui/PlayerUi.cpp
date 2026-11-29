@@ -58,7 +58,12 @@ constexpr LabItem labs[]{
     {"Alternar gravidade global",LabAction::Gravity},{"Impulso vertical",LabAction::Launch},{"Alternar câmera lenta",LabAction::Slow},
     {"Campo de visão",LabAction::Fov},{"Sensibilidade do mouse",LabAction::Sensitivity},{"Inverter câmera Y",LabAction::Invert},
     {"Oscilação ao caminhar",LabAction::Bob},{"Trocar ombro da câmera",LabAction::Shoulder},{"Limite de FPS",LabAction::FrameCap},
-    {"VSync",LabAction::Vsync},{"Frustum culling",LabAction::Culling},{"Colisores físicos",LabAction::Colliders}
+    {"VSync",LabAction::Vsync},{"Frustum culling",LabAction::Culling},{"Colisores físicos",LabAction::Colliders},
+    {"Bancada de colisão: portas, mecanismo, sensores, tiro",LabAction::CollisionBench},
+    {"Bancada: disparar projétil varrido (para na placa)",LabAction::BenchShotSwept},
+    {"Bancada: disparar projétil com subpassos (atravessa)",LabAction::BenchShotSubsteps},
+    {"Bancada: trancar ou destrancar a terceira porta",LabAction::BenchLock},
+    {"Bancada: virar a alavanca da grade",LabAction::BenchLever}
 };
 
 const MagicOption* equipped(const ArcanaGame& game) {

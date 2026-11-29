@@ -593,7 +593,8 @@ void VillageApp::setupPlayerVisuals() {
 bool VillageApp::onInit() {
     m_cubeMesh    = Primitives::createCube(device(), 1.0f);
     m_capsuleMesh = Primitives::createCapsule(device(), 0.35f, 0.55f);
-    if (!m_cubeMesh || !m_capsuleMesh) {
+    m_sphereMesh  = Primitives::createSphere(device(), 0.5f);
+    if (!m_cubeMesh || !m_capsuleMesh || !m_sphereMesh) {
         AGI_LOG_ERROR("Failed to create player primitive meshes.");
         return false;
     }
@@ -753,6 +754,7 @@ bool VillageApp::reloadVillageScene(bool resetLook) {
         AGI_LOG_ERROR("Failed to instantiate scene '{}': {}", m_sceneFilePath.string(), err);
         return false;
     }
+    buildCollisionLab(); // v0.6.6: on its own platform, away from everything of the scene
     m_collisionView.setBodyInfos(m_bodyInfos);
 
     setupPlayerVisuals();
@@ -960,6 +962,9 @@ void VillageApp::onUpdate(f32 dt) {
     viewer.aimDirection    = m_camera.lookDirection();
     viewer.aimReach        = 80.0f;
     viewer.aimFilter       = m_character->queryFilter();
+    if (m_collisionView.enabled()) {
+        m_collisionView.path(m_collisionLab.trail()); // where the bench's last shot has been
+    }
     m_collisionView.update(m_scene, m_physics, viewer, dt);
 
     m_statusTimer = std::max(m_statusTimer - dt, 0.0f);
@@ -1404,6 +1409,29 @@ void VillageApp::handleLaboratory(sandbox::LabAction action) {
     case L::Blow: m_arcanaGame.benchBlow(); break;
     // v0.6.5: the social yard and its bench (SocialBench says what each did).
     case L::SocialYard: travel({56.0f, 2.45f, -41.0f}, 180.0f, 4.0f, "pátio social (E conversa com a pessoa na mira; F10: estado social)"); break;
+    // v0.6.6: the Collision Integrity Lab (sandbox/src/lab) says what each did.
+    case L::CollisionBench:
+        travel(m_collisionLab.arrival(), 0.0f, 6.0f, "bancada de colisão (F3 mostra colisores, juntas, sensores e contatos; F10 dispara e opera)");
+        break;
+    case L::BenchShotSwept:
+    case L::BenchShotSubsteps: {
+        const bool swept = action == L::BenchShotSwept;
+        m_collisionLab.fire(m_physics, swept ? sandbox::CollisionLab::Shot::Swept : sandbox::CollisionLab::Shot::Substeps);
+        addCollisionLabVisual(m_collisionLab.lastShot(), Vec4{0.95f, 0.85f, 0.2f, 1.0f});
+        say(swept ? "bancada: projétil varrido a 250 m/s contra a placa de 2 cm (deve parar nela)"
+                  : "bancada: projétil com subpassos a 250 m/s contra a placa de 2 cm (deve atravessar)");
+        break;
+    }
+    case L::BenchLock:
+        m_collisionLab.setDoorLocked(m_physics, !m_collisionLab.doorLocked());
+        say(m_collisionLab.doorLocked() ? "bancada: terceira porta trancada" : "bancada: terceira porta destrancada");
+        break;
+    case L::BenchLever: {
+        const bool up = m_collisionLab.leverAngle(m_physics) < 0.0f;
+        m_collisionLab.throwLever(m_physics, up);
+        say(up ? "bancada: alavanca para cima (a grade sobe)" : "bancada: alavanca para baixo (a grade desce)");
+        break;
+    }
     case L::SocialPage: m_playerUi.open(sandbox::UiPage::Social); break;
     case L::Gossip: say(sandbox::benchConversationRound(m_arcanaGame.society())); break;
     case L::FalseRumour: say(sandbox::benchFalseRumour(m_arcanaGame.society())); break;
@@ -1539,6 +1567,7 @@ void VillageApp::tick(f32 dt) {
     m_totalCharacterUs += characterUs;
     const bool teleported = m_character->events().teleported;
 
+    m_collisionLab.tick(m_physics, dt); // v0.6.6: the bench's mechanisms and counters; a handful of reads when idle
     const auto t1 = Clock::now();
     m_physics.stepFixed(dt);
     const f64 physicsUs = elapsedUs(t1);
@@ -1613,6 +1642,128 @@ void VillageApp::capturePreviousPoses() {
         }
         const BodyHandle handle       = m_physics.bodyHandleAt(i);
         m_previousPoses[handle.index] = PreviousBodyPose{b.position, b.rotation, handle.generation};
+    }
+}
+
+// ---------------------------------------------------------------------------
+// v0.6.6: the Collision Integrity Lab
+// ---------------------------------------------------------------------------
+namespace {
+
+// Where the bench stands: its own platform, 160 m north of the gate and 40 m
+// up, clear of the terrain, of every route the level tests walk and of
+// anything the scene places.
+constexpr Vec3 kCollisionLabOrigin{0.0f, 40.0f, -160.0f};
+
+// A hull as a mesh: each face a fan, both ways round so the winding does not matter.
+[[nodiscard]] MeshData hullMeshData(const ConvexHull& hull) {
+    MeshData data;
+    for (const HullFace& face : hull.faces) {
+        const u32 base = static_cast<u32>(data.vertices.size());
+        for (u16 i = 0; i < face.count; ++i) {
+            Vertex v{};
+            v.position = hull.vertices[hull.faceVertices[face.first + i]];
+            v.normal   = face.normal;
+            data.vertices.push_back(v);
+        }
+        for (u16 i = 1; i + 1 < face.count; ++i) {
+            for (const u32 index : {base, base + i, base + i + 1u, base, base + i + 1u, base + i}) {
+                data.indices.push_back(index);
+            }
+        }
+    }
+    return data;
+}
+
+} // namespace
+
+// The mesh a collider of the bench is drawn with. Capsules and hulls are made
+// once and found again by the order the bench asks for them, which is the
+// same at every reload.
+std::shared_ptr<Mesh> VillageApp::collisionLabMesh(const Collider& collider) {
+    if (collider.type == ColliderType::Box) {
+        return m_cubeMesh;
+    }
+    if (collider.type == ColliderType::Sphere) {
+        return m_sphereMesh;
+    }
+    const usize slot = m_labMeshCursor++;
+    if (slot < m_labMeshes.size() && m_labMeshes[slot]) {
+        return m_labMeshes[slot];
+    }
+    MeshData data;
+    if (collider.type == ColliderType::Capsule) {
+        data = Primitives::buildCapsuleData(collider.radius, collider.capsuleHalfHeight());
+    } else if (const ConvexHull* hull = CollisionShapes::hull(collider)) {
+        data = hullMeshData(*hull);
+    }
+    auto mesh = std::make_shared<Mesh>();
+    if (data.vertices.empty() || !mesh->upload(device(), data)) {
+        mesh = m_cubeMesh; // drawn as its box rather than not at all
+    }
+    if (m_labMeshes.size() <= slot) {
+        m_labMeshes.resize(slot + 1u);
+    }
+    m_labMeshes[slot] = mesh;
+    return mesh;
+}
+
+// Something to draw a body of the bench with: one entity for a convex
+// collider, one per child for a compound. A body that moves is followed like
+// every other dynamic visual of the village.
+void VillageApp::addCollisionLabVisual(BodyHandle bodyHandle, const Vec4& color) {
+    const RigidBody* body = m_physics.getBody(bodyHandle);
+    if (body == nullptr) {
+        return;
+    }
+    DynamicVisualLink link{};
+    link.name = "collision_lab";
+    link.body = bodyHandle;
+    const auto part = [&](const Collider& collider, const Vec3& localPosition, const Quat& localRotation) {
+        const std::shared_ptr<Mesh> mesh = collisionLabMesh(collider);
+        Vec3 scale{1.0f, 1.0f, 1.0f};
+        if (collider.type == ColliderType::Box || mesh == m_cubeMesh) {
+            scale = collider.halfExtents * 2.0f;
+        } else if (collider.type == ColliderType::Sphere) {
+            scale = Vec3{2.0f * collider.radius};
+        }
+        const EntityHandle handle = m_scene.createEntity();
+        if (Entity* e = m_scene.get(handle)) {
+            e->mesh               = mesh;
+            e->material.baseColor = color;
+            e->transform.position = body->position + body->rotation.rotate(localPosition);
+            e->transform.rotation = body->rotation * localRotation;
+            e->transform.scale    = scale;
+        }
+        link.parts.push_back({handle, localPosition, localRotation, scale});
+    };
+    if (const CompoundShape* compound = CollisionShapes::compound(body->collider)) {
+        for (const CompoundChild& child : compound->children) {
+            part(child.collider, child.position, child.rotation);
+        }
+    } else {
+        part(body->collider, Vec3::zero(), Quat::identity());
+    }
+    if (body->type != BodyType::Static) {
+        m_dynamicLinks.push_back(std::move(link));
+    }
+}
+
+void VillageApp::buildCollisionLab() {
+    m_labMeshCursor = 0;
+    m_collisionLab.build(m_physics, kCollisionLabOrigin);
+    for (const BodyHandle handle : m_collisionLab.bodies()) {
+        const RigidBody* body = m_physics.getBody(handle);
+        if (body == nullptr) {
+            continue;
+        }
+        Vec4 color{0.56f, 0.56f, 0.60f, 1.0f}; // stone: what does not move
+        if (body->type == BodyType::Dynamic) {
+            const bool barrier = (body->filter.categoryBits & kBarrierCollisionCategory) != 0u;
+            const bool flesh   = handle == m_collisionLab.openDummy() || handle == m_collisionLab.hiddenDummy();
+            color = barrier ? Vec4{0.42f, 0.27f, 0.15f, 1.0f} : flesh ? Vec4{0.82f, 0.56f, 0.50f, 1.0f} : Vec4{0.66f, 0.48f, 0.28f, 1.0f};
+        }
+        addCollisionLabVisual(handle, color);
     }
 }
 
@@ -2355,7 +2506,13 @@ void VillageApp::updateOverlay(f32 dt) {
         m_arcanaGame.describe(m_physics),
         statusLine);
 
+    // v0.6.6: on the bench, what it is doing.
+    if ((m_character->position() - m_collisionLab.origin()).lengthSquared() < 20.0f * 20.0f) {
+        text += "\nBancada de colisão: " + m_collisionLab.statusLine(m_physics);
+    }
     if (m_collisionView.enabled()) {
+        text += std::format("\nJuntas (amarelo) {} · sensores (verde-azulado, magenta com algo dentro) {} · contatos (branco) {}",
+                            m_collisionView.jointsDrawn(), m_collisionView.sensorsDrawn(), m_collisionView.contactsDrawn());
         text += std::format(
             "\nColisores (F3): {} corpos · azul avulso/terreno · verde estático · ciano composto · laranja dinâmico · violeta dormindo"
             "\nMira: {}"
