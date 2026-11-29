@@ -352,13 +352,17 @@ void ArcanaVisuals::drawVitals(Scene& scene, const ArcanaGame& game, const View&
         }
     };
 
+    // The boxes are lit like everything else (the renderer has no unlit
+    // material): colours above 1 keep a bar readable when it faces away from
+    // the sun and only the ambient term reaches it.
+    constexpr f32 kGlow = 2.4f;
     struct Bar {
         rpg::Resource resource;
         Vec4          color;
     };
-    const Bar bars[] = {{rpg::Resource::Health, {0.90f, 0.16f, 0.14f, 1.0f}},
-                        {rpg::Resource::Mana, {0.22f, 0.50f, 1.00f, 1.0f}},
-                        {rpg::Resource::Stamina, {0.30f, 0.88f, 0.34f, 1.0f}}};
+    const Bar bars[] = {{rpg::Resource::Health, {0.90f * kGlow, 0.16f * kGlow, 0.14f * kGlow, 1.0f}},
+                        {rpg::Resource::Mana, {0.22f * kGlow, 0.50f * kGlow, 1.00f * kGlow, 1.0f}},
+                        {rpg::Resource::Stamina, {0.30f * kGlow, 0.88f * kGlow, 0.34f * kGlow, 1.0f}}};
     constexpr f32 kLeft = -0.95f, kRight = -0.55f;
     for (usize i = 0; i < 3u; ++i) {
         const f32 y        = -0.74f - 0.075f * static_cast<f32>(i);
@@ -367,8 +371,8 @@ void ArcanaVisuals::drawVitals(Scene& scene, const ArcanaGame& game, const View&
         // Refused for want of this: the bar's frame blinks for a moment.
         const f32 refused  = game.refusalAge(bars[i].resource);
         const bool blink   = refused < 0.9f && std::fmod(refused, 0.3f) < 0.15f;
-        box(kLeft - 0.006f, kRight + 0.006f, y, 0.027f, 0.0f, blink ? Vec4{1.0f, 0.95f, 0.2f, 1.0f} : Vec4{0.04f, 0.04f, 0.05f, 1.0f});
-        box(kLeft, kLeft + (kRight - kLeft) * fraction, y, 0.019f, 0.001f, player->alive ? bars[i].color : dim(bars[i].color, 0.3f));
+        box(kLeft - 0.006f, kRight + 0.006f, y, 0.027f, 0.0f, blink ? Vec4{2.4f, 2.2f, 0.4f, 1.0f} : Vec4{0.04f, 0.04f, 0.05f, 1.0f});
+        box(kLeft, kLeft + (kRight - kLeft) * fraction, y, 0.019f, 0.001f, player->alive ? bars[i].color : dim(bars[i].color, 0.5f));
     }
     // The absorbing sword's charge, under the bars, while that sword is in hand.
     if (game.sword() == Sword::Absorber) {
@@ -378,7 +382,7 @@ void ArcanaVisuals::drawVitals(Scene& scene, const ArcanaGame& game, const View&
     }
     // Defeated: the view is framed until the experiment is reset.
     if (!player->alive) {
-        const Vec4 frame{0.75f, 0.06f, 0.06f, 1.0f};
+        const Vec4 frame{1.8f, 0.12f, 0.12f, 1.0f};
         box(-1.0f, 1.0f, 0.97f, 0.03f, 0.0f, frame);
         box(-1.0f, 1.0f, -0.97f, 0.03f, 0.0f, frame);
         m_shapes.solidBox(scene, at(-0.985f, 0.0f, 0.0f), facing, {0.015f * halfWidth, halfHeight, 0.0004f}, frame);
