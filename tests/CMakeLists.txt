@@ -250,3 +250,32 @@ set_tests_properties(agi_ui_tests PROPERTIES SKIP_RETURN_CODE 77)
 # v0.6.3.1: the pause and the input gate of the menus, checked in the loop of
 # the executable itself (a window opens for a few seconds; no person needed).
 add_test(NAME agi_village_ui_check COMMAND agi_village --ui-check WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+
+# Parallel CTest (tools/agi.ps1, test presets): tests that open a window or a
+# D3D12 device share the "desktop" lock and never run at the same time as each
+# other; the rest run side by side. Labels select a group with ctest -L.
+set(AGI_DESKTOP_TESTS
+    agi_engine_tests agi_gpu_failure_tests agi_gpu_diagnostics agi_gpu_validation
+    agi_data_foundation_tests agi_asset_scene_tests agi_input_tap_tests
+    agi_ui_tests agi_village_ui_check)
+set_property(TEST ${AGI_DESKTOP_TESTS} PROPERTY RESOURCE_LOCK desktop)
+set_property(TEST ${AGI_DESKTOP_TESTS} APPEND PROPERTY LABELS gpu)
+set_property(TEST
+    agi_golden_physics_tests agi_spatial_physics_tests agi_kinematic_contact_tests
+    agi_sleep_solver_tests agi_contact_impact_tests agi_data_foundation_tests
+    APPEND PROPERTY LABELS physics)
+set_property(TEST
+    agi_playground_level_tests agi_asset_scene_tests agi_village_level_tests
+    agi_village_collision_tests agi_arcana_village_tests agi_rpg_village_tests
+    agi_elements_village_tests agi_progression_village_tests
+    agi_inventory_village_tests agi_ui_tests agi_village_ui_check
+    APPEND PROPERTY LABELS village)
+set_property(TEST agi_ui_tests agi_village_ui_check agi_input_tap_tests APPEND PROPERTY LABELS ui)
+# Under one second in Release: the quick loop while editing rules.
+set_property(TEST
+    agi_dist_strip_tests agi_audit_tests agi_profiler_publication_tests
+    agi_golden_physics_tests agi_kinematic_contact_tests agi_character_tests
+    agi_input_camera_tests agi_arcana_tests agi_sword_combat_tests
+    agi_contact_impact_tests agi_rpg_core_tests agi_elements_tests
+    agi_progression_tests agi_inventory_tests
+    APPEND PROPERTY LABELS fast)

@@ -50,6 +50,85 @@
         "AGI_PGO_MODE": "OPTIMIZE",
         "AGI_PGO_DIR": "${sourceDir}/build-pgo/pgo"
       }
+    },
+    {
+      "name": "ninja-base",
+      "hidden": true,
+      "description": "Ninja + MSVC, one configuration per directory. Needs the MSVC x64 developer environment (tools/agi.ps1 enters it).",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "architecture": {
+        "value": "x64",
+        "strategy": "external"
+      },
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "cl",
+        "AGI_ENABLE_PROFILING": "ON",
+        "AGI_DISTRIBUTION_BUILD": "OFF",
+        "AGI_ENABLE_LTO": "OFF",
+        "AGI_PGO_MODE": "OFF",
+        "AGI_BUILD_BENCHMARKS": "ON"
+      }
+    },
+    {
+      "name": "dev",
+      "displayName": "Daily development: Ninja, Release",
+      "inherits": "ninja-base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "dev-debug",
+      "displayName": "Ninja, Debug",
+      "inherits": "ninja-base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "dev-profiling",
+      "displayName": "Ninja, Profiling (optimized with symbols)",
+      "inherits": "ninja-base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Profiling"
+      }
+    },
+    {
+      "name": "dev-distribution",
+      "displayName": "Ninja, Distribution (profiling compiled out)",
+      "inherits": "ninja-base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Distribution"
+      }
+    },
+    {
+      "name": "bench",
+      "displayName": "Benchmarks: Ninja, Profiling, own directory so daily rebuilds never touch measured binaries",
+      "inherits": "ninja-base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Profiling"
+      }
+    },
+    {
+      "name": "asan",
+      "displayName": "AddressSanitizer: Ninja, Release, profiling OFF (docs/QUALITY_GATES.md recipe)",
+      "inherits": "ninja-base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_CXX_FLAGS": "/fsanitize=address /Zi /EHsc",
+        "CMAKE_EXE_LINKER_FLAGS": "/INCREMENTAL:NO /DEBUG",
+        "AGI_ENABLE_PROFILING": "OFF",
+        "AGI_BUILD_BENCHMARKS": "OFF"
+      }
+    },
+    {
+      "name": "asan-profiling",
+      "displayName": "AddressSanitizer with profiler and allocation hooks ON",
+      "inherits": "asan",
+      "cacheVariables": {
+        "AGI_ENABLE_PROFILING": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -72,6 +151,41 @@
       "name": "distribution",
       "configurePreset": "msvc-x64",
       "configuration": "Distribution"
+    },
+    {
+      "name": "dev",
+      "configurePreset": "dev",
+      "jobs": 12
+    },
+    {
+      "name": "dev-debug",
+      "configurePreset": "dev-debug",
+      "jobs": 12
+    },
+    {
+      "name": "dev-profiling",
+      "configurePreset": "dev-profiling",
+      "jobs": 12
+    },
+    {
+      "name": "dev-distribution",
+      "configurePreset": "dev-distribution",
+      "jobs": 12
+    },
+    {
+      "name": "bench",
+      "configurePreset": "bench",
+      "jobs": 12
+    },
+    {
+      "name": "asan",
+      "configurePreset": "asan",
+      "jobs": 12
+    },
+    {
+      "name": "asan-profiling",
+      "configurePreset": "asan-profiling",
+      "jobs": 12
     }
   ],
   "testPresets": [
@@ -79,25 +193,110 @@
       "name": "debug",
       "configurePreset": "msvc-x64",
       "configuration": "Debug",
-      "output": { "outputOnFailure": true }
+      "output": {
+        "outputOnFailure": true
+      }
     },
     {
       "name": "release",
       "configurePreset": "msvc-x64",
       "configuration": "Release",
-      "output": { "outputOnFailure": true }
+      "output": {
+        "outputOnFailure": true
+      }
     },
     {
       "name": "profiling",
       "configurePreset": "msvc-x64",
       "configuration": "Profiling",
-      "output": { "outputOnFailure": true }
+      "output": {
+        "outputOnFailure": true
+      }
     },
     {
       "name": "distribution",
       "configurePreset": "msvc-x64",
       "configuration": "Distribution",
-      "output": { "outputOnFailure": true }
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "dev",
+      "configurePreset": "dev",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 8,
+        "timeout": 300
+      }
+    },
+    {
+      "name": "dev-debug",
+      "configurePreset": "dev-debug",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 8,
+        "timeout": 300
+      }
+    },
+    {
+      "name": "dev-profiling",
+      "configurePreset": "dev-profiling",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 8,
+        "timeout": 300
+      }
+    },
+    {
+      "name": "dev-distribution",
+      "configurePreset": "dev-distribution",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 8,
+        "timeout": 300
+      }
+    },
+    {
+      "name": "bench",
+      "configurePreset": "bench",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 8,
+        "timeout": 300
+      }
+    },
+    {
+      "name": "asan",
+      "configurePreset": "asan",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 8,
+        "timeout": 300
+      }
+    },
+    {
+      "name": "asan-profiling",
+      "configurePreset": "asan-profiling",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 8,
+        "timeout": 300
+      }
     }
   ]
 }
