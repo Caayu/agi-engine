@@ -50,7 +50,7 @@ for ($round=1;$round -le $Pairs;++$round) {
 if (!$Pilot) {
     foreach ($scenario in @('walk','magic','menus')) {
         $name="$scenario-3840-sample-1"
-        Invoke-Capture $name $exe @('--no-vsync','--resolution','3840','2160','--perf-csv',(Join-Path $out $name),'--perf-scenario',$scenario,'--perf-seconds',"$Seconds")
+        Invoke-Capture $name $exe @('--no-vsync','--resolution','3840','2160','--perf-csv',(Join-Path $out $name),'--perf-scenario',$scenario,'--perf-seconds',"$Seconds",'--screenshot',(Join-Path $out "$name.bmp"))
     }
     for ($round=1;$round -le 5;++$round) {
         $variants=if ($round%2) { @('off','on','control') } else { @('control','on','off') }
@@ -61,5 +61,5 @@ if (!$Pilot) {
         }
     }
 }
-Get-ChildItem $out -File | Get-FileHash -Algorithm SHA256 | Select-Object Hash,Path |
+Get-ChildItem $out -File | Where-Object Name -ne 'sha256.csv' | Get-FileHash -Algorithm SHA256 | Select-Object Hash,Path |
     Export-Csv -NoTypeInformation -Encoding utf8 (Join-Path $out 'sha256.csv')

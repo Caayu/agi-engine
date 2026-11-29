@@ -20,6 +20,8 @@ for(const file of fs.readdirSync(dir).filter(n=>n.endsWith('.frames.csv'))){
   const gpu=csv(path.join(dir,name+'.gpu.csv')), memory=csv(path.join(dir,name+'.memory.csv'));
   const byId=new Map(gpu.map(r=>[r.submission,r]));
   const errors=[];
+  const processes=JSON.parse(fs.readFileSync(path.join(dir,name+'.processes.json'),'utf8').replace(/^\uFEFF/,''));
+  if(processes.after.some(p=>/^(cl|link|ninja|MSBuild|agi_.*)$/.test(p.ProcessName)))errors.push('concurrent build/test at end');
   if(all.at(-1)?.seconds<manifest.seconds-.1)errors.push('capture ended early');
   if(!rows.length)throw Error('No post-warmup samples: '+name);
   for(let i=0;i<all.length;i++){
