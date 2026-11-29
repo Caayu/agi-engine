@@ -1,0 +1,103 @@
+﻿# agi_village (Release), one block per capture: arguments, then the UI and smoke lines of its log
+
+## 01_hud_exploration.png (1280x720, exit 0): --smoke-frames 60 --pose 36 2.45 0 90 2
+[INFO ] UI GPU: 2.68 us, 57 asynchronous samples
+[INFO ] UI: build 12.39 us, submit 3.88 us, 1 draws, 1362 vertices, 43584 bytes upload, atlas 4194304 bytes
+[INFO ] VILLAGE SMOKE OK: 60 frames, 0.00 s simulated, player at (36.00, 2.47, 0.00) airborne, 156 draws (443 culled), 224 bodies
+[INFO ] VILLAGE SMOKE timings: physics 0.0 us, character 0.0 us, arcana and combat 0.0 us (mean of 0 ticks)
+
+## 02_hud_resources_in_use.png (1280x720, exit 0): --smoke-frames 900 --ui-page hud --pose 43 2.45 -22 180 2
+[INFO ] UI GPU: 2.82 us, 897 asynchronous samples
+[INFO ] UI: build 22.27 us, submit 4.74 us, 1 draws, 1518 vertices, 48576 bytes upload, atlas 4194304 bytes
+[INFO ] VILLAGE SMOKE OK: 900 frames, 7.55 s simulated, player at (43.00, 2.40, -20.75) grounded, 95 draws (523 culled), 229 bodies
+[INFO ] VILLAGE SMOKE timings: physics 51.7 us, character 9.3 us, arcana and combat 22.5 us (mean of 906 ticks)
+
+## 03_hud_bars_faded_at_rest.png (1280x720, exit 0): --smoke-frames 700 --pose 36 2.45 0 90 2
+[INFO ] UI GPU: 2.31 us, 697 asynchronous samples
+[INFO ] UI: build 12.28 us, submit 3.89 us, 1 draws, 912 vertices, 29184 bytes upload, atlas 4194304 bytes
+[INFO ] VILLAGE SMOKE OK: 700 frames, 0.00 s simulated, player at (36.00, 2.47, 0.00) airborne, 156 draws (443 culled), 224 bodies
+[INFO ] VILLAGE SMOKE timings: physics 0.0 us, character 0.0 us, arcana and combat 0.0 us (mean of 0 ticks)
+
+## 04_magic_menu.png (1280x720, exit 0): --smoke-frames 20 --ui-page magic --pose 36 2.45 0 90 2
+[INFO ] UI GPU: 36.35 us, 17 asynchronous samples
+[INFO ] UI: build 27.74 us, submit 21.13 us, 1 draws, 4182 vertices, 133824 bytes upload, atlas 4194304 bytes
+[INFO ] VILLAGE SMOKE OK: 20 frames, 0.00 s simulated, player at (36.00, 2.47, 0.00) airborne, 156 draws (443 culled), 224 bodies
+[INFO ] VILLAGE SMOKE timings: physics 0.0 us, character 0.0 us, arcana and combat 0.0 us (mean of 0 ticks)
+
+## 05_magic_gravity_modes.png (1280x720, exit 0): --smoke-frames 20 --ui-page gravity --pose 36 2.45 0 90 2
+[INFO ] UI GPU: 35.48 us, 17 asynchronous samples
+[INFO ] UI: build 26.37 us, submit 7.41 us, 1 draws, 3582 vertices, 114624 bytes upload, atlas 4194304 bytes
+[INFO ] VILLAGE SMOKE OK: 20 frames, 0.00 s simulated, player at (36.00, 2.47, 0.00) airborne, 156 draws (443 culled), 224 bodies
+[INFO ] VILLAGE SMOKE timings: physics 0.0 us, character 0.0 us, arcana and combat 0.0 us (mean of 0 ticks)
+
+## 06_favorites.png (1280x720, exit 0): --smoke-frames 20 --ui-page favorites --pose 36 2.45 0 90 2
+[INFO ] UI GPU: 23.49 us, 17 asynchronous samples
+[INFO ] UI: build 15.94 us, submit 21.66 us, 1 draws, 1848 vertices, 59136 bytes upload, atlas 4194304 bytes
+[INFO ] VILLAGE SMOKE OK: 20 frames, 0.00 s simulated, player at (36.00, 2.47, 0.00) airborne, 156 draws (443 culled), 224 bodies
+[INFO ] VILLAGE SMOKE timings: physics 0.0 us, character 0.0 us, arcana and combat 0.0 us (mean of 0 ticks)
+
+## 07_weapons_and_artifacts.png (1280x720, exit 0): --smoke-frames 20 --ui-page absorber --pose 36 2.45 0 90 2
+[INFO ] UI GPU: 35.06 us, 17 asynchronous samples
+[INFO ] UI: build 19.60 us, submit 6.50 us, 1 draws, 3000 vertices, 96000 bytes upload, atlas 4194304 bytes
+[INFO ] VILLAGE SMOKE OK: 20 frames, 0.00 s simulated, player at (36.00, 2.47, 0.00) airborne, 156 draws (443 culled), 224 bodies
+[INFO ] VILLAGE SMOKE timings: physics 0.0 us, character 0.0 us, arcana and combat 0.0 us (mean of 0 ticks)
+
+## 08_progression_notice.png (1280x720, exit 0): --smoke-frames 150 --ui-page progress
+[INFO ] UI GPU: 3.01 us, 147 asynchronous samples
+[INFO ] UI: build 13.48 us, submit 4.41 us, 1 draws, 1662 vertices, 53184 bytes upload, atlas 4194304 bytes
+[INFO ] VILLAGE SMOKE OK: 150 frames, 1.23 s simulated, player at (61.00, 2.40, -5.80) grounded, 218 draws (382 culled), 229 bodies
+[INFO ] VILLAGE SMOKE timings: physics 139.7 us, character 7.7 us, arcana and combat 17.3 us (mean of 148 ticks)
+
+## 09_laboratory.png (1280x720, exit 0): --smoke-frames 20 --ui-page lab --pose 36 2.45 0 90 2
+[INFO ] UI GPU: 35.97 us, 17 asynchronous samples
+[INFO ] UI: build 23.11 us, submit 8.32 us, 1 draws, 3768 vertices, 120576 bytes upload, atlas 4194304 bytes
+[INFO ] VILLAGE SMOKE OK: 20 frames, 0.00 s simulated, player at (36.00, 2.47, 0.00) airborne, 156 draws (443 culled), 224 bodies
+[INFO ] VILLAGE SMOKE timings: physics 0.0 us, character 0.0 us, arcana and combat 0.0 us (mean of 0 ticks)
+
+## 10_pause.png (1280x720, exit 0): --smoke-frames 20 --ui-page pause --pose 36 2.45 0 90 2
+[INFO ] UI GPU: 34.52 us, 17 asynchronous samples
+[INFO ] UI: build 18.46 us, submit 11.59 us, 1 draws, 2964 vertices, 94848 bytes upload, atlas 4194304 bytes
+[INFO ] VILLAGE SMOKE OK: 20 frames, 0.00 s simulated, player at (36.00, 2.47, 0.00) airborne, 156 draws (443 culled), 224 bodies
+[INFO ] VILLAGE SMOKE timings: physics 0.0 us, character 0.0 us, arcana and combat 0.0 us (mean of 0 ticks)
+
+## 11_magic_menu_1920x1080.png (1920x1080, exit 0): --smoke-frames 20 --ui-page magic --pose 36 2.45 0 90 2 --resolution 1920 1080
+[INFO ] UI GPU: 80.03 us, 17 asynchronous samples
+[INFO ] UI: build 28.45 us, submit 7.92 us, 1 draws, 4182 vertices, 133824 bytes upload, atlas 4194304 bytes
+[INFO ] VILLAGE SMOKE OK: 20 frames, 0.00 s simulated, player at (36.00, 2.47, 0.00) airborne, 156 draws (443 culled), 224 bodies
+[INFO ] VILLAGE SMOKE timings: physics 0.0 us, character 0.0 us, arcana and combat 0.0 us (mean of 0 ticks)
+
+## 12_hud_resources_in_use_1920x1080.jpg (1920x1080, exit 0): --smoke-frames 900 --ui-page hud --pose 43 2.45 -22 180 2 --resolution 1920 1080
+[INFO ] UI GPU: 4.55 us, 897 asynchronous samples
+[INFO ] UI: build 17.78 us, submit 3.90 us, 1 draws, 1518 vertices, 48576 bytes upload, atlas 4194304 bytes
+[INFO ] VILLAGE SMOKE OK: 900 frames, 7.50 s simulated, player at (43.00, 2.40, -20.75) grounded, 95 draws (523 culled), 229 bodies
+[INFO ] VILLAGE SMOKE timings: physics 49.7 us, character 8.4 us, arcana and combat 19.1 us (mean of 900 ticks)
+
+## 11_magic_menu_2560x1440.png (2560x1440, exit 0): --smoke-frames 20 --ui-page magic --pose 36 2.45 0 90 2 --resolution 2560 1440
+[INFO ] UI GPU: 141.06 us, 17 asynchronous samples
+[INFO ] UI: build 28.43 us, submit 7.94 us, 1 draws, 4182 vertices, 133824 bytes upload, atlas 4194304 bytes
+[INFO ] VILLAGE SMOKE OK: 20 frames, 0.00 s simulated, player at (36.00, 2.47, 0.00) airborne, 156 draws (443 culled), 224 bodies
+[INFO ] VILLAGE SMOKE timings: physics 0.0 us, character 0.0 us, arcana and combat 0.0 us (mean of 0 ticks)
+
+## 12_hud_resources_in_use_2560x1440.jpg (2560x1440, exit 0): --smoke-frames 900 --ui-page hud --pose 43 2.45 -22 180 2 --resolution 2560 1440
+[INFO ] UI GPU: 8.17 us, 897 asynchronous samples
+[INFO ] UI: build 17.55 us, submit 4.08 us, 1 draws, 1518 vertices, 48576 bytes upload, atlas 4194304 bytes
+[INFO ] VILLAGE SMOKE OK: 900 frames, 7.50 s simulated, player at (43.00, 2.40, -20.75) grounded, 95 draws (523 culled), 229 bodies
+[INFO ] VILLAGE SMOKE timings: physics 48.7 us, character 8.3 us, arcana and combat 18.8 us (mean of 900 ticks)
+
+## 11_magic_menu_3840x2160.png (3840x2160, exit 0): --smoke-frames 20 --ui-page magic --pose 36 2.45 0 90 2 --resolution 3840 2160
+[INFO ] UI GPU: 315.71 us, 17 asynchronous samples
+[INFO ] UI: build 27.87 us, submit 23.04 us, 1 draws, 4182 vertices, 133824 bytes upload, atlas 4194304 bytes
+[INFO ] VILLAGE SMOKE OK: 20 frames, 0.00 s simulated, player at (36.00, 2.47, 0.00) airborne, 156 draws (443 culled), 224 bodies
+[INFO ] VILLAGE SMOKE timings: physics 0.0 us, character 0.0 us, arcana and combat 0.0 us (mean of 0 ticks)
+
+## 12_hud_resources_in_use_3840x2160.jpg (3840x2160, exit 0): --smoke-frames 900 --ui-page hud --pose 43 2.45 -22 180 2 --resolution 3840 2160
+[INFO ] UI GPU: 17.94 us, 897 asynchronous samples
+[INFO ] UI: build 16.77 us, submit 4.07 us, 1 draws, 1518 vertices, 48576 bytes upload, atlas 4194304 bytes
+[INFO ] VILLAGE SMOKE OK: 900 frames, 7.56 s simulated, player at (43.00, 2.40, -20.75) grounded, 95 draws (523 culled), 229 bodies
+[INFO ] VILLAGE SMOKE timings: physics 46.7 us, character 8.1 us, arcana and combat 18.1 us (mean of 907 ticks)
+
+## 13_magic_menu_1024x768_scale125.png (1024x768, exit 0): --smoke-frames 20 --ui-page magic --ui-scale 1.25 --resolution 1024 768 --pose 36 2.45 0 90 2
+[INFO ] UI GPU: 33.04 us, 17 asynchronous samples
+[INFO ] UI: build 29.43 us, submit 8.30 us, 1 draws, 4242 vertices, 135744 bytes upload, atlas 4194304 bytes
+[INFO ] VILLAGE SMOKE OK: 20 frames, 0.00 s simulated, player at (36.00, 2.47, 0.00) airborne, 143 draws (456 culled), 224 bodies
+[INFO ] VILLAGE SMOKE timings: physics 0.0 us, character 0.0 us, arcana and combat 0.0 us (mean of 0 ticks)

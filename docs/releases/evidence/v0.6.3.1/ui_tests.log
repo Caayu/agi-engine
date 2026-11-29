@@ -1,0 +1,6 @@
+UI update+geometry: 23.63 us/frame, 0 allocations in 2000 navigations, 2097152 bytes retained vertices
+HUD update+geometry: 7.93 us/frame, 0 allocations in 2000 frames, 1272 vertices in the last
+WARNING #820: ID3D12CommandList::ClearRenderTargetView: The application did not pass any clear value to resource creation. The clear operation is typically slower as a result; but will still clear to the desired value.
+WARNING #820: ID3D12CommandList::ClearRenderTargetView: The application did not pass any clear value to resource creation. The clear operation is typically slower as a result; but will still clear to the desired value.
+WARNING #820: ID3D12CommandList::ClearRenderTargetView: The application did not pass any clear value to resource creation. The clear operation is typically slower as a result; but will still clear to the desired value.
+All UI tests passed (real D3D12 alpha, clipping, resize and retirement).
