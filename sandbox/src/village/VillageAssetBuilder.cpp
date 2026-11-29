@@ -869,7 +869,9 @@ constexpr ItemColor kWood{{0.42f, 0.29f, 0.17f}, 0.80f, 0.10f};
                          {{0.33f, 1.18f, 0.0f}, {0.07f, 0.32f, 0.08f}, 0},
                          {{0.0f, 1.70f, 0.0f}, {0.12f, 0.13f, 0.12f}, 2},
                          {{0.0f, 1.86f, -0.02f}, {0.13f, 0.04f, 0.13f}, 3},
-                         {{0.0f, 1.69f, 0.14f}, {0.025f, 0.03f, 0.03f}, 2}});
+                         {{0.0f, 1.68f, 0.15f}, {0.04f, 0.05f, 0.04f}, 3},  // the nose: where it looks
+                         {{-0.06f, 1.74f, 0.125f}, {0.025f, 0.015f, 0.01f}, 3},
+                         {{0.06f, 1.74f, 0.125f}, {0.025f, 0.015f, 0.01f}, 3}});
 }
 
 [[nodiscard]] GltfModelData buildItemSwordGlb(const char* name, const ItemColor& blade, const ItemColor& guard, const ItemColor& grip) {
