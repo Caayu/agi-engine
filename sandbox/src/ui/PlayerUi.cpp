@@ -41,7 +41,15 @@ constexpr MagicOption options[] = {
 };
 constexpr std::string_view categories[]{"Todas","Manipulação","Gravidade","Elementos","Aprimoramentos","Favoritos"};
 struct LabItem { std::string_view label; LabAction action; };
+// The list shows eleven rows at a time: what a delivery adds for a person to
+// try goes at the top, where opening the page shows it. (v0.6.6 first put the
+// collision bench last, five screens down, and the owner could not find it.)
 constexpr LabItem labs[]{
+    {"Bancada de colisão (v0.6.6): ir até lá",LabAction::CollisionBench},
+    {"Bancada: tiro varrido (para na placa)",LabAction::BenchShotSwept},
+    {"Bancada: tiro com subpassos (atravessa)",LabAction::BenchShotSubsteps},
+    {"Bancada: trancar ou destrancar a porta 3",LabAction::BenchLock},
+    {"Bancada: virar a alavanca da grade",LabAction::BenchLever},
     {"Entrada do vilarejo",LabAction::Gate},{"Praça central",LabAction::Square},{"Salão nórdico",LabAction::Longhouse},
     {"Arena de combate",LabAction::Arena},{"Círculo Rúnico",LabAction::Circle},{"Área de Elementos",LabAction::Elements},{"Bancada de Progressão",LabAction::Progression},
     {"Forja: armas e armaduras",LabAction::Forge},{"Mercado: consumíveis",LabAction::Market},
@@ -58,12 +66,7 @@ constexpr LabItem labs[]{
     {"Alternar gravidade global",LabAction::Gravity},{"Impulso vertical",LabAction::Launch},{"Alternar câmera lenta",LabAction::Slow},
     {"Campo de visão",LabAction::Fov},{"Sensibilidade do mouse",LabAction::Sensitivity},{"Inverter câmera Y",LabAction::Invert},
     {"Oscilação ao caminhar",LabAction::Bob},{"Trocar ombro da câmera",LabAction::Shoulder},{"Limite de FPS",LabAction::FrameCap},
-    {"VSync",LabAction::Vsync},{"Frustum culling",LabAction::Culling},{"Colisores físicos",LabAction::Colliders},
-    {"Bancada de colisão: portas, mecanismo, sensores, tiro",LabAction::CollisionBench},
-    {"Bancada: disparar projétil varrido (para na placa)",LabAction::BenchShotSwept},
-    {"Bancada: disparar projétil com subpassos (atravessa)",LabAction::BenchShotSubsteps},
-    {"Bancada: trancar ou destrancar a terceira porta",LabAction::BenchLock},
-    {"Bancada: virar a alavanca da grade",LabAction::BenchLever}
+    {"VSync",LabAction::Vsync},{"Frustum culling",LabAction::Culling},{"Colisores físicos",LabAction::Colliders}
 };
 
 const MagicOption* equipped(const ArcanaGame& game) {

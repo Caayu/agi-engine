@@ -1001,7 +1001,7 @@ void VillageApp::onRender() {
     if (m_options.smokeFrames > 0u && (m_frameCounter >= m_options.smokeFrames || m_demoDone)) {
         const auto uiStats=m_uiRenderer.stats();
         m_checkCompleted=true;
-        if (m_options.uiCheck) AGI_LOG_INFO("UI CHECK {}: pause over a sustained telekinesis, resume, new input, menu to menu, focus loss, resize",m_checkFailed?"FAILED":"PASSED");
+        if (m_options.uiCheck) AGI_LOG_INFO("UI CHECK {}: pause over a sustained telekinesis, resume, new input, menu to menu, focus loss, resize, collision bench through the laboratory",m_checkFailed?"FAILED":"PASSED");
         AGI_LOG_INFO("UI GPU: {:.2f} us, {} asynchronous samples",m_uiGpuTotal/static_cast<f64>(std::max<u64>(1,m_uiGpuSamples)),m_uiGpuSamples);
         AGI_LOG_INFO("UI: build {:.2f} us, submit {:.2f} us, {} draws, {} vertices, {} bytes upload, atlas 4194304 bytes",m_uiBuildTotal/m_frameCounter,m_uiSubmitTotal/m_frameCounter,uiStats.draws,uiStats.vertices,uiStats.uploadBytes);
         const bool shot = m_options.screenshotPath.empty() || writeScreenshot();
@@ -1344,6 +1344,40 @@ void VillageApp::uiCheckScript() {
         require(device().width() == m_checkWidth && device().height() == m_checkHeight, "the device follows the window back");
         require(!m_playerUi.paused(), "Esc closes the menu after the resize");
     }
+
+    // 7. The collision bench through the laboratory itself (v0.6.6): the first
+    //    row takes the player there and the next four work it. Driven by the
+    //    real keys through the real menu, so a row that is not where a person
+    //    looks, or that does nothing, fails here.
+    const sandbox::CollisionLab::Stats lab = m_collisionLab.stats();
+    auto labRow = [&](u32 start, u32 row) { // F10, `row` times Down, Enter, two frames apart
+        if (f == start) tap(Key::F10);
+        for (u32 i = 0; i < row; ++i) {
+            if (f == start + 2u * (i + 1u)) tap(Key::Down);
+        }
+        if (f == start + 2u * (row + 1u)) tap(Key::Enter);
+    };
+    if (f == 280) m_checkLabLocked = m_collisionLab.doorLocked();
+    labRow(280, 0);
+    if (f == 281) require(m_playerUi.page() == UiPage::Laboratory, "F10 opens the laboratory again");
+    if (f == 286) {
+        const Vec3 d = m_character->position() - m_collisionLab.arrival();
+        require(!m_playerUi.paused(), "the first row of the laboratory closes the menu");
+        require(std::hypot(d.x, d.z) < 0.5f && std::fabs(d.y) < 1.0f, "the first row of the laboratory is the collision bench");
+    }
+    if (f == 288) tap(Key::F3);
+    if (f == 292) {
+        require(m_collisionView.enabled(), "F3 shows the colliders");
+        require(m_collisionView.jointsDrawn() > 0u && m_collisionView.sensorsDrawn() > 0u, "at the bench F3 draws joints and sensors");
+    }
+    labRow(294, 1); // the swept shot
+    if (f == 370) require(lab.shotsFired == 1u && lab.shotsStopped == 1u && lab.shotsPassed == 0u, "the swept shot stops at the thin plate");
+    labRow(372, 2); // the shot with substeps
+    if (f == 450) require(lab.shotsFired == 2u && lab.shotsPassed == 1u, "the shot with substeps passes through the thin plate");
+    labRow(452, 3); // the lock of the third door
+    if (f == 464) require(m_collisionLab.doorLocked() != m_checkLabLocked, "the laboratory locks and unlocks the third door");
+    labRow(466, 4); // the lever of the gate
+    if (f == 630) require(m_collisionLab.gateHeight(m_physics) > 1.0f, "the lever thrown from the laboratory raises the gate");
 }
 
 // Captures that need the game to have done something (--ui-page hud,
@@ -1411,7 +1445,8 @@ void VillageApp::handleLaboratory(sandbox::LabAction action) {
     case L::SocialYard: travel({56.0f, 2.45f, -41.0f}, 180.0f, 4.0f, "pátio social (E conversa com a pessoa na mira; F10: estado social)"); break;
     // v0.6.6: the Collision Integrity Lab (sandbox/src/lab) says what each did.
     case L::CollisionBench:
-        travel(m_collisionLab.arrival(), 0.0f, 6.0f, "bancada de colisão (F3 mostra colisores, juntas, sensores e contatos; F10 dispara e opera)");
+        travel(m_collisionLab.arrival(), sandbox::CollisionLab::kArrivalYawDeg, sandbox::CollisionLab::kArrivalPitchDeg,
+               "bancada de colisão: portas à frente, mecanismo e colisores atrás delas (F3 mostra juntas e sensores; F10 opera)");
         break;
     case L::BenchShotSwept:
     case L::BenchShotSubsteps: {

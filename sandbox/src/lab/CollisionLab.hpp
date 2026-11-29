@@ -63,8 +63,14 @@ public:
     // ---- What can be read ---------------------------------------------------------
     [[nodiscard]] const Stats& stats() const noexcept { return m_stats; }
     [[nodiscard]] math::Vec3 origin() const noexcept { return m_origin; }
-    // Where a visitor arrives (feet), facing +Z towards the range.
-    [[nodiscard]] math::Vec3 arrival() const noexcept { return m_origin + math::Vec3{0.0f, 0.02f, -1.5f}; }
+    // Where a visitor arrives (feet) and how they should be turned: the
+    // north-west corner, looking along the doors with the mechanism, the zone
+    // and the loose colliders behind them, on the side the sun lights. (The
+    // first arrival point stood in the middle facing the range, with the
+    // doors and the mechanism behind the visitor's back.)
+    [[nodiscard]] math::Vec3 arrival() const noexcept { return m_origin + math::Vec3{-11.0f, 0.02f, -7.4f}; }
+    static constexpr f32 kArrivalYawDeg   = 50.0f;
+    static constexpr f32 kArrivalPitchDeg = 14.0f;
     [[nodiscard]] math::Vec3 local(const math::Vec3& p) const noexcept { return m_origin + p; }
     [[nodiscard]] f32 gateHeight(const PhysicsWorld& world) const noexcept { return world.jointPosition(m_gateRail); }
     [[nodiscard]] f32 leverAngle(const PhysicsWorld& world) const noexcept { return world.jointPosition(m_leverHinge); }

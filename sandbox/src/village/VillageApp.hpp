@@ -166,7 +166,7 @@ private:
     u32                                 m_checkAttack{};
     u64                                 m_checkTicks{};
     u32                                 m_checkWidth{}, m_checkHeight{};
-    bool                                m_checkFailed{}, m_checkCompleted{}, m_checkUnfocused{};
+    bool                                m_checkFailed{}, m_checkCompleted{}, m_checkUnfocused{}, m_checkLabLocked{};
     std::string                         m_statusShown;      // the status line the HUD was last given
     f32                                 m_statusSeen{0.0f}; // and what was left of its time then
     std::vector<DynamicVisualLink>       m_dynamicLinks;
