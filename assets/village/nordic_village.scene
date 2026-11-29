@@ -497,31 +497,31 @@ object progress_station_unique    runestone_pillar static 61.0 2.4  3.0   90 0 0
 # and out of the experimentation yards of the east plateau.
 #
 # South road, right after the spawn: something to wear, eat and hold.
-object item_leather_cap_1      item_cap          dynamic   2.2 0.05 -21.0    20 0 0   1.3 1.3 1.3 stone
-object item_health_potion_1    item_potion_red   dynamic  -2.2 0.05 -21.0     0 0 0   1.3 1.3 1.3 stone
-object item_bread_x3_1         item_bread        dynamic   2.3 0.05 -19.4   -35 0 0   1.3 1.3 1.3 stone
-object item_dagger_1           item_dagger       dynamic  -2.3 0.05 -19.4    60 0 0   1.3 1.3 1.3 metal
-object item_leather_jerkin_1   item_jerkin       dynamic   2.4 0.05 -17.6    10 0 0   1.3 1.3 1.3 stone
-object item_leather_boots_1    item_boots        dynamic  -2.4 0.05 -17.6   -15 0 0   1.3 1.3 1.3 stone
+object item_leather_cap_1      item_cap          dynamic   2.2 0.01 -21.0    20 0 0   1.3 1.3 1.3 stone
+object item_health_potion_1    item_potion_red   dynamic  -2.2 0.01 -21.0     0 0 0   1.3 1.3 1.3 stone
+object item_bread_x3_1         item_bread        dynamic   2.3 0.01 -19.4   -35 0 0   1.3 1.3 1.3 stone
+object item_dagger_1           item_dagger       dynamic  -2.3 0.01 -19.4    60 0 0   1.3 1.3 1.3 metal
+object item_leather_jerkin_1   item_jerkin       dynamic   2.4 0.01 -17.6    10 0 0   1.3 1.3 1.3 stone
+object item_leather_boots_1    item_boots        dynamic  -2.4 0.01 -17.6   -15 0 0   1.3 1.3 1.3 stone
 # In front of the forge: iron to fight in, and iron that only weighs.
-object item_iron_axe_1         item_axe          dynamic -10.8 0.05  -7.0    80 0 0   1.3 1.3 1.3 metal
-object item_iron_mace_1        item_mace         dynamic -10.8 0.05  -8.3    95 0 0   1.3 1.3 1.3 metal
-object item_iron_helm_1        item_helm         dynamic -10.8 0.05  -9.5   120 0 0   1.3 1.3 1.3 metal
-object item_iron_cuirass_1     item_cuirass      dynamic  -9.6 0.05  -9.0    90 0 0   1.3 1.3 1.3 metal
-object item_iron_gauntlets_1   item_gauntlets    dynamic  -9.6 0.05  -7.6    70 0 0   1.3 1.3 1.3 metal
-object item_iron_ingot_x4_1    item_ingot        dynamic  -9.8 0.05  -6.2    30 0 0   1.3 1.3 1.3 metal
-object item_anvil_1            item_anvil        dynamic -11.4 0.05  -5.9     0 0 0   1.3 1.3 1.3 metal
+object item_iron_axe_1         item_axe          dynamic -10.8 0.01  -7.0    80 0 0   1.3 1.3 1.3 metal
+object item_iron_mace_1        item_mace         dynamic -10.8 0.01  -8.3    95 0 0   1.3 1.3 1.3 metal
+object item_iron_helm_1        item_helm         dynamic -10.8 0.01  -9.5   120 0 0   1.3 1.3 1.3 metal
+object item_iron_cuirass_1     item_cuirass      dynamic  -8.4 0.01  -8.4    90 0 0   1.3 1.3 1.3 metal
+object item_iron_gauntlets_1   item_gauntlets    dynamic  -9.6 0.01  -7.6    70 0 0   1.3 1.3 1.3 metal
+object item_iron_ingot_x4_1    item_ingot        dynamic  -9.8 0.01  -6.2    30 0 0   1.3 1.3 1.3 metal
+object item_anvil_1            item_anvil        dynamic -11.4 0.01  -5.9     0 0 0   1.3 1.3 1.3 metal
 # South of the east market stall: things to drink, and a purse.
-object item_mana_potion_x2_1   item_potion_blue  dynamic   6.6 0.05   0.8     0 0 0   1.3 1.3 1.3 stone
-object item_stamina_draught_1  item_potion_green dynamic   7.6 0.05   0.8     0 0 0   1.3 1.3 1.3 stone
-object item_health_potion_x2_2 item_potion_red   dynamic   8.6 0.05   0.8     0 0 0   1.3 1.3 1.3 stone
-object item_strength_elixir_1  item_potion_amber dynamic   7.1 0.05  -0.3     0 0 0   1.3 1.3 1.3 stone
-object item_bread_x2_2         item_bread        dynamic   8.1 0.05  -0.3    50 0 0   1.3 1.3 1.3 stone
-object item_coin_pouch_x3_1    item_pouch        dynamic   9.0 0.05  -0.3     0 0 0   1.3 1.3 1.3 stone
+object item_mana_potion_x2_1   item_potion_blue  dynamic   6.6 0.01   0.8     0 0 0   1.3 1.3 1.3 stone
+object item_stamina_draught_1  item_potion_green dynamic   7.6 0.01   0.8     0 0 0   1.3 1.3 1.3 stone
+object item_health_potion_x2_2 item_potion_red   dynamic   8.6 0.01   0.8     0 0 0   1.3 1.3 1.3 stone
+object item_strength_elixir_1  item_potion_amber dynamic   7.1 0.01  -0.3     0 0 0   1.3 1.3 1.3 stone
+object item_bread_x2_2         item_bread        dynamic   8.1 0.01  -0.3    50 0 0   1.3 1.3 1.3 stone
+object item_coin_pouch_x3_1    item_pouch        dynamic   9.0 0.01  -0.3     0 0 0   1.3 1.3 1.3 stone
 # At the back of the Jarl's hall (floor at y = 2.21 m): an object with a
 # history, and a cloak against the cold.
-object item_old_sword_1        item_sword_old    dynamic  -1.5 2.26  44.6    75 0 0   1.3 1.3 1.3 metal
-object item_rune_cloak_1       item_cloak        dynamic   1.6 2.26  44.5   -10 0 0   1.3 1.3 1.3 stone
+object item_old_sword_1        item_sword_old    dynamic  -1.5 2.21  44.6    75 0 0   1.3 1.3 1.3 metal
+object item_rune_cloak_1       item_cloak        dynamic   1.6 2.21  44.5   -10 0 0   1.3 1.3 1.3 stone
 
 # ============================================================================
 # 8. West Windmill & Overlook Ridge (y = 2.0 m)
