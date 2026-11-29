@@ -8,7 +8,7 @@
 //   yard         the fixtures as combatants; one number per actor
 //   melee        damage on a target, stamina paid when the attack begins, the
 //                same at 30 to 240 Hz; refusal at once and at the remembered
-//                command's turn
+//                command's turn; one blow on a combatant of two bodies
 //   targets      armoured, warded, vulnerable, immune; the nullifying sword
 //                on the ward
 //   hostile      an emitter hurts the player; guarding, guarding the wrong
@@ -206,6 +206,42 @@ void testMeleeDamageAndStamina() {
         AGI_EXPECT(y.game.fighter().attackSerial() == 1u && vital(y, Resource::Stamina) == 20.0f);
         AGI_EXPECT(y.target("arcana_target_2")->hits == 1u && healthOf(y, "arcana_target_2") == 100.0f - rules.lightDamage);
     }
+}
+
+// ---------------------------------------------------------------------------
+// A combatant made of two bodies: the blade touches both in one blow (the
+// sword counts hits per body), and the combatant is hurt once.
+void testOneBlowOnACombatantOfTwoBodies() {
+    Yard y;
+    y.run(1.0f);
+    const CombatRules& rules = y.game.config().rules;
+    const Vec3 stone         = y.body("arcana_target_2").position;
+    // A second stone beside the first, belonging to the same combatant.
+    const BodyHandle limb = y.world.createBody(BodyType::Static, Collider::makeBox({0.15f, 0.9f, 0.15f}), PhysicsMaterial::stone(),
+                                               stone + Vec3{0.55f, 0.0f, -0.05f});
+    AGI_EXPECT(y.game.rpg().linkBody(y.target("arcana_target_2")->combatant, limb));
+    standBefore(y, "arcana_target_2");
+    y.lookAt(stone + Vec3{0.25f, 0.4f, 0.0f});
+
+    u32 bodiesStruck = 0;
+    y.press(&PlayerCommands::lightAttack);
+    for (int i = 0; i < 84; ++i) {
+        y.tick();
+        bodiesStruck = std::max(bodiesStruck, y.game.fighter().struckCount());
+    }
+    report(std::format("\n== One blow, a combatant of two bodies: {} bodies struck, {:.0f} of damage ==", bodiesStruck,
+                       100.0f - healthOf(y, "arcana_target_2")));
+    AGI_EXPECT(bodiesStruck == 2u);                                                       // the blade did touch both
+    AGI_EXPECT(healthOf(y, "arcana_target_2") == 100.0f - rules.lightDamage);             // and the combatant took one blow
+    AGI_EXPECT(player(y).damageDealt == rules.lightDamage && fixture(y, "arcana_target_2").damageTaken == rules.lightDamage);
+    // The next blow is another blow.
+    y.rest();
+    y.press(&PlayerCommands::lightAttack);
+    y.run(0.7f);
+    AGI_EXPECT(healthOf(y, "arcana_target_2") == 100.0f - 2.0f * rules.lightDamage);
+    // Unlinked, the second stone is a stone again: it takes the blow and nobody is hurt for it.
+    y.game.rpg().unlinkBody(limb);
+    AGI_EXPECT(y.game.rpg().combatantOfBody(limb).isNull());
 }
 
 // ---------------------------------------------------------------------------
@@ -1058,6 +1094,7 @@ int main(int argc, char** argv) {
     }
     testYardOfCombatants();
     testMeleeDamageAndStamina();
+    testOneBlowOnACombatantOfTwoBodies();
     testTargetsResist();
     testHostileEmitterAndGuard();
     testReflectedCutIsAttributed();
