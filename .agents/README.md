@@ -21,6 +21,7 @@ continua sendo a regra geral do projeto; as skills não a repetem.
 | `agi-testing` | Escrever e escolher testes, gates, ASan, smoke |
 | `agi-assets` | glTF, `.scene`, colisores de cenário, terreno, licenças |
 | `agi-arcana` | Manifestações mágicas, artefatos de antimagia, combate com espada, jogo do vilarejo |
+| `agi-rpg-core` | Combatentes, atributos, vida, mana e stamina, efeitos temporários, dano, custos, derrota |
 | `agi-delivery` | Commit, integração, handoff, relato final |
 
 ## Princípios e onde cada um é aplicado

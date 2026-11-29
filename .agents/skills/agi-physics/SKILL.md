@@ -67,6 +67,14 @@ Padrões em `PhysicsConfig`: 120 Hz, 16 iterações de velocidade, 5 de posiçã
   cinemáticas → `CharacterController::update` → `stepFixed`.
 - **Manifold cinemático–dinâmico tem orçamento de impulso;** os demais têm
   limite infinito, o que mantém seus resultados bit a bit.
+- **Impactos (v0.6.1):** `PhysicsWorld::impacts` lista, por `stepFixed` e com
+  todos os subpassos de CCD, os contatos de corpos com
+  `RigidBody::reportImpacts` em que algum ponto fecha acima de
+  `PhysicsConfig::impactSpeedThreshold`: velocidade de fechamento, massa
+  efetiva e quanto cada lado vinha (`ContactImpact`), medidos no centro da
+  área de contato **antes** do solver. Só leitura dentro de
+  `preStepConstraints`: contato em repouso nunca entra, nada é descartado e
+  os golden não mudam. O que um impacto significa é de quem lê (`agi-rpg-core`).
 - Reprodutibilidade vale para o mesmo build; não entre toolchains.
 
 ## Golden hashes
@@ -95,6 +103,10 @@ Resumo; diagnóstico completo em [references/lessons.md](references/lessons.md).
 - `+Y` embutido: `isGrounded`, guarda de costura da narrowphase, altura do salto.
   Inventário em `docs/ARCANA_READINESS.md`, seção G; não troque sem critério.
 - Corpo sob aceleração muito fraca adormece no ar (backlog P17).
+- Campo novo no fim de `RigidBody`: o corpo cresce e o custo aparece longe
+  (a v0.6.1 pôs `reportImpacts` no fim e depois o moveu para o preenchimento
+  ao lado de `hasGravityOverride`, onde não muda o tamanho). Procure um buraco
+  de alinhamento antes de aumentar a estrutura.
 - Reescrever a cada tick, por `getBodyMut`, um valor que depende da posição do
   corpo (gravidade de um campo radial): a diferença de um fio entre a pose de um
   tick e a do seguinte acorda o corpo toda vez que ele adormece. Compare antes
@@ -114,8 +126,8 @@ passagem.
 
 Proporcional ao risco (tabela em `agi-testing`). Para mudança que toca o
 passo: `agi_sleep_solver_tests`, `agi_kinematic_contact_tests`,
-`agi_spatial_physics_tests`, `agi_golden_physics_tests`,
-`agi_data_foundation_tests`, `agi_engine_tests`. Se contato ou movimento
+`agi_contact_impact_tests`, `agi_spatial_physics_tests`,
+`agi_golden_physics_tests`, `agi_data_foundation_tests`, `agi_engine_tests`. Se contato ou movimento
 mudou, também `agi_character_tests`, `agi_playground_level_tests` e os dois
 testes do vilarejo: o personagem e os níveis dependem do comportamento exato.
 Casos adversariais exigidos (NaN, dt inválido, suporte retirado, gravidade

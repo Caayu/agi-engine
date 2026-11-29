@@ -26,7 +26,7 @@ Conhecimento operacional por domínio fica em `.agents/skills/<nome>/SKILL.md`
 abra a skill correspondente, mesmo que o seu agente não as descubra sozinho:
 `agi-cpp-engineering`, `agi-physics`, `agi-rendering`, `agi-performance`,
 `agi-responsive-gameplay`, `agi-testing`, `agi-assets`, `agi-arcana`,
-`agi-delivery`.
+`agi-rpg-core`, `agi-delivery`.
 Elas não repetem este arquivo; em conflito, este arquivo vence. Descoberta por
 agente, como adicionar e como atualizar: [.agents/README.md](.agents/README.md).
 
@@ -99,6 +99,12 @@ roda o roteiro de uma mecânica pelo caminho real de input e sai;
 `agi_arcana_village_tests` joga o mesmo `ArcanaGame` sem janela. Com Arcana, a
 ordem por tick é: plataformas cinemáticas, `ArcanaGame::tick`,
 `CharacterController::update`, `PhysicsWorld::stepFixed`.
+RPG Core (v0.6.1): o jogador, cinco alvos e os emissores são combatentes de
+`rpg::RpgWorld` (vida, mana, stamina, atributos, efeitos); todo dano passa por
+`RpgWorld::applyDamage`. `F7`/`F8`/`F9`, `N` e `M` são a bancada; `0` reinicia
+e revive. Roteiros `--arcana-demo rpg-attack|rpg-guard|rpg-defeat|rpg-mana|rpg-throw`;
+`agi_rpg_core_tests` e `agi_rpg_village_tests` jogam as regras sem janela.
+Estado essencial (dano, custo, carga, morte) nunca sai de fila de eventos.
 Sensação de movimentação, câmera e combate só se valida jogando: não declare playtest.
 O fluxo normal também aceita `cmake --preset msvc-x64`, `cmake --build --preset
 release` e `ctest --preset release`. MSBuild serial com `/nr:false` foi o caminho

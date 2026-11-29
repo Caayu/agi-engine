@@ -13,7 +13,8 @@ o código e os handoffs.
 
 Código C++ que não pertence a um domínio com skill própria, e as convenções que
 todos os domínios compartilham. Fora daqui: `agi-physics`, `agi-rendering`,
-`agi-responsive-gameplay`, `agi-assets`, `agi-performance`, `agi-testing`.
+`agi-responsive-gameplay`, `agi-assets`, `agi-arcana`, `agi-rpg-core`,
+`agi-performance`, `agi-testing`.
 
 ## Antes de escrever
 
@@ -35,7 +36,8 @@ todos os domínios compartilham. Fora daqui: `agi-physics`, `agi-rendering`,
 - **Módulos existentes:** `core`, `math`, `scene`, `physics`, `motion`, `input`,
   `platform`, `renderer`, `assets` e, desde a v0.6, `arcana` e `combat`
   (gameplay: dependem de física e `motion`, nunca de `platform` ou
-  `renderer`). Cabeçalho público em
+  `renderer`), mais `rpg` na v0.6.1 (só `core` e o tipo `BodyHandle`: não
+  conhece `arcana` nem `combat`, e eles não o conhecem). Cabeçalho público em
   `engine/include/agi/<módulo>/`, implementação em `engine/src/<módulo>/`,
   detalhes privados do D3D12 em `engine/src/renderer/D3D12Internal.hpp`.
   `agi/Engine.hpp` agrega tudo e declara `kEngineVersion`.

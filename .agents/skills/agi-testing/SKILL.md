@@ -59,9 +59,10 @@ Tabela completa dos testes CTest, com opções:
 
 | Mexeu em | Rode pelo menos |
 | --- | --- |
-| Física (solver, contatos, sono, broadphase, consultas) | `agi_sleep_solver_tests`, `agi_kinematic_contact_tests`, `agi_spatial_physics_tests`, `agi_golden_physics_tests`, `agi_data_foundation_tests`, depois personagem e níveis |
+| Física (solver, contatos, sono, broadphase, consultas) | `agi_sleep_solver_tests`, `agi_kinematic_contact_tests`, `agi_contact_impact_tests`, `agi_spatial_physics_tests`, `agi_golden_physics_tests`, `agi_data_foundation_tests`, depois personagem e níveis |
 | Personagem, câmera, input | `agi_character_tests`, `agi_input_camera_tests`, `agi_input_tap_tests`, `agi_playground_level_tests`, `agi_village_level_tests` |
-| Arcana, espada, jogo do vilarejo | `agi_arcana_tests`, `agi_sword_combat_tests`, `agi_arcana_village_tests`, mais os da física e do personagem se a mudança os toca |
+| Arcana, espada, jogo do vilarejo | `agi_arcana_tests`, `agi_sword_combat_tests`, `agi_arcana_village_tests`, `agi_rpg_village_tests`, mais os da física e do personagem se a mudança os toca |
+| RPG Core (atributos, recursos, efeitos, dano) | `agi_rpg_core_tests`, `agi_rpg_village_tests`; `agi_contact_impact_tests` se o dano por impacto mudou |
 | `.scene`, modelos, importador | `agi_village_collision_tests`, `agi_village_level_tests`, `agi_asset_scene_tests` |
 | Renderer, shaders, device | `agi_gpu_validation`, `agi_gpu_failure_tests`, `agi_gpu_diagnostics`, `agi_engine_tests` |
 | `SlotMap`, cena, sincronização | `agi_data_foundation_tests`, `agi_audit_tests`, `agi_engine_tests` |
@@ -105,6 +106,10 @@ Na dúvida suba um degrau, e diga no relato o que rodou e o que ficou de fora.
   registro de erro. Para capturar tudo: `cmd /c "caminho\teste.exe --flag > out.txt 2>&1"`.
 - **Captura de tela:** `--screenshot` grava BMP (ignorado pelo Git). Abra a
   imagem antes de afirmar o que ela mostra.
+- **Cenário de teste que erra o alvo:** um corte passou por cima de uma caixa
+  baixa e uma caixa arremessada, por cima do alvo; o teste acusava "sem dano".
+  Antes de culpar a regra, registre por onde o corpo passou
+  (`tests/RpgVillageTests.cpp` imprime a menor distância no `--report`).
 - **ASan não cobre a aplicação com janela** nem prova ausência de race ou leak;
   não há TSan/UBSan no MSVC. Não os cite como executados.
 

@@ -1,7 +1,7 @@
-# Testes CTest da AGI Engine (v0.6.0)
+# Testes CTest da AGI Engine (v0.6.1)
 
-Fonte: `tests/CMakeLists.txt`. São 21 executáveis e 22 testes CTest em `tests/`
-(um executável é registrado duas vezes), mais o smoke do benchmark: 23 no
+Fonte: `tests/CMakeLists.txt`. São 24 executáveis e 25 testes CTest em `tests/`
+(um executável é registrado duas vezes), mais o smoke do benchmark: 26 no
 total com `AGI_BUILD_BENCHMARKS=ON`. Rodar um só: `ctest --test-dir build/<dir> -C Release -R <nome> --output-on-failure`.
 Os executáveis ficam em `build/<dir>/tests/<Config>/`.
 
@@ -27,8 +27,11 @@ Os executáveis ficam em `build/<dir>/tests/<Config>/`.
 | `agi_village_level_tests` | `VillageLevelTests.cpp` + builder | 8 rotas a pé pelo `.scene` real; bloqueios conferidos pelo nome do colisor |
 | `agi_village_collision_tests` | `VillageCollisionAuditTests.cpp` + builder | Colisor × modelo (≤ 4 cm), dinâmicos (≤ 1 cm), terreno físico × malha (≤ 2 cm, sem buracos), repouso, 6 recargas. `--report` imprime tudo |
 | `agi_arcana_tests` | `ArcanaTests.cpp` | Manifestações sobre o mundo e o personagem reais: telecinese (alvo, massa, colisão, soltura, arremesso, alvo removido, 60/120/240 Hz), campos (entrada e saída, sobreposição, fim, sono, personagem, nenhum resíduo), corte de energia (30 a 240 Hz, parede fina), aprimoramento, os três artefatos, reinício, 2.000 rajadas sem alocação. `--report` |
-| `agi_sword_combat_tests` | `SwordCombatTests.cpp` | Tempos dos ataques de 30 a 240 Hz, janela ativa, um acerto por corpo por golpe, nada através de parede, varredura contra o controle que só olha o fim do tick, comando lembrado, encadeamento, defesa. `--report` |
+| `agi_sword_combat_tests` | `SwordCombatTests.cpp` | Tempos dos ataques de 30 a 240 Hz, janela ativa, um acerto por corpo por golpe, nada através de parede, varredura contra o controle que só olha o fim do tick, comando lembrado, encadeamento, defesa; golpe não permitido recusado no instante em que começaria, número por ataque (v0.6.1). `--report` |
+| `agi_contact_impact_tests` | `ContactImpactTests.cpp` | `PhysicsWorld::impacts` (v0.6.1): só quem pede é ouvido e ouvir não muda a simulação (bit a bit), velocidade de fechamento e massa efetiva de uma queda, movimento relativo, corpo cinemático, contato persistente nunca listado, corpo rápido listado uma vez em 10 subpassos, sem alocação. `--report` |
+| `agi_rpg_core_tests` | `RpgCoreTests.cpp` | `RpgWorld` (v0.6.1): identidade e reúso de slot, atributos e extremos, recursos e números inválidos, recuperação de 30 a 240 Hz, efeitos (substituir, renovar, acumular, expirar, anular, sem deriva em 10 mil ciclos), ordem do dano, guarda sem stamina, um golpe um dano, morte única, regra de impacto, 12 mil ticks sem alocação. `--report` |
 | `agi_arcana_village_tests` | `ArcanaVillageTests.cpp` + `ArcanaGame.cpp`, `PlaygroundLevel.cpp`, builder | O jogo do executável no `.scene` real, sem janela: cada mecânica na área de experimentação, as três espadas, reinício da experimentação, 3 recargas e reconstrução do Playground com tudo ativo; sem ninguém conjurando, a caminhada é bit a bit a de antes. `--report` |
+| `agi_rpg_village_tests` | `RpgVillageTests.cpp` + os mesmos (harness comum em `VillageYardHarness.hpp`) | O RPG Core no mesmo jogo (v0.6.1): stamina paga quando o golpe começa de 30 a 240 Hz, recusa na hora e no turno do comando lembrado, um golpe num combatente de dois corpos, os cinco alvos, emissor que fere, guarda (de costas, sem stamina), corte refletido atribuído, fila de eventos cheia em 4.800 ticks sem mudar carga, vida ou stamina, custos de mana, telecinese até a mana acabar, aprimoramento e anulação, impactos e arremesso atribuído, queda, derrota, reinício, recarga, corrida, tick ocioso sem alocação. `--report`, `--bench` |
 
 Há também um smoke de benchmark registrado em `benchmarks/CMakeLists.txt`
 (`agi_benchmarks --warmup 2 --samples 5 --filter math.mat4_multiply_1k`),
@@ -40,11 +43,11 @@ presente quando `AGI_BUILD_BENCHMARKS=ON`.
 | --- | --- | --- |
 | `agi_playground` | `--smoke-frames N --screenshot arq.bmp [--pose X Y Z YAW PITCH] [--third-person]` | Roteiro pelo caminho real de input; registra o tempo médio da física e do personagem |
 | `agi_village` | as mesmas, mais `--reload-check N`, `--collision-debug`, `--scene arquivo` | Passeio roteirizado; recarga com contagem de entidades, corpos e recursos GPU, e sem magia residual |
-| `agi_village` | `--smoke-frames N --arcana-demo NOME [--demo-time S] [--screenshot arq.bmp]` | Roteiro de uma mecânica de Arcana pelo caminho real de input (telekinesis, gravity, combat, slash, enhance, nullify, reflect, absorb); termina no fim do roteiro e registra o estado final |
+| `agi_village` | `--smoke-frames N --arcana-demo NOME [--demo-time S] [--screenshot arq.bmp]` | Roteiro de uma mecânica pelo caminho real de input (telekinesis, gravity, combat, slash, enhance, nullify, reflect, absorb; v0.6.1: rpg-attack, rpg-guard, rpg-defeat, rpg-mana, rpg-throw); termina no fim do roteiro e registra o estado final, com vida, mana, stamina e o último dano |
 | `agi_physics_demo` | `--headless-steps N`, `--cells`, `--props`, `--dynamic`, `--brute` | Passo da física em mundo grande, sem renderizar |
 
 ## Contagens registradas por entrega
 
-v0.3.0: 10 · v0.4.0: 11 · v0.5.0: 15 · v0.5.1: 16 · v0.5.2: 18 · v0.5.3: 19, e 20 com `agi_input_tap_tests` · v0.6.0: 23 (por perfil).
+v0.3.0: 10 · v0.4.0: 11 · v0.5.0: 15 · v0.5.1: 16 · v0.5.2: 18 · v0.5.3: 19, e 20 com `agi_input_tap_tests` · v0.6.0: 23 · v0.6.1: 26 (por perfil).
 Sob ASan os benchmarks ficam de fora (um a menos). Ao relatar, dê a contagem
 que **você** obteve; não copie a de um handoff.

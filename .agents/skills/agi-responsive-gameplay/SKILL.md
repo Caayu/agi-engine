@@ -74,6 +74,13 @@ o personagem usa são de `agi-physics`.
 - **Comando de jogo é consumido no tick**, não lido no frame: no vilarejo,
   ataque, defesa e conjuração passam por `InputMap::consumePress`, como o salto
   (`VillageApp::gatherArcanaCommands`).
+- **Recusa de jogo não é input perdido (v0.6.1).** Uma ação sem stamina ou
+  mana é recusada no tick em que seria aceita, com mensagem e a barra do
+  recurso piscando (`ArcanaGame::refuse`). Correr é mascarado por
+  `ArcanaGame::canSprint` e o derrotado não envia movimento
+  (`VillageApp::gatherCharacterInput`); os modificadores do personagem saem
+  dos atributos efetivos do RPG Core, que valem a identidade sem efeitos
+  (a caminhada sem nada ativo continua bit a bit a de antes).
 
 ## Antes de mexer
 

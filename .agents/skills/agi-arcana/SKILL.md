@@ -1,6 +1,6 @@
 ---
 name: agi-arcana
-description: "Magia sistêmica e combate corpo a corpo da AGI Engine (v0.6): ArcanaWorld e suas manifestações (telecinese, campos gravitacionais, corte de energia, aprimoramento), os três artefatos de antimagia (anulação, reflexão, absorção), SwordFighter (fases do ataque, comando lembrado, varredura da lâmina) e a camada jogável ArcanaGame e ArcanaVisuals do vilarejo, com a área de experimentação. Use ao alterar ou depurar engine/src/arcana, engine/src/combat ou sandbox/src/arcana, ao criar um efeito mágico, mudar regra de campo ou de artefato, ajustar tempos de golpe, ou investigar manifestação que continua agindo depois de encerrada, objeto que não dorme sob um campo, telecinese que oscila ou passa do ponto, golpe que não acerta ou acerta duas vezes. A física por baixo é de agi-physics; personagem, câmera e input são de agi-responsive-gameplay; objetos do .scene são de agi-assets."
+description: "Magia sistêmica e combate corpo a corpo da AGI Engine (v0.6): ArcanaWorld e suas manifestações (telecinese, campos gravitacionais, corte de energia, aprimoramento), os três artefatos de antimagia (anulação, reflexão, absorção), SwordFighter (fases do ataque, comando lembrado, varredura da lâmina) e a camada jogável ArcanaGame e ArcanaVisuals do vilarejo, com a área de experimentação. Use ao alterar ou depurar engine/src/arcana, engine/src/combat ou sandbox/src/arcana, ao criar um efeito mágico, mudar regra de campo ou de artefato, ajustar tempos de golpe, ou investigar manifestação que continua agindo depois de encerrada, objeto que não dorme sob um campo, telecinese que oscila ou passa do ponto, golpe que não acerta ou acerta duas vezes. A física por baixo é de agi-physics; personagem, câmera e input são de agi-responsive-gameplay; objetos do .scene são de agi-assets; vida, dano, custos e efeitos temporários são de agi-rpg-core."
 ---
 
 # AGI — Arcana e combate
@@ -19,9 +19,10 @@ comentários de `engine/include/agi/arcana/Arcana.hpp` e
 | Jogo: seleção, comandos, alvos, emissores, reinício | `sandbox/src/arcana/ArcanaGame.cpp` | as duas acima |
 | Feedback visual temporário | `sandbox/src/arcana/ArcanaVisuals.cpp`, `sandbox/src/common/ShapeBatch.cpp` | cena |
 
-Arcana e combate não se incluem. Nada nas três primeiras camadas conhece
-janela, renderer ou dispositivo: é o que deixa `agi_arcana_village_tests` rodar
-o mesmo `ArcanaGame` do executável.
+Arcana e combate não se incluem, e nenhum dos dois inclui o RPG Core: quem os
+junta é `ArcanaGame` (skill `agi-rpg-core`). Nada nas três primeiras camadas
+conhece janela, renderer ou dispositivo: é o que deixa
+`agi_arcana_village_tests` rodar o mesmo `ArcanaGame` do executável.
 
 ## O que é uma manifestação
 
@@ -45,8 +46,15 @@ Ordem por tick fixo, em `VillageApp::tick` e nos testes:
   os `CharacterModifiers` do personagem são recalculados do zero a cada tick.
   Não multiplique um valor existente nem guarde "o valor de antes" para restaurar.
 - **Donos.** `ArcanaWorld` é dono de `RigidBody::gravityOverride` nos corpos
-  dentro de seus campos e, no personagem que recebe, do override de gravidade e
-  dos modificadores.
+  dentro de seus campos e, no personagem que recebe, do override de gravidade.
+  Dos `CharacterModifiers` só com `ArcanaConfig::driveCharacterModifiers`
+  ligado (o padrão); no vilarejo está desligado e quem os escreve é
+  `ArcanaGame`, a partir dos efeitos do RPG Core. Um escritor só.
+- **Eventos são apresentação.** `ArcanaWorld::events` é limitada e descarta o
+  que não cabe (`ArcanaStats::eventsDropped`). O que uma regra precisa saber
+  sai do retorno da chamada (`ArtifactOutcome`, o handle do `cast...`) ou de
+  `slashContacts` e `guardOutcome`, que valem pelo último `update` e nunca
+  descartam. Não leia carga, dano ou contagem de um evento.
 - **Regra de sobreposição de campos:** o campo direcional conjurado por último
   substitui a gravidade do mundo; atração e repulsão somam, em ordem de
   `serial`, com teto. A ordem é a de conjuração, não a do armazenamento (que
@@ -75,6 +83,10 @@ Ordem por tick fixo, em `VillageApp::tick` e nos testes:
    `ArcanaGame::bind`. Rode `agi_village_collision_tests` (skill `agi-assets`).
 4. Valores de jogo vão para `ArcanaConfig`, `SwordConfig` ou
    `ArcanaGameConfig`, com o porquê do padrão. Quem decide é quem joga.
+5. Golpe que precisa poder ser recusado (custo): a espada lê
+   `SwordInput::lightAllowed` e os outros dois no instante em que o golpe
+   começaria e avisa em `SwordEvents::commandRefused`. O número do golpe
+   (`SwordFighter::attackSerial`) é o que deixa contar um golpe uma vez por alvo.
 
 ## Erros conhecidos
 
@@ -106,10 +118,11 @@ regressão, não como orçamento.
 
 ## Validação
 
-`agi_arcana_tests` (regras sobre o mundo e o personagem reais),
-`agi_sword_combat_tests` (tempos de 30 a 240 Hz, varredura, comandos),
-`agi_arcana_village_tests` (o jogo no `.scene` real, reinício, recarga,
-Playground). Os roteiros `agi_village --arcana-demo NOME --smoke-frames N`
+`agi_arcana_tests` (regras sobre o mundo e o personagem reais, e os resultados
+de `update` com a fila de eventos cheia), `agi_sword_combat_tests` (tempos de
+30 a 240 Hz, varredura, comandos, golpe recusado), `agi_arcana_village_tests`
+(o jogo no `.scene` real, reinício, recarga, Playground) e
+`agi_rpg_village_tests` (custos, dano e derrota no mesmo jogo). Os roteiros `agi_village --arcana-demo NOME --smoke-frames N`
 passam pelo caminho real de input e registram o estado final. Mudança que toca
 `PhysicsWorld` ou `CharacterController` segue as skills dessas áreas.
 **Sensação de combate e de telecinese só se valida jogando.**
@@ -127,4 +140,4 @@ passam pelo caminho real de input e registram o estado final. Mudança que toca
 - `engine/include/agi/arcana/Arcana.hpp`, `engine/include/agi/combat/SwordCombat.hpp`
 - `sandbox/src/arcana/ArcanaGame.hpp`, `sandbox/src/village/VillageApp.cpp`
 - `tests/ArcanaTests.cpp`, `tests/SwordCombatTests.cpp`, `tests/ArcanaVillageTests.cpp`
-- `docs/V0_6_ARCANA_AND_COMBAT.md`, `docs/ARCANA_READINESS.md`, `docs/handoffs/v0.6.0.md`
+- `docs/V0_6_ARCANA_AND_COMBAT.md`, `docs/V0_6_1_RPG_CORE.md`, `docs/ARCANA_READINESS.md`, `docs/handoffs/v0.6.0.md`
