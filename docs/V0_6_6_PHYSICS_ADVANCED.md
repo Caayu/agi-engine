@@ -137,3 +137,79 @@ já corrigida.
 - Não há junta esférica com limite de cone, mola, quebra por força, nem
   correntes prontas para cordas, veículos ou *ragdolls* (fora do escopo).
 - Juntas não são salvas nem declaradas em `.scene`; quem cria é o código.
+
+## 6.6C — Sensores e eventos de contato
+
+Não há callbacks: tudo é lista ou estado lido depois de `stepFixed`. Tipos em
+`engine/include/agi/physics/Sensor.hpp`, contratos no comentário de
+`PhysicsWorld.hpp` (seções *Sensors* e *Contact events*), implementação em
+`engine/src/physics/Sensors.cpp` sobre `detail::PairTracker`.
+
+### Sensores
+
+Um sensor é um volume (caixa ou esfera) que os corpos atravessam e que sabe
+quais estão dentro dele. **Não é um corpo:** não aparece em `bodies()`, não
+gera par nem manifold, não é atingido por `raycast` nem por consultas de
+sobreposição, e um mundo sem sensores não paga nada.
+
+| Pergunta | Resposta |
+| --- | --- |
+| Entrou? Saiu? | `sensorEvents()`: `Enter` e `Exit`, válidos até o próximo `stepFixed` |
+| Está dentro? (*stay*) | É estado, não evento: `sensorContains(sensor, corpo)` e `sensorOverlaps(sensor, out)` |
+| O que é "dentro"? | Sobreposição exata das duas formas (os predicados das consultas), nas poses de cada subpasso |
+| Identidade do par | `SensorHandle` + `BodyHandle` (geracionais) e o `userData` do sensor |
+| Deduplicação | No máximo um `Enter` e um `Exit` por par por passo, quantos subpassos houver |
+| CCD | Cada subpasso é olhado: uma bola a 60 m/s (0,5 m por passo, 10 subpassos) atravessando um sensor de 10 cm dá um `Enter` e um `Exit` no mesmo passo |
+| Corpo adormecido | Continua dentro, sem evento e sem custo. Um sensor nunca acorda um corpo |
+| Sensor criado, movido (`setSensorPose`) ou editado (`getSensorMut`) | O passo seguinte olha tudo o que está nele, adormecidos inclusive. Mover é teleporte: o caminho não é varrido |
+| Corpo teleportado, criado ou editado | Olhado onde está no passo seguinte (também cinemático parado e estático). Sem varredura |
+| Corpo removido dentro de um sensor | `Exit` com `reason = BodyRemoved` no passo seguinte, com o handle (obsoleto) que ele tinha |
+| Sensor removido | `Exit` com `reason = SensorRemoved` para cada corpo que estava dentro, com o `userData` |
+| Sensor desligado (`enabled = false`) | Fica vazio (`Exit` para o que estava dentro); religado, o que está dentro entra |
+| Filtro | `QueryFilter`: por padrão corpos cinemáticos e dinâmicos de qualquer categoria; `ignoreBody` exclui um corpo. Estáticos só se pedidos |
+| Personagem | É visto pelos proxies cinemáticos (`CharacterController::proxyBodies()`, categoria `kCharacterCollisionCategory`): "o personagem está dentro" = algum proxy está |
+| `clear()` | Remove os sensores e descarta os eventos ainda não lidos |
+
+**Custo.** Por subpasso, só com sensores no mundo: cada corpo que se move
+sozinho (dinâmico acordado, cinemático em movimento) consulta uma árvore pequena
+só de sensores; corpos e sensores editados são olhados uma vez. Corpos parados e
+sensores parados não custam nada. Nenhuma alocação em regime estacionário (bola
+caindo por um sensor por 20 s: 58 eventos, 0 alocações).
+
+### Eventos de contato
+
+Para corpos com `RigidBody::reportContacts`:
+
+- `contactEvents()`: `Begin` quando o corpo começa a tocar outro (existe um
+  manifold em algum subpasso do passo) e `End` quando um passo inteiro passa sem
+  manifold. `Begin` traz o maior impulso normal de um subpasso daquele passo.
+- `contactPairs(out)` e `areTouching(a, b)`: os pares que estão se tocando
+  agora (a persistência é estado).
+- Um par em que nada é simulado (os dois dormindo, ou dormindo sobre um
+  estático) **continua se tocando**: adormecer não é `End`.
+- Remover um dos corpos é um `End` com `bodyRemoved`, no passo seguinte.
+- Um par que tocou e se separou dentro de um passo dá `Begin` e `End` nele.
+- Corpos unidos por junta sem `collideConnected` não se tocam (não há manifold).
+
+`PhysicsWorld::impacts()` (v0.6.1) **não mudou** e continua sendo a evidência
+que o RPG Core converte em dano: ele diz com que força; estes eventos dizem se.
+
+**Medições** (`agi_sensor_tests --report`, Release):
+
+| Caso | Resultado |
+| --- | --- |
+| Bola de borracha solta de 1,8 m | 12 `Begin`, 11 `End`; primeiro impulso 406 N·s (`m·v` = 219: a restituição devolve); adormece tocando, sem evento |
+| Seis bolas arremessadas juntas a cada 2,5 s, 20 s | 360 eventos, 0 alocações |
+| Cena de 12 corpos caindo, com e sem sensores, com e sem `reportContacts` | poses finais idênticas bit a bit nos quatro casos |
+
+**Limites conhecidos.**
+
+- Formas de sensor: caixa e esfera (cápsula entra com a 6.6D). Sensor não tem
+  forma de casco nem de malha.
+- Movimento de sensor e teleporte de corpo não são varridos.
+- Um corpo que passa do teto de 16 subpassos de CCD pode pular um sensor fino
+  (o mesmo limite do CCD discreto); a 6.6E trata dos corpos com varredura.
+- Um contato em repouso que perca o manifold por um passo (penetração zerada
+  por arredondamento) dá `End` e `Begin` de novo: não há histerese.
+- `isGrounded` e os eventos de contato não substituem `CharacterEvents`: o
+  personagem não é um corpo dinâmico.
