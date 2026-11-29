@@ -7,8 +7,11 @@ entrega: [v0.6.3.1](../../../V0_6_3_1_PLAYER_EXPERIENCE.md); continuidade:
 [handoff](../../../handoffs/v0.6.3.1.md).
 
 **As capturas são saídas reais de `agi_village` (`--screenshot`, leitura do
-backbuffer). Nenhuma é mockup, montagem ou imagem gerada. Nenhuma pessoa
-avaliou a qualidade visual: elas existem para que o responsável a avalie.**
+backbuffer). Nenhuma é mockup, montagem ou imagem gerada. Elas existem para
+que o responsável avalie a qualidade visual.** Foram refeitas depois da
+correção que pôs `F` conjurar e `R` encerrar sob a magia equipada; a medição
+de uso mais abaixo é anterior a essa linha do HUD (seis retângulos e dois
+textos curtos a mais).
 
 ## Capturas
 
@@ -57,8 +60,8 @@ Reproduzir uma delas, da raiz do repositório:
 
 | Perfil | Build | CTest |
 | --- | --- | --- |
-| Release | 0 avisos | 32/32 (57 s) |
-| Debug | 0 avisos | 32/32 (265 s) |
+| Release | 0 avisos | 32/32 (57 s); repetido depois da correção do HUD: 32/32 |
+| Debug | 0 avisos | 32/32 (265 s); depois da correção do HUD, `agi_ui_tests` e `agi_village_ui_check` repetidos: aprovados |
 | Profiling | 0 avisos | 32/32 (80 s) |
 | Distribution | 0 avisos | 32/32 (69 s) |
 | Release + ASan (profiling OFF) | 0 avisos | 31/31 (405 s), nenhum relatório do ASan |
@@ -119,7 +122,10 @@ por caso, máquina sem outro build ou teste. Dados brutos:
 
 ## Não executado
 
-- Playtest humano e avaliação visual por uma pessoa.
+- Playtest humano completo. O responsável jogou alguns minutos e disse ter
+  gostado; não é uma avaliação de cada tela.
+- Profiling, Distribution e ASan depois da correção do HUD (rodaram inteiros
+  antes dela; a mudança é uma linha de desenho em `PlayerUi::drawHud`).
 - Exibição em painéis 1440p e 4K reais; controle físico; alt-tab real por roteiro.
 - Campanha de benchmark; PIX, RGP ou captura de GPU de terceiros.
 - Contagem de alocações dentro do `agi_village` (a asserção vive em `agi_ui_tests`).

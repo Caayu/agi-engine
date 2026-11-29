@@ -313,6 +313,17 @@ void PlayerUi::drawHud(ui::Canvas& c,const ArcanaGame& game,const PhysicsWorld& 
     };
     const auto* eq=equipped(game);
     loadout("M",eq ? eq->name : std::string_view{"Sem magia"},m_magicAge);
+    if (hints) {
+        // Under its name, the two keys that act on it: equipping is not casting,
+        // and nothing else on the screen says which key does.
+        f32 x=left+kChipHeight+9;
+        for (const Hint hint : {Hint{"F","conjurar"},Hint{"R","encerrar"}}) {
+            x+=chip(c,x,y-3,hint.key)+6;
+            label(c,x,y-3+kChipHeight*.5f-14*.68f,hint.text,14,muted);
+            x+=c.textWidth(hint.text,14)+14;
+        }
+        y+=27;
+    }
     const auto sword=swordName(game.sword());
     if (game.sword()==Sword::Absorber) {
         std::snprintf(buf,sizeof(buf),"%.*s  ·  energia %.0f / %.0f",static_cast<int>(sword.size()),sword.data(),game.charge(),game.absorberCapacity());

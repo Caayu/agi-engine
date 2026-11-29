@@ -8,7 +8,9 @@ inventário, mecânicas novas, VFX, PBR nem ferramentas da Forge.
 
 Continuidade, autoria de cada parte e validação: [handoff](handoffs/v0.6.3.1.md).
 Capturas e números: [evidência](releases/evidence/v0.6.3.1/README.md).
-**Nenhuma pessoa avaliou ainda a qualidade visual nem jogou esta versão.**
+**Não houve playtest humano completo.** O responsável jogou alguns minutos em
+2026-11-29, apontou a falta da tecla de conjurar no HUD (corrigida) e disse ter
+gostado; cada tela, a pausa e os controles ainda pedem a avaliação dele.
 
 ## Fundação visual
 
@@ -71,7 +73,10 @@ de disposição e de economia.
   recusada por falta de um recurso acende o contorno da barra dele em bronze.
 - **O que está nas mãos:** no canto superior esquerdo, magia e arma equipadas,
   cada uma ao lado da tecla que abre o seu menu (`M`, `X`); o que acabou de ser
-  equipado fica em bronze por um instante. A espada de absorção mostra aqui a
+  equipado fica em bronze por um instante. Sob o nome da magia, as duas teclas
+  que agem sobre ela: `F` conjurar, `R` encerrar (equipar não conjura, e sem
+  essa linha nada na tela dizia como lançar; faltou na primeira versão do HUD
+  e foi apontado pelo responsável ao jogar). A espada de absorção mostra aqui a
   energia e a capacidade atuais.
 - **O que está ativo:** abaixo, a telecinese sustentada com a mana por segundo
   do esforço atual (`ArcanaGame::holdManaPerSecond`), os efeitos temporários

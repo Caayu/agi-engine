@@ -1,23 +1,23 @@
-[12:32:26] [INFO ] Starting AGI v0.6.3.1 - Nordic Living Village (1280x720)...
-[12:32:27] [INFO ] === AGI v0.6.3.1 — Nordic Living Village ===
-[12:32:27] [INFO ]   Scene file: C:\Users\kaio-\workspace\ag-engine\assets\village\nordic_village.scene
-[12:32:27] [INFO ]   Loaded 38 unique glTF/GLB models (67 GPU meshes, 47 GPU textures) across 195 instances (382 entities, 224 physics bodies)
-[12:32:27] [INFO ]   Controls: WASD move | Mouse look | Space jump | Shift sprint | Ctrl/C crouch | V 1st/3rd person | Esc pause
-[12:32:27] [INFO ]   Sword: LMB light attack | MMB heavy attack | RMB guard | X weapons and artefacts (steel, nullifier, reflector, absorber)
-[12:32:27] [INFO ]   Arcana: M magic menu | Q favourites | 1-8 shortcuts | F cast | R end | wheel/arrows/E distance, turn, throw the held body
-[12:32:27] [INFO ]   Laboratory (F10): places, stations, resources, reset, profiles, attributes, effects, emitters, reload, save/load, props, camera, render
-[12:32:27] [INFO ]   Elements: fire, frost, lightning, water and wind are entries of the magic menu
-[12:32:27] [INFO ]   Elements yard: 3 puddles and sheets of ice, 14 bodies bound as matter, substances by material (wood, stone, metal, ice, flesh)
-[12:32:27] [INFO ]   Progression: E uses the station under the crosshair; places, profiles, save and load are in the laboratory
-[12:32:27] [INFO ]   Progression bench: 4 stations east of the Runestone Circle; 12 skills, 12 things to know, 15 sources defined
-[12:32:27] [INFO ]   Interact: E uses a station, throws the held body, pushes otherwise
-[12:32:27] [INFO ]   Arcana yard: 14 targets, 2 emitters, 1 levitators, 33 props around the Runestone Circle
-[12:32:27] [INFO ]   Debug: F1 diagnostics | F3 collision view (colliders, capsule, aimed and blocking collider) | F2 frustum culling | F4 VSync | F6 FPS cap
-[12:32:27] [INFO ]   --arcana-demo keeps the bindings of v0.6.3 (Tab, Z, I, J, digits, F7 to F9) for the scripted scenes: off
-[12:32:27] [INFO ] Direct3D 12 initialized on adapter: AMD Radeon RX 7700 XT
-[12:32:27] [INFO ] UI CHECK PASSED: pause over a sustained telekinesis, resume, new input, menu to menu, focus loss, resize
-[12:32:27] [INFO ] UI GPU: 13.49 us, 267 asynchronous samples
-[12:32:27] [INFO ] UI: build 19.64 us, submit 4.89 us, 1 draws, 2262 vertices, 72384 bytes upload, atlas 4194304 bytes
-[12:32:27] [INFO ] VILLAGE SMOKE OK: 270 frames, 2.97 s simulated, player at (39.63, 2.40, -1.90) grounded, 181 draws (518 culled), 229 bodies
-[12:32:27] [INFO ] VILLAGE SMOKE timings: physics 78.4 us, character 6.2 us, arcana and combat 7.0 us (mean of 356 ticks)
-[12:32:27] [INFO ] Shutting down AGI v0.6.3.1 - Nordic Living Village...
+[12:54:37] [INFO ] Starting AGI v0.6.3.1 - Nordic Living Village (1280x720)...
+[12:54:37] [INFO ] === AGI v0.6.3.1 — Nordic Living Village ===
+[12:54:37] [INFO ]   Scene file: C:\Users\kaio-\workspace\ag-engine\assets\village\nordic_village.scene
+[12:54:37] [INFO ]   Loaded 38 unique glTF/GLB models (67 GPU meshes, 47 GPU textures) across 195 instances (382 entities, 224 physics bodies)
+[12:54:37] [INFO ]   Controls: WASD move | Mouse look | Space jump | Shift sprint | Ctrl/C crouch | V 1st/3rd person | Esc pause
+[12:54:37] [INFO ]   Sword: LMB light attack | MMB heavy attack | RMB guard | X weapons and artefacts (steel, nullifier, reflector, absorber)
+[12:54:37] [INFO ]   Arcana: M magic menu | Q favourites | 1-8 shortcuts | F cast | R end | wheel/arrows/E distance, turn, throw the held body
+[12:54:37] [INFO ]   Laboratory (F10): places, stations, resources, reset, profiles, attributes, effects, emitters, reload, save/load, props, camera, render
+[12:54:37] [INFO ]   Elements: fire, frost, lightning, water and wind are entries of the magic menu
+[12:54:37] [INFO ]   Elements yard: 3 puddles and sheets of ice, 14 bodies bound as matter, substances by material (wood, stone, metal, ice, flesh)
+[12:54:37] [INFO ]   Progression: E uses the station under the crosshair; places, profiles, save and load are in the laboratory
+[12:54:37] [INFO ]   Progression bench: 4 stations east of the Runestone Circle; 12 skills, 12 things to know, 15 sources defined
+[12:54:37] [INFO ]   Interact: E uses a station, throws the held body, pushes otherwise
+[12:54:37] [INFO ]   Arcana yard: 14 targets, 2 emitters, 1 levitators, 33 props around the Runestone Circle
+[12:54:37] [INFO ]   Debug: F1 diagnostics | F3 collision view (colliders, capsule, aimed and blocking collider) | F2 frustum culling | F4 VSync | F6 FPS cap
+[12:54:37] [INFO ]   --arcana-demo keeps the bindings of v0.6.3 (Tab, Z, I, J, digits, F7 to F9) for the scripted scenes: off
+[12:54:37] [INFO ] Direct3D 12 initialized on adapter: AMD Radeon RX 7700 XT
+[12:54:37] [INFO ] UI CHECK PASSED: pause over a sustained telekinesis, resume, new input, menu to menu, focus loss, resize
+[12:54:37] [INFO ] UI GPU: 13.82 us, 267 asynchronous samples
+[12:54:37] [INFO ] UI: build 19.91 us, submit 5.18 us, 1 draws, 2526 vertices, 80832 bytes upload, atlas 4194304 bytes
+[12:54:37] [INFO ] VILLAGE SMOKE OK: 270 frames, 2.97 s simulated, player at (39.63, 2.40, -1.90) grounded, 181 draws (518 culled), 229 bodies
+[12:54:37] [INFO ] VILLAGE SMOKE timings: physics 76.7 us, character 6.2 us, arcana and combat 7.0 us (mean of 356 ticks)
+[12:54:37] [INFO ] Shutting down AGI v0.6.3.1 - Nordic Living Village...
