@@ -63,6 +63,7 @@ Tabela completa dos testes CTest, com opções:
 | Personagem, câmera, input | `agi_character_tests`, `agi_input_camera_tests`, `agi_input_tap_tests`, `agi_playground_level_tests`, `agi_village_level_tests` |
 | Arcana, espada, jogo do vilarejo | `agi_arcana_tests`, `agi_sword_combat_tests`, `agi_arcana_village_tests`, `agi_rpg_village_tests`, mais os da física e do personagem se a mudança os toca |
 | RPG Core (atributos, recursos, efeitos, dano) | `agi_rpg_core_tests`, `agi_rpg_village_tests`; `agi_contact_impact_tests` se o dano por impacto mudou |
+| Progressão (prática, perícias, conhecimento, fontes, save do estado, bancada de Progressão) | `agi_progression_tests`, `agi_progression_village_tests`; os três de vilarejo desta tabela, que precisam passar sem terem sido alterados |
 | Elements (matéria, manifestações elementais, área de Elementos) | `agi_elements_tests`, `agi_elements_village_tests`; os dois de vilarejo acima se o jogo ou o `.scene` mudou; `agi_character_tests` se a aderência mudou |
 | `.scene`, modelos, importador | `agi_village_collision_tests`, `agi_village_level_tests`, `agi_asset_scene_tests` |
 | Renderer, shaders, device | `agi_gpu_validation`, `agi_gpu_failure_tests`, `agi_gpu_diagnostics`, `agi_engine_tests` |

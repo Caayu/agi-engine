@@ -40,6 +40,11 @@ corpos podem ser o mesmo combatente, e um corpo sem vínculo não tem vida.
   faz nada. `spend` é tudo ou nada. Vida não é gasta nem drenada: só
   `applyDamage` a tira, então vida zero é morte.
 - **Máximo que muda não cura:** o atual mantém a quantia e é limitado.
+- **A base de quem progride tem um escritor (v0.6.3).** Para o combatente do
+  jogador, `Combatant::base` é escrita só pela progressão, por
+  `RpgWorld::setBases`, a partir dos valores permanentes do personagem. Não
+  chame `setBase` nele: o conjunto de atributos da bancada entra pela origem
+  do personagem (skill `agi-progression`).
 - **Recuperação independe do tick:** num tick só conta a parte depois da espera
   (`RpgConfig::regenDelay`).
 - **Todo dano passa por `applyDamage`**, na ordem ofensiva, defesa ativa,
@@ -58,6 +63,8 @@ corpos podem ser o mesmo combatente, e um corpo sem vínculo não tem vida.
 - **Custo no instante em que a ação é aceita, uma vez:** stamina em
   `SwordEvents::attackStarted`, mana depois de o `cast...` devolver um handle.
   Conferir com `canSpend` antes; nada entre a conferência e o pagamento gasta.
+  Desde a v0.6.3 o preço é o de `CombatRules` vezes o fator da perícia, lido
+  uma vez (`ArcanaGame::abilityCost`; a guarda, por `DamageRequest::guardCostScale`).
 - **Dano por impacto vem de evidência da física**, convertida por
   `ImpactDamage::fromEnergy`. Joule e N·s nunca são pontos de vida diretamente.
 

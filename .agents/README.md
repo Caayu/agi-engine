@@ -23,6 +23,7 @@ continua sendo a regra geral do projeto; as skills não a repetem.
 | `agi-arcana` | Manifestações mágicas, artefatos de antimagia, combate com espada, jogo do vilarejo |
 | `agi-rpg-core` | Combatentes, atributos, vida, mana e stamina, efeitos temporários, dano, custos, derrota |
 | `agi-elements` | Matéria: substâncias, temperatura, combustão, água e gelo no chão, condução elétrica, vento; manifestações elementais e a área de Elementos |
+| `agi-progression` | Progressão do personagem: prática por resultado, perícias e graus, conhecimento, capacidade permanente, desbloqueios únicos, fontes, persistência do estado; a bancada de Progressão |
 | `agi-delivery` | Commit, integração, handoff, relato final |
 
 ## Princípios e onde cada um é aplicado

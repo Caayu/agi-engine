@@ -71,6 +71,11 @@ Ordem por tick fixo, em `VillageApp::tick` e nos testes:
 - **Reflexão é a mesma manifestação** com outro responsável: mesmo handle e
   `serial`, intensidade nunca acima da original, no máximo
   `ArcanaConfig::maxReflections` vezes.
+- **A intensidade do que o jogador conjura é composta num lugar** (v0.6.3):
+  `ArcanaGame::castIntensity`, o atributo vezes a proficiência, limitado. A
+  manifestação a carrega desde então; não multiplique de novo ao resolver.
+  `ArtifactOutcome::foreign` diz quantas das manifestações que uma lâmina
+  tocou eram de outro conjurador (skill `agi-progression`).
 - **Um comando é um tick.** `PlayerCommands` traz bordas já consumidas por
   `InputMap::consumePress`; a espada lembra um comando (`SwordConfig::inputBuffer`).
 - **Golpe e corte não dependem do tamanho do tick:** o arco é amostrado a cada
