@@ -550,8 +550,7 @@ DamageResult RpgWorld::applyDamage(const DamageRequest& request) {
     }
 
     // 4 and 5. Armour on what is physical, then the resistance of each type.
-    const f32 armorHalf   = m_config.armorHalf;
-    const f32 armorFactor = armorHalf > 0.0f ? armorHalf / (armorHalf + std::max(target->stat(Stat::Armor), 0.0f)) : 1.0f;
+    const f32 armorFactor = physicalFactor(request.target);
     const f32 lowest      = -std::max(m_config.maxVulnerability, 0.0f);
     const f32 highest     = std::clamp(m_config.maxResistance, 0.0f, 1.0f);
     f32  total            = 0.0f;
@@ -712,6 +711,12 @@ u32 RpgWorld::dispel(CombatantHandle target) {
         derive(*c, target);
     }
     return removed;
+}
+
+f32 RpgWorld::physicalFactor(CombatantHandle handle) const noexcept {
+    const Combatant* c  = m_combatants.get(handle);
+    const f32 armorHalf = m_config.armorHalf;
+    return (c != nullptr && armorHalf > 0.0f) ? armorHalf / (armorHalf + std::max(c->stat(Stat::Armor), 0.0f)) : 1.0f;
 }
 
 bool RpgWorld::hasEffect(CombatantHandle target, u32 group) const noexcept {

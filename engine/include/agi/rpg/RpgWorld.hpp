@@ -418,6 +418,10 @@ public:
     bool setImmunities(CombatantHandle handle, u8 immunities) noexcept;
     // Effective value; 0 for a stale handle.
     [[nodiscard]] f32 stat(CombatantHandle handle, Stat stat) const noexcept;
+    // What the combatant's armour leaves of a physical component (step 4 of
+    // applyDamage): armorHalf / (armorHalf + Armor), in (0, 1]. 1 for a stale
+    // handle. Armour does nothing to fire, frost, electric or arcane damage.
+    [[nodiscard]] f32 physicalFactor(CombatantHandle handle) const noexcept;
 
     // ---- Resources ----------------------------------------------------------------
     // Always 0 <= current <= maximum. When a maximum changes the current
