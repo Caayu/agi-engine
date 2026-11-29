@@ -462,7 +462,8 @@ void RpgWorld::kill(CombatantHandle handle, Combatant& c) noexcept {
     c.current[index(Resource::Health)] = 0.0f;
     ++c.deaths;
     // No influence outlives its bearer: every effect on the dead ends here.
-    if (removeEffectsWhere(handle, 0u, 0u) == 0u) {
+    // What it wears is not an influence: it stays on.
+    if (removeEffectsWhere(handle, 0u, 0u, kEffectWorn) == 0u) {
         return;
     }
     derive(*m_combatants.get(handle), handle);
@@ -607,7 +608,7 @@ DamageResult RpgWorld::applyDamage(const DamageRequest& request) {
 // ---------------------------------------------------------------------------
 EffectHandle RpgWorld::addEffect(const EffectDesc& in) {
     Combatant* target = m_combatants.get(in.target);
-    if (target == nullptr || !target->alive || in.group == 0u || index(in.stat) >= kStatCount ||
+    if (target == nullptr || (!target->alive && (in.flags & kEffectWorn) == 0u) || in.group == 0u || index(in.stat) >= kStatCount ||
         !std::isfinite(in.magnitude) || !std::isfinite(in.duration)) {
         return {};
     }
@@ -673,13 +674,13 @@ bool RpgWorld::removeEffect(EffectHandle handle) {
 }
 
 // Ends the effects on `target` of `group` (0: any group) that carry every bit
-// of `requiredFlags`. Does not derive: the callers do, once.
-u32 RpgWorld::removeEffectsWhere(CombatantHandle target, u32 group, u8 requiredFlags) {
+// of `requiredFlags` and none of `keptFlags`. Does not derive: the callers do, once.
+u32 RpgWorld::removeEffectsWhere(CombatantHandle target, u32 group, u8 requiredFlags, u8 keptFlags) {
     u32 removed = 0;
     for (usize i = 0; i < m_effects.size();) {
         const ActiveEffect& e = m_effects.atDense(i);
         if (e.desc.target == target && (group == 0u || e.desc.group == group) &&
-            (e.desc.flags & requiredFlags) == requiredFlags) {
+            (e.desc.flags & requiredFlags) == requiredFlags && (e.desc.flags & keptFlags) == 0u) {
             m_effects.erase(m_effects.handleAt(i)); // the last one takes this place
             ++removed;
         } else {
@@ -740,7 +741,7 @@ bool RpgWorld::reset(CombatantHandle handle) {
     if (c == nullptr) {
         return false;
     }
-    removeEffectsWhere(handle, 0u, 0u);
+    removeEffectsWhere(handle, 0u, 0u, kEffectWorn); // what it wears stays on
     c->alive       = true;
     c->deaths      = 0;
     c->kills       = 0;

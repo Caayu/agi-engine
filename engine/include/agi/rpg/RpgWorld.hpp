@@ -233,6 +233,11 @@ enum class StackRule : u8 {
 };
 
 inline constexpr u8 kEffectMagical = 1u << 0; // ended by RpgWorld::dispel (nullification)
+// What a combatant wears or carries (v0.6.4): it is not an influence on its
+// bearer but part of what the bearer has on. Death and reset() leave it where
+// it is, and it may be put on the dead; only whoever put it there takes it off
+// (removeEffect, removeEffects, destroy).
+inline constexpr u8 kEffectWorn    = 1u << 1;
 
 struct EffectDesc {
     CombatantHandle target{};
@@ -450,8 +455,9 @@ public:
     DamageResult applyDamage(const DamageRequest& request);
 
     // ---- Effects --------------------------------------------------------------------
-    // Null when refused: stale or dead target, group 0, a non-finite number,
-    // or the store is full (kMaxEffects).
+    // Null when refused: stale or dead target (unless the effect is
+    // kEffectWorn), group 0, a non-finite number, or the store is full
+    // (kMaxEffects).
     EffectHandle addEffect(const EffectDesc& desc);
     bool removeEffect(EffectHandle handle);
     // Every effect of `group` on `target`. Returns how many ended.
@@ -468,7 +474,8 @@ public:
 
     // ---- Life cycle -----------------------------------------------------------------
     // The explicit reset of the test bench (the only resurrection there is):
-    // alive, every resource full, no effect, records and totals cleared.
+    // alive, every resource full, no effect but what it wears (kEffectWorn),
+    // records and totals cleared.
     bool reset(CombatantHandle handle);
 
     // ---- Per tick ---------------------------------------------------------------------
@@ -502,7 +509,7 @@ private:
 
     void derive(Combatant& c, CombatantHandle handle) const noexcept;
     void kill(CombatantHandle handle, Combatant& c) noexcept;
-    u32  removeEffectsWhere(CombatantHandle target, u32 group, u8 requiredFlags);
+    u32  removeEffectsWhere(CombatantHandle target, u32 group, u8 requiredFlags, u8 keptFlags = 0);
     [[nodiscard]] bool rememberHit(CombatantHandle handle, Combatant& c, u64 key, f32 window);
     void forgetOverflowHits(CombatantHandle handle) noexcept;
 
