@@ -19,14 +19,16 @@ struct MagicOption { SelectionId id; Ability ability; std::string_view name, des
 [[nodiscard]] std::span<const MagicOption> magicOptions() noexcept;
 [[nodiscard]] const MagicOption* findMagic(SelectionId id) noexcept;
 // Equipment is the quick weapons page (X); Inventory is everything carried (I).
-// Both list items of the inventory and are drawn by the same code.
-enum class UiPage : u8 { None, Magic, Favorites, Equipment, Laboratory, Pause, Inventory };
+// Both list items of the inventory and are drawn by the same code. Social
+// (v0.6.5) is the laboratory's view of who knows what.
+enum class UiPage : u8 { None, Magic, Favorites, Equipment, Laboratory, Pause, Inventory, Social };
 enum class LabAction : u8 {
     None, Gate, Square, Longhouse, Arena, Circle, Elements, Progression,
     Teach, Train, Resonance, Vestige, Heal, Restore, Drain, Reset,
     Bench, Novice, Veteran, Build, Effect, Emitter, Reload, Save, Load,
     Barrel, Crate, Stool, Gravity, Launch, Slow, Fov, Sensitivity, Invert, Bob, Shoulder, FrameCap, Vsync, Culling, Colliders,
     Forge, Market, ItemKit, Study, Blow, // v0.6.4: where the items are, a bench kit, a bench discovery about an object, a physical blow to try armour against
+    SocialYard, SocialPage, Gossip, FalseRumour, OutlawHilda, OutlawYou, ClearSocial, // v0.6.5: the social yard and its bench
     Quit
 };
 // Shared by the executable and adversarial tests. Flush gameplay on every UI
@@ -90,6 +92,7 @@ private:
     void drawFavorites(ui::Canvas& canvas, const ArcanaGame& game);
     void drawPage(ui::Canvas& canvas, const ArcanaGame& game);
     void drawInventory(ui::Canvas& canvas, const ArcanaGame& game);
+    void drawSocial(ui::Canvas& canvas, const ArcanaGame& game);
     void drawSlots(ui::Canvas& canvas, f32 x, f32 y, SelectionId focused);
     void drawButton(ui::Canvas& canvas, ui::Rect rect, std::string_view label);
     enum Action : u16 { Magic, Favorites, Equipment, Laboratory, Back, Up, Down, Left, Right, Accept, Favorite, ScaleUp, ScaleDown, Quiet, Inventory, Drop,

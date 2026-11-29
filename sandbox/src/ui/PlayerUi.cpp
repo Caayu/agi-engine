@@ -1,4 +1,5 @@
 #include "PlayerUi.hpp"
+#include "../social/SocialText.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -49,7 +50,10 @@ constexpr LabItem labs[]{
     {"Perfil: bancada",LabAction::Bench},{"Perfil: iniciante",LabAction::Novice},{"Perfil: experiente",LabAction::Veteran},
     {"Próximo conjunto de atributos",LabAction::Build},{"Aplicar efeito temporário",LabAction::Effect},{"Próximo projétil dos emissores",LabAction::Emitter},
     {"Receber kit de itens (bancada)",LabAction::ItemKit},{"Legados: estudar um objeto (bancada)",LabAction::Study},
-    {"Recarregar cenário",LabAction::Reload},{"Salvar progressão e inventário",LabAction::Save},{"Carregar progressão e inventário",LabAction::Load},
+    {"Pátio social: testemunhas e reputação",LabAction::SocialYard},{"Estado social: quem sabe o quê",LabAction::SocialPage},
+    {"Social: uma rodada de conversas (boatos)",LabAction::Gossip},{"Social: Ulf culpa outro pelo que você fez",LabAction::FalseRumour},
+    {"Social: Ulf ataca Hilda",LabAction::OutlawHilda},{"Social: Ulf ataca você",LabAction::OutlawYou},{"Social: apagar o estado social",LabAction::ClearSocial},
+    {"Recarregar cenário",LabAction::Reload},{"Salvar progressão, inventário e estado social",LabAction::Save},{"Carregar progressão, inventário e estado social",LabAction::Load},
     {"Criar barril na mira",LabAction::Barrel},{"Criar caixote na mira",LabAction::Crate},{"Criar banco na mira",LabAction::Stool},
     {"Alternar gravidade global",LabAction::Gravity},{"Impulso vertical",LabAction::Launch},{"Alternar câmera lenta",LabAction::Slow},
     {"Campo de visão",LabAction::Fov},{"Sensibilidade do mouse",LabAction::Sensitivity},{"Inverter câmera Y",LabAction::Invert},
@@ -206,6 +210,7 @@ void PlayerUi::rebuild(const ArcanaGame& game) noexcept {
         }
     }
     else if (m_page==UiPage::Laboratory) m_count=static_cast<i32>(std::size(labs));
+    else if (m_page==UiPage::Social) m_count=static_cast<i32>(game.society().people().size());
     else if (m_page==UiPage::Pause) m_count=7;
     else for (const auto& o : options) {
         if (!game.abilityEntry(o.ability,o.id.variant).known) continue;
@@ -217,7 +222,7 @@ void PlayerUi::rebuild(const ArcanaGame& game) noexcept {
     m_scroll=std::clamp(m_scroll,0,std::max(0,m_count-m_visible));
 }
 void PlayerUi::select(ArcanaGame& game) {
-    if (!m_count) return;
+    if (!m_count || m_page==UiPage::Social) return; // the social page is read, not acted on
     if (m_page==UiPage::Equipment || m_page==UiPage::Inventory) {
         // The item's own action: equipment goes on (or comes off), a consumable is used. The game decides and says.
         m_notice=game.activateItem(m_items[static_cast<usize>(m_focus)]).note; rebuild(game); return;
@@ -411,6 +416,21 @@ void PlayerUi::drawHud(ui::Canvas& c,const ArcanaGame& game,const PhysicsWorld& 
         if (m_keyHints) { const Hint revive[]{{"F10","Laboratório: reiniciar experimentos"}}; prompt(c,cx,h*.34f+52,revive); }
     } else if (game.aimedStation()) {
         if (m_keyHints) { const Hint use[]{{"E","Usar estação"}}; prompt(c,cx,below,use); }
+    } else if (const auto who=game.aimedPerson(); who!=identity::kNoCharacter) {
+        // A person of the social yard (v0.6.5): who, how they are, and what E would do. Asked, never decided here.
+        const auto& society=game.society();
+        const auto* info=findPerson(who);
+        const auto combatant=society.combatantOf(who);
+        const auto name=society.registry().nameOf(who);
+        const std::string_view role=info ? info->role : std::string_view{};
+        std::snprintf(buf,sizeof(buf),"%.*s  ·  %.*s  ·  %.0f / %.0f",static_cast<int>(name.size()),name.data(),static_cast<int>(role.size()),role.data(),
+                      game.rpg().resource(combatant,rpg::Resource::Health),game.rpg().resourceMax(combatant,rpg::Resource::Health));
+        centred(c,cx,below,buf,16,ink);
+        if (m_keyHints) {
+            const SocialAction offer=society.offerFor(who);
+            const std::string_view what=offer==SocialAction::Returned?"Devolver o que é dele":offer==SocialAction::Helped?"Dar algo que cura":offer==SocialAction::Talked?"Conversar":"Caído";
+            const Hint talk[]{{"E",what}}; if (offer!=SocialAction::Refused) prompt(c,cx,below+26,talk);
+        }
     } else if (const auto* target=game.aimedTarget(world)) {
         const auto* actor=game.rpg().get(target->combatant);
         if (actor) std::snprintf(buf,sizeof(buf),"%s  ·  %.0f / %.0f",target->label.c_str(),actor->resource(rpg::Resource::Health),actor->resourceMax(rpg::Resource::Health));
@@ -609,10 +629,10 @@ void PlayerUi::drawPage(ui::Canvas& c,const ArcanaGame& game) {
         c.text(dx,top+344*detailStep,buf,18,gold);
     } else if (m_page==UiPage::Laboratory) {
         c.text(dx,top+15*detailStep,"ÁREA EXPERIMENTAL",26,gold);
-        c.text(dx,top+80*detailStep,"Teleportes, recursos, perfis e ajustes de bancada.\nFerramentas de experimentação, não do jogador.\n\nOs perfis substituem a progressão atual.\nSalve antes de trocar de perfil.\n\nEnter / clique executa e retoma o jogo.\nF1 abre o diagnóstico sem pausar.",18,muted);
+        c.text(dx,top+80*detailStep,"Teleportes, recursos, perfis e ajustes de bancada.\nFerramentas de experimentação, não do jogador.\n\nOs perfis substituem a progressão atual.\nSalve antes de trocar de perfil.\n\nO estado social mostra o que cada pessoa sabe:\nisso é bancada, o jogador não saberia.\n\nEnter / clique executa e retoma o jogo.\nF1 abre o diagnóstico sem pausar.",18,muted);
     } else if (m_page==UiPage::Pause) {
         c.text(dx,top+20*detailStep,"THE NORTHERN VALLEY",25,gold);
-        c.text(dx,top+85*detailStep,"WASD  Movimento       Mouse  Câmera\nEspaço  Salto       Shift  Corrida\nCtrl  Agachar       V  Primeira / terceira pessoa\n\nE  Interagir / arremessar objeto seguro\nF  Conjurar       R  Encerrar manifestação\nMouse esquerdo  Ataque       Direito  Defesa\nMouse do meio  Ataque forte\n\nM  Magia       Q  Favoritos       X  Armas\nI  Inventário       E  Pegar item na mira\nF10  Laboratório       F1  Diagnóstico",18,muted);
+        c.text(dx,top+85*detailStep,"WASD  Movimento       Mouse  Câmera\nEspaço  Salto       Shift  Corrida\nCtrl  Agachar       V  Primeira / terceira pessoa\n\nE  Interagir, conversar / arremessar objeto seguro\nF  Conjurar       R  Encerrar manifestação\nMouse esquerdo  Ataque       Direito  Defesa\nMouse do meio  Ataque forte\n\nM  Magia       Q  Favoritos       X  Armas\nI  Inventário       E  Pegar item na mira\nF10  Laboratório       F1  Diagnóstico",18,muted);
     }
     c.resetClip();
     constexpr std::string_view accept[]{"","Equipar","Equipar","Equipar","Executar","Abrir"};
@@ -766,6 +786,97 @@ void PlayerUi::drawInventory(ui::Canvas& c,const ArcanaGame& game) {
     std::snprintf(buf,sizeof(buf),"+ / -: escala %.0f%%    H: HUD %s    Controle: direcional navega, A seleciona, Y larga",m_scale*100,m_quiet?"discreto":"completo");
     c.text(42,h-50,buf,15,muted);
 }
+// The laboratory's view of the society (v0.6.5): who knows what, believes
+// what, thinks what of the player, and what the law of the village knows.
+// The player would know none of this; the page is the bench's. Everything is
+// asked of the social world and put into words by SocialText; nothing is
+// computed here, nothing allocated.
+void PlayerUi::drawSocial(ui::Canvas& c,const ArcanaGame& game) {
+    const f32 w=c.width(),h=c.height();
+    char buf[640]{};
+    const auto& society=game.society();
+    const auto& world=society.world();
+    const auto& registry=society.registry();
+    const auto people=society.people();
+    const auto you=society.player();
+    c.rect({0,0,w,h},{.008f,.014f,.02f,.73f});
+    c.rect({20,18,w-40,h-36},panel);
+    c.rect({32,87,w-64,1},gold);
+    c.text(40,31,"ESTADO SOCIAL",30,ink);
+    constexpr std::string_view pausedText="TEMPO PAUSADO  /  Esc voltar";
+    c.text(w-44-c.textWidth(pausedText,15),43,pausedText,15,gold);
+    m_backButton={w-44-c.textWidth(pausedText,15),36,c.textWidth(pausedText,15),30};
+    c.text(40,96,"Bancada: o que cada pessoa sabe, acredita e pensa de você. Jogando, você não saberia disto.",15,muted);
+    const f32 top=128;
+    m_visible=std::max(1,static_cast<i32>((h-top-142)/40));
+    m_focus=std::clamp(m_focus,0,std::max(0,m_count-1));
+    m_scroll=std::clamp(m_scroll,std::max(0,m_focus-m_visible+1),std::max(0,std::min(m_focus,m_count-m_visible)));
+    const f32 listWidth=std::min(360.f,w*.34f);
+    m_list={32,top,listWidth,static_cast<f32>(m_visible)*40};
+    const auto tone=[](f32 standing) { return standing<=-10 ? red : standing>=10 ? gold : muted; };
+    c.clip(m_list);
+    for (i32 row=m_scroll; row<std::min(m_count,m_scroll+m_visible); ++row) {
+        const auto& person=people[static_cast<usize>(row)];
+        const f32 y=top+static_cast<f32>(row-m_scroll)*40;
+        const bool focused=row==m_focus;
+        if (focused) { c.rect({32,y,listWidth,38},{.16f,.20f,.23f,1}); c.rect({32,y,3,38},gold); }
+        const f32 standing=world.opinion(person.id,you);
+        const bool standingUp=registry.isActive(person.id) && game.rpg().isAlive(person.combatant);
+        const std::string_view state=standingUp ? attitudeWord(standing) : std::string_view{"caído"};
+        const f32 right=32+listWidth-12-c.textWidth(state,13);
+        c.text(right,y+11,state,13,standingUp ? tone(standing) : red);
+        c.text(52,y+7,registry.nameOf(person.id),19,focused?ink:muted);
+    }
+    c.resetClip();
+    if (!m_count) c.text(48,top+20,"Ninguém no cenário.\nO pátio social fica a sudeste do santuário.",18,muted);
+    const f32 dx=listWidth+86, detailWidth=w-dx-50, bottom=h-130;
+    if (m_count) {
+        const auto& person=people[static_cast<usize>(m_focus)];
+        const auto* info=findPerson(person.id);
+        const auto* character=registry.find(person.id);
+        c.clip({dx,top,detailWidth,bottom-top});
+        f32 y=top+2;
+        c.text(dx,y,registry.nameOf(person.id),26,ink);
+        usize n=0;
+        if (info) n+=static_cast<usize>(std::snprintf(buf,sizeof(buf),"%.*s",static_cast<int>(info->role.size()),info->role.data()));
+        if (character) for (const auto g:character->groups) if (const auto* group=registry.group(g); group && n+1<sizeof(buf))
+            n+=static_cast<usize>(std::snprintf(buf+n,sizeof(buf)-n,"  ·  %s",group->name.c_str()));
+        c.text(dx,y+36,buf,14,gold);
+        y+=66;
+        const f32 standing=world.opinion(person.id,you);
+        std::snprintf(buf,sizeof(buf),"Vida %.0f / %.0f    Opinião sobre você  %+.0f  (%.*s)",game.rpg().resource(person.combatant,rpg::Resource::Health),
+                      game.rpg().resourceMax(person.combatant,rpg::Resource::Health),standing,static_cast<int>(attitudeWord(standing).size()),attitudeWord(standing).data());
+        c.text(dx,y,buf,18,ink); y+=28;
+        if (character && character->inGroup(group::Guard)) {
+            const auto law=world.lawStanding(kVillageRegion,you);
+            std::snprintf(buf,sizeof(buf),"Lei do vilarejo: a guarda sabe de %u crime(s) seu(s), %.0f de multa",law.crimes,law.fines);
+            c.text(dx,y,buf,17,law.crimes?red:muted); y+=26;
+        }
+        const auto known=world.knowledge(person.id);
+        std::snprintf(buf,sizeof(buf),"O que sabe (%u)",static_cast<u32>(known.size()));
+        c.text(dx,y+4,buf,17,gold); y+=32;
+        if (known.empty()) { c.text(dx,y,"Nada: não viu, não sofreu e ninguém lhe contou.",16,muted); y+=24; }
+        // The latest first, as many as fit.
+        for (usize i=known.size(); i-- > 0 && y+22<bottom-74;) {
+            knowledgeLine(society,known[i],buf,sizeof(buf));
+            c.text(dx,y,buf,16,muted); y+=23;
+        }
+        c.resetClip();
+    }
+    // What the bench did last, and the designer's measure no one in the world knows.
+    lastRecordLine(society,buf,sizeof(buf));
+    const f32 lineHeight=c.wrappedHeight(w-84,buf,15,15*1.35f*2+1);
+    c.wrappedText({42,bottom-62,w-84,lineHeight+1},buf,15,muted);
+    const auto karma=social::tallyKarma(world,you);
+    std::snprintf(buf,sizeof(buf),"Karma experimental (só bancada; ninguém no mundo o conhece):  dano %+.1f  ·  propriedade %+.1f  ·  cuidado %+.1f  ·  atos %u  ·  crimes %u",
+                  karma.harm,karma.property,karma.care,karma.deeds,karma.crimes);
+    c.text(42,bottom-20,buf,14,muted);
+    c.rect({32,h-121+30,w-64,1},{.24f,.27f,.27f,1});
+    c.text(42,h-79,"Setas / roda: escolher a pessoa    F10: laboratório (conversas, boatos, ataques de Ulf)    Esc: voltar",16,ink);
+    std::snprintf(buf,sizeof(buf),"+ / -: escala %.0f%%    No jogo: E na pessoa conversa, devolve o que é dela ou dá algo que cura",m_scale*100);
+    c.text(42,h-50,buf,15,muted);
+}
+
 void PlayerUi::draw(ui::Canvas& c,const ArcanaGame& game,const PhysicsWorld& world) {
     m_drawScale=c.scale();
     m_equipButton=m_favoriteButton=m_backButton={}; m_slotButtons={};
@@ -774,6 +885,7 @@ void PlayerUi::draw(ui::Canvas& c,const ArcanaGame& game,const PhysicsWorld& wor
     rebuild(game);
     if (m_page==UiPage::Favorites) drawFavorites(c,game);
     else if (m_page==UiPage::Equipment || m_page==UiPage::Inventory) drawInventory(c,game);
+    else if (m_page==UiPage::Social) drawSocial(c,game);
     else drawPage(c,game);
 }
 bool PlayerUi::save(const std::filesystem::path& file) const {

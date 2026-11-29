@@ -1,5 +1,7 @@
 #include "VillageApp.hpp"
 
+#include "../social/SocialBench.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -1354,6 +1356,15 @@ void VillageApp::uiCaptureScript() {
         }
     } else if (m_options.uiPage == "pickup") {
         // Nothing to do: the pose puts an item of the scene under the crosshair and the game ticks.
+    } else if (m_options.uiPage == "social") {
+        // With --pose before Leif: a blow by the real button, then the bench's
+        // outlaw, a round of conversation and a lie, and the page.
+        if (f == 5u) input().onMouseButtonChanged(MouseButton::Left, true);
+        if (f == 7u) input().onMouseButtonChanged(MouseButton::Left, false);
+        if (f == 100u) handleLaboratory(sandbox::LabAction::OutlawHilda);
+        if (f == 102u) handleLaboratory(sandbox::LabAction::Gossip);
+        if (f == 104u) handleLaboratory(sandbox::LabAction::FalseRumour);
+        if (f == 106u) m_playerUi.open(sandbox::UiPage::Social);
     } else {
         if (f == 2u) handleLaboratory(sandbox::LabAction::Teach);
         if (f == 30u) {
@@ -1391,6 +1402,14 @@ void VillageApp::handleLaboratory(sandbox::LabAction action) {
     case L::ItemKit: m_arcanaGame.giveBenchKit(); break;
     case L::Study: (void)m_arcanaGame.studyLegacy(); break;
     case L::Blow: m_arcanaGame.benchBlow(); break;
+    // v0.6.5: the social yard and its bench (SocialBench says what each did).
+    case L::SocialYard: travel({56.0f, 2.45f, -41.0f}, 180.0f, 4.0f, "pátio social (E conversa com a pessoa na mira; F10: estado social)"); break;
+    case L::SocialPage: m_playerUi.open(sandbox::UiPage::Social); break;
+    case L::Gossip: say(sandbox::benchConversationRound(m_arcanaGame.society())); break;
+    case L::FalseRumour: say(sandbox::benchFalseRumour(m_arcanaGame.society())); break;
+    case L::OutlawHilda: say(sandbox::benchOutlawStrikes(m_arcanaGame.society(), sandbox::person::Hilda)); break;
+    case L::OutlawYou: say(sandbox::benchOutlawStrikes(m_arcanaGame.society(), sandbox::kPlayerCharacter)); break;
+    case L::ClearSocial: say(sandbox::benchClearRecord(m_arcanaGame.society())); break;
     case L::Teach: case L::Train: case L::Resonance: case L::Vestige: {
         const usize index = static_cast<usize>(action) - static_cast<usize>(L::Teach);
         if (index < m_arcanaGame.stations().size()) {
@@ -1418,8 +1437,8 @@ void VillageApp::handleLaboratory(sandbox::LabAction action) {
             AGI_LOG_ERROR("Laboratory reload failed");
         }
         break;
-    case L::Save: saveProgression(); saveInventoryFile(); break;
-    case L::Load: loadProgression(); loadInventoryFile(); break;
+    case L::Save: saveProgression(); saveInventoryFile(); saveSocialFile(); break;
+    case L::Load: loadProgression(); loadInventoryFile(); loadSocialFile(); break;
     case L::Barrel: spawnDynamicArchetypeAtAim("barrel"); break;
     case L::Crate: spawnDynamicArchetypeAtAim("crate"); break;
     case L::Stool: spawnDynamicArchetypeAtAim("stool"); break;
@@ -1682,6 +1701,7 @@ sandbox::PlayerCommands VillageApp::gatherArcanaCommands() {
         if (!m_options.arcanaDemo.empty() || m_arcanaGame.aimedStation()) c.useStation=true;
         else if (m_arcanaGame.isHolding()) c.throwObject=true;
         else if (m_arcanaGame.aimedItem() != inventory::kNoItem) c.takeItem=true; // v0.6.4: the same key picks up
+        else if (m_arcanaGame.aimedPerson() != identity::kNoCharacter) c.interact=true; // v0.6.5: and talks, gives back, helps
         else pushAimedBody();
     }
     c.benchNextProfile = pressed(BenchProfile);
@@ -1846,6 +1866,60 @@ void VillageApp::loadInventoryFile() {
                                                            : std::format("  ·  inventário NÃO carregado ({}): nada mudou", inventory::restoreStatusName(status));
     m_statusTimer = 6.0f;
     AGI_LOG_INFO("VILLAGE INVENTORY LOAD: {} ({} bytes, {})", inventory::restoreStatusName(status), bytes.size(), path.string());
+}
+
+std::filesystem::path VillageApp::socialFile() const {
+    std::filesystem::path path = progressionFile();
+    if (m_options.progressionPath.empty()) {
+        return path.replace_filename("village_social.agisave");
+    }
+    path += ".social";
+    return path;
+}
+
+// The society's state (v0.6.5) to a file beside the progression's, and back:
+// what happened, what each person knows, who owns and who took what, who has
+// fallen. Like the other two, not a save of the game. The bytes are
+// agi::social's; this is only the file.
+void VillageApp::saveSocialFile() {
+    const std::filesystem::path path = socialFile();
+    std::vector<u8> bytes;
+    m_arcanaGame.society().save(bytes);
+    std::error_code ec;
+    if (path.has_parent_path()) {
+        std::filesystem::create_directories(path.parent_path(), ec);
+    }
+    std::FILE* file = nullptr;
+    bool ok         = fopen_s(&file, path.string().c_str(), "wb") == 0 && file != nullptr;
+    if (ok) {
+        ok = std::fwrite(bytes.data(), 1, bytes.size(), file) == bytes.size();
+        std::fclose(file);
+    }
+    m_status     += ok ? std::format("  ·  estado social salvo ({} bytes)", bytes.size()) : std::string("  ·  ERRO: o estado social não foi salvo");
+    m_statusTimer = 6.0f;
+    AGI_LOG_INFO("VILLAGE SOCIAL {}: {} bytes, {}", ok ? "SAVED" : "SAVE FAILED", bytes.size(), path.string());
+}
+
+void VillageApp::loadSocialFile() {
+    const std::filesystem::path path = socialFile();
+    std::vector<u8> bytes;
+    std::FILE* file = nullptr;
+    if (fopen_s(&file, path.string().c_str(), "rb") != 0 || file == nullptr) {
+        m_status     += "  ·  nenhum estado social salvo";
+        m_statusTimer = 6.0f;
+        AGI_LOG_INFO("VILLAGE SOCIAL LOAD: no file at {}", path.string());
+        return;
+    }
+    u8 chunk[1024];
+    for (usize n = std::fread(chunk, 1, sizeof(chunk), file); n > 0u && bytes.size() < (8u << 20u); n = std::fread(chunk, 1, sizeof(chunk), file)) {
+        bytes.insert(bytes.end(), chunk, chunk + n);
+    }
+    std::fclose(file);
+    const social::RestoreStatus status = m_arcanaGame.society().load(bytes);
+    m_status     += status == social::RestoreStatus::Ok ? std::string("  ·  estado social carregado")
+                                                        : std::format("  ·  estado social NÃO carregado ({}): nada mudou", social::restoreStatusName(status));
+    m_statusTimer = 6.0f;
+    AGI_LOG_INFO("VILLAGE SOCIAL LOAD: {} ({} bytes, {})", social::restoreStatusName(status), bytes.size(), path.string());
 }
 
 // The same path the scene loader takes for an item it places, so a dropped

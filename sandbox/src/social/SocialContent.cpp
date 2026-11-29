@@ -15,7 +15,7 @@ constexpr Values kSmithValues{0.8f, 1.6f, 0.8f, 0.6f, 0.5f};
 constexpr Values kHealerValues{1.0f, 0.8f, 1.4f, 0.5f, 0.5f};
 
 constexpr PersonInfo kPeople[] = {
-    {person::Ingrid, "social_person_ingrid", "Ingrid", "guarda do Jarl", {group::Village, group::Guard}, kGuardValues, 18.0f, 10.0f, 1.0f},
+    {person::Ingrid, "social_person_ingrid", "Ingrid", "guarda", {group::Village, group::Guard}, kGuardValues, 18.0f, 10.0f, 1.0f},
     {person::Leif, "social_person_leif", "Leif", "aldeão", {group::Village, 0}, kVillagerValues, 18.0f, 10.0f, 1.0f},
     {person::Astrid, "social_person_astrid", "Astrid", "aldeã, fala com todos", {group::Village, 0}, kGossipValues, 18.0f, 10.0f, 1.0f},
     {person::Ulf, "social_person_ulf", "Ulf", "fora da lei", {group::Outlaws, 0}, kOutlawValues, 18.0f, 10.0f, 1.0f},

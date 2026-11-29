@@ -90,7 +90,7 @@ private:
     void handleLaboratory(sandbox::LabAction action);
     void uiCheckScript();
     void uiCaptureScript();
-    [[nodiscard]] bool uiCaptureScripted() const noexcept { return m_options.uiPage == "hud" || m_options.uiPage == "progress" || m_options.uiPage == "absorber" || m_options.uiPage == "pickup"; }
+    [[nodiscard]] bool uiCaptureScripted() const noexcept { return m_options.uiPage == "hud" || m_options.uiPage == "progress" || m_options.uiPage == "absorber" || m_options.uiPage == "pickup" || m_options.uiPage == "social"; }
     void setupPlayerVisuals();
     bool reloadVillageScene(bool resetLook);
     [[nodiscard]] bool checkReloads(u32 count);
@@ -119,6 +119,10 @@ private:
     [[nodiscard]] std::filesystem::path inventoryFile() const;
     void saveInventoryFile();
     void loadInventoryFile();
+    // v0.6.5: events, what each person knows, property and life states, beside the progression file.
+    [[nodiscard]] std::filesystem::path socialFile() const;
+    void saveSocialFile();
+    void loadSocialFile();
     // The body and the model of an item the player dropped (ArcanaGame asks for it).
     [[nodiscard]] BodyHandle spawnDroppedItem(const sandbox::ItemDrop& drop);
 

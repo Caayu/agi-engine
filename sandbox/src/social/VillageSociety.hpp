@@ -105,6 +105,8 @@ public:
     // E on a person: give back what was taken from them, give something that
     // heals to one who is hurt, or hear what they have to say.
     SocialOutcome interact(identity::CharacterId who);
+    // What interact() would do for this person now (Refused: nobody there, or fallen). For the HUD's prompt.
+    [[nodiscard]] SocialAction offerFor(identity::CharacterId who) const noexcept;
 
     // ---- Queries ---------------------------------------------------------------------
     [[nodiscard]] std::span<const SocialPerson> people() const noexcept { return m_people; }
@@ -133,6 +135,10 @@ private:
     std::span<const BodyHandle> involved(identity::CharacterId a, identity::CharacterId b, BodyHandle extra = {});
     void keepLast(const social::RecordResult& result);
     [[nodiscard]] bool carriedBySomebody(inventory::ItemId item) const noexcept;
+    // What the player carries that is this person's (kNoItem: nothing).
+    [[nodiscard]] inventory::ItemId returnable(identity::CharacterId who) const noexcept;
+    // Something the player carries that heals, if this person is hurt (kNoItem: none, or not hurt).
+    [[nodiscard]] inventory::ItemId remedy(const SocialPerson& person) const noexcept;
 
     PhysicsWorld*              m_world;
     rpg::RpgWorld*             m_rpg;

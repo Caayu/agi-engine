@@ -330,6 +330,42 @@ CharacterId VillageSociety::aimedPerson(const Vec3& eye, const Vec3& direction) 
     return kNoCharacter;
 }
 
+inventory::ItemId VillageSociety::returnable(CharacterId who) const noexcept {
+    for (const inventory::CarriedItem& entry : m_inventory->items(m_player)) {
+        const social::Property* owned = m_social.property(entry.id);
+        if (owned != nullptr && owned->owner == who) {
+            return entry.id;
+        }
+    }
+    return inventory::kNoItem;
+}
+
+inventory::ItemId VillageSociety::remedy(const SocialPerson& p) const noexcept {
+    const f32 health  = m_rpg->resource(p.combatant, rpg::Resource::Health);
+    const f32 maximum = m_rpg->resourceMax(p.combatant, rpg::Resource::Health);
+    if (!(maximum > 0.0f) || health >= kHurtShare * maximum) {
+        return inventory::kNoItem;
+    }
+    for (const inventory::CarriedItem& entry : m_inventory->items(m_player)) {
+        const inventory::ItemDef* def = m_inventory->catalog().find(entry.def);
+        if (def != nullptr && def->kind == inventory::ItemKind::Consumable && def->consumable.restore[static_cast<usize>(rpg::Resource::Health)] > 0.0f) {
+            return entry.id;
+        }
+    }
+    return inventory::kNoItem;
+}
+
+SocialAction VillageSociety::offerFor(CharacterId who) const noexcept {
+    const SocialPerson* p = person(who);
+    if (p == nullptr || !m_registry.isActive(who) || !m_rpg->isAlive(p->combatant)) {
+        return SocialAction::Refused;
+    }
+    if (returnable(who) != inventory::kNoItem) {
+        return SocialAction::Returned;
+    }
+    return remedy(*p) != inventory::kNoItem ? SocialAction::Helped : SocialAction::Talked;
+}
+
 SocialOutcome VillageSociety::interact(CharacterId who) {
     SocialOutcome out{};
     const SocialPerson* p = person(who);
@@ -343,15 +379,11 @@ SocialOutcome VillageSociety::interact(CharacterId who) {
         return out;
     }
     // 1. What was taken from them goes back to them.
-    for (const inventory::CarriedItem& entry : m_inventory->items(m_player)) {
-        const social::Property* owned = m_social.property(entry.id);
-        if (owned == nullptr || owned->owner != who) {
-            continue;
-        }
-        const inventory::ItemId id   = entry.id;
+    if (const inventory::ItemId id = returnable(who); id != inventory::kNoItem) {
         const inventory::GiveResult g = m_inventory->give(m_player, who, id);
         if (g.status != inventory::GiveStatus::Given) {
-            continue;
+            out.text = std::format("{} não tem como receber isso agora ({}).", name, inventory::giveStatusName(g.status));
+            return out;
         }
         const inventory::ItemDef* def = m_inventory->catalog().find(g.def);
         social::EventDesc d{};
@@ -371,19 +403,11 @@ SocialOutcome VillageSociety::interact(CharacterId who) {
         return out;
     }
     // 2. Something that heals, to one who is hurt.
-    const f32 health  = m_rpg->resource(p->combatant, rpg::Resource::Health);
-    const f32 maximum = m_rpg->resourceMax(p->combatant, rpg::Resource::Health);
-    if (maximum > 0.0f && health < kHurtShare * maximum) {
-        for (const inventory::CarriedItem& entry : m_inventory->items(m_player)) {
-            const inventory::ItemDef* def = m_inventory->catalog().find(entry.def);
-            if (def == nullptr || def->kind != inventory::ItemKind::Consumable ||
-                def->consumable.restore[static_cast<usize>(rpg::Resource::Health)] <= 0.0f) {
-                continue;
-            }
-            const inventory::GiveResult g = m_inventory->give(m_player, who, entry.id, 1u);
-            if (g.given == 0u) {
-                continue;
-            }
+    if (const inventory::ItemId cure = remedy(*p); cure != inventory::kNoItem) {
+        const f32 maximum             = m_rpg->resourceMax(p->combatant, rpg::Resource::Health);
+        const inventory::ItemDef* def = m_inventory->catalog().find(m_inventory->item(m_player, cure)->def);
+        const inventory::GiveResult g = m_inventory->give(m_player, who, cure, 1u);
+        if (g.given > 0u) {
             const inventory::UseResult used = m_inventory->use(who, g.item);
             const f32 restored              = used.restored[static_cast<usize>(rpg::Resource::Health)];
             social::EventDesc d{};
