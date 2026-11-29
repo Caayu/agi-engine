@@ -1,6 +1,4 @@
-add_executable(agi_tests
-    EngineTests.cpp
-)
+add_executable(agi_tests EngineTests.cpp)
 
 target_link_libraries(agi_tests
     PRIVATE
@@ -12,9 +10,7 @@ agi_apply_optimization_policy(agi_tests)
 
 add_test(NAME agi_engine_tests COMMAND agi_tests)
 
-add_executable(agi_tests_dist_strip
-    DistStripTests.cpp
-)
+add_executable(agi_tests_dist_strip DistStripTests.cpp)
 
 target_link_libraries(agi_tests_dist_strip
     PRIVATE
@@ -100,42 +96,30 @@ add_test(NAME agi_input_camera_tests COMMAND agi_input_camera_tests)
 
 # v0.5: the character walked through the real Playground level, headless
 # (the level source is shared with the agi_playground executable).
-add_executable(agi_playground_level_tests
-    PlaygroundLevelTests.cpp
-    ${PROJECT_SOURCE_DIR}/sandbox/src/playground/PlaygroundLevel.cpp
-)
-target_link_libraries(agi_playground_level_tests PRIVATE agi_engine agi_project_warnings)
+add_executable(agi_playground_level_tests PlaygroundLevelTests.cpp)
+target_link_libraries(agi_playground_level_tests PRIVATE agi_playground_level agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_playground_level_tests)
 add_test(NAME agi_playground_level_tests COMMAND agi_playground_level_tests)
 
 # v0.5.1+ Asset Foundation & Scene Loader tests (glTF/GLB importer, texture
 # decoding, GPU AssetCache sharing, frustum culling, data-driven SceneManifest).
-add_executable(agi_asset_scene_tests
-    AssetAndSceneTests.cpp
-    ${PROJECT_SOURCE_DIR}/sandbox/src/village/VillageAssetBuilder.cpp
-)
-target_link_libraries(agi_asset_scene_tests PRIVATE agi_engine agi_project_warnings)
+add_executable(agi_asset_scene_tests AssetAndSceneTests.cpp)
+target_link_libraries(agi_asset_scene_tests PRIVATE agi_village_assets agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_asset_scene_tests)
 add_test(NAME agi_asset_scene_tests COMMAND agi_asset_scene_tests)
 
 # v0.5.1+ Nordic Living Village headless walk, ramp, interior, and dynamic prop
 # collision tests over the real nordic_village.scene manifest.
-add_executable(agi_village_level_tests
-    VillageLevelTests.cpp
-    ${PROJECT_SOURCE_DIR}/sandbox/src/village/VillageAssetBuilder.cpp
-)
-target_link_libraries(agi_village_level_tests PRIVATE agi_engine agi_project_warnings)
+add_executable(agi_village_level_tests VillageLevelTests.cpp)
+target_link_libraries(agi_village_level_tests PRIVATE agi_village_assets agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_village_level_tests)
 add_test(NAME agi_village_level_tests COMMAND agi_village_level_tests)
 
 # v0.5.3: the physical village against the village that is drawn (archetype
 # colliders vs model bounds, terrain colliders vs terrain mesh, props against
 # the surface under them, reload). `--report` prints every measurement.
-add_executable(agi_village_collision_tests
-    VillageCollisionAuditTests.cpp
-    ${PROJECT_SOURCE_DIR}/sandbox/src/village/VillageAssetBuilder.cpp
-)
-target_link_libraries(agi_village_collision_tests PRIVATE agi_engine agi_project_warnings)
+add_executable(agi_village_collision_tests VillageCollisionAuditTests.cpp)
+target_link_libraries(agi_village_collision_tests PRIVATE agi_village_assets agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_village_collision_tests)
 add_test(NAME agi_village_collision_tests COMMAND agi_village_collision_tests)
 
@@ -181,15 +165,8 @@ add_test(NAME agi_rpg_core_tests COMMAND agi_rpg_core_tests)
 # v0.6: Arcana and sword combat played in the real village without a window,
 # through the game logic the executable runs (sandbox/src/arcana/ArcanaGame.cpp),
 # plus a Playground rebuild. `--report` prints the measurements.
-add_executable(agi_arcana_village_tests
-    ArcanaVillageTests.cpp
-    ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/ArcanaGame.cpp
-    ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/ProgressionContent.cpp
-    ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/InventoryContent.cpp
-    ${PROJECT_SOURCE_DIR}/sandbox/src/playground/PlaygroundLevel.cpp
-    ${PROJECT_SOURCE_DIR}/sandbox/src/village/VillageAssetBuilder.cpp
-)
-target_link_libraries(agi_arcana_village_tests PRIVATE agi_engine agi_project_warnings)
+add_executable(agi_arcana_village_tests ArcanaVillageTests.cpp)
+target_link_libraries(agi_arcana_village_tests PRIVATE agi_arcana_game agi_playground_level agi_village_assets agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_arcana_village_tests)
 add_test(NAME agi_arcana_village_tests COMMAND agi_arcana_village_tests)
 
@@ -197,15 +174,8 @@ add_test(NAME agi_arcana_village_tests COMMAND agi_arcana_village_tests)
 # costs, damage, resistances, guard, attribution, impacts, defeat and reset,
 # and Arcana's event list saturated in every tick. `--report` prints the
 # measurements. Shares VillageYardHarness.hpp with the test above.
-add_executable(agi_rpg_village_tests
-    RpgVillageTests.cpp
-    ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/ArcanaGame.cpp
-    ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/ProgressionContent.cpp
-    ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/InventoryContent.cpp
-    ${PROJECT_SOURCE_DIR}/sandbox/src/playground/PlaygroundLevel.cpp
-    ${PROJECT_SOURCE_DIR}/sandbox/src/village/VillageAssetBuilder.cpp
-)
-target_link_libraries(agi_rpg_village_tests PRIVATE agi_engine agi_project_warnings)
+add_executable(agi_rpg_village_tests RpgVillageTests.cpp)
+target_link_libraries(agi_rpg_village_tests PRIVATE agi_arcana_game agi_playground_level agi_village_assets agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_rpg_village_tests)
 add_test(NAME agi_rpg_village_tests COMMAND agi_rpg_village_tests)
 
@@ -223,15 +193,8 @@ add_test(NAME agi_elements_tests COMMAND agi_elements_tests)
 # elemental manifestations, the RPG core's answer to heat, cold and charge,
 # removal, reset and reload. `--report` prints the measurements, `--bench`
 # times the game's tick. Shares VillageYardHarness.hpp with the two above.
-add_executable(agi_elements_village_tests
-    ElementsVillageTests.cpp
-    ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/ArcanaGame.cpp
-    ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/ProgressionContent.cpp
-    ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/InventoryContent.cpp
-    ${PROJECT_SOURCE_DIR}/sandbox/src/playground/PlaygroundLevel.cpp
-    ${PROJECT_SOURCE_DIR}/sandbox/src/village/VillageAssetBuilder.cpp
-)
-target_link_libraries(agi_elements_village_tests PRIVATE agi_engine agi_project_warnings)
+add_executable(agi_elements_village_tests ElementsVillageTests.cpp)
+target_link_libraries(agi_elements_village_tests PRIVATE agi_arcana_game agi_playground_level agi_village_assets agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_elements_village_tests)
 add_test(NAME agi_elements_village_tests COMMAND agi_elements_village_tests)
 
@@ -252,15 +215,8 @@ add_test(NAME agi_progression_tests COMMAND agi_progression_tests)
 # system, a novice, reset, reload and defeat. `--report` prints the
 # measurements, `--only NAME` runs one group, `--bench` times the game's
 # tick. Shares VillageYardHarness.hpp with the three above.
-add_executable(agi_progression_village_tests
-    ProgressionVillageTests.cpp
-    ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/ArcanaGame.cpp
-    ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/ProgressionContent.cpp
-    ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/InventoryContent.cpp
-    ${PROJECT_SOURCE_DIR}/sandbox/src/playground/PlaygroundLevel.cpp
-    ${PROJECT_SOURCE_DIR}/sandbox/src/village/VillageAssetBuilder.cpp
-)
-target_link_libraries(agi_progression_village_tests PRIVATE agi_engine agi_project_warnings)
+add_executable(agi_progression_village_tests ProgressionVillageTests.cpp)
+target_link_libraries(agi_progression_village_tests PRIVATE agi_arcana_game agi_playground_level agi_village_assets agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_progression_village_tests)
 add_test(NAME agi_progression_village_tests COMMAND agi_progression_village_tests)
 
@@ -280,28 +236,13 @@ add_test(NAME agi_inventory_tests COMMAND agi_inventory_tests)
 # consumables, the burden of carrying too much, an object with a history,
 # save and restore. `--report` prints the measurements, `--only NAME` runs one
 # group, `--bench` times the game's tick. Shares VillageYardHarness.hpp.
-add_executable(agi_inventory_village_tests
-    InventoryVillageTests.cpp
-    ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/ArcanaGame.cpp
-    ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/ProgressionContent.cpp
-    ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/InventoryContent.cpp
-    ${PROJECT_SOURCE_DIR}/sandbox/src/playground/PlaygroundLevel.cpp
-    ${PROJECT_SOURCE_DIR}/sandbox/src/village/VillageAssetBuilder.cpp
-)
-target_link_libraries(agi_inventory_village_tests PRIVATE agi_engine agi_project_warnings)
+add_executable(agi_inventory_village_tests InventoryVillageTests.cpp)
+target_link_libraries(agi_inventory_village_tests PRIVATE agi_arcana_game agi_playground_level agi_village_assets agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_inventory_village_tests)
 add_test(NAME agi_inventory_village_tests COMMAND agi_inventory_village_tests WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 
-add_executable(agi_ui_tests
-    UiTests.cpp
-    ${PROJECT_SOURCE_DIR}/sandbox/src/ui/PlayerUi.cpp
-    ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/ArcanaGame.cpp
-    ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/ProgressionContent.cpp
-    ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/InventoryContent.cpp
-    ${PROJECT_SOURCE_DIR}/sandbox/src/playground/PlaygroundLevel.cpp
-    ${PROJECT_SOURCE_DIR}/sandbox/src/village/VillageAssetBuilder.cpp
-)
-target_link_libraries(agi_ui_tests PRIVATE agi_engine agi_project_warnings)
+add_executable(agi_ui_tests UiTests.cpp)
+target_link_libraries(agi_ui_tests PRIVATE agi_player_ui agi_arcana_game agi_playground_level agi_village_assets agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_ui_tests)
 add_test(NAME agi_ui_tests COMMAND agi_ui_tests)
 set_tests_properties(agi_ui_tests PROPERTIES SKIP_RETURN_CODE 77)

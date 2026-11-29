@@ -1,3 +1,27 @@
+# Game code shared by the executables and the headless tests, compiled once per
+# build directory. Until v0.6.4 each test listed these sources itself, so
+# ArcanaGame.cpp was compiled seven times and VillageAssetBuilder.cpp eleven.
+# The tests still run the same source as the executables (agi-testing).
+function(agi_sandbox_library name)
+    add_library(${name} STATIC ${ARGN})
+    target_link_libraries(${name} PUBLIC agi_engine PRIVATE agi_project_warnings)
+    agi_apply_optimization_policy(${name})
+endfunction()
+
+agi_sandbox_library(agi_village_assets src/village/VillageAssetBuilder.hpp src/village/VillageAssetBuilder.cpp)
+agi_sandbox_library(agi_playground_level src/playground/PlaygroundLevel.hpp src/playground/PlaygroundLevel.cpp)
+agi_sandbox_library(agi_demo_overlay src/physics_demo/DemoOverlay.hpp src/physics_demo/DemoOverlay.cpp)
+agi_sandbox_library(agi_arcana_game
+    src/arcana/ArcanaGame.hpp
+    src/arcana/ArcanaGame.cpp
+    src/arcana/ProgressionContent.hpp
+    src/arcana/ProgressionContent.cpp
+    src/arcana/InventoryContent.hpp
+    src/arcana/InventoryContent.cpp
+)
+agi_sandbox_library(agi_player_ui src/ui/PlayerUi.hpp src/ui/PlayerUi.cpp)
+target_link_libraries(agi_player_ui PUBLIC agi_arcana_game)
+
 add_executable(agi_sandbox
     src/main.cpp
     src/CubeSandboxApp.hpp
@@ -12,13 +36,6 @@ target_link_libraries(agi_sandbox
 
 agi_apply_optimization_policy(agi_sandbox)
 
-# Copy external HLSL shaders next to the executable after build
-add_custom_command(TARGET agi_sandbox POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-        "${CMAKE_SOURCE_DIR}/shaders"
-        "$<TARGET_FILE_DIR:agi_sandbox>/shaders"
-    COMMENT "Copying HLSL shaders to agi_sandbox output directory"
-)
 
 # v0.4 interactive physics demonstration (broadphase trees, spatial queries,
 # stress mode, metrics overlay). See docs/V0_4_SCALABLE_PHYSICS.md.
@@ -26,10 +43,8 @@ add_executable(agi_physics_demo
     src/physics_demo/main.cpp
     src/physics_demo/PhysicsDemoApp.hpp
     src/physics_demo/PhysicsDemoApp.cpp
-    src/physics_demo/DemoOverlay.hpp
-    src/physics_demo/DemoOverlay.cpp
 )
-target_link_libraries(agi_physics_demo PRIVATE agi_engine agi_project_warnings)
+target_link_libraries(agi_physics_demo PRIVATE agi_demo_overlay agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_physics_demo)
 # v0.5 AGI Playground: the playable test ground (character controller,
 # first/third-person camera, action input, moving platforms, physics yard).
@@ -38,26 +53,10 @@ add_executable(agi_playground
     src/playground/main.cpp
     src/playground/PlaygroundApp.hpp
     src/playground/PlaygroundApp.cpp
-    src/playground/PlaygroundLevel.hpp
-    src/playground/PlaygroundLevel.cpp
-    src/physics_demo/DemoOverlay.hpp
-    src/physics_demo/DemoOverlay.cpp
 )
-target_link_libraries(agi_playground PRIVATE agi_engine agi_project_warnings)
+target_link_libraries(agi_playground PRIVATE agi_playground_level agi_demo_overlay agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_playground)
-add_custom_command(TARGET agi_playground POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-        "${CMAKE_SOURCE_DIR}/shaders"
-        "$<TARGET_FILE_DIR:agi_playground>/shaders"
-    COMMENT "Copying HLSL shaders to agi_playground output directory"
-)
 
-add_custom_command(TARGET agi_physics_demo POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-        "${CMAKE_SOURCE_DIR}/shaders"
-        "$<TARGET_FILE_DIR:agi_physics_demo>/shaders"
-    COMMENT "Copying HLSL shaders to agi_physics_demo output directory"
-)
 
 # v0.5.2 Nordic Living Village: glTF/GLB 3D asset foundation, data-driven
 # .scene loader, compound building colliders, and first-person village exploration.
@@ -68,29 +67,32 @@ add_executable(agi_village
     src/village/main.cpp
     src/village/VillageApp.hpp
     src/village/VillageApp.cpp
-    src/ui/PlayerUi.cpp
-    src/village/VillageAssetBuilder.hpp
-    src/village/VillageAssetBuilder.cpp
     src/common/CollisionDebugView.hpp
     src/common/CollisionDebugView.cpp
     src/common/ShapeBatch.hpp
     src/common/ShapeBatch.cpp
-    src/arcana/ArcanaGame.hpp
-    src/arcana/ArcanaGame.cpp
-    src/arcana/ProgressionContent.hpp
-    src/arcana/InventoryContent.hpp
-    src/arcana/ProgressionContent.cpp
-    src/arcana/InventoryContent.cpp
     src/arcana/ArcanaVisuals.hpp
     src/arcana/ArcanaVisuals.cpp
-    src/physics_demo/DemoOverlay.hpp
-    src/physics_demo/DemoOverlay.cpp
 )
-target_link_libraries(agi_village PRIVATE agi_engine agi_project_warnings)
+target_link_libraries(agi_village PRIVATE agi_player_ui agi_arcana_game agi_village_assets agi_demo_overlay agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_village)
-add_custom_command(TARGET agi_village POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
+
+# The sandbox executables share one output directory. Copying the external HLSL
+# shaders next to them from each POST_BUILD step raced under a parallel build
+# (Ninja: "Error copying directory"); one target copies them once, before any
+# of them links.
+if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.26)
+    set(_agi_copy_dir copy_directory_if_different)
+else()
+    set(_agi_copy_dir copy_directory)
+endif()
+add_custom_target(agi_sandbox_shaders
+    COMMAND ${CMAKE_COMMAND} -E ${_agi_copy_dir}
         "${CMAKE_SOURCE_DIR}/shaders"
         "$<TARGET_FILE_DIR:agi_village>/shaders"
-    COMMENT "Copying HLSL shaders to agi_village output directory"
+    COMMENT "Copying HLSL shaders to the sandbox output directory"
+    VERBATIM
 )
+foreach(_agi_exe agi_sandbox agi_playground agi_physics_demo agi_village)
+    add_dependencies(${_agi_exe} agi_sandbox_shaders)
+endforeach()

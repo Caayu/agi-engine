@@ -88,6 +88,12 @@ if(MSVC)
         $<$<NOT:$<CONFIG:Debug>>:/Gy>
         $<$<NOT:$<CONFIG:Debug>>:/Gw>
     )
+    # Visual Studio generator: compile the files of one project in parallel
+    # (MSBuild itself builds projects one at a time with --parallel 1). Ninja
+    # schedules every file on its own and must not get /MP on top.
+    if(CMAKE_GENERATOR MATCHES "Visual Studio")
+        target_compile_options(agi_project_warnings INTERFACE /MP)
+    endif()
     target_compile_definitions(agi_project_warnings INTERFACE
         WIN32_LEAN_AND_MEAN
         NOMINMAX

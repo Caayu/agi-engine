@@ -93,3 +93,8 @@ target_link_libraries(agi_engine
 )
 
 agi_apply_optimization_policy(agi_engine)
+
+# MemoryHooks.obj reaches every executable only through the link interface
+# above, which does not order the build: without this, building one target in a
+# fresh directory failed with LNK1181 (MemoryHooks.obj not built yet).
+add_dependencies(agi_engine agi_memory_hooks)
