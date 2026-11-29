@@ -342,9 +342,28 @@ bool collideSphereBox(
     return true;
 }
 
+// Unit direction a body is held up along: against its own gravity, or the
+// world's when it has none of its own (weightless bodies are still pushed
+// along floors). Zero when there is no gravity at all. Dividing by the length
+// (not multiplying by its inverse) gives exactly (0, 1, 0) for any gravity
+// along -Y, so the seam guard's comparisons are those of v0.2 to v0.6.5.
+[[nodiscard]] math::Vec3 supportUp(const RigidBody& body, const math::Vec3& worldGravity) noexcept {
+    math::Vec3 g = body.effectiveGravity(worldGravity);
+    f32 length   = g.length();
+    if (!(length > 1.0e-6f)) {
+        g      = worldGravity;
+        length = g.length();
+        if (!(length > 1.0e-6f)) {
+            return math::Vec3::zero();
+        }
+    }
+    return -(g / length);
+}
+
 bool collideBoxBox(
     const RigidBody& a,
     const RigidBody& b,
+    const math::Vec3& worldGravity,
     ContactManifold& outManifold) noexcept {
 
     const math::Mat3 rotA = math::Mat3::fromQuat(a.rotation);
@@ -420,16 +439,19 @@ bool collideBoxBox(
     };
 
     // Internal-edge / coplanar-seam guard:
-    // When a dynamic box slides onto a flush static tile seam, both horizontal and upward
-    // overlaps are tiny (< 1.5 cm). Prefer the upward support normal so sliding never snags on seams.
+    // When a dynamic box slides onto a flush static tile seam, both the overlap along the
+    // ground and the one into it are tiny (< 1.5 cm). Prefer the normal that supports the
+    // moving box so sliding never snags on seams. "Supports" is against the moving box's
+    // own gravity (v0.6.6): a wall or a ceiling is ground to a body that falls towards it.
     if ((a.type == BodyType::Static) != (b.type == BodyType::Static) && bestPen < 0.015f) {
-        const bool aIsStatic = (a.type == BodyType::Static);
-        const f32 bestY      = (bestSlot == kNoSlot) ? 1.0f : faceAxis(bestSlot).y;
-        const f32 supportUpY = aIsStatic ? bestY : (-bestY);
+        const bool aIsStatic  = (a.type == BodyType::Static);
+        const math::Vec3 up   = supportUp(aIsStatic ? b : a, worldGravity);
+        const f32 bestY       = (bestSlot == kNoSlot) ? 1.0f : math::Vec3::dot(faceAxis(bestSlot), up);
+        const f32 supportUpY  = aIsStatic ? bestY : (-bestY);
         if (supportUpY < 0.5f) {
             for (usize i = 0; i < 3; ++i) {
                 const usize slot            = aIsStatic ? i : (3u + i);
-                const f32 axisY             = faceAxis(slot).y;
+                const f32 axisY             = math::Vec3::dot(faceAxis(slot), up);
                 const f32 candidateSupportY = aIsStatic ? axisY : (-axisY);
                 if (candidateSupportY > 0.85f) {
                     const f32 pen = facePen[slot];
@@ -626,6 +648,14 @@ bool collide(
     const RigidBody& bodyA,
     const RigidBody& bodyB,
     ContactManifold& outManifold) noexcept {
+    return collide(bodyA, bodyB, math::Vec3{0.0f, -9.81f, 0.0f}, outManifold);
+}
+
+bool collide(
+    const RigidBody& bodyA,
+    const RigidBody& bodyB,
+    const math::Vec3& worldGravity,
+    ContactManifold& outManifold) noexcept {
 
     outManifold               = detail::kDefaultContactManifold;
     outManifold.materialProps = combineMaterials(bodyA.material, bodyB.material);
@@ -644,7 +674,7 @@ bool collide(
             outManifold.pointCount = reversed.pointCount;
         }
     } else {
-        hit = collideBoxBox(bodyA, bodyB, outManifold);
+        hit = collideBoxBox(bodyA, bodyB, worldGravity, outManifold);
     }
 
     if (hit) {

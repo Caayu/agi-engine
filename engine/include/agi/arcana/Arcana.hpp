@@ -140,6 +140,7 @@ struct Manifestation {
     math::Vec3        direction{};       // Directional: zero = along the world's gravity
     f32               strength{0.0f};    // Attract / Repel, m/s^2
     f32               coreRadius{0.0f};  // what an artifact has to touch to act on the field
+    f32               edgeWidth{0.0f};   // v0.6.6: outer part of the radius over which it fades (ArcanaConfig::fieldEdge*)
 
     // Energy slash: a capsule (segment across `lateral`, radius) moving along `direction`
     math::Vec3        position{};
@@ -262,6 +263,21 @@ struct ArcanaConfig {
     f32 attractCoreRadius{1.0f};       // inside it the pull fades to zero at the centre
     f32 maxRadialAcceleration{60.0f};  // m/s^2, sum of every attract/repel field at a point
     f32 fieldEnergy{40.0f};
+    // v0.6.6: the edge of a field. A field acts whole up to
+    // radius - edge and fades linearly to nothing at the radius, with
+    // edge = min(radius, max(fieldEdgeMin, fieldEdgeFraction * radius)): the
+    // gravity a body is under is continuous across it. Where the field
+    // opposes what is outside it (an inverted field's top, the upper side of
+    // a repelling one) the two cancel somewhere inside the edge, and the edge
+    // brakes motion along that opposition with fieldEdgeDamping times the
+    // critical damping of the spring the fading makes there: what falls
+    // upwards comes to rest at the edge instead of bouncing across it.
+    // Motion across the opposition (skimming the edge sideways) and fields
+    // that only weaken, strengthen or tilt gravity are not braked.
+    // Both fractions at 0 give the hard edge of v0.6.0 to v0.6.5.
+    f32 fieldEdgeFraction{0.15f};
+    f32 fieldEdgeMin{0.30f};           // m
+    f32 fieldEdgeDamping{1.0f};        // ratio; 0: no braking, a conservative edge
 
     // Energy slash
     u32 maxSlashesPerCaster{8};
@@ -452,6 +468,11 @@ struct ArcanaStats {
 // Repel field that contains it then adds its acceleration, in casting order,
 // the sum limited to maxRadialAcceleration. A body that leaves every field,
 // or whose fields end, gets the world's gravity back at once.
+// v0.6.6: each field counts with a weight that is 1 up to its edge and falls
+// to 0 at its radius (ArcanaConfig::fieldEdgeFraction): a Directional field
+// replaces what came before it by that weight, a radial one adds that share
+// of its acceleration. Ending a field takes its gravity away and nothing
+// else: pose and velocity are whatever the field had made of them.
 //
 // Arcana owns RigidBody::gravityOverride of the bodies inside its fields, and
 // the gravity override and CharacterModifiers of the character it is given.
@@ -536,8 +557,8 @@ public:
     [[nodiscard]] usize count() const noexcept { return m_items.size(); }
     // The most recent manifestation of `kind` that `owner` answers for (null if none).
     [[nodiscard]] ManifestationHandle find(CasterId owner, ManifestationKind kind) const noexcept;
-    // Gravity at `point` under the overlap rule above. False (and `out` =
-    // worldGravity) when no field contains the point.
+    // Gravity at `point` under the overlap rule above (edges included). False
+    // (and `out` = worldGravity) when no field contains the point.
     [[nodiscard]] bool fieldGravityAt(const math::Vec3& point, const math::Vec3& worldGravity, math::Vec3& out) const noexcept;
 
     // ---- Results of the last update() (v0.6.1) ---------------------------------
@@ -561,6 +582,8 @@ public:
     [[nodiscard]] ArcanaConfig& config() noexcept { return m_config; }
     [[nodiscard]] const ArcanaConfig& config() const noexcept { return m_config; }
     [[nodiscard]] PhysicsWorld& world() noexcept { return *m_world; }
+    // Width of the fading edge a field of this radius is cast with (v0.6.6).
+    [[nodiscard]] f32 fieldEdgeWidth(f32 radius) const noexcept;
 
     static constexpr usize kMaxManifestations = 256;
     static constexpr usize kMaxEvents         = 512;
@@ -586,6 +609,15 @@ private:
                    BodyHandle body = {}, EndReason reason = EndReason::Released);
     [[nodiscard]] math::Vec3 positionOf(const Manifestation& m) const noexcept;
 
+    // What the fields make of a point (v0.6.6): the gravity there and, inside
+    // an edge where a field opposes what is outside it, the axis along which
+    // the edge brakes and how hard (1/s; 0: no braking).
+    struct FieldSample {
+        math::Vec3 gravity{};
+        math::Vec3 brakeAxis{};
+        f32        brakeRate{0.0f};
+    };
+    [[nodiscard]] bool sampleFields(const math::Vec3& point, const math::Vec3& worldGravity, FieldSample& out) const noexcept;
     void rebuildFieldOrder();
     void applyFieldsToBodies();
     void applyFieldsToCharacter(const CharacterLink& character);
@@ -620,6 +652,7 @@ private:
     u32                                      m_nextSerial{1};
     bool                                     m_inUpdate{false};
     bool                                     m_fieldsDirty{false};
+    f32                                      m_fieldDt{0.0f}; // tick the field edges brake over; 0 outside update()
     bool                                     m_characterGravity{false}; // we set the character's gravity override
 
     // Scratch and bookkeeping, reused: no allocation per tick in steady state.

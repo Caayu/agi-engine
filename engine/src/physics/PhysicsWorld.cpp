@@ -17,6 +17,10 @@ namespace {
 constexpr f32 kSleepLinearThresholdSq  = 0.045f * 0.045f;
 constexpr f32 kSleepAngularThresholdSq = 0.065f * 0.065f;
 constexpr f32 kTimeToSleep             = 0.60f;
+// m/s^2 (v0.6.6): acceleration below which nothing needs to hold a body for
+// it to sleep. 0.001 g: left alone it would take 4.5 s to reach the sleep
+// speed, and the equilibrium of a field edge is found well inside it.
+constexpr f32 kSleepAccelerationFloor  = 0.01f;
 constexpr f32 kCacheMatchDistSq        = 0.045f * 0.045f;
 // Sphere rolling resistance: resisting angular impulse of one velocity pass =
 // kRollingResistancePerPass x dynamic friction x radius x normal impulse, at
@@ -675,6 +679,53 @@ void PhysicsWorld::updateSleeping(f32 dt) {
             lowest[root]   = std::min(lowest[root], bodies[i].sleepTimer);
         }
     }
+    // v0.6.6 (backlog P17): slow is not the same as at rest. A body the forces
+    // on it would move (its own gravity plus what was applied to it for this
+    // step) is at rest only while something holds it: the contacts of this
+    // substep must give back at least half of that push. One that is not
+    // held keeps its island awake, so a body under a weak gravity no longer
+    // freezes in mid-air (until v0.6.5: below about 0.075 m/s^2 it did).
+    // Below kSleepAccelerationFloor a body counts as weightless and may sleep
+    // where it floats. Only evaluated when an island is about to sleep.
+    bool anyReady = false;
+    for (usize i = 0; i < count && !anyReady; ++i) {
+        anyReady = activity[i] == kAwake && lowest[find(static_cast<u32>(i))] >= kTimeToSleep;
+    }
+    if (anyReady) {
+        m_supportScratch.assign(count, math::Vec3::zero());
+        math::Vec3* const held = m_supportScratch.data();
+        for (const ContactManifold& m : m_manifolds) {
+            f32 jn = 0.0f, jt1 = 0.0f, jt2 = 0.0f;
+            for (u32 p = 0; p < m.pointCount; ++p) {
+                jn  += m.points[p].normalImpulse;
+                jt1 += m.points[p].tangentImpulse1;
+                jt2 += m.points[p].tangentImpulse2;
+            }
+            const math::Vec3 impulse = m.normal * jn + m.tangent1 * jt1 + m.tangent2 * jt2; // on B; A gets the opposite
+            held[m.indexB] += impulse;
+            held[m.indexA] -= impulse;
+        }
+        for (usize i = 0; i < count; ++i) {
+            if (activity[i] != kAwake) {
+                continue;
+            }
+            const u32 root = find(static_cast<u32>(i));
+            if (!(lowest[root] >= kTimeToSleep)) {
+                continue;
+            }
+            RigidBody& body          = bodies[i];
+            const math::Vec3 pushed  = body.effectiveGravity(m_config.gravity) + body.forceAccumulator * body.invMass;
+            const f32 pushSq         = pushed.lengthSquared();
+            if (!(pushSq > kSleepAccelerationFloor * kSleepAccelerationFloor)) {
+                continue; // weightless, or NaN: the old rule
+            }
+            const f32 push = std::sqrt(pushSq);
+            if (-math::Vec3::dot(held[i], pushed) / push < 0.5f * body.mass * push * dt) {
+                body.sleepTimer = 0.0f;
+                lowest[root]    = 0.0f;
+            }
+        }
+    }
     for (usize i = 0; i < count; ++i) {
         if (activity[i] == kAwake && lowest[find(static_cast<u32>(i))] >= kTimeToSleep) {
             RigidBody& body      = bodies[i];
@@ -1228,7 +1279,7 @@ void PhysicsWorld::detectCollisions() {
         RigidBody& b = bodies[pair.indexB];
 
         ContactManifold manifold{};
-        if (!Narrowphase::collide(a, b, manifold)) {
+        if (!Narrowphase::collide(a, b, m_config.gravity, manifold)) {
             continue;
         }
 
@@ -1639,22 +1690,37 @@ void PhysicsWorld::solveVelocityConstraints() {
     }
 }
 
-bool PhysicsWorld::isGrounded(BodyHandle id, f32 minUpDot) const noexcept {
+bool PhysicsWorld::isSupported(BodyHandle id, const math::Vec3& up, f32 minUpDot) const noexcept {
+    if (!(up.lengthSquared() > 1.0e-12f)) { // zero or NaN: no direction to be held along
+        return false;
+    }
     for (const ContactManifold& m : m_manifolds) {
         if (m.pointCount == 0) continue;
+        // The normal points A -> B: it holds B along itself and A against itself.
         if (m.bodyB == id) {
-            // Normal points A -> B, so upward support on B means normal.y >= minUpDot
-            if (m.normal.y >= minUpDot) {
+            if (math::Vec3::dot(m.normal, up) >= minUpDot) {
                 return true;
             }
         } else if (m.bodyA == id) {
-            // Normal points A -> B, so upward support on A means (-normal).y >= minUpDot
-            if (-m.normal.y >= minUpDot) {
+            if (-math::Vec3::dot(m.normal, up) >= minUpDot) {
                 return true;
             }
         }
     }
     return false;
+}
+
+bool PhysicsWorld::isGrounded(BodyHandle id, f32 minUpDot) const noexcept {
+    const RigidBody* body = m_bodies.get(id);
+    if (body == nullptr) {
+        return false;
+    }
+    const math::Vec3 g = body->effectiveGravity(m_config.gravity);
+    const f32 length   = g.length();
+    if (!(length > 1.0e-6f)) {
+        return false; // weightless: nothing is "down"
+    }
+    return isSupported(id, -(g / length), minUpDot);
 }
 
 // ---------------------------------------------------------------------------

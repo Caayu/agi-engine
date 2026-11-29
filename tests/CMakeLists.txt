@@ -263,6 +263,15 @@ target_link_libraries(agi_social_village_tests PRIVATE agi_arcana_game agi_playg
 agi_apply_optimization_policy(agi_social_village_tests)
 add_test(NAME agi_social_village_tests COMMAND agi_social_village_tests WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 
+# v0.6.6A Gravity & Stability: levitation at the edge of a gravity field (the
+# bounce across an inverted field's edge, reproduced and settled), ending a
+# field, sleep that needs support, isGrounded/isSupported and the seam guard
+# under a gravity that is not -Y. `--report` prints the measurements.
+add_executable(agi_gravity_stability_tests GravityStabilityTests.cpp)
+target_link_libraries(agi_gravity_stability_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_gravity_stability_tests)
+add_test(NAME agi_gravity_stability_tests COMMAND agi_gravity_stability_tests)
+
 add_executable(agi_ui_tests UiTests.cpp)
 target_link_libraries(agi_ui_tests PRIVATE agi_player_ui agi_arcana_game agi_playground_level agi_village_assets agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_ui_tests)
@@ -285,6 +294,7 @@ set_property(TEST ${AGI_DESKTOP_TESTS} APPEND PROPERTY LABELS gpu)
 set_property(TEST
     agi_golden_physics_tests agi_spatial_physics_tests agi_kinematic_contact_tests
     agi_sleep_solver_tests agi_contact_impact_tests agi_data_foundation_tests
+    agi_gravity_stability_tests
     APPEND PROPERTY LABELS physics)
 set_property(TEST
     agi_playground_level_tests agi_asset_scene_tests agi_village_level_tests

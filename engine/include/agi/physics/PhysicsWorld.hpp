@@ -230,9 +230,17 @@ public:
     void markAllPosesDirty();
     [[nodiscard]] usize pendingPoseChanges() const noexcept { return m_dirtyList.size(); }
 
-    // Checks active manifolds to determine if a body is resting on a walkable
-    // surface. "Up" is world +Y here (see docs/ARCANA_READINESS.md). A sleeping
-    // body has no manifolds and reports false.
+    // Is the body held, by a contact of the last substep, against moving
+    // along -up? True when one of its active manifolds has a normal (taken
+    // towards the body) within minUpDot of the unit direction `up`. A zero
+    // or non-finite `up`, a stale handle and a sleeping body (it has no
+    // manifolds) report false.
+    [[nodiscard]] bool isSupported(BodyHandle handle, const math::Vec3& up, f32 minUpDot = 0.60f) const noexcept;
+    // isSupported() against the body's own gravity (v0.6.6): "up" is
+    // -RigidBody::effectiveGravity(config().gravity), so a body that falls
+    // towards a wall or a ceiling is grounded on it. A weightless body
+    // (no gravity of its own) has no ground and reports false. Until v0.6.5
+    // "up" was world +Y whatever the body's gravity.
     [[nodiscard]] bool isGrounded(BodyHandle handle, f32 minUpDot = 0.60f) const noexcept;
 
     // ---- Sleeping (v0.5.1) ---------------------------------------------------
@@ -241,6 +249,11 @@ public:
     // has been slow for kTimeToSleep and none overlaps a kinematic body in
     // motion. A sleeping body is frozen: no integration, no narrowphase, no
     // solver, no manifolds; spatial queries still report it.
+    // v0.6.6: slow is not enough. A body that its gravity and the forces
+    // applied for the step would move (more than 0.01 m/s^2) sleeps only
+    // while the contacts of the substep hold at least half of that push; a
+    // weightless body may sleep where it floats. So a sleeping body under
+    // gravity is always a held one, whatever direction its gravity has.
     //
     // It wakes, together with everything that touches it directly or through
     // other sleeping bodies, when:
@@ -487,6 +500,7 @@ private:
     std::vector<u32>               m_activeScratch; // dense indices of the active bodies of a substep
     std::vector<u32>               m_islandParent;  // union-find over dense indices
     std::vector<f32>               m_islandTimer;  // lowest sleep timer of each island, by root
+    std::vector<math::Vec3>        m_supportScratch; // contact impulse on each body, when an island is about to sleep
     std::vector<WatchedBody>       m_watchList;
     math::Vec3                     m_appliedGravity{}; // config gravity the sleeping bodies last saw
     // Bodies the world put to sleep that may still be asleep (never below the

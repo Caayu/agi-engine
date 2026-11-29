@@ -428,6 +428,7 @@ ManifestationHandle ArcanaWorld::castGravityField(CasterId caster, const Gravity
     m.direction     = desc.direction.normalized(); // zero stays zero
     m.strength      = desc.strength;
     m.coreRadius    = std::min(std::max(m_config.fieldCoreMin, m_config.fieldCoreFraction * desc.radius), desc.radius);
+    m.edgeWidth     = fieldEdgeWidth(desc.radius);
     return add(m);
 }
 
@@ -723,7 +724,35 @@ void ArcanaWorld::rebuildFieldOrder() {
               [](const FieldRef& a, const FieldRef& b) noexcept { return a.serial < b.serial; });
 }
 
+f32 ArcanaWorld::fieldEdgeWidth(f32 radius) const noexcept {
+    if (!(radius > 0.0f)) {
+        return 0.0f;
+    }
+    const f32 edge = std::max(m_config.fieldEdgeMin, m_config.fieldEdgeFraction * radius);
+    return std::isfinite(edge) ? std::clamp(edge, 0.0f, radius) : 0.0f;
+}
+
 bool ArcanaWorld::fieldGravityAt(const Vec3& point, const Vec3& worldGravity, Vec3& out) const noexcept {
+    FieldSample sample{};
+    const bool inside = sampleFields(point, worldGravity, sample);
+    out               = sample.gravity;
+    return inside;
+}
+
+bool ArcanaWorld::sampleFields(const Vec3& point, const Vec3& worldGravity, FieldSample& out) const noexcept {
+    // A field the point is in the edge of, and what the point's gravity would
+    // gain if that field counted whole there (its "pull"). A later
+    // Directional field covers the earlier ones by its own weight.
+    struct Fading {
+        Vec3 pull{};
+        f32  weight{0.0f};
+        f32  edge{0.0f};
+        bool directional{false};
+    };
+    constexpr usize kMaxFading = 4; // more edges than this at one point: the rest fade without braking
+    Fading fading[kMaxFading];
+    usize fadingCount = 0;
+
     bool inside = false;
     Vec3 base   = worldGravity;
     Vec3 radial{};
@@ -735,30 +764,90 @@ bool ArcanaWorld::fieldGravityAt(const Vec3& point, const Vec3& worldGravity, Ve
             continue;
         }
         inside = true;
+        const f32 distance = std::sqrt(distanceSq);
+        // 1 up to the edge, falling to 0 at the radius. Without an edge the
+        // expressions below are the ones of v0.6.0, bit for bit.
+        const f32 weight = f.edgeWidth > 0.0f ? std::clamp((f.radius - distance) / f.edgeWidth, 0.0f, 1.0f) : 1.0f;
+        Vec3 pull{};
         switch (f.mode) {
-            case GravityFieldMode::Directional:
-                base = f.direction.lengthSquared() > 0.0f ? f.direction * (worldGravity.length() * f.scale)
-                                                          : worldGravity * f.scale;
+            case GravityFieldMode::Directional: {
+                const Vec3 target = f.direction.lengthSquared() > 0.0f ? f.direction * (worldGravity.length() * f.scale)
+                                                                       : worldGravity * f.scale;
+                pull = target - base;
+                if (weight >= 1.0f) {
+                    base = target;
+                } else {
+                    base += pull * weight;
+                }
+                for (usize i = 0; i < fadingCount; ++i) {
+                    if (fading[i].directional) {
+                        fading[i].pull = fading[i].pull * (1.0f - weight); // covered by this one
+                    }
+                }
                 break;
+            }
             case GravityFieldMode::Attract: {
-                const f32 distance = std::sqrt(distanceSq);
                 if (distance > 1.0e-5f) {
                     // Fades to nothing at the centre: no singularity, and what
                     // gathers there comes to rest instead of jittering.
-                    const f32 pull = f.strength * std::min(distance / std::max(m_config.attractCoreRadius, 1.0e-3f), 1.0f);
-                    radial -= offset * (pull / distance);
+                    const f32 strength = f.strength * std::min(distance / std::max(m_config.attractCoreRadius, 1.0e-3f), 1.0f);
+                    pull = offset * (-strength / distance);
+                    radial += weight >= 1.0f ? pull : pull * weight;
                 }
                 break;
             }
             case GravityFieldMode::Repel: {
-                const f32 distance = std::sqrt(distanceSq);
-                radial += (distance > 1.0e-4f ? offset / distance : Vec3::up()) * f.strength;
+                pull = (distance > 1.0e-4f ? offset / distance : Vec3::up()) * f.strength;
+                radial += weight >= 1.0f ? pull : pull * weight;
                 break;
             }
         }
+        if (weight < 1.0f && fadingCount < kMaxFading) {
+            fading[fadingCount++] = Fading{pull, weight, f.edgeWidth, f.mode == GravityFieldMode::Directional};
+        }
     }
-    out = inside ? base + clampLength(radial, std::max(m_config.maxRadialAcceleration, 0.0f)) : worldGravity;
-    return inside;
+    out = FieldSample{};
+    if (!inside) {
+        out.gravity = worldGravity;
+        return false;
+    }
+    out.gravity = base + clampLength(radial, std::max(m_config.maxRadialAcceleration, 0.0f));
+
+    // Braking: for each edge, the gravity with that field whole and without
+    // it. Where the two point against each other they cancel somewhere in
+    // the edge and a body would swing across that place for ever; the edge
+    // brakes motion along the difference with the critical damping of the
+    // spring |pull| / edge that the fading makes there, in proportion to the
+    // opposition. The strongest one is kept.
+    const f32 ratio = m_config.fieldEdgeDamping;
+    if (!(ratio > 0.0f)) {
+        return true;
+    }
+    for (usize i = 0; i < fadingCount; ++i) {
+        const Fading& e   = fading[i];
+        const f32 pullLen = e.pull.length();
+        if (!(pullLen > 1.0e-4f) || !(e.edge > 1.0e-4f)) {
+            continue;
+        }
+        const Vec3 with    = out.gravity + e.pull * (1.0f - e.weight);
+        const Vec3 without = out.gravity - e.pull * e.weight;
+        const f32 withLen    = with.length();
+        const f32 withoutLen = without.length();
+        // Weightlessness on either side opposes nothing. The threshold is far
+        // above rounding: "whole" is a sum that cancels to about 1e-6, and
+        // the direction of such a remainder is noise.
+        constexpr f32 kWeightless = 0.01f; // m/s^2
+        if (!(withLen > kWeightless) || !(withoutLen > kWeightless)) {
+            continue;
+        }
+        const f32 opposition = std::clamp(-Vec3::dot(with, without) / (withLen * withoutLen), 0.0f, 1.0f);
+        const f32 rate       = 2.0f * ratio * std::sqrt(pullLen / e.edge) * opposition;
+        if (rate > out.brakeRate) {
+            out.brakeRate = rate;
+            out.brakeAxis = e.pull / pullLen;
+        }
+    }
+    return true;
 }
 
 // Gives every dynamic body the gravity of the fields its centre is in, and
@@ -786,11 +875,24 @@ void ArcanaWorld::applyFieldsToBodies() {
     for (const u64 bits : m_touched) {
         const BodyHandle handle = BodyHandle::fromBits(bits);
         const RigidBody* body   = m_world->getBody(handle);
-        Vec3 gravity{};
-        if (body == nullptr || !body->hasFiniteMass() || !fieldGravityAt(body->position, worldGravity, gravity)) {
+        FieldSample sample{};
+        if (body == nullptr || !body->hasFiniteMass() || !sampleFields(body->position, worldGravity, sample)) {
             continue; // touched a field with a corner only: its centre is outside
         }
+        const Vec3 gravity = sample.gravity;
         m_affectedNext.push_back(bits);
+        // v0.6.6: the edge brakes what moves along the opposition of the two
+        // gravities (implicit, so any rate is stable). Written as velocity,
+        // not as a force: a force would restart the body's sleep timer every
+        // tick, and what the edge brings to rest should be able to sleep
+        // there. A sleeping body is not touched.
+        if (sample.brakeRate > 0.0f && m_fieldDt > 0.0f && !body->isSleeping) {
+            const f32 along = Vec3::dot(body->linearVelocity, sample.brakeAxis);
+            if (along != 0.0f) {
+                const f32 k = sample.brakeRate * m_fieldDt;
+                m_world->getBodyMut(handle)->linearVelocity -= sample.brakeAxis * (along * (k / (1.0f + k)));
+            }
+        }
         // A body asleep is rewritten (and so woken) only for a change it could
         // feel. The gravity it was given came from where it was a tick before
         // it froze; in a field that varies with position the two differ by a
@@ -826,10 +928,17 @@ void ArcanaWorld::applyFieldsToCharacter(const CharacterLink& character) {
     if (character.controller == nullptr) {
         return;
     }
-    Vec3 gravity{};
-    if (fieldGravityAt(character.controller->center(), m_world->config().gravity, gravity)) {
-        character.controller->setGravityOverride(gravity);
+    FieldSample sample{};
+    if (sampleFields(character.controller->center(), m_world->config().gravity, sample)) {
+        character.controller->setGravityOverride(sample.gravity);
         m_characterGravity = true;
+        if (sample.brakeRate > 0.0f && m_fieldDt > 0.0f) {
+            // The same edge for the character: its velocity is its own, so
+            // the braking is handed over as a change of velocity.
+            const f32 along = Vec3::dot(character.controller->velocity(), sample.brakeAxis);
+            const f32 k     = sample.brakeRate * m_fieldDt;
+            character.controller->addVelocity(sample.brakeAxis * (-along * (k / (1.0f + k))));
+        }
     } else if (m_characterGravity) {
         character.controller->clearGravityOverride();
         m_characterGravity = false;
@@ -1255,9 +1364,13 @@ void ArcanaWorld::update(f32 dt, const CharacterLink& character) {
         }
     }
 
-    // 2. Gravity of the fields that are left, before anything reads it.
+    // 2. Gravity of the fields that are left, before anything reads it. The
+    // edges brake over this tick only (m_fieldDt); a field ending outside an
+    // update gives gravity back and brakes nothing.
+    m_fieldDt = dt;
     applyFieldsToBodies();
     applyFieldsToCharacter(character);
+    m_fieldDt = 0.0f;
 
     // 3. What the character carries.
     f32 absorbRoom = (character.guard.active && character.guard.artifact == ArtifactKind::Absorber)
