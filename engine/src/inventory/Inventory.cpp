@@ -152,6 +152,18 @@ std::string_view dropStatusName(DropStatus status) noexcept {
     }
     return "?";
 }
+std::string_view giveStatusName(GiveStatus status) noexcept {
+    switch (status) {
+        case GiveStatus::Given: return "entregue";
+        case GiveStatus::Partial: return "parte entregue";
+        case GiveStatus::UnknownHolder: return "portador desconhecido";
+        case GiveStatus::NotCarried: return "não carregado";
+        case GiveStatus::Bound: return "vinculado";
+        case GiveStatus::InvalidCount: return "quantidade inválida";
+        case GiveStatus::Full: return "sem espaço";
+    }
+    return "?";
+}
 
 std::string_view equipStatusName(EquipStatus status) noexcept {
     switch (status) {
@@ -750,6 +762,56 @@ void InventoryWorld::clearLoose() noexcept {
     m_looseBodies.clear();
 }
 
+GiveResult InventoryWorld::give(HolderId fromId, HolderId toId, ItemId item, u32 count) {
+    GiveResult result{};
+    Holder* from = find(fromId);
+    Holder* to   = find(toId);
+    if (from == nullptr || to == nullptr || from == to) {
+        result.status = GiveStatus::UnknownHolder;
+        return result;
+    }
+    CarriedItem* entry = entryOf(*from, item);
+    const ItemDef* def = entry != nullptr ? m_catalog.find(entry->def) : nullptr;
+    if (def == nullptr) {
+        return result; // NotCarried
+    }
+    result.def = entry->def;
+    if ((def->flags & kItemBound) != 0u) {
+        result.status = GiveStatus::Bound;
+        return result;
+    }
+    if (count == 0u || count > entry->count) {
+        result.status = GiveStatus::InvalidCount;
+        return result;
+    }
+    if (def->maxStack > 1u) {
+        result.given = stackInto(*to, *def, count, result.item);
+        entry = entryOf(*from, item); // still there: only the receiver's records changed
+        if (result.given == entry->count) {
+            eraseEntry(*from, item);
+        } else {
+            entry->count -= result.given;
+        }
+    } else if (to->entries.size() < kMaxEntries) {
+        const EquipSlot slot = entry->slot;
+        eraseEntry(*from, item);
+        if (isSlot(slot)) {
+            from->equipped[index(slot)] = kNoItem;
+            syncSlot(*from, index(slot));
+            result.unequipped = true;
+        }
+        to->entries.push_back(CarriedItem{item, def->id, 1u, EquipSlot::None}); // the same individual
+        result.item  = item;
+        result.given = 1u;
+    }
+    result.status = result.given == 0u ? GiveStatus::Full : result.given < count ? GiveStatus::Partial : GiveStatus::Given;
+    recount(*from);
+    syncBurden(*from);
+    recount(*to);
+    syncBurden(*to);
+    return result;
+}
+
 TakeResult InventoryWorld::take(HolderId id, ItemId looseId) {
     TakeResult result{};
     Holder* holder = find(id);
@@ -1203,13 +1265,29 @@ RestoreResult InventoryWorld::restore(std::span<const u8> data, std::vector<Body
     holder->known    = std::move(known);
     holder->equipped = worn;
     m_nextItem       = std::max(m_nextItem, nextItem);
-    // A thing is in one place: what the bytes say is carried does not also lie in the world.
+    // A thing is in one place: what the bytes say is carried does not also
+    // lie in the world, nor sit in another holder's bag.
     for (const CarriedItem& entry : holder->entries) {
         if (const LooseItem* record = loose(entry.id)) {
             if (displaced != nullptr && !record->body.isNull()) {
                 displaced->push_back(record->body);
             }
             eraseLoose(entry.id);
+        }
+        for (Holder& other : m_holders) {
+            if (other.id == holderId) {
+                continue;
+            }
+            if (CarriedItem* theirs = entryOf(other, entry.id)) {
+                const EquipSlot slot = theirs->slot;
+                eraseEntry(other, entry.id);
+                if (isSlot(slot)) {
+                    other.equipped[index(slot)] = kNoItem;
+                    syncSlot(other, index(slot));
+                }
+                recount(other);
+                syncBurden(other);
+            }
         }
     }
     recount(*holder);

@@ -66,8 +66,8 @@ inline constexpr ItemId kNoItem = 0u;
 using VisualId = u32;
 inline constexpr VisualId kNoVisual = 0u;
 
-// Who carries: chosen by the game (the id of a character), stable across
-// reloads and saves. 0 is nobody.
+// Who carries: chosen by the game, stable across reloads and saves. A holder
+// that is a character is named by its identity::CharacterId (v0.6.5). 0 is nobody.
 using HolderId = u64;
 inline constexpr HolderId kNoHolder = 0u;
 
@@ -249,6 +249,15 @@ struct DropResult {
     bool       unequipped{false}; // it was worn
 };
 
+enum class GiveStatus : u8 { Given, Partial, UnknownHolder, NotCarried, Bound, InvalidCount, Full };
+struct GiveResult {
+    GiveStatus status{GiveStatus::NotCarried};
+    ItemId     item{kNoItem}; // the receiver's record it went into (the individual itself, for an individual)
+    DefId      def{kNoDef};
+    u32        given{0};
+    bool       unequipped{false}; // it was worn by the giver
+};
+
 enum class EquipStatus : u8 { Equipped, AlreadyEquipped, UnknownHolder, NotCarried, NotEquippable };
 struct EquipResult {
     EquipStatus status{EquipStatus::NotCarried};
@@ -295,6 +304,7 @@ struct RestoreResult {
 [[nodiscard]] std::string_view addStatusName(AddStatus status) noexcept;
 [[nodiscard]] std::string_view takeStatusName(TakeStatus status) noexcept;
 [[nodiscard]] std::string_view dropStatusName(DropStatus status) noexcept;
+[[nodiscard]] std::string_view giveStatusName(GiveStatus status) noexcept;
 [[nodiscard]] std::string_view equipStatusName(EquipStatus status) noexcept;
 [[nodiscard]] std::string_view useStatusName(UseStatus status) noexcept;
 [[nodiscard]] std::string_view revealStatusName(RevealStatus status) noexcept;
@@ -375,6 +385,12 @@ public:
     // Puts `count` of a record in the world. A worn item is taken off first; a
     // bound one is refused. The loose record has no body yet.
     DropResult drop(HolderId id, ItemId item, u32 count = 1);
+    // Hands `count` of a record to another holder (v0.6.5: returning what
+    // was taken, giving something to somebody). An individual keeps its
+    // ItemId; interchangeable things join the receiver's stacks. A worn item
+    // is taken off first; a bound one is refused. What each holder knows of
+    // an object stays its own.
+    GiveResult give(HolderId from, HolderId to, ItemId item, u32 count = 1);
 
     // ---- Equipment ------------------------------------------------------------------
     // Wears the item in the slot its definition names, in place of what was there.
@@ -410,7 +426,8 @@ public:
     // checked before anything changes: on any status but Ok the world is
     // exactly as it was. A thing is in one place: a loose record of an item
     // the bytes say is carried is forgotten, and its body is appended to
-    // `displaced` for the caller to remove.
+    // `displaced` for the caller to remove; another holder's record of it is
+    // taken from that holder (v0.6.5: there are holders besides the player).
     RestoreResult restore(std::span<const u8> data, std::vector<BodyHandle>* displaced = nullptr);
 
     // ---- Per tick ---------------------------------------------------------------------------

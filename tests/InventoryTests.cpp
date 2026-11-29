@@ -727,6 +727,52 @@ void testPersistence() {
     AGI_EXPECT(g.inv.restore({}).status == RestoreStatus::TooShort);
 }
 
+// v0.6.5: handing things to another holder (returning what was taken, a
+// potion given to somebody hurt), and a save that says the player carries
+// what another holder has now.
+void testGiving() {
+    Fixture f;
+    constexpr HolderId kOther = 2;
+    const CombatantHandle other = f.rpg.create();
+    AGI_EXPECT(f.inv.createHolder(kOther) && f.inv.bind(kOther, f.rpg, other));
+    const ItemId helm = f.inv.add(kHero, def::Helmet).item;
+    AGI_EXPECT(f.inv.equip(kHero, helm).status == EquipStatus::Equipped);
+    f.inv.reveal(kHero, helm, 0); // nothing to reveal on a helmet: knowledge is the holder's anyway
+    const f32 armour = f.rpg.stat(f.hero, Stat::Armor);
+    const GiveResult given = f.inv.give(kHero, kOther, helm);
+    AGI_EXPECT(given.status == GiveStatus::Given && given.item == helm && given.unequipped); // the same individual
+    AGI_EXPECT(f.inv.item(kHero, helm) == nullptr && f.inv.item(kOther, helm) != nullptr);
+    AGI_EXPECT(f.inv.equipped(kHero, EquipSlot::Head) == kNoItem && f.rpg.stat(f.hero, Stat::Armor) < armour);
+    AGI_EXPECT(f.inv.give(kHero, kOther, helm).status == GiveStatus::NotCarried);
+    AGI_EXPECT(f.inv.give(kHero, kHero, helm).status == GiveStatus::UnknownHolder);
+    AGI_EXPECT(f.inv.give(kHero, 99, helm).status == GiveStatus::UnknownHolder);
+    // Part of a stack joins the receiver's stacks; the rest stays.
+    const ItemId potions = f.inv.add(kHero, def::Potion, 5).item;
+    const GiveResult two = f.inv.give(kHero, kOther, potions, 2);
+    AGI_EXPECT(two.status == GiveStatus::Given && two.given == 2u && f.inv.countOf(kHero, def::Potion) == 3u && f.inv.countOf(kOther, def::Potion) == 2u);
+    AGI_EXPECT(f.inv.give(kHero, kOther, potions, 0).status == GiveStatus::InvalidCount);
+    AGI_EXPECT(f.inv.give(kHero, kOther, potions, 4).status == GiveStatus::InvalidCount);
+    // And the receiver can use what it was given, on its own combatant.
+    f.rpg.applyDamage([&] { rpg::DamageRequest r{}; r.target = other; r.add(rpg::DamageType::Blunt, 60.0f); return r; }());
+    const f32 hurt = f.rpg.resource(other, Resource::Health);
+    AGI_EXPECT(f.inv.use(kOther, two.item).status == UseStatus::Used && f.rpg.resource(other, Resource::Health) > hurt);
+    // A bound thing is nobody else's.
+    const ItemId relic = f.inv.add(kHero, def::Relic).item;
+    AGI_EXPECT(f.inv.give(kHero, kOther, relic).status == GiveStatus::Bound);
+
+    // The player saved while carrying the axe; then it was given away; then
+    // the save is loaded: the axe is in one bag, the player's.
+    const ItemId axe = f.inv.add(kHero, def::Axe).item;
+    std::vector<u8> bytes;
+    AGI_EXPECT(f.inv.save(kHero, bytes));
+    AGI_EXPECT(f.inv.give(kHero, kOther, axe).status == GiveStatus::Given);
+    AGI_EXPECT(f.inv.equip(kOther, axe).status == EquipStatus::Equipped);
+    AGI_EXPECT(f.inv.restore(bytes).status == RestoreStatus::Ok);
+    AGI_EXPECT(f.inv.item(kHero, axe) != nullptr && f.inv.item(kOther, axe) == nullptr);
+    AGI_EXPECT(f.inv.equipped(kOther, EquipSlot::MainHand) == kNoItem);
+    AGI_EXPECT(f.inv.item(kOther, helm) != nullptr); // what the save does not mention stays where it is
+}
+
 void testSteadyStateAllocations() {
     Fixture f;
     const ItemId blade = f.inv.add(kHero, def::Legacy).item;
@@ -809,6 +855,7 @@ int main(int argc, char** argv) {
     testWorld();
     testLegacies();
     testPersistence();
+    testGiving();
     testSteadyStateAllocations();
     if (g_failures != 0) {
         std::cerr << g_failures << " inventory test failure(s)\n";
