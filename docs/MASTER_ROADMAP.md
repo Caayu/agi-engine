@@ -1,7 +1,7 @@
 # AGI Engine — Master Roadmap & Visão Consolidada de Produto
 
-**Estado atual do repositório:** `v0.6.1` (*RPG Core*; [handoff](handoffs/v0.6.1.md), [regras](V0_6_1_RPG_CORE.md)), sobre a `v0.6.0` (*Arcana & Combat Foundation*, `9ccd3f8`; [handoff](handoffs/v0.6.0.md)), a `v0.5.3` + *Agent Skills Foundation* (`ba3eddd`) + input sub-frame por eventos (`0c46522`..`2abbbf9`), integrados à `main` (sem tag, sem push)  
-**Próxima frente de implementação:** playtest humano da `v0.6.0` e da `v0.6.1`, depois `v0.6.2 — AGI Elements` (dentro de `v0.6.x — RPG Foundation`) $\rightarrow$ `v0.7.x — First Playable`  
+**Estado atual do repositório:** `v0.6.2` (*Elements*; [handoff](handoffs/v0.6.2.md), [especificação](V0_6_2_ELEMENTS.md)), sobre a `v0.6.1` (*RPG Core*; [handoff](handoffs/v0.6.1.md), [regras](V0_6_1_RPG_CORE.md)), a `v0.6.0` (*Arcana & Combat Foundation*, `9ccd3f8`; [handoff](handoffs/v0.6.0.md)), a `v0.5.3` + *Agent Skills Foundation* (`ba3eddd`) + input sub-frame por eventos (`0c46522`..`2abbbf9`), integrados à `main` (sem tag, sem push)  
+**Próxima frente de implementação:** playtest humano da `v0.6.0`, da `v0.6.1` e da `v0.6.2`, depois `v0.6.3 — Organic Progression` (dentro de `v0.6.x — RPG Foundation`) $\rightarrow$ `v0.7.x — First Playable`  
 ** Documentos subordinados e complementares:** [GAME_DESIGN.md](vision/GAME_DESIGN.md) · [TECHNICAL_VISION.md](vision/TECHNICAL_VISION.md) · [ENGINE_PRINCIPLES.md](ENGINE_PRINCIPLES.md) · [ARCANA_READINESS.md](ARCANA_READINESS.md) · [PERFORMANCE_ROADMAP.md](PERFORMANCE_ROADMAP.md) · [RESEARCH_BACKLOG.md](RESEARCH_BACKLOG.md) · [Design Bible HTML](vision/AGI_Master_Roadmap.html)
 
 > [!IMPORTANT]
@@ -9,7 +9,9 @@
 
 ---
 
-## 1. Onde Estamos Hoje (`v0.5.3` / HEAD `2abbbf9`)
+## 1. Onde Estamos Hoje (`v0.6.2`)
+
+> Esta seção descreve a fundação até a `v0.5.3` (HEAD `2abbbf9`), como foi escrita então. O que veio depois está na tabela de [marcos concluídos](#31-marcos-concluídos-v01--v062--implementado): `v0.6.0` (Arcana e combate), `v0.6.1` (RPG Core) e `v0.6.2` (Elements), cada uma com handoff e evidência próprios. Os números de validação abaixo são os daquela época, não os da versão atual.
 
 ### 1.1. Fundação Implementada na `main`
 - **Núcleo, Dados e Observabilidade (`v0.1`–`v0.3.0`):** matemática própria `row-major` compatível com HLSL, `SlotMap` com handles geracionais de 64 bits (`EntityHandle`, `BodyHandle`), armazenamento denso, sincronização física $\rightarrow$ cena orientada a mudanças ($O(D)$), TRS em SSE2 com upload único por objeto/frame, `CpuProfiler` com bancos privados por *epoch*, timestamps assíncronos de GPU, `MemoryTracker` e suíte reproduzível `agi_benchmarks`.
@@ -44,7 +46,7 @@ Para impedir fontes concorrentes ou revogação acidental de contratos, vigora a
 
 ## 3. Roadmap da Engine até a `AGI Engine 1.0`
 
-Os marcos concluídos (`v0.1`–`v0.5.3`) preservam sua numeração real. A organização `v0.6.x`–`v1.0` é indicativa e orientada por dependências reais de produto, não uma promessa rígida de calendário.
+Os marcos concluídos (`v0.1`–`v0.6.2`) preservam sua numeração real. A organização `v0.6.x`–`v1.0` é indicativa e orientada por dependências reais de produto, não uma promessa rígida de calendário.
 
 ```mermaid
 flowchart TD
@@ -57,7 +59,7 @@ flowchart TD
 
     subgraph T1["Prioridade Imediata — RPG Funcional (v0.6.x – v0.7.x)"]
         R1["v0.6.0: AGI Arcana & Artefatos Demoníacos"]
-        R2["v0.6.1 – v0.6.5: RPG Core, AGI Elements, Progressão Orgânica, Inventário & Equipamentos, Identidade & Karma"]
+        R2["v0.6.1 – v0.6.7: RPG Core, AGI Elements (entregues), Progressão Orgânica, Inventário & Equipamentos, Identidade & Karma, Physics Advanced, Motion Advanced"]
         R3["v0.7.x: FIRST PLAYABLE (Primeira Aventura Completa)"]
         F3 --> R1 --> R2 --> R3
     end
@@ -76,7 +78,7 @@ flowchart TD
     M1 -. "investigação isolada" .-> O1
 ```
 
-### 3.1. Marcos Concluídos (`v0.1` – `v0.5.3`) — *Implementado*
+### 3.1. Marcos Concluídos (`v0.1` – `v0.6.2`) — *Implementado*
 
 | Versão | Entrega | Estado |
 | :--- | :--- | :--- |
@@ -90,8 +92,9 @@ flowchart TD
 | **`v0.5.3` + `2abbbf9`** | *Playtest Fixes, Agent Skills & Sub-Frame Input*: colisores ajustados aos modelos, terreno visual = físico, sombras alinhadas a texel, sonda de chão junto a obstáculos baixos, `CollisionDebugView` (`F3`), 8 *Agent Skills* e bordas de input por eventos (`0c46522`). | **Implementado** (*playtest humano pendente*) |
 | **`v0.6.0`** | *Arcana & Combat Foundation*: manifestações mágicas com ciclo de vida explícito (`ArcanaWorld`: telecinese, campos gravitacionais, corte de energia, aprimoramento), três artefatos de antimagia (anulação, reflexão, absorção), combate com espada (`SwordFighter`) e área de experimentação jogável no `agi_village` ([v0.6](V0_6_ARCANA_AND_COMBAT.md)). | **Implementado** (*playtest humano pendente; valores experimentais*) |
 | **`v0.6.1`** | *RPG Core*: combatentes com identidade geracional (`rpg::RpgWorld`), atributos e propriedades derivadas, vida, mana e stamina com custos nas ações, efeitos temporários, caminho único de dano (defesa ativa, defesa física, resistência, imunidade, morte), dano por impacto físico e queda a partir de `PhysicsWorld::impacts`, estados essenciais fora da fila de eventos, bancada com cinco alvos e HUD temporário no `agi_village` ([v0.6.1](V0_6_1_RPG_CORE.md)). | **Implementado** (*playtest humano pendente; atributos, fórmulas e valores experimentais, não cânone*) |
+| **`v0.6.2`** | *Elements*: matéria com propriedades por substância (`Substance` no `PhysicsMaterial`) e estado por instância (`elements::ElementWorld`: temperatura, água e gelo, combustão, poças que congelam em gelo físico, pulsos elétricos, vento por arrasto); cinco manifestações elementais no `ArcanaWorld` (projétil de fogo, gelo, raio e água, zona térmica, rajada) sob as três espadas; dano só pelo `RpgWorld` a partir de exposição e carga; área de Elementos no `agi_village`; deduplicação de dano sem limite de fontes ([v0.6.2](V0_6_2_ELEMENTS.md)). | **Implementado** (*playtest humano pendente; modelos físicos simplificados e valores experimentais, não cânone*) |
 
-### 3.2. `v0.6.x` — RPG Foundation — *Em andamento (`v0.6.0` e `v0.6.1` entregues)*
+### 3.2. `v0.6.x` — RPG Foundation — *Em andamento (`v0.6.0`, `v0.6.1` e `v0.6.2` entregues)*
 
 O conteúdo exato das subversões pode ajustar-se às dependências práticas descobertas no código; **o combate é integrado incrementalmente ao longo de toda a `v0.6.x`**.
 
@@ -101,11 +104,14 @@ O conteúdo exato das subversões pode ajustar-se às dependências práticas de
   - Experimentação jogável das **três espadas demoníacas de antimagia** (decisão criativa aprovada: antimagia rara ligada a artefatos, não escola convencional): **Anulação** (encerra sustentação mágica ativa sem reverter consequências físicas já produzidas), **Reflexão** (redireciona manifestações elegíveis preservando atribuição e sem loops infinitos) e **Absorção** (captura limitada com leitura visual clara; reutilização experimental).
   - Feedback visual (VFX) funcional e legível, sem exagero luminoso.
 - **`v0.6.1` — RPG Core — *implementado*** ([regras, fórmulas e valores](V0_6_1_RPG_CORE.md); [handoff](handoffs/v0.6.1.md)): vida, mana e stamina, atributos (proposta experimental de sete, cinco com consequência), resistências, defesa física, bloqueio ativo com custo, efeitos temporários, morte e reinício, custos de ataque e de magia, dano por impacto físico e queda, alvos com perfis distintos e HUD temporário. Ficou de fora, por não ter sido pedido ou não caber: esquiva, quebra de postura, inimigos com IA. **Playtest humano pendente.**
-- **Sequência proposta pelo responsável (2026-11-28) para o restante da `v0.6.x`** — *proposta de ordem; escopo de cada uma a detalhar na sua abertura*:
-  - **`v0.6.2` — AGI Elements:** fogo, gelo, eletricidade, água e vento como manifestações sistêmicas sobre propriedades materiais compartilhadas (temperatura, umidade, combustão, condutividade pertencem ao ambiente, não aos atributos de RPG). O RPG Core já declara os tipos de dano térmico, frio e elétrico e o formato de efeito temporário que queimadura, congelamento e choque usarão; **nenhum deles está implementado**.
+- **`v0.6.2` — AGI Elements — *implementado*** ([especificação, propriedades, simplificações e controles](V0_6_2_ELEMENTS.md); [handoff](handoffs/v0.6.2.md)): fogo, gelo, eletricidade, água e vento agem sobre propriedades materiais compartilhadas, não sobre uma tabela de combinações. Temperatura, umidade, combustão e condutividade pertencem à matéria (`elements::ElementWorld`), não aos atributos de RPG; o dano térmico, de frio e elétrico é decidido pelo `RpgWorld` a partir do que a matéria reporta. Anular, refletir e absorver agem na manifestação, nunca na consequência física já produzida. *Pendências reais:* playtest humano; superfícies molhadas não mudam a aderência (só o gelo muda); corpos maiores que 3 m não têm temperatura própria; sem fluidos, sem escoamento, sem clima.
+- **Sequência proposta pelo responsável (2026-11-28, ampliada em 2026-11-29) para o restante da `v0.6.x`** — *proposta de ordem; escopo de cada uma a detalhar na sua abertura; nenhuma delas está implementada*:
   - **`v0.6.3` — Organic Progression:** progressão orgânica inspirada na liberdade de *Skyrim* (melhoria por prática significativa, sem classes rígidas e sem *grind* artificial sem consequência, preservando treinamento legítimo); base para distinguir conhecimento, proficiência, capacidade, domínio e experiência prática. Sem autoescalonamento universal de inimigos.
   - **`v0.6.4` — Inventory & Equipment:** separação estrita entre definição/instância persistente de gameplay e malha visual (itens funcionam com *placeholders*), empilhamento, equipamento ativo, propriedades, efeitos, valor, estado, armaduras sobre a defesa física do RPG Core e suporte a artefatos únicos (sem complexidade econômica prematura).
   - **`v0.6.5` — Identity & Karma:** identidade persistente, histórico de ações, karma situado e reputação regional/grupal/individual não-onisciente (reação apenas ao que NPCs presenciaram, descobriram ou ouviram por testemunhas/rumores).
+  - **`v0.6.6` — Physics Advanced** — *marco proposto (2026-11-29); escopo definitivo a refinar na abertura*: evolução da fundação física. Linhas a considerar: juntas e restrições; sensores e *triggers*; colisores convexos e representações avançadas (hoje só caixa e esfera); CCD seletivo; **referenciais gravitacionais arbitrários** (hoje o `CharacterController` aceita qualquer vetor de gravidade e eixo, mas `PhysicsWorld::isGrounded`, a queda d'água do `ElementWorld` e a câmera assumem +Y); robustez e integração com Arcana.
+  - **`v0.6.7` — Motion Advanced** — *marco proposto (2026-11-29); depende da `v0.6.6`*: **reorientação gravitacional do jogador**, funcionalidade aprovada pelo responsável. O jogador deverá poder alterar a direção da própria gravidade, cair em direção à superfície escolhida, caminhar em paredes e em tetos, correr e saltar sob gravidade arbitrária, combater e usar magia nesses referenciais e voltar à orientação normal. Controlador, suporte, colisão, câmera, movimento, animação e combate deverão compartilhar um mesmo referencial coerente. Anular uma manifestação gravitacional sustentada poderá devolver o jogador à gravidade efetiva restante, preservando as consequências físicas (a velocidade que já tinha, onde já estava). *Linhas propostas no mesmo marco:* esquiva, movimentação avançada e melhorias de câmera. **Dungeons gravitacionais não são requisito do *First Playable*.**
+  - *A ordem `v0.6.3` → `v0.6.4` → `v0.6.5` (Organic Progression, Inventory & Equipment, Identity & Karma) está preservada; `v0.6.6` e `v0.6.7` vêm depois dela e não a bloqueiam.*
 
 ### 3.3. `v0.7.x` — First Playable (Primeira Aventura Completa) — *Prioridade Imediata de Produto*
 
@@ -114,7 +120,7 @@ Construir a primeira aventura fechada de começo, meio e fim utilizando assets t
 **Fluxo completo exigido (13 passos):**
 1. Entrar no vilarejo · 2. Explorar o ambiente · 3. Conversar com NPCs · 4. Receber uma missão · 5. Preparar o personagem · 6. Equipar armas e itens · 7. Utilizar combate e magia · 8. Entrar em uma *dungeon* compacta (já demonstrando identidade monumental e camadas históricas) · 9. Enfrentar desafios, inimigos e interações físicas/arcanas · 10. Resolver o objetivo · 11. Retornar ou alcançar conclusão narrativa/sistêmica · 12. Receber consequências e recompensas · 13. Salvar e carregar a progressão.
 
-**Magia elemental no First Playable:** fogo, gelo, eletricidade, água e vento, entregues na `v0.6.2`, fazem parte do repertório da primeira aventura (passos 7 e 9), ao lado da telecinese, da gravidade local e das espadas de antimagia.
+**Magia elemental no First Playable:** fogo, gelo, eletricidade, água e vento, entregues na `v0.6.2` ([especificação](V0_6_2_ELEMENTS.md)), fazem parte do repertório da primeira aventura (passos 7 e 9), ao lado da telecinese, da gravidade local e das espadas de antimagia. A reorientação gravitacional do jogador (`v0.6.7`) e dungeons gravitacionais **não** são requisito do *First Playable*.
 
 **Critérios de aprovação do First Playable:**
 - Jogável integralmente de ponta a ponta sem bloqueios críticos (*softlocks*/crashes);
@@ -195,9 +201,9 @@ Os nomes abaixo definem **domínios de responsabilidade**, não obrigatoriamente
 | **`AGI Compression Lab`** | Compressão *lossless*/perceptual, teoria da informação, empacotamento, *streaming* comprimido e patches. | `AGI Core`, `AGI Forge`, `AGI World` | **Proposta** (*pesquisa pós-First Playable*) | `v0.8.x` – `v0.9.x` |
 | **`AGI Render`** | Backend D3D12, upload arenas, fences, `glTF`/`AssetCache`, *culling*; futuro PBR, instancing, LODs. | `AGI Core`, `Platform` | **Parcialmente implementado** | `v0.2`–`v0.5.3` / `v0.8.x` |
 | **`AGI Radiance`** | Sombras solares estáveis (hoje 1 mapa alinhado a texel); futuro cascatas, GI híbrida, atmosfera, DXR opcional. | `AGI Render`, `AGI World` | **Parcialmente implementado** | `v0.5.3` / `v0.8.x` |
-| **`AGI Physics`** | Corpos rígidos 120 Hz, `DynamicAabbTree`, SAT, solver SI, sono por ilhas, consultas e CCD. | `AGI Core` | **Implementado** (*juntas/sensores futuros*) | `v0.1`–`v0.5.1` |
-| **`AGI Motion`** | `CharacterController` por cápsula varrida, câmeras 1P/3P interpoladas e interface de forças/gravidade. | `AGI Physics`, `Input/Platform` | **Implementado** (*ajustes de gravidade local em `v0.6`*) | `v0.5.0`–`v0.5.3` |
-| **`AGI Arcana`** | Magia sistêmica (telecinese, gravidade local, magia em armas, composição futura) e artefatos de antimagia. | `AGI Physics`, `AGI Motion`, `AGI Elements` | **Planejado** (*contratos prontos na física*) | **`v0.6.0`** |
+| **`AGI Physics`** | Corpos rígidos 120 Hz, `DynamicAabbTree`, SAT, solver SI, sono por ilhas, consultas e CCD. | `AGI Core` | **Implementado** (*juntas, sensores, convexos e referenciais gravitacionais arbitrários: `v0.6.6`, proposto*) | `v0.1`–`v0.5.1`; `v0.6.6` |
+| **`AGI Motion`** | `CharacterController` por cápsula varrida, câmeras 1P/3P interpoladas e interface de forças/gravidade; aderência pelo atrito do chão (`v0.6.2`). | `AGI Physics`, `Input/Platform` | **Implementado** (*reorientação gravitacional, esquiva e câmera: `v0.6.7`, proposto*) | `v0.5.0`–`v0.5.3`; `v0.6.7` |
+| **`AGI Arcana`** | Magia sistêmica (telecinese, gravidade local, corte de energia, aprimoramento, projéteis e zonas elementais, rajada; composição futura) e artefatos de antimagia. | `AGI Physics`, `AGI Motion`, `AGI Elements` | **Implementado** (`v0.6.0`, `v0.6.2`; *playtest humano pendente*) | **`v0.6.0`**, **`v0.6.2`** |
 | **`AGI Combat`** | Combate responsivo 1P/3P (ataques, defesa, esquiva, *buffering*, colisões varridas, impacto físico/mágico). | `AGI Motion`, `AGI Physics`, `AGI Arcana`, `AGI Animation` | **Planejado** | **`v0.6.1`+** |
 | **`AGI Progression`** | Atributos, recursos vitais, habilidades e progressão orgânica por prática significativa. | `AGI Combat`, `AGI Arcana`, `Persistence` | **Planejado** (*atributos e recursos entregues na `v0.6.1`*) | **`v0.6.1`** (RPG Core) / **`v0.6.3`** |
 | **`AGI Identity`** | Identidade persistente, karma situado, histórico de ações e reputação não-onisciente por testemunhas. | `AGI Society`, `AGI Cognitive`, `Persistence` | **Planejado** | **`v0.6.5`** |
@@ -207,7 +213,7 @@ Os nomes abaixo definem **domínios de responsabilidade**, não obrigatoriamente
 | **`AGI Encounter`** | Desafios e encontros legíveis com múltiplas abordagens viáveis (combate, magia, furtividade, diplomacia). | `AGI Combat`, `AGI Arcana`, `AGI Cognitive`, `AGI World` | **Planejado** | `v0.7.x`–`v0.8.x` |
 | **`AGI Animation`** | Esqueleto, *blending*, *inertialization*, IK de pés/mãos/olhar e *compute skinning* em paridade 1P/3P. | `AGI Motion`, `AGI Render` | **Planejado** | `v0.8.x` |
 | **`AGI Resonance`** | Áudio híbrido (síntese modal/DSP + samples), espacialização, acústica monumental e estímulos auditivos p/ IA. | `AGI Physics`, `AGI Elements`, `AGI World` | **Planejado** | `v0.8.x` |
-| **`AGI Elements`** | Estado material compartilhado: temperatura, umidade, combustão, congelamento e condutividade. | `AGI Physics`, `AGI World` | **Planejado** | **`v0.6.2`** (fundação) / `v0.8.x` (clima) |
+| **`AGI Elements`** | Estado material compartilhado: temperatura, umidade, combustão, congelamento e condutividade (`elements::ElementWorld`), com água e gelo localizados no chão e vento como força. | `AGI Physics` | **Implementado** (fundação, `v0.6.2`; *sem fluidos, escoamento nem clima*) | **`v0.6.2`** (fundação) / `v0.8.x` (clima) |
 | **`AGI Weather`** | Clima regional, vento, chuva, neblina, estações e frentes com impacto em visibilidade e rotinas. | `AGI World`, `AGI Elements`, `AGI Radiance` | **Planejado** | `v0.8.x` |
 | **`AGI Cryosphere`** | Acumulação, deformação e derretimento de neve e formação de gelo superficial. | `AGI Weather`, `AGI Elements`, `AGI Physics` | **Parcialmente implementado** (*apenas material físico `ice()`*) | `v0.8.x` |
 | **`AGI Hydrology`** | Rios, correntes, empuxo, escoamento e umedecimento de materiais. | `AGI World`, `AGI Weather`, `AGI Physics` | **Planejado** | `v0.8.x` |
@@ -221,7 +227,7 @@ Os nomes abaixo definem **domínios de responsabilidade**, não obrigatoriamente
 
 ### 7.1. Fundação Existente Preservada (`.agents/skills/`) — *Implementado*
 Dez skills canônicas operacionais em fonte única ([`.agents/README.md`](../.agents/README.md)):
-`agi-cpp-engineering` · `agi-physics` · `agi-rendering` · `agi-performance` · `agi-responsive-gameplay` · `agi-testing` · `agi-assets` · `agi-delivery`, mais `agi-arcana` (`v0.6.0`) e `agi-rpg-core` (`v0.6.1`), criadas quando seus sistemas passaram a existir.
+`agi-cpp-engineering` · `agi-physics` · `agi-rendering` · `agi-performance` · `agi-responsive-gameplay` · `agi-testing` · `agi-assets` · `agi-delivery`, mais `agi-arcana` (`v0.6.0`), `agi-rpg-core` (`v0.6.1`) e `agi-elements` (`v0.6.2`), criadas quando seus sistemas passaram a existir.
 
 ### 7.2. Regras de Crescimento e Qualidade das Skills
 1. **Nunca criar skills sobre sistemas inexistentes:** uma skill entra em `.agents/skills/` somente quando o sistema ou pipeline correspondente passa a existir no repositório ou entra em produção ativa.
@@ -261,7 +267,9 @@ Dez skills canônicas operacionais em fonte única ([`.agents/README.md`](../.ag
 
 ## 9. Próxima Ação Concreta de Engenharia
 
-> **Atualização `v0.6.1` (2026-11-28):** os dois itens abaixo são o registro da abertura da `v0.6.0`, já entregue. A ação corrente é: **(1)** playtest humano da `v0.6.0` e da `v0.6.1` no `agi_village` (tecla `9`, painel `F1`), ajustando `ArcanaConfig`, `SwordConfig`, `RpgConfig` e `CombatRules`; **(2)** abertura da `v0.6.2 — AGI Elements` sobre os tipos de dano e o formato de efeito que o RPG Core já declara ([handoff v0.6.1](handoffs/v0.6.1.md)).
+> **Atualização `v0.6.2` (2026-11-29):** a `v0.6.2 — AGI Elements` está entregue ([handoff](handoffs/v0.6.2.md)). A ação corrente é: **(1)** playtest humano da `v0.6.0`, da `v0.6.1` e da `v0.6.2` no `agi_village` (teclas `9` e `5`, painel `F1`), ajustando `ElementConfig`, `ArcanaConfig`, `RpgConfig` e `CombatRules`; **(2)** abertura da `v0.6.3 — Organic Progression`. `v0.6.6 — Physics Advanced` e `v0.6.7 — Motion Advanced` estão registradas como marcos propostos e não foram iniciadas.
+>
+> **Atualização `v0.6.1` (2026-11-28), superada pela de cima:** os dois itens abaixo são o registro da abertura da `v0.6.0`, já entregue. A ação daquele momento era: **(1)** playtest humano da `v0.6.0` e da `v0.6.1` no `agi_village` (tecla `9`, painel `F1`), ajustando `ArcanaConfig`, `SwordConfig`, `RpgConfig` e `CombatRules`; **(2)** abertura da `v0.6.2 — AGI Elements` sobre os tipos de dano e o formato de efeito que o RPG Core já declara ([handoff v0.6.1](handoffs/v0.6.1.md)).
 
 1. **Verificação humana rápida (`agi_village` / `agi_playground`):** realizar o playtest humano pendente da `v0.5.3` + `2abbbf9` para validar sensação de movimento, câmera 1P/3P, resposta de toques curtos e estabilidade visual das sombras em movimento, confirmando se há qualquer bloqueio de responsividade.
 2. **Início da `v0.6.0` (`feat/v0.6-arcana-foundation`):** implementar a fundação de **`AGI Arcana` e das três espadas demoníacas de antimagia** sobre os contratos já preparados em [ARCANA_READINESS.md](ARCANA_READINESS.md) (começando pelos ajustes pontuais de `CharacterController::jump` sob override de gravidade e vetor gravitacional opcional por `RigidBody`, seguidos por Telecinese, Gravidade Local, Magia em Armas e bancada experimental de Anulação/Reflexão/Absorção no Círculo Rúnico de `agi_village` e em `agi_playground`).

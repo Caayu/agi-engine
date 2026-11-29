@@ -1,0 +1,5 @@
+elements bench: 12000 ticks, mean 5.25 us per update, worst 16.0 us, mean 25.0 active objects, 1 puddles, 93472 bytes held
+elements bench: idle (24 bodies, 1 puddle, 1 actor, nothing active): mean 0.923 us per update
+elements village bench: idle tick (game + character + physics) 38.82 us, of which ElementWorld::update 0.496 us (15 records, 3 puddles, 0 active)
+elements village bench: busy tick (pile alight, pulses and gusts) 67.41 us, of which ElementWorld::update 2.36 us (peak 4 active, 3 alight)
+idle tick of the game: 9350 ns (mean of 24000 ticks, 14 combatants, 1 effect); RpgWorld::update alone: 31 ns

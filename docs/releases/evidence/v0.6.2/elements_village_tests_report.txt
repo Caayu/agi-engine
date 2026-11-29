@@ -1,0 +1,54 @@
+
+== The yard as matter ==
+at rest: 15 matter records for 14 combatants, 1 active, 3 puddles and ice (1 frozen), 93472 bytes held
+
+== A: fire melts ice, the water stays, charge follows the water ==
+a pulse into the dry stone 0.7 m from the target: 1 thing(s) reached, target 100.0/100
+three casts of fire on a 39 kg block of ice: 68%, 44%, 26% left; puddle of 23.6 kg, radius 1.95 m, 100 C, conductivity 0.25
+the same pulse with the ground wet: 3 things reached; target lost 4.38 (meltwater passes 25% : expected 4.38)
+
+== B: a wet floor frozen, slid on, and thawed ==
+an orb of water on the stone: a puddle of 8.0 kg, radius 1.13 m, 2.0 mm deep
+one cast of frost: ice after 1.48 s; 7.3 kg frozen, 0.0 kg still liquid, -29.2 C
+character after 0.5 s of walking: dry stone 4.60 m/s, stops in 0.26 m; wet stone 4.60 m/s, 0.26 m; ice 2.52 m/s, stops in 0.69 m
+a crate given 2.5 m/s: 0.16 m on stone, 1.73 m on the rink
+one cast of fire: thawed, 6.7 kg of water left at 100 C
+
+== C: the same cast on wood, stone and iron ==
+one cast of fire each: wood up to 477 C (caught after 1.98 s), stone up to 183 C, iron up to 27.2 C
+the crate burnt for about 61 s with no magic on it, then was out of fuel
+
+== D: one gust, four masses; wind and fire ==
+one gust: 17 kg 2.11 m (peak 2.8 m/s) | 77 kg 1.58 m (2.4 m/s) | 318 kg 0.00 m (0.0 m/s) | 212 kg of iron 0.000 m
+a gust over two fires: the one just caught is out (fuel 1.00), the established one is alight at 391 C (burnt 0.048 of its fuel in 1.5 s)
+
+== E: everything at once, and nothing counted twice ==
+one pulse into mineral water: 3 things reached; common target lost 7.88 (expected 7.88); the immune one lost 0.00 and was reached 1 time(s)
+the immune target struck directly: it lost 0.00; the common target beside it, through the water, lost 2.48 (expected 2.48)
+ten casters, ten pulses in one tick: 10 pulses, 30 hits; common target lost 78.75 (10 x 7.875 = 78.75); 4 answered hits kept outside its slots
+twelve casts in six seconds on one spot: peak 2 active states, 0 alight, 6 queries in a tick, worst update 28 us; common target 87.2/100, immune target 67.1/100; refused: 0 records, 0 pulses, 0 puddles
+
+== Antimagic: the three swords on elemental bolts ==
+a bolt of fire taken unguarded and two seconds in its blaze: 9.8 health lost to heat
+nullifier in guard against three bolts of fire: health 100, no blaze, no state of matter disturbed
+reflector in guard: the bolt of fire went back; emitter 52.9/60, player 100/100
+absorber in guard against six lightning bolts: charge 20, 40, 60, 80, 100, 100 of 100; health 75.0
+an orb of water: absorber does not take it (player 1.98 kg wet, charge 0); nullified, it falls where it was (4 puddle(s), 6.0 kg)
+
+== Antimagic: ending the magic does not undo the matter ==
+the zone that lit the crate nullified: the crate is still burning 5 s later at 350 C (it was 300 C when the magic ended)
+the zone that was melting the ice nullified: 78% of the block left (was 78%), puddle 8.2 kg (was 8.4), not frozen
+a gust nullified after 0.25 s: the small crate was moving at 0.90 m/s and still moves at 0.87 m/s a tick later (no force any more)
+
+== RPG: the same physics, different answers ==
+the same blaze for 4 s: common target up to 186 C, lost 25.7; fireproof target up to 186 C, lost 10.3
+the same cold for 4 s: common target lost 24.0 (speed down to x0.58); weak to frost lost 36.1
+the wooden dummy: 30.9/100 when the magic ended, 0.0/100 six seconds later, burning by itself (defeated)
+the player 3 s inside a cold: speed x0.64, health 92.7; the nullifier in guard leaves the chill (x0.64)
+
+== Removal, reset, reload ==
+in the middle of it: 8 active states, 3 alight, 4 puddles (1 frozen), 1 sources, 1 winds, 3 manifestations
+
+== Idle and busy ticks ==
+2400 idle ticks in the Elements yard: 0 allocations
+All elements village tests passed.

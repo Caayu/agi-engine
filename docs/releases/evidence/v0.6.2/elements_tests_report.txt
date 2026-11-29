@@ -1,0 +1,34 @@
+same source for 4 s: wood 445 C (caught at 2.38 s), stone 169 C, metal 26.1 C
+10 s after the source ended: wood 502 C burning fuel 0.83, stone 161 C, metal 26.0 C
+the half-metre crate burnt out 70 s after it caught
+25 min later: 2 records (1 active), stone 15.0 C (forgotten), metal 21.5 C
+6 kg of water over a crate: 2.25 kg on it (wetness 1.00), 1 puddle(s)
+4 s of the same fire: dry 445 C burning, wet 189 C not burning with 2.08 kg of water left
+8 kg of water on the burning crate: out after 0.01 s, fuel left 0.90
+400 s later: wet crate 0.000 kg of water, puddles 1
+row of four crates: caught at 2.3, 6.6, 15.5, 26.3 s; peak 4 alight; 0 queries in the last tick
+eight crates heated with room for three fires: peak 3 alight, 5 ignitions refused
+frost over 2 mm of water: slab of ice after 2.43 s; after 5 s 16.1 kg ice, 0.0 kg water, -8.9 C
+character: on stone 4.60 m/s, stops in 0.26 m; on ice 3.78 m/s after the same push, stops in 1.55 m (grip 0.12)
+a 21 kg crate given 3 m/s: 0.99 m on stone, 7.84 m on the ice
+fire over the ice: thawed after 0.46 s; 14.5 kg of water left of 16.1
+a 59 kg block of ice under 4 s of fire: 74% left, collider 0.190 m, 14.7 kg on the ground
+melted away after 25.4 more s of fire: 33.8 kg of water on the ground, 24.9 kg boiled or ran off
+100 into a row of metal blocks: 100 -> 70 -> 49; the dry crate after them: nothing
+with the crate soaked: it takes 27.4, the block behind it 15.4
+a two-body target touched by two charged blocks: 1 hit(s) on it, 3 things reached
+a pulse into a puddle 1.5 m from a metal block: mineral water delivers 56.0, nearly pure water nothing
+a huge pulse into forty blocks in a line: 7 reached, farthest 6 steps away, 6 queries
+one gust: 18 kg crate 4.76 m (peak 5.0 m/s), 81 kg crate 1.50 m (peak 2.3 m/s), 502 kg of iron 0.00 m
+a 0.16 kg sheet across the gust: 60.0 m/s^2 in the first tick (limit 60)
+4 s of a 16 m/s breeze: the young flame is out, the established fire is alight at 385 C and burnt 1.80x as fast as in still air
+a person 4 s inside a blaze: skin up to 196 C, 702 K*s past 55 C in 48 entries over 12.00 s; back at 35.3 C
+the same person 4 s inside magical cold: skin down to 0.9 C, 57.4 K*s below 20 C
+5 s standing 20 cm from a burning crate: 52 K*s (skin 66 C)
+80 splashes: 64 puddles, 14 refused, 7.0 kg lost
+576 bodies under one source: 512 records, 64 refused, 228384 bytes held
+a bolt of fire: 0.22 s of flight, the crate at 93 C from the strike alone, a zone of 1.4 m for 4 s
+an orb of water that reached nothing: 8.0 kg on the ground where its range ended (30.0 m away)
+20 s with the event list read every tick and never read: 241 dropped, 2418 values compared, identical
+4800 busy ticks (fire, frost, pulses, water, wind over 24 bodies): 0 allocations; peak 25 active, 16 alight, 11 queries per tick
+All elements tests passed.
