@@ -2,6 +2,7 @@
 // retained CPU geometry; GPU path runs Debug Layer/GBV (not a performance run).
 #include "VillageYardHarness.hpp"
 #include "../sandbox/src/ui/PlayerUi.hpp"
+#include "../sandbox/src/social/SocialBench.hpp"
 #include <chrono>
 #include <fstream>
 
@@ -124,11 +125,15 @@ int main(int argc, char** argv) {
     // Every screen at every validated resolution stays on the canvas, HUD included.
     // The scale is the executable's: the window against 1280x720, times the player's 85% to 125%,
     // never leaving less than 660 logical pixels of height. What can be clicked is whole on the screen.
+    // v0.6.5: something for the social page to say (the bench's outlaw, then a round of conversation).
+    (void)benchOutlawStrikes(yard.game.society(),person::Hilda);
+    (void)benchConversationRound(yard.game.society());
     const auto vertices=canvas.vertices().capacity();
     menu.setStatus("uma linha do aplicativo");
-    for (const auto page : {UiPage::None,UiPage::Magic,UiPage::Favorites,UiPage::Equipment,UiPage::Laboratory,UiPage::Pause,UiPage::Inventory}) {
+    for (const auto page : {UiPage::None,UiPage::Magic,UiPage::Favorites,UiPage::Equipment,UiPage::Laboratory,UiPage::Pause,UiPage::Inventory,UiPage::Social}) {
         menu.open(page);
         if (page==UiPage::Inventory) { menu.setItemCategory(1); menu.setFocus(7); } // weapons, on the object with a history
+        if (page==UiPage::Social) menu.setFocus(0);                                // Ingrid: the longest detail (the law)
         for (const auto& size : std::array<math::Vec2,6>{{{1280,720},{1920,1080},{2560,1440},{3840,2160},{1024,768},{2560,1080}}}) {
             for (const f32 player : {.85f,1.f,1.25f}) {
                 const f32 scale=std::min(std::min(size.x/1280,size.y/720)*player,size.y/660);
@@ -216,6 +221,16 @@ int main(int argc, char** argv) {
     if (MemoryTracker::isEnabled()) AGI_EXPECT(bagDelta.allocations==0);
     AGI_EXPECT(menu.page()==UiPage::Inventory);
     std::printf("UI inventory: %llu allocations in 2000 navigations\n",static_cast<unsigned long long>(bagDelta.allocations));
+    // And the social page: every line asked of the social world and written into buffers.
+    menu.open(UiPage::Social); canvas.begin(1280,720); menu.draw(canvas,yard.game,yard.world);
+    const auto socialBefore=MemoryTracker::captureSnapshot();
+    for (int i=0;i<2000;++i) {
+        tap(i%2?Key::Down:Key::Up); canvas.begin(1280,720); menu.draw(canvas,yard.game,yard.world);
+    }
+    const auto socialDelta=MemoryTracker::diff(socialBefore,MemoryTracker::captureSnapshot());
+    if (MemoryTracker::isEnabled()) AGI_EXPECT(socialDelta.allocations==0);
+    AGI_EXPECT(menu.page()==UiPage::Social);
+    std::printf("UI social: %llu allocations in 2000 navigations\n",static_cast<unsigned long long>(socialDelta.allocations));
     std::printf("UI update+geometry: %.2f us/frame, %llu allocations in 2000 navigations, %zu bytes retained vertices\n",us,static_cast<unsigned long long>(delta.allocations),vertices*sizeof(ui::Vertex));
     // The HUD the player looks at while playing: status line up, bars animating, nothing allocated.
     tap(Key::Escape); AGI_EXPECT(!menu.paused());
