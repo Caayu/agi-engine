@@ -29,6 +29,7 @@ Para evitar fontes canônicas concorrentes (complementando a [ADR 0001](adr/0001
 | Pergunta | Documento responsável |
 | --- | --- |
 | Como contribuir, commitar e validar? | [AGENTS.md](../AGENTS.md), [Quality Gates](QUALITY_GATES.md) |
+| Como compilar e testar rápido no dia a dia? | [Fluxo de desenvolvimento](DEVELOPMENT_WORKFLOW.md) |
 | Que conhecimento operacional os agentes carregam? | [Agent Skills](../.agents/README.md) (14 skills ativas em `.agents/skills/`, com `agi-arcana` desde a v0.6, `agi-rpg-core` desde a v0.6.1 , `agi-elements` desde a v0.6.2, `agi-progression` desde a v0.6.3, `agi-ui` desde a v0.6.3.1 e `agi-inventory` desde a v0.6.4; catálogo futuro em [Master Roadmap](MASTER_ROADMAP.md)) |
 | Quais são os 17 pilares oficiais, métricas de latência/compressão e regras Anti-Slop? | [Pilares e Princípios de Engenharia](ENGINE_PRINCIPLES.md) |
 | Qual é o roadmap até o *First Playable*, `AGI Engine 1.0` e lançamento comercial? | [Master Roadmap](MASTER_ROADMAP.md) |

@@ -39,6 +39,15 @@ cmake --build build/audit-asan --config Release --parallel 1 -- /nr:false
 ctest --test-dir build/audit-asan -C Release --output-on-failure --timeout 90
 ```
 
+Desde 2026-11-29 a mesma receita existe como presets Ninja persistentes: `asan`
+(profiling OFF) e `asan-profiling` (ON), com as mesmas flags de compilação e
+link e sem benchmarks; `.\tools\agi.ps1 -Preset asan -Test '*'`. A matriz dos
+quatro perfis também roda nos presets `dev`, `dev-debug`, `dev-profiling` e
+`dev-distribution` ([fluxo](DEVELOPMENT_WORKFLOW.md)). **Mudança de política
+explícita:** o CTest desses presets roda 8 testes em paralelo; os que abrem
+janela ou device D3D12 compartilham o lock `desktop` e nunca rodam juntos. Os
+critérios dos gates não mudaram: mesma suíte, mesmos testes, mesmo `N/N`.
+
 ASan aqui usa Release para evitar `/RTC1`; hooks globais ficam desativados para
 não disputar interceptação de alocação. Isso deixa o caminho instrumentado do
 profiler fora da cobertura ASan e não prova ausência de data races, leaks ou

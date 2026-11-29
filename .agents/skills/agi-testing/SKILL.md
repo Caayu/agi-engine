@@ -21,12 +21,16 @@ memória e GPU. Medição de performance é `agi-performance`.
   imprime `[FAIL] arquivo:linha -> expressão` e devolve código de saída não zero.
 - **Cabeçalho do arquivo diz o que ele protege** e quais opções aceita
   (`--report`, `--print`, `--bench`, `--trace`). Mantenha esse padrão.
-- **O teste roda o código real.** Os testes de nível compilam a mesma fonte do
-  executável (`PlaygroundLevel.cpp`, `VillageAssetBuilder.cpp`) e leem o
-  `nordic_village.scene` do repositório. Nunca copie o nível para dentro do teste.
+- **O teste roda o código real.** Os testes de nível ligam as mesmas
+  bibliotecas do executável (`agi_playground_level`, `agi_village_assets`,
+  `agi_arcana_game`, `agi_player_ui`, em `sandbox/CMakeLists.txt`) e leem o
+  `nordic_village.scene` do repositório. Nunca copie o nível para dentro do teste,
+  nem liste de novo uma fonte do sandbox no teste (era compilada uma vez por alvo).
 - **Novo alvo:** bloco em `tests/CMakeLists.txt` com `add_executable`,
-  `target_link_libraries(... PRIVATE agi_engine agi_project_warnings)`,
-  `agi_apply_optimization_policy(...)` e `add_test(...)`.
+  `target_link_libraries(... PRIVATE [bibliotecas do sandbox] agi_engine agi_project_warnings)`,
+  `agi_apply_optimization_policy(...)` e `add_test(...)`. Se ele abre janela ou
+  device D3D12, entra em `AGI_DESKTOP_TESTS` (lock `desktop`) no fim do arquivo;
+  dê a ele os labels da área.
 
 ## O que torna um teste válido neste projeto
 
@@ -71,15 +75,32 @@ Tabela completa dos testes CTest, com opções:
 | `SlotMap`, cena, sincronização | `agi_data_foundation_tests`, `agi_audit_tests`, `agi_engine_tests` |
 | Profiler | `agi_profiler_publication_tests`, `agi_dist_strip_tests` |
 
-**Quanto validar é proporcional ao risco da mudança**, não um ritual fixo:
+## Quanto validar
 
-| Mudança | Validação |
+Proporcional ao risco da mudança, não um ritual fixo. Durante o
+desenvolvimento use o preset persistente e só os alvos tocados
+(`tools/agi.ps1`, [fluxo](../../../docs/DEVELOPMENT_WORKFLOW.md)):
+
+| Mudança | Validação durante o desenvolvimento |
 | --- | --- |
 | Só documentação, comentário ou skill | Links e caminhos (`.agents/check-skills.ps1` para skills); nenhum build |
-| Local, sem mudar contrato nem resultado numérico | Release e os testes da área |
-| Contrato de API, input, física, caminho quente | Release e Debug com a suíte inteira, mais o smoke do executável afetado |
-| Memória, identidade, concorrência, recurso GPU | O anterior, mais ASan e os gates de GPU |
-| Fechamento de milestone ou versão declarada | Os quatro perfis, ASan e os gates de `docs/QUALITY_GATES.md` |
+| Ajuste visual (HUD, cor, posição, texto) | `dev` com os testes da área; captura aberta e olhada |
+| Funcionalidade local, sem mudar contrato nem resultado numérico | `dev` e os testes afetados (tabela acima) |
+| Memória, ownership, ponteiros, lifetime | O anterior, mais `asan` só nos testes que exercitam o código tocado |
+| Contrato de API, input, caminho quente | `dev` e `dev-debug` com a suíte inteira, mais o smoke do executável afetado |
+| Estrutura da física | `dev`, `dev-debug` e `asan` nos testes de física e de nível; golden hashes |
+| Concorrência, recurso GPU, fences | O anterior, mais os casos adversariais da área em `QUALITY_GATES.md` e os gates de GPU |
+| Fechamento de milestone ou versão declarada | Os quatro perfis com a suíte inteira, ASan e os gates de `docs/QUALITY_GATES.md` |
+| Release comercial | Matriz completa obrigatória (gates, LTO/PGO se candidatos, nova matriz própria) |
+
+- **Não repita validação aprovada** quando código, configuração e dependências
+  relevantes não mudaram desde ela: cite a execução anterior (commit, preset,
+  `N/N`). Mudou um arquivo depois do teste? O teste vale de novo para o que ele
+  cobre desse arquivo.
+- **Validação incremental não é aprovação de release.** Testes direcionados e
+  ASan de um alvo não fecham milestone; o fechamento roda a matriz inteira.
+- **Os gates obrigatórios não mudam com esta tabela.** Diminuir um gate é
+  decisão do responsável, registrada no relato.
 
 Na dúvida suba um degrau, e diga no relato o que rodou e o que ficou de fora.
 
@@ -96,12 +117,11 @@ Na dúvida suba um degrau, e diga no relato o que rodou e o que ficou de fora.
 
 ## Erros conhecidos
 
-- **`LNK1181 ... MemoryHooks.obj` ao compilar um único alvo** num diretório
-  novo: `agi_memory_hooks` é uma biblioteca OBJECT ligada como dependência de
-  interface. Compile `--target agi_memory_hooks` uma vez, ou tudo.
 - **ASan não acha a DLL de runtime:** ponha o diretório `bin\Hostx64\x64` do
-  MSVC no `PATH` (ou use o Developer PowerShell). Configure com
-  `-DAGI_BUILD_BENCHMARKS=OFF` e rode com profiling OFF e ON se o profiler mudou.
+  MSVC no `PATH`; `tools/agi.ps1` e o Developer PowerShell já fazem isso. O
+  preset `asan` já desliga benchmarks; use `asan-profiling` se o profiler mudou.
+- **ASan é 10 a 15 vezes mais lento nos testes de vilarejo** (75 s contra 6 s
+  em Release): rode só os relevantes durante o desenvolvimento.
 - **GLB procedural velho:** `agi_village` e os testes do vilarejo regeneram um
   `assets/village/models/nordic_*.glb` ausente com o gerador compilado no
   executável que rodar primeiro. Apague um GLB obsoleto só **depois** de recompilar.

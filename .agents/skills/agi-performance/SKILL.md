@@ -70,7 +70,8 @@ TSan/UBSan no MSVC, captura PIX/RGP. Não cite resultados deles.
 
 1. Diga qual cena ou workload representa o caso e por quê.
 2. Guarde o binário "antes" (worktree em `build/<nome>` no commit base; `build/`
-   é ignorado pelo Git) e compile o "depois" em outro diretório.
+   é ignorado pelo Git) e compile o "depois" em outro diretório. Benchmarks
+   saem do preset `bench` (`build/bench`), que o build diário não toca.
 3. Confira a série de amostras dentro do processo: precisa ser plana. Workload
    que excede o L2 precisa de warmup em milissegundos, não em poucas iterações.
 4. Rode antes, depois e controle (o mesmo binário de novo) intercalados, com

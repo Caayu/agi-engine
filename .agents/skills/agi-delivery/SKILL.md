@@ -59,7 +59,10 @@ Reescreva quando encontrar um destes no seu texto:
    estão e fora dos seus commits.
 2. **Validação proporcional ao risco** do que mudou (tabela em `agi-testing`):
    dos testes da área em Release até os quatro perfis e ASan num fechamento.
-   O relato diz o que rodou e o que ficou de fora.
+   O relato diz o que rodou e o que ficou de fora. A matriz roda nos presets
+   persistentes (`docs/DEVELOPMENT_WORKFLOW.md`, seção Fechamento), não em
+   diretórios `build/v0xy` novos; resultado já aprovado sobre o mesmo código
+   é citado, não repetido.
 3. **Commits pequenos**, um assunto cada, `tipo(escopo): descrição`. Se um
    commit deixa a suíte quebrada até outro (como os três commits de física da
    v0.5.1 até a regeneração dos golden), diga isso no handoff.
@@ -67,7 +70,9 @@ Reescreva quando encontrar um destes no seu texto:
    `CMakeLists.txt` **e** `kEngineVersion` em `engine/include/agi/Engine.hpp`,
    no mesmo commit `chore(release)`.
 5. **Documentos vivos:** handoff novo em `docs/handoffs/vX.Y.Z.md`
-   ([estrutura](references/handoff-outline.md)); linha de status em
+   ([estrutura](references/handoff-outline.md)), compacto: estado, decisões,
+   evidências (caminho e `N/N`, não logs colados) e próximas ações, sem repetir
+   a especificação; linha de status em
    `docs/README.md`; backlog (`docs/PERFORMANCE_BACKLOG.md`) com o que ficou;
    comentário do cabeçalho se o contrato mudou. Registros históricos
    (relatórios de encerramento, baselines) não são reescritos.

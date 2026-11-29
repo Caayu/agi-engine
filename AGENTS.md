@@ -73,18 +73,27 @@ A `main` é a fonte única de verdade do projeto.
 
 ## Build e validação (PowerShell, raiz)
 
-Requer VS 2022 C++ x64 + Windows SDK; presets requerem CMake 3.25+.
-Use diretório isolado quando houver build existente de outro trabalho:
+Requer VS 2022 C++ x64 + Windows SDK + Ninja; presets requerem CMake 3.25+.
+Caminho diário: presets Ninja em diretórios persistentes `build/<preset>` (um
+por worktree, nunca um por milestone), compilando só o alvo tocado e rodando só
+os testes dele. `tools/agi.ps1` entra no ambiente MSVC, guarda o log completo em
+`build/<preset>/logs/` e imprime só o resumo ([fluxo](docs/DEVELOPMENT_WORKFLOW.md)):
 
 ```powershell
-cmake -S . -B build/audit -G "Visual Studio 17 2022" -A x64
-cmake --build build/audit --config Release --parallel 1 -- /nr:false
-ctest --test-dir build/audit -C Release --output-on-failure --timeout 90
-# Repetir build/test com Debug, Profiling e Distribution para fechamento de release.
-.\build\audit\benchmarks\Profiling\agi_benchmarks.exe --json build/results/run.json --csv build/results/run.csv
+.\tools\agi.ps1 -Target agi_rpg_core_tests -Test '^agi_rpg_core_tests$'   # preset dev (Release)
+.\tools\agi.ps1 -Preset asan -Target agi_inventory_tests -Test '^agi_inventory_tests$'
+.\tools\agi.ps1 -Preset dev-debug -Test '*'                                # suíte inteira
+.\build\bench\benchmarks\agi_benchmarks.exe --json build/results/run.json --csv build/results/run.csv  # preset bench
 ```
 
-Demonstração física interativa: `build\audit\sandbox\Release\agi_physics_demo.exe`
+Presets: `dev`, `dev-debug`, `dev-profiling`, `dev-distribution`, `asan`,
+`asan-profiling`, `bench`. A receita multi-config do Visual Studio segue válida
+(`cmake -S . -B build/audit -G "Visual Studio 17 2022" -A x64`, `cmake --build
+build/audit --config X --parallel 1 -- /nr:false`; compila com `/MP` dentro de
+cada projeto). Quanto validar por tipo de mudança:
+[`agi-testing`](.agents/skills/agi-testing/SKILL.md#quanto-validar).
+
+Demonstração física interativa: `build\dev\sandbox\agi_physics_demo.exe`
 (`--help`; `--headless-steps N` mede sem renderizar).
 Ambiente jogável (v0.5): `agi_playground.exe` (`--help`; `--smoke-frames N
 --screenshot arq.bmp` executa um roteiro e sai, sem pessoa). O nível também é
@@ -147,10 +156,31 @@ e `agi_inventory_village_tests` jogam as regras sem janela; `--ui-page
 inventory|armor|legacy|pickup` captura as telas. Regras e limites:
 [v0.6.4](docs/V0_6_4_INVENTORY_AND_EQUIPMENT.md).
 Sensação de movimentação, câmera e combate só se valida jogando: não declare playtest.
-O fluxo normal também aceita `cmake --preset msvc-x64`, `cmake --build --preset
-release` e `ctest --preset release`. MSBuild serial com `/nr:false` foi o caminho
-funcional nesta auditoria. Use [Quality Gates](docs/QUALITY_GATES.md) para
+Os presets antigos (`msvc-x64`, `cmake --build --preset release`, `ctest --preset
+release`) continuam válidos. O build serial de 2026-11-27 vinha de um MSBuild
+paralelo travado; Ninja com 12 jobs e CTest com 8 processos passaram nas
+medições de 2026-11-29 ([relatório](docs/audits/2026-11-29-build-and-context-efficiency.md)).
+Use [Quality Gates](docs/QUALITY_GATES.md) para
 regressões adversariais, ASan e validação D3D12. Um teste pulado não é aprovação.
+
+## Eficiência de contexto
+
+O objetivo é cortar trabalho repetido, não qualidade.
+
+- Logs completos ficam em disco (`tools/agi.ps1` faz isso). No contexto entram só
+  erros relevantes, avisos novos, duração, resumo dos testes e o caminho do log.
+  Nunca cole log inteiro de build, CTest ou benchmark.
+- Espere a notificação de um processo em segundo plano; não consulte o status em laço.
+- Não releia arquivo já lido e não modificado. Busque por símbolo e referência
+  (`rg`) e leia só o trecho relevante.
+- Abra só as skills da área da tarefa. Sem subagentes redundantes nem revisões
+  duplicadas; sem auditoria ampla numa tarefa delimitada.
+- Não rode de novo teste aprovado sem motivo técnico (código, configuração ou
+  dependência mudou). Validação segue o risco (`agi-testing`).
+- Documentação não se repete entre arquivos: escreva num lugar e aponte para ele.
+  Handoff compacto: estado, decisões, evidências e próximas ações.
+- Builds, testes e benchmarks não rodam ao mesmo tempo quando isso compromete
+  uma medição.
 
 ## Memória, concorrência e medição
 

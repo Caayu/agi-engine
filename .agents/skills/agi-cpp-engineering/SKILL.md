@@ -79,9 +79,16 @@ overflow antes de converter para inteiro, comentar o porquê e não o quê.
 - **Alvo de teste:** bloco em `tests/CMakeLists.txt` ligando `agi_engine` e
   `agi_project_warnings`, mais `agi_apply_optimization_policy` e `add_test`
   (ver `agi-testing`).
-- **Código de nível compartilhado com teste:** o `.cpp` do sandbox entra na
-  lista de fontes do teste (como `PlaygroundLevel.cpp` e
-  `VillageAssetBuilder.cpp`), para o teste percorrer o mesmo nível do executável.
+- **Código de nível compartilhado com teste:** fica numa biblioteca estática de
+  `sandbox/CMakeLists.txt` (`agi_sandbox_library`: `agi_village_assets`,
+  `agi_playground_level`, `agi_arcana_game`, `agi_player_ui`,
+  `agi_demo_overlay`) que o executável e o teste ligam: o teste percorre o mesmo
+  nível e a fonte compila uma vez. Arquivo novo do jogo do vilarejo entra em
+  `agi_arcana_game`, não na lista de cada teste.
+- **Build paralelo:** nada de passo de build que escreva no mesmo caminho a
+  partir de vários alvos (a cópia de `shaders/` por `POST_BUILD` corria sob
+  Ninja; hoje é o alvo único `agi_sandbox_shaders`). Dependência de ordem que só
+  existe pela interface de link precisa de `add_dependencies`.
 - **Utilitário de sandbox reutilizável:** `sandbox/src/common/`.
 
 ## Invariantes
