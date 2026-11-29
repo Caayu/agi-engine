@@ -11,7 +11,7 @@ namespace agi {
 
 inline constexpr std::string_view kEngineAcronym  = "AGI";
 inline constexpr std::string_view kEngineFullName = "Advanced Graphics & Interaction";
-inline constexpr std::string_view kEngineVersion  = "0.6.5";
+inline constexpr std::string_view kEngineVersion  = "0.6.6";
 
 } // namespace agi
 
@@ -86,7 +86,9 @@ inline constexpr std::string_view kEngineVersion  = "0.6.5";
 
 // Gameplay foundations (v0.6): systemic magic and melee; (v0.6.1) the RPG core;
 // (v0.6.2) matter: heat, water, ice, charge and wind; (v0.6.3) organic progression;
-// (v0.6.4) inventory and equipment; (v0.6.5) identity, social knowledge, law and rumours
+// (v0.6.4) inventory and equipment; (v0.6.5) identity, social knowledge, law and rumours.
+// v0.6.6 added no gameplay module: joints, sensors, contact events, capsule, hull and
+// compound colliders and swept continuous collision are part of agi/physics above.
 #include "agi/elements/Elements.hpp"
 #include "agi/arcana/Arcana.hpp"
 #include "agi/combat/SwordCombat.hpp"
