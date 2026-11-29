@@ -302,7 +302,7 @@ pausar ou desacelerar o tempo durante a seleção estão no
   ponto por segundo em regime (valor derivado das regras, não medido); nada o
   impede.
 - **Ritmo de bancada.** O grau 1 vem em menos de um minuto de prática real
-  (35 s de jogo no experimento A); é rápido de propósito, para se ver o efeito.
+  (cerca de 40 s de jogo no experimento A); é rápido de propósito, para se ver o efeito.
 - **Sem escalonamento.** Nada no jogo lê o grau do jogador para ajustar um
   alvo ou um emissor.
 
@@ -324,7 +324,7 @@ real em `agi_village --arcana-demo progress-a` a `progress-g`.
 
 | | Experimento | Medido |
 | --- | --- | --- |
-| A | Prática significativa: o barril de 318 kg sustentado repetidas vezes | grau 1 de Telecinese após 5 sustentações e 35 s de jogo. A mesma sustentação passa de 5,12 para 4,72 mana/s (92,3%): força ×1,05 (carga 0,519 → 0,495) e sustentação ×0,95, cada uma uma vez |
+| A | Prática significativa: o barril de 318 kg sustentado repetidas vezes | grau 1 de Telecinese após 5 sustentações (cerca de 40 s de jogo). A mesma sustentação passa de 5,12 para 4,72 mana/s (92,3%): força ×1,05 (carga 0,519 → 0,495) e sustentação ×0,95, cada uma uma vez |
 | B | Repetição artificial | 30 fogos em rocha nua: 420 de mana, **0 ponto**. 10 fogos em alvos e madeira: 139 de mana, 111,7 pontos. 8 s segurando 16,5 kg: 0,54 ponto; 318 kg: 24,9. Oito golpes no mesmo alvo: 4,00 pelo primeiro, 1,40 pelo último |
 | C | Conhecimento e capacidade | Singularidade aprendida na estação; recusada por falta de controle; após 5 campos, Gravidade grau 1; recusada por falta de capacidade (125 de mana, reserva máxima 100); três parcelas, reserva 145, descanso; conjurada por 124,8, 6 de 6 caixotes erguidos em 1,5 s |
 | D | Desenvolvimento permanente | mana 40 de 100 → 40 de 145 com as três parcelas; treino recusado sem prática e concedido depois (Vontade 11, mana máxima 150). Com Força +8 temporária e aprimoramento ativos: Força permanente 10; depois de expirarem, de um reinício e de uma recarga: Vontade 11, mana máxima 150, Força 10 |
