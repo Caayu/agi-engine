@@ -440,6 +440,25 @@ object element_wind_iron     iron_block       dynamic 46.0  2.42 39.00    0 0 0 
 object element_firewood_1    crate            static  51.0  2.4  37.0     0 0 0   0.8 0.8 0.8 wood
 object element_firewood_2    crate            static  51.0  2.4  38.3    30 0 0   0.8 0.8 0.8 wood
 
+# ----------------------------------------------------------------------------
+# 7d. Progression bench (v0.6.3) — east of the Runestone Circle (key U),
+#     temporary geometry
+# ----------------------------------------------------------------------------
+# Four standing stones in a row at x = 61, facing west. Each stands for a kind
+# of source of progression, not for content that exists: what a station offers
+# is defined in sandbox/src/arcana/ProgressionContent.cpp by stable ids, and
+# the game finds the stone by its name (ArcanaGame::bind):
+#   progress_station_knowledge   lessons: techniques and a principle
+#   progress_station_training    training of the body, gated by practice
+#   progress_station_capacity    parcels of permanent capacity (mana)
+#   progress_station_unique      a unique capability, acquired once
+# Aim at one from less than 5 m and press J. Moving or removing a stone does
+# not change what a character already acquired: the source is the id.
+object progress_station_knowledge runestone_pillar static 61.0 2.4 -3.0   90 0 0   0.45 0.45 0.45 stone
+object progress_station_training  runestone_pillar static 61.0 2.4 -1.0   90 0 0   0.45 0.45 0.45 stone
+object progress_station_capacity  runestone_pillar static 61.0 2.4  1.0   90 0 0   0.45 0.45 0.45 stone
+object progress_station_unique    runestone_pillar static 61.0 2.4  3.0   90 0 0   0.45 0.45 0.45 stone
+
 # ============================================================================
 # 8. West Windmill & Overlook Ridge (y = 2.0 m)
 # ============================================================================

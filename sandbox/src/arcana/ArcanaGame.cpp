@@ -41,6 +41,74 @@ constexpr u64 kPulseKey    = 0x5000000000000000ull;
 constexpr u64 kKeyPayload = 0x0FFFFFFFFFFFFFFFull;
 constexpr f32 kBlowWindow = 1.5f; // s: longer than any attack's active window; attack numbers never repeat
 
+// ---- Progression (v0.6.3) ---------------------------------------------------
+// Identity of an action for practice (progression::PracticeReport::action):
+// the kind in the top bits, what names the action below. Every report of one
+// cast, one hold or one blow carries the same number, so that one action
+// gives no more than one action can. Manifestation serials and attack numbers
+// never repeat in a process.
+constexpr u64 kActManifestation = 0x1000000000000000ull; // | serial of the manifestation
+constexpr u64 kActBlow          = 0x2000000000000000ull; // | number of the attack
+constexpr u64 kActVictim        = 0x3000000000000000ull; // | actor number of who was hurt << 8 | by what
+constexpr u64 kActSprint        = 0x4000000000000000ull; // | which bout of running
+constexpr u64 kActGuard         = 0x5000000000000000ull; // | what was stopped (its hit key)
+constexpr u64 kActArtifact      = 0x6000000000000000ull; // | count of the wielder's artifact results
+constexpr u64 kActImpact        = 0x7000000000000000ull; // | the body that struck
+constexpr u64 kActPayload       = 0x0FFFFFFFFFFFFFFFull;
+
+using progression::Aspect;
+using progression::PracticeStage;
+
+// What each ability is to progression: what has to be known to use it, the
+// skill that using it practises, and where a menu would list it.
+struct AbilityRow {
+    progression::DefId knowledge;
+    progression::DefId skill;
+    AbilityCategory    category;
+};
+constexpr AbilityRow kAbilityRows[kAbilityTotal] = {
+    {knowledge::Telekinesis, skill::Telekinesis, AbilityCategory::Motion},
+    {knowledge::GravityField, skill::Gravity, AbilityCategory::Motion},
+    {knowledge::EnergySlash, skill::EnergySlash, AbilityCategory::Weapon},
+    {knowledge::Enhancement, skill::Enhancement, AbilityCategory::Body},
+    {knowledge::Fire, skill::Fire, AbilityCategory::Elements},
+    {knowledge::Frost, skill::Frost, AbilityCategory::Elements},
+    {knowledge::Lightning, skill::Lightning, AbilityCategory::Elements},
+    {knowledge::Water, skill::Water, AbilityCategory::Elements},
+    {knowledge::Wind, skill::Wind, AbilityCategory::Elements},
+    {knowledge::Singularity, skill::Gravity, AbilityCategory::Motion},
+    {knowledge::AnchoredZone, skill::Fire, AbilityCategory::Elements}, // fire or cold: see ArcanaGame::skillOf
+};
+
+[[nodiscard]] progression::DefId elementSkill(Element element) noexcept {
+    switch (element) {
+        case Element::Fire:      return skill::Fire;
+        case Element::Frost:     return skill::Frost;
+        case Element::Lightning: return skill::Lightning;
+        case Element::Water:     return skill::Water;
+    }
+    return skill::Fire;
+}
+
+// A few letters for a skill, for the one line that lists them all.
+[[nodiscard]] const char* skillTag(progression::DefId id) noexcept {
+    switch (id) {
+        case skill::Telekinesis: return "Tel";
+        case skill::Gravity:     return "Grav";
+        case skill::Enhancement: return "Aprim";
+        case skill::EnergySlash: return "Corte";
+        case skill::Fire:        return "Fogo";
+        case skill::Frost:       return "Frio";
+        case skill::Lightning:   return "Eletr";
+        case skill::Water:       return "Água";
+        case skill::Wind:        return "Vento";
+        case skill::Blade:       return "Espada";
+        case skill::Artifacts:   return "Artef";
+        case skill::Athletics:   return "Atlet";
+        default:                 return "?";
+    }
+}
+
 struct BenchEffect {
     const char*     name; // as announced
     const char*     tag;  // as listed among the active effects
@@ -151,8 +219,24 @@ std::string_view abilityName(Ability ability) noexcept {
         case Ability::Lightning:    return "Raio";
         case Ability::Water:        return "Água";
         case Ability::Wind:         return "Vento";
+        case Ability::Singularity:  return "Singularidade";
+        case Ability::AnchoredZone: return "Zona ancorada";
     }
     return "?";
+}
+
+std::string_view abilityCategoryName(AbilityCategory category) noexcept {
+    switch (category) {
+        case AbilityCategory::Motion:   return "Movimento e gravidade";
+        case AbilityCategory::Body:     return "Corpo";
+        case AbilityCategory::Weapon:   return "Armas";
+        case AbilityCategory::Elements: return "Elementos";
+    }
+    return "?";
+}
+
+AbilityCategory abilityCategory(Ability ability) noexcept {
+    return static_cast<u32>(ability) < kAbilityTotal ? kAbilityRows[static_cast<usize>(ability)].category : AbilityCategory::Motion;
 }
 
 std::string_view emitterModeName(EmitterMode mode) noexcept {
@@ -226,8 +310,9 @@ ArtifactKind artifactOf(Sword sword) noexcept {
 }
 
 ArcanaGame::ArcanaGame(PhysicsWorld& world, const ArcanaGameConfig& config)
-    : m_world(&world), m_config(config), m_elements(world), m_arcana(world) {
+    : m_world(&world), m_config(config), m_elements(world), m_arcana(world), m_progression(config.progression) {
     m_feedback.reserve(kMaxFeedback);
+    m_queryScratch.reserve(64);
     m_arcana.setElements(&m_elements); // what an elemental manifestation acts on
     // One modifier system: the enhancement's scales reach the character
     // through the RPG core's effects, not through Arcana writing them too.
@@ -238,6 +323,12 @@ ArcanaGame::ArcanaGame(PhysicsWorld& world, const ArcanaGameConfig& config)
     elements::ActorDesc matter{};
     matter.actor   = m_playerCaster;
     m_playerMatter = m_elements.createActor(matter);
+    // The player's progression: the definitions, once, and a character that
+    // is not this combatant. bind() makes new combatants; the character stays.
+    [[maybe_unused]] const bool registered = registerProgressionContent(m_progression.catalog());
+    m_progression.createCharacter(kPlayerCharacter);
+    applyProfile(m_progression, kPlayerCharacter, Profile::Bench);
+    m_progression.bind(kPlayerCharacter, m_rpg, m_player);
 }
 
 std::string_view ArcanaGame::bodyName(BodyHandle body) const noexcept {
@@ -327,12 +418,12 @@ std::string ArcanaGame::nameOf(CombatantHandle combatant) const {
 }
 
 f32 ArcanaGame::absorbRoom() const noexcept {
-    return m_sword == Sword::Absorber ? std::max(m_config.absorberCapacity - m_charge, 0.0f) : 0.0f;
+    return m_sword == Sword::Absorber ? std::max(absorberCapacity() - m_charge, 0.0f) : 0.0f;
 }
 
 void ArcanaGame::takeCharge(f32 energy) noexcept {
     if (energy > 0.0f) {
-        m_charge = std::min(m_charge + energy, m_config.absorberCapacity);
+        m_charge = std::min(m_charge + energy, absorberCapacity());
     }
 }
 
@@ -347,11 +438,14 @@ combat::SwordFrame ArcanaGame::swordFrame(const AimFrame& aim) noexcept {
 // ---------------------------------------------------------------------------
 void ArcanaGame::applyBuild() {
     const BuildPreset& preset = kBuilds[static_cast<usize>(m_build)];
-    m_rpg.setBase(m_player, Stat::Strength, preset.strength);
-    m_rpg.setBase(m_player, Stat::Vigor, preset.vigor);
-    m_rpg.setBase(m_player, Stat::Constitution, preset.constitution);
-    m_rpg.setBase(m_player, Stat::Intelligence, preset.intelligence);
-    m_rpg.setBase(m_player, Stat::Will, preset.will);
+    // The attribute set is where the character starts from (its origin).
+    // What it developed since stays on top of it, and progression writes the
+    // sum to the combatant: the base has one writer.
+    m_progression.setOrigin(kPlayerCharacter, Stat::Strength, preset.strength);
+    m_progression.setOrigin(kPlayerCharacter, Stat::Vigor, preset.vigor);
+    m_progression.setOrigin(kPlayerCharacter, Stat::Constitution, preset.constitution);
+    m_progression.setOrigin(kPlayerCharacter, Stat::Intelligence, preset.intelligence);
+    m_progression.setOrigin(kPlayerCharacter, Stat::Will, preset.will);
 }
 
 // The warded target's protection is an effect, and a magical one: that is what
@@ -397,7 +491,7 @@ void ArcanaGame::linkPlayerBodies(CharacterController& character) {
     }
 }
 
-void ArcanaGame::noteMover(BodyHandle body, CombatantHandle by) noexcept {
+void ArcanaGame::noteMover(BodyHandle body, CombatantHandle by, progression::DefId skillId) noexcept {
     if (body.isNull() || by.isNull()) {
         return;
     }
@@ -411,7 +505,16 @@ void ArcanaGame::noteMover(BodyHandle body, CombatantHandle by) noexcept {
             place = &mover; // the free one, or the one closest to being forgotten
         }
     }
-    *place = {body, by, m_config.rules.moverMemory};
+    *place = {body, by, m_config.rules.moverMemory, skillId};
+}
+
+progression::DefId ArcanaGame::moverSkill(BodyHandle body) const noexcept {
+    for (const Mover& mover : m_movers) {
+        if (mover.remaining > 0.0f && mover.body == body) {
+            return mover.skill;
+        }
+    }
+    return progression::kNoDef;
 }
 
 CombatantHandle ArcanaGame::moverOf(BodyHandle body) const noexcept {
@@ -432,6 +535,10 @@ void ArcanaGame::bind(std::span<const SceneBodyInfo> bodies, std::span<const Sce
     m_fighter.reset();
     m_rpg.clear();
     m_names.clear();
+    m_stations.clear();
+    m_fieldWatch = {};
+    m_notice.clear();
+    m_wasSprinting = false;
     m_targets.clear();
     m_emitters.clear();
     m_levitators.clear();
@@ -448,7 +555,13 @@ void ArcanaGame::bind(std::span<const SceneBodyInfo> bodies, std::span<const Sce
 
     m_player       = m_rpg.create();
     m_playerCaster = m_rpg.actorOf(m_player);
-    applyBuild();
+    // The combatant is new; the character is who it was. Its permanent values
+    // (the attributes it started with and everything it developed) are
+    // written to the new combatant: nothing is granted again on the way.
+    m_progression.bind(kPlayerCharacter, m_rpg, m_player);
+    // A new combatant is born rested, at the maxima the character has: the
+    // one moment a larger reserve comes full (it is a birth, not a growth).
+    m_rpg.reset(m_player);
     elements::ActorDesc playerMatter{};
     playerMatter.actor = m_playerCaster;
     m_playerMatter     = m_elements.createActor(playerMatter);
@@ -563,6 +676,19 @@ void ArcanaGame::bind(std::span<const SceneBodyInfo> bodies, std::span<const Sce
             levitator.anchor = {body->position.x, bounds.max.y + 0.2f, body->position.z};
             levitator.timer  = 1.0f;
             m_levitators.push_back(std::move(levitator));
+        } else if (info.colliderIndex == 0u && startsWith(info.name, "progress_station_")) {
+            // A stone that stands for a kind of source. Which sources is the
+            // definition's business: the stone is only where they stand.
+            const std::span<const StationInfo> all = progressionStations();
+            for (usize i = 0; i < all.size(); ++i) {
+                if (info.name == all[i].sceneName) {
+                    Station station{};
+                    station.body = info.body;
+                    station.info = static_cast<u32>(i);
+                    station.top  = {body->position.x, bounds.max.y + 0.35f, body->position.z};
+                    m_stations.push_back(station);
+                }
+            }
         }
         if (info.role == SceneObjectRole::Dynamic &&
             (startsWith(info.name, "arcana_") || startsWith(info.name, "arcane_") || startsWith(info.name, "element_"))) {
@@ -608,6 +734,7 @@ void ArcanaGame::resetExperiment() {
     m_aimed        = {};
     m_charge       = 0.0f;
     m_swordPending = false;
+    m_fieldWatch   = {}; // the fields ended. Progression is the character's: a reset of the yard does not touch it
     for (const Prop& prop : m_props) {
         if (m_world->teleportBody(prop.body, prop.position, prop.rotation)) {
             RigidBody* body       = m_world->getBodyMut(prop.body);
@@ -648,7 +775,7 @@ void ArcanaGame::resetExperiment() {
     m_enhancedSerial = 0;
     m_benchEffect    = 0;
     m_strength       = m_rpg.stat(m_player, Stat::PhysicalPower);
-    say("experimentação reiniciada: manifestações encerradas, matéria em repouso, objetos no lugar, todos de pé e descansados");
+    say("experimentação reiniciada: manifestações encerradas, matéria em repouso, objetos no lugar, todos de pé e descansados (a progressão do personagem é mantida)");
 }
 
 // ---------------------------------------------------------------------------
@@ -659,13 +786,22 @@ void ArcanaGame::resetExperiment() {
 // burst). The result is the authority; the telling may be lost.
 rpg::DamageResult ArcanaGame::resolve(const rpg::DamageRequest& request, const Vec3& position, const Vec3& direction,
                                       std::string_view what) {
-    const rpg::DamageResult result = m_rpg.applyDamage(request);
+    rpg::DamageRequest asked = request;
+    if (asked.guarded && asked.target == m_player) {
+        asked.guardCostScale = factor(skill::Blade, Aspect::Sustain); // a practised guard costs less to hold; it stops the same
+    }
+    const rpg::DamageResult result = m_rpg.applyDamage(asked);
     if (result.status == DamageStatus::InvalidTarget || result.status == DamageStatus::InvalidRequest ||
         result.status == DamageStatus::Duplicate) {
         return result; // nothing happened that anybody should hear of
     }
     const bool onPlayer    = request.target == m_player;
     const bool byPlayer    = request.instigator == m_player && !onPlayer;
+    if (onPlayer && request.guarded && result.blocked > 0.0f) {
+        // Defending with the blade is practice of the blade: what it stopped is the measure.
+        practise(skill::Blade, PracticeStage::Result, result.blocked / std::max(m_config.practice.damageReference, 0.1f), 1.0f,
+                 kActGuard | (request.hitKey & kActPayload), 0x100u | static_cast<u32>(request.cause), "golpe aparado");
+    }
     TrainingTarget* target = targetOf(request.target);
     if (target != nullptr) {
         target->lastDamage = result.applied;
@@ -784,8 +920,10 @@ void ArcanaGame::resolveImpacts(const CharacterController& character) {
                               Vec3::dot(-travel, m_aim.direction) >= std::cos(std::clamp(m_arcana.config().guardArc, 0.0f, math::kPi));
         }
         const RigidBody* body = m_world->getBody(striker);
-        resolve(request, impact.point, travel,
+        const rpg::DamageResult result = resolve(request, impact.point, travel,
                 std::format("impacto de {:.0f} kg a {:.1f} m/s", body != nullptr ? body->mass : 0.0f, impact.closingSpeed));
+        // What was thrown, struck or pushed and then hurt somebody: practice of what set it in motion.
+        practiseHit(moverSkill(striker), request, result, kActImpact | (striker.bits() & kActPayload), 0x200u, "objeto lançado que feriu");
     };
     for (const ContactImpact& impact : impacts) {
         const CombatantHandle a = m_rpg.combatantOfBody(impact.bodyA);
@@ -830,6 +968,10 @@ void ArcanaGame::resolveSlashContacts() {
         const CombatantHandle instigator = m_rpg.findByActor(contact.owner);
         const CombatantHandle origin     = m_rpg.findByActor(contact.source);
         const char* const what           = contact.reflections > 0u ? "corte refletido" : "corte de energia";
+        // A cut sent back is the artifact's doing, not the caster's art.
+        const bool discharged = contact.serial != 0u &&
+                                std::find(m_dischargeSerials.begin(), m_dischargeSerials.end(), contact.serial) != m_dischargeSerials.end();
+        const progression::DefId practised = (contact.reflections > 0u || discharged) ? skill::Artifacts : skill::EnergySlash;
         rpg::DamageRequest request{};
         request.instigator  = instigator; // the reflector answers for a reflected cut
         request.origin      = origin;     // and it still names who cast it
@@ -855,10 +997,19 @@ void ArcanaGame::resolveSlashContacts() {
                 if (target != nullptr) {
                     say(std::format("{}: {} ({} golpes)", target->name, target->lastBy, target->hits));
                 }
-                noteMover(contact.body, instigator);
+                noteMover(contact.body, instigator, practised);
+                if (instigator == m_player && !m_player.isNull()) {
+                    // No health to take: a body pushed is a result, a wall struck is not.
+                    const bool pushed = contact.impulse > 0.0f;
+                    practise(practised, pushed ? PracticeStage::Result : PracticeStage::Execution,
+                             pushed ? m_config.practice.objectEffort : 1.0f, pushed ? m_config.practice.objectChallenge : 0.0f,
+                             kActManifestation | contact.serial, 0x300u, pushed ? "corte que empurrou um objeto" : "corte em rocha nua");
+                }
                 continue;
             }
-            resolve(request, contact.point, contact.direction, what);
+            const rpg::DamageResult result = resolve(request, contact.point, contact.direction, what);
+            practiseHit(practised, request, result, kActManifestation | contact.serial, 0x301u,
+                        contact.reflections > 0u ? "corte refletido que feriu" : "corte que feriu");
         } else {
             request.target  = m_rpg.findByActor(contact.character);
             request.guarded = contact.kind == SlashContactKind::Parried;
@@ -883,6 +1034,9 @@ void ArcanaGame::resolveElementContacts() {
             say(std::format("{} de {} atingiu você", what, nameOf(m_rpg.findByActor(contact.source))));
             continue;
         }
+        if (contact.owner == m_playerCaster) {
+            practiseBolt(contact); // what it reached decides what it was worth
+        }
         TrainingTarget* target = targetOf(contact.body);
         if (target == nullptr) {
             target = targetOf(m_rpg.combatantOfBody(contact.body));
@@ -897,7 +1051,7 @@ void ArcanaGame::resolveElementContacts() {
             }
         }
         if (contact.element == Element::Water) {
-            noteMover(contact.body, instigator); // it was pushed: it now moves on the caster's account
+            noteMover(contact.body, instigator, contact.reflections > 0u ? skill::Artifacts : skill::Water); // it was pushed: it now moves on the caster's account
         }
     }
 }
@@ -932,6 +1086,12 @@ void ArcanaGame::resolveElements() {
                     exposure.dose * std::max(heat ? rules.heatDamagePerDegreeSecond : rules.coldDamagePerDegreeSecond, 0.0f));
         const rpg::DamageResult result = resolve(request, object->position, Vec3::up(),
                                                  heat ? (exposure.burning ? "fogo no próprio corpo" : "calor") : "frio");
+        // Heat or cold of something the player cast or lit is practice of that
+        // element; of something it only sent back, of the artifact. One victim
+        // is one action: a fire that burns on does not pay for ever.
+        practiseHit(exposure.by.origin == m_playerCaster ? (heat ? skill::Fire : skill::Frost) : skill::Artifacts, request, result,
+                    kActVictim | (static_cast<u64>(object->actor) << 8u) | (heat ? 1u : 2u), heat ? 0x501u : 0x502u,
+                    heat ? "calor que feriu" : "frio que feriu");
         if (!heat && result.status != DamageStatus::Duplicate && m_rpg.isAlive(victim)) {
             // Cold slows, more the colder: an effect that lasts while the cold does.
             rpg::EffectDesc chill{};
@@ -967,6 +1127,9 @@ void ArcanaGame::resolveElements() {
         const Vec3 along = hit.point - hit.from;
         const rpg::DamageResult result = resolve(request, hit.point, along.lengthSquared() > 1.0e-6f ? along.normalized() : Vec3::up(),
                                                  hit.hop == 0u ? "raio" : "descarga conduzida");
+        practiseHit(hit.by.origin == m_playerCaster ? skill::Lightning : skill::Artifacts, request, result,
+                    kActVictim | (static_cast<u64>(object->actor) << 8u) | 3u, hit.hop == 0u ? 0x503u : 0x513u,
+                    hit.hop == 0u ? "raio que feriu" : "descarga conduzida que feriu");
         if (result.applied > 0.0f && m_rpg.isAlive(victim)) {
             rpg::EffectDesc shock{};
             shock.target    = victim;
@@ -1050,6 +1213,10 @@ void ArcanaGame::benchCommands(const PlayerCommands& commands) {
                         buildName(m_build), c.stat(Stat::Strength), c.stat(Stat::Vigor), c.stat(Stat::Constitution),
                         c.stat(Stat::Intelligence), c.stat(Stat::Will)));
     }
+    if (commands.benchNextProfile) {
+        setProfile(m_profile == Profile::Restored ? Profile::Bench
+                                                  : static_cast<Profile>((static_cast<u32>(m_profile) + 1u) % kProfileCount));
+    }
     if (commands.benchHeal) {
         const f32 given = m_rpg.restore(m_player, Resource::Health, rules.benchHealAmount);
         say(isDefeated() ? std::string("bancada: os derrotados não são curados (0 reinicia a experimentação)")
@@ -1130,8 +1297,9 @@ Vec3 ArcanaGame::fieldCenter(const AimFrame& aim, const CharacterController& cha
 
 bool ArcanaGame::fieldPreview(Vec3& center, f32& radius) const noexcept {
     center = m_fieldPreview;
-    radius = m_config.fieldRadius;
-    return m_ability == Ability::GravityField;
+    radius = m_ability == Ability::Singularity ? m_config.singularityRadius
+           : m_ability == Ability::AnchoredZone ? m_arcana.config().zoneRadius : m_config.fieldRadius;
+    return m_ability == Ability::GravityField || m_ability == Ability::Singularity || m_ability == Ability::AnchoredZone;
 }
 
 // Casting is a transaction: the cast is checked as affordable, then made, and
@@ -1140,13 +1308,17 @@ bool ArcanaGame::fieldPreview(Vec3& center, f32& radius) const noexcept {
 // cast that was refused, for any reason, costs nothing.
 void ArcanaGame::castSelected(const AimFrame& aim, CharacterController& character) {
     const CombatRules& rules = m_config.rules;
+    // Knowing is the first question (letting go of what is held asks none).
+    if (!(m_ability == Ability::Telekinesis && isHolding()) && !mayUse(m_ability)) {
+        return;
+    }
     switch (m_ability) {
         case Ability::Telekinesis: {
             if (isHolding()) {
                 const BodyHandle held = m_arcana.get(m_hold)->target;
                 m_arcana.end(m_hold, EndReason::Released, m_playerCaster);
                 m_hold = {};
-                noteMover(held, m_player); // let go while moving, it is still the player's doing
+                noteMover(held, m_player, skill::Telekinesis); // let go while moving, it is still the player's doing
                 say("telecinese: objeto solto");
                 return;
             }
@@ -1166,7 +1338,7 @@ void ArcanaGame::castSelected(const AimFrame& aim, CharacterController& characte
             desc.target    = target;
             desc.anchor    = aim.eye;
             desc.holdPoint = aim.eye + aim.direction * distance;
-            desc.intensity = m_rpg.stat(m_player, Stat::ArcanePower);
+            desc.intensity = castIntensity(Ability::Telekinesis); // the attribute and the proficiency, composed once
             const ManifestationHandle link = m_arcana.castTelekinesis(m_playerCaster, desc);
             if (link.isNull()) {
                 say("telecinese: fora de alcance");
@@ -1184,15 +1356,16 @@ void ArcanaGame::castSelected(const AimFrame& aim, CharacterController& characte
             return;
         }
         case Ability::GravityField: {
-            if (!canPay(Resource::Mana, rules.fieldMana)) {
+            const f32 cost = abilityCost(Ability::GravityField);
+            if (!canPay(Resource::Mana, cost)) {
                 refuse(Resource::Mana, std::format("mana insuficiente para o campo gravitacional ({:.0f} de {:.0f})",
-                                                   m_rpg.resource(m_player, Resource::Mana), rules.fieldMana));
+                                                   m_rpg.resource(m_player, Resource::Mana), cost));
                 return;
             }
             GravityFieldDesc desc{};
             desc.center   = fieldCenter(aim, character);
             desc.radius   = m_config.fieldRadius;
-            desc.duration = m_config.fieldDuration;
+            desc.duration = m_config.fieldDuration * factor(skill::Gravity, Aspect::Duration); // held for longer with practice
             switch (m_variant) {
                 case FieldVariant::Light:      desc.scale = m_config.lightScale; break;
                 case FieldVariant::Heavy:      desc.scale = m_config.heavyScale; break;
@@ -1212,15 +1385,28 @@ void ArcanaGame::castSelected(const AimFrame& aim, CharacterController& characte
                     desc.strength = m_config.repelStrength;
                     break;
             }
-            if (!m_arcana.castGravityField(m_playerCaster, desc).isNull()) {
-                m_rpg.spend(m_player, Resource::Mana, rules.fieldMana);
+            const ManifestationHandle field = m_arcana.castGravityField(m_playerCaster, desc);
+            if (!field.isNull()) {
+                m_rpg.spend(m_player, Resource::Mana, cost);
+                practise(skill::Gravity, PracticeStage::Attempt, 1.0f, 0.0f, kActManifestation | m_arcana.get(field)->serial, 0x90Eu,
+                         "campo criado: resultado ainda por vir");
+                // What it does to what is inside it is read as practice while it lasts.
+                watchField(field, desc.mode == GravityFieldMode::Directional
+                                      ? (m_variant == FieldVariant::Sideways ? 1.4f : std::clamp(std::fabs(desc.scale - 1.0f), 0.5f, 2.0f))
+                                      : std::clamp(desc.strength / 9.81f, 0.5f, 2.5f));
                 say(std::format("campo de {} criado ({:.0f} s, raio {:.0f} m) por {:.0f} de mana", fieldVariantName(m_variant),
-                                desc.duration, desc.radius, rules.fieldMana));
+                                desc.duration, desc.radius, cost));
             }
             return;
         }
         case Ability::EnergySlash:
             return; // released by the sword: see updateSword
+        case Ability::Singularity:
+            castSingularity(aim, character);
+            return;
+        case Ability::AnchoredZone:
+            castAnchoredZone(aim);
+            return;
         case Ability::Fire:
         case Ability::Frost:
         case Ability::Lightning:
@@ -1228,19 +1414,23 @@ void ArcanaGame::castSelected(const AimFrame& aim, CharacterController& characte
         case Ability::Wind:
             castElement(aim);
             return;
-        case Ability::Enhancement:
-            if (!canPay(Resource::Mana, rules.enhancementMana)) {
+        case Ability::Enhancement: {
+            const f32 cost = abilityCost(Ability::Enhancement);
+            if (!canPay(Resource::Mana, cost)) {
                 refuse(Resource::Mana, std::format("mana insuficiente para o aprimoramento ({:.0f} de {:.0f})",
-                                                   m_rpg.resource(m_player, Resource::Mana), rules.enhancementMana));
+                                                   m_rpg.resource(m_player, Resource::Mana), cost));
                 return;
             }
-            if (!m_arcana.castEnhancement(m_playerCaster, m_config.enhancement).isNull()) {
-                m_rpg.spend(m_player, Resource::Mana, rules.enhancementMana);
-                say(std::format("aprimoramento físico por {:.0f} s: velocidade x{:.2f}, salto x{:.2f}, golpes x{:.2f}",
-                                m_config.enhancement.duration, m_config.enhancement.speedScale, m_config.enhancement.jumpScale,
-                                m_config.enhancement.strengthScale));
+            // Practice makes it last, not hit harder: its scales are what they were.
+            EnhancementDesc desc = m_config.enhancement;
+            desc.duration        = desc.duration * factor(skill::Enhancement, Aspect::Duration);
+            if (!m_arcana.castEnhancement(m_playerCaster, desc).isNull()) {
+                m_rpg.spend(m_player, Resource::Mana, cost);
+                say(std::format("aprimoramento físico por {:.0f} s: velocidade x{:.2f}, salto x{:.2f}, golpes x{:.2f}", desc.duration,
+                                desc.speedScale, desc.jumpScale, desc.strengthScale));
             }
             return;
+        }
     }
 }
 
@@ -1249,11 +1439,8 @@ void ArcanaGame::castSelected(const AimFrame& aim, CharacterController& characte
 // here once: what the manifestation then does to matter, and what matter does
 // to health, is not scaled by it again.
 void ArcanaGame::castElement(const AimFrame& aim) {
-    const CombatRules& rules = m_config.rules;
-    const f32 power          = m_rpg.stat(m_player, Stat::ArcanePower);
-    const f32 cost           = m_ability == Ability::Fire ? rules.fireMana : m_ability == Ability::Frost ? rules.frostMana
-                             : m_ability == Ability::Lightning ? rules.lightningMana
-                             : m_ability == Ability::Water ? rules.waterMana : rules.windMana;
+    const f32 power = castIntensity(m_ability); // ArcanePower and the element's proficiency, composed once
+    const f32 cost  = abilityCost(m_ability);
     if (!canPay(Resource::Mana, cost)) {
         refuse(Resource::Mana, std::format("mana insuficiente para {} ({:.0f} de {:.0f})", abilityName(m_ability),
                                            m_rpg.resource(m_player, Resource::Mana), cost));
@@ -1287,6 +1474,33 @@ void ArcanaGame::castElement(const AimFrame& aim) {
         return; // refused: no mana is taken
     }
     m_rpg.spend(m_player, Resource::Mana, cost);
+    // Accepted and paid for: an attempt. Whether it was practice is decided by what it reaches.
+    practise(skillOf(m_ability), PracticeStage::Attempt, 1.0f, 0.0f, kActManifestation | m_arcana.get(cast)->serial, 0x40Fu,
+             "conjuração aceita: resultado ainda por vir");
+    if (const Manifestation* gust = m_ability == Ability::Wind ? m_arcana.get(cast) : nullptr) {
+        // A gust is worth what stands in its column: moving air that moves nothing is not practice.
+        QueryFilter movable{};
+        movable.bodyTypes = kQueryDynamic;
+        m_queryScratch.clear();
+        m_world->overlapCapsule(Capsule{gust->origin, gust->origin + gust->direction * gust->range, gust->radius}, m_queryScratch, movable);
+        f32 mass   = 0.0f;
+        u32 bodies = 0;
+        for (const BodyHandle handle : m_queryScratch) {
+            const RigidBody* body = m_world->getBody(handle);
+            if (body != nullptr && body->hasFiniteMass()) {
+                mass += std::min(body->mass, 500.0f);
+                ++bodies;
+            }
+        }
+        const PracticeRules& how = m_config.practice;
+        if (bodies > 0u) {
+            practise(skill::Wind, PracticeStage::Result, std::min(how.windEffortPerBody * static_cast<f32>(bodies), 2.0f),
+                     std::clamp(mass / std::max(how.windChallengeMass, 1.0f), 0.0f, 1.25f), kActManifestation | gust->serial,
+                     0xA00u | std::min(bodies, 7u), "corpos sob a rajada");
+        } else {
+            practise(skill::Wind, PracticeStage::Execution, 1.0f, 0.0f, kActManifestation | gust->serial, 0xA0Fu, "rajada no vazio");
+        }
+    }
     say(m_ability == Ability::Wind
             ? std::format("vento: rajada de {:.0f} m/s por {:.0f} de mana", m_arcana.get(cast)->speed, cost)
             : std::format("{}: {} lançado por {:.0f} de mana (intensidade {:.2f})", abilityName(m_ability), boltName(elementOf(m_ability)),
@@ -1299,11 +1513,12 @@ void ArcanaGame::endSelected() {
             if (const Manifestation* held = m_arcana.get(m_hold)) {
                 const BodyHandle body = held->target;
                 m_arcana.end(m_hold, EndReason::Released, m_playerCaster);
-                noteMover(body, m_player);
+                noteMover(body, m_player, skill::Telekinesis);
                 say("telecinese: objeto solto");
             }
             m_hold = {};
             return;
+        case Ability::Singularity:
         case Ability::GravityField: {
             const u32 ended = m_arcana.endAll(m_playerCaster, ManifestationKind::GravityField, EndReason::Released);
             say(ended > 0u ? std::format("{} campo(s) gravitacional(is) encerrado(s)", ended) : std::string("nenhum campo seu ativo"));
@@ -1321,6 +1536,7 @@ void ArcanaGame::endSelected() {
         case Ability::Frost:
         case Ability::Lightning:
         case Ability::Water:
+        case Ability::AnchoredZone:
         case Ability::Wind: {
             // What is magic ends. What it did to matter is not undone: a fire
             // goes on burning, water stays, what was pushed keeps moving.
@@ -1363,15 +1579,28 @@ void ArcanaGame::sustainHold(f32 dt) {
     }
     const CombatRules& rules = m_config.rules;
     const f32 load           = std::isfinite(held->load) ? std::clamp(held->load, 0.0f, 1.0f) : 1.0f;
+    // The price of holding, composed here and nowhere else: what the hold
+    // asks, what Will makes of it (the SustainCost stat) and what practice of
+    // telekinesis makes of it. Each of the three enters once.
     const f32 need           = std::max(rules.telekinesisManaPerSecond + rules.telekinesisManaPerLoad * load, 0.0f) *
-                               m_rpg.stat(m_player, Stat::SustainCost) * dt;
+                               m_rpg.stat(m_player, Stat::SustainCost) * factor(skill::Telekinesis, Aspect::Sustain) * dt;
     const f32 paid           = m_rpg.drain(m_player, Resource::Mana, need);
     if (paid < need * 0.999f) {
         const BodyHandle body = held->target;
         m_arcana.end(m_hold, EndReason::Exhausted, m_playerCaster);
         m_hold = {};
-        noteMover(body, m_player);
+        noteMover(body, m_player, skill::Telekinesis);
         refuse(Resource::Mana, "mana esgotada: a telecinese cedeu e o objeto foi solto");
+        return;
+    }
+    // Holding is practice in proportion to the work of it: the load is both
+    // the effort of this tick and how hard it is for this character. The
+    // whole hold is one action, so keeping a thing in the air for an hour is
+    // worth what one hold is worth.
+    if (const RigidBody* body = m_world->getBody(held->target)) {
+        const u32 massClass = static_cast<u32>(std::lround(2.0f * std::log2(std::max(body->mass, 1.0f)))); // half octaves of mass
+        practise(skill::Telekinesis, PracticeStage::Result, load * std::max(m_config.practice.telekinesisEffortPerSecond, 0.0f) * dt, load,
+                 kActManifestation | held->serial, massClass, "peso sustentado");
     }
 }
 
@@ -1422,6 +1651,11 @@ void ArcanaGame::syncEnhancement() {
 void ArcanaGame::updateSword(const PlayerCommands& commands, const AimFrame& aim, const CharacterController& character, bool castSlash,
                              f32 dt) {
     const CombatRules& rules = m_config.rules;
+    // What the blows cost this wielder: the rule's price, and what practice with the blade made of it.
+    const f32 bladeCost = factor(skill::Blade, Aspect::Cost);
+    const f32 lightCost = rules.lightAttackStamina * bladeCost;
+    const f32 heavyCost = rules.heavyAttackStamina * bladeCost;
+    const f32 slashCost = abilityCost(Ability::EnergySlash);
     combat::SwordInput input{};
     input.lightPressed  = commands.lightAttack;
     input.heavyPressed  = commands.heavyAttack;
@@ -1429,26 +1663,31 @@ void ArcanaGame::updateSword(const PlayerCommands& commands, const AimFrame& aim
     input.guardHeld     = commands.guardHeld;
     // Whether each attack can be paid for now. The fighter reads the answer
     // at the moment the attack would begin, and at most one begins per tick.
-    input.lightAllowed  = canPay(Resource::Stamina, rules.lightAttackStamina);
-    input.heavyAllowed  = canPay(Resource::Stamina, rules.heavyAttackStamina);
-    input.arcaneAllowed = canPay(Resource::Mana, rules.slashMana);
+    input.lightAllowed  = canPay(Resource::Stamina, lightCost);
+    input.heavyAllowed  = canPay(Resource::Stamina, heavyCost);
+    input.arcaneAllowed = canPay(Resource::Mana, slashCost);
     m_fighter.update(input, swordFrame(aim), *m_world, character.queryFilter(), m_strength, dt);
 
     // The price of an attack is paid when it begins: once, and only then.
     const combat::SwordEvents& events = m_fighter.events();
     if (events.attackStarted) {
+        if (events.attack != combat::AttackKind::Arcane) {
+            // A blow begun and paid for: an attempt. A blade through the air stays one.
+            practise(skill::Blade, PracticeStage::Attempt, 1.0f, 0.0f, kActBlow | m_fighter.attackSerial(), 0x60Fu,
+                     "golpe iniciado: resultado ainda por vir");
+        }
         if (events.attack == combat::AttackKind::Light) {
-            m_rpg.spend(m_player, Resource::Stamina, rules.lightAttackStamina);
+            m_rpg.spend(m_player, Resource::Stamina, lightCost);
         } else if (events.attack == combat::AttackKind::Heavy) {
-            m_rpg.spend(m_player, Resource::Stamina, rules.heavyAttackStamina);
+            m_rpg.spend(m_player, Resource::Stamina, heavyCost);
         }
     }
     if (events.commandRefused) {
         if (events.refused == combat::AttackKind::Arcane) {
             refuse(Resource::Mana, std::format("mana insuficiente para o corte de energia ({:.0f} de {:.0f})",
-                                               m_rpg.resource(m_player, Resource::Mana), rules.slashMana));
+                                               m_rpg.resource(m_player, Resource::Mana), slashCost));
         } else {
-            const f32 cost = events.refused == combat::AttackKind::Heavy ? rules.heavyAttackStamina : rules.lightAttackStamina;
+            const f32 cost = events.refused == combat::AttackKind::Heavy ? heavyCost : lightCost;
             refuse(Resource::Stamina, std::format("stamina insuficiente para o {} ({:.0f} de {:.0f})",
                                                   combat::attackKindName(events.refused), m_rpg.resource(m_player, Resource::Stamina), cost));
         }
@@ -1477,7 +1716,10 @@ void ArcanaGame::updateSword(const PlayerCommands& commands, const AimFrame& aim
                 say(std::format("{}: {} de {:.0f} N·s ({} golpes)", target->name, target->lastBy, blow, target->hits));
             }
             if (hit.bodyType == BodyType::Dynamic) {
-                noteMover(hit.body, m_player);
+                noteMover(hit.body, m_player, skill::Blade);
+                // Something sent flying: a result, if a small one. A wall struck is not.
+                practise(skill::Blade, PracticeStage::Result, m_config.practice.objectEffort, m_config.practice.objectChallenge,
+                         kActBlow | hit.attackSerial, 0x610u, "objeto golpeado");
             }
             continue;
         }
@@ -1493,12 +1735,22 @@ void ArcanaGame::updateSword(const PlayerCommands& commands, const AimFrame& aim
         request.add(rpg::DamageType::Slashing, hit.attack == combat::AttackKind::Heavy ? rules.heavyDamage
                                              : hit.attack == combat::AttackKind::Arcane ? rules.arcaneSwingDamage : rules.lightDamage);
         const rpg::DamageResult result = resolve(request, hit.point, hit.direction, combat::attackKindName(hit.attack));
+        // A blow that took health is practice of the blade: the whole blow is
+        // one action, however many it touched.
+        practiseHit(skill::Blade, request, result, kActBlow | hit.attackSerial, 0x600u | static_cast<u32>(hit.attack), "golpe que feriu");
+        if (m_enhanced && result.applied > 0.0f) {
+            practise(skill::Enhancement, PracticeStage::Result,
+                     m_config.practice.enhancedShare * result.applied / std::max(m_config.practice.damageReference, 0.1f), 1.0f,
+                     kActManifestation | m_enhancedSerial, 0x700u, "golpe com o corpo aprimorado");
+        }
         // The nullifying blade also ends what is magical on whoever it touches.
         if (artifact == ArtifactKind::Nullifier && result.status != DamageStatus::Duplicate) {
             const u32 ended = m_rpg.dispel(struck);
             if (ended > 0u) {
                 push(Feedback::Kind::Dispelled, hit.point, hit.direction, static_cast<f32>(ended));
                 say(std::format("anulação: {} efeito(s) mágico(s) removido(s) de {}", ended, nameOf(struck)));
+                practise(skill::Artifacts, PracticeStage::Result, 0.5f * m_config.practice.artifactForeignEffort, 1.0f,
+                         kActArtifact | ++m_artifactActions, 0x820u, "efeito mágico anulado em outro");
             }
         }
     }
@@ -1513,7 +1765,9 @@ void ArcanaGame::updateSword(const PlayerCommands& commands, const AimFrame& aim
             sweep.blade      = blade;
             sweep.redirect   = aim.direction;
             sweep.absorbRoom = absorbRoom();
-            takeCharge(m_arcana.sweepArtifact(sweep).energyAbsorbed);
+            const ArtifactOutcome outcome = m_arcana.sweepArtifact(sweep);
+            takeCharge(outcome.energyAbsorbed);
+            practiseArtifact(outcome);
         }
     }
 
@@ -1524,15 +1778,15 @@ void ArcanaGame::updateSword(const PlayerCommands& commands, const AimFrame& aim
     f32  intensity = 0.0f;
     bool discharge = false;
     if (events.attack == combat::AttackKind::Arcane) {
-        if (canPay(Resource::Mana, rules.slashMana)) {
-            intensity = m_rpg.stat(m_player, Stat::ArcanePower);
+        if (canPay(Resource::Mana, slashCost)) {
+            intensity = castIntensity(Ability::EnergySlash);
         } else {
             // It could be paid for when the swing began and no longer can.
             refuse(Resource::Mana, "mana insuficiente: o golpe saiu sem o corte de energia");
         }
     } else if (events.attack == combat::AttackKind::Heavy && m_sword == Sword::Absorber && m_config.allowDischarge &&
                m_charge >= m_config.dischargeMinimum) {
-        intensity = 1.0f + 2.0f * m_charge / std::max(m_config.absorberCapacity, 1.0f);
+        intensity = 1.0f + 2.0f * m_charge / std::max(absorberCapacity(), 1.0f);
         discharge = true;
     }
     if (intensity > 0.0f) {
@@ -1541,15 +1795,20 @@ void ArcanaGame::updateSword(const PlayerCommands& commands, const AimFrame& aim
         desc.direction       = aim.direction;
         desc.up              = aim.up;
         desc.intensity       = intensity;
-        if (m_arcana.castEnergySlash(m_playerCaster, desc).isNull()) {
+        const Manifestation* released = m_arcana.get(m_arcana.castEnergySlash(m_playerCaster, desc));
+        if (released == nullptr) {
             return; // refused: neither mana nor charge is taken
         }
+        // Released: an attempt. What it is worth is known when it lands.
+        practise(discharge ? skill::Artifacts : skill::EnergySlash, PracticeStage::Attempt, 1.0f, 0.0f, kActManifestation | released->serial,
+                 0x302u, discharge ? "descarga liberada: resultado ainda por vir" : "corte liberado: resultado ainda por vir");
         if (discharge) {
+            m_dischargeSerials[m_dischargeNext++ % m_dischargeSerials.size()] = released->serial;
             say(std::format("descarga: {:.0f} de energia liberados num corte de intensidade {:.1f}", m_charge, intensity));
             m_charge = 0.0f;
             push(Feedback::Kind::Discharge, desc.origin, desc.direction, intensity);
         } else {
-            m_rpg.spend(m_player, Resource::Mana, rules.slashMana);
+            m_rpg.spend(m_player, Resource::Mana, slashCost);
         }
     }
 }
@@ -1638,8 +1897,24 @@ void ArcanaGame::updateSprint(const CharacterController& character, f32 dt) {
         m_sprintSpent = false;
         return;
     }
-    if (character.moveState() == CharacterMoveState::Sprinting && !isDefeated()) {
-        m_rpg.drain(m_player, Resource::Stamina, std::max(rules.sprintStaminaPerSecond, 0.0f) * dt);
+    const bool sprinting = character.moveState() == CharacterMoveState::Sprinting && !isDefeated();
+    if (sprinting && !m_wasSprinting) {
+        ++m_sprintBout; // one bout of running is one action
+    }
+    m_wasSprinting = sprinting;
+    if (sprinting) {
+        const f32 spent = m_rpg.drain(m_player, Resource::Stamina,
+                                      std::max(rules.sprintStaminaPerSecond, 0.0f) * factor(skill::Athletics, Aspect::Sustain) * dt);
+        if (spent > 0.0f) {
+            // The stamina really spent is the measure: nobody trains by running on empty.
+            const PracticeRules& how = m_config.practice;
+            const f32 effort         = spent / std::max(how.sprintStaminaPerEffort, 1.0f);
+            practise(skill::Athletics, PracticeStage::Result, effort, how.athleticsChallenge, kActSprint | m_sprintBout, 1u, "corrida");
+            if (m_enhanced) {
+                practise(skill::Enhancement, PracticeStage::Result, how.enhancedShare * effort, 1.0f, kActManifestation | m_enhancedSerial,
+                         0x701u, "corrida com o corpo aprimorado");
+            }
+        }
         if (!m_sprintSpent && m_rpg.resource(m_player, Resource::Stamina) <= 0.0f) {
             m_sprintSpent = true;
             refuse(Resource::Stamina, "sem stamina para correr: recupere o fôlego");
@@ -1667,7 +1942,7 @@ void ArcanaGame::readEvents() {
                     push(Feedback::Kind::Nullified, event.position, event.direction, event.magnitude);
                 } else if (event.reason == EndReason::Absorbed) {
                     say(std::format("absorção: {} absorvida, carga {:.0f}/{:.0f}", manifestationKindName(event.kind), m_charge,
-                                    m_config.absorberCapacity));
+                                    absorberCapacity()));
                     push(Feedback::Kind::Absorbed, event.position, event.direction, event.magnitude);
                 } else if (event.kind == ManifestationKind::Telekinesis && event.owner == m_playerCaster &&
                            (event.reason == EndReason::OutOfRange || event.reason == EndReason::TargetLost)) {
@@ -1696,7 +1971,7 @@ void ArcanaGame::readEvents() {
                 break;
             case EventType::AbsorbRefused:
                 say(std::format("espada saturada: {:.0f} de energia não cabem (carga {:.0f}/{:.0f})", event.magnitude, m_charge,
-                                m_config.absorberCapacity));
+                                absorberCapacity()));
                 push(Feedback::Kind::Refused, event.position, event.direction, event.magnitude);
                 break;
             case EventType::ElementImpact:
@@ -1724,6 +1999,12 @@ void ArcanaGame::tick(const PlayerCommands& commandsIn, const AimFrame& aimIn, C
         aim.up = character.up();
     }
     m_aim            = aim;
+    m_playerMass     = character.config().mass;
+    m_progression.advance(dt); // a clock, nothing else: progression looks for nothing by itself
+    m_lastGain.age  += dt;
+    for (Station& station : m_stations) {
+        station.sinceUse += dt;
+    }
     m_time          += dt;
     m_messageAge    += dt;
     m_lastDealt.age += dt;
@@ -1744,6 +2025,7 @@ void ArcanaGame::tick(const PlayerCommands& commandsIn, const AimFrame& aimIn, C
     m_elements.setActorCapsule(m_playerMatter, character.capsule()); // where the player is, as matter
     resolveImpacts(character);
     resolveFall(character);
+    practiseBody(character);
 
     // 2. The test bench. Resetting is the one command the defeated still have.
     if (commandsIn.resetExperiment) {
@@ -1760,21 +2042,54 @@ void ArcanaGame::tick(const PlayerCommands& commandsIn, const AimFrame& aimIn, C
     const PlayerCommands commands = alive ? commandsIn : PlayerCommands{};
 
     if (commands.nextAbility) {
-        m_ability = static_cast<Ability>((static_cast<u32>(m_ability) + 1u) % kAbilityCount);
-        say(std::format("habilidade: {}", abilityName(m_ability)));
+        // The selection goes round what is known. A technique the player knows
+        // and cannot use yet is in it: selecting it says what it still asks.
+        for (u32 step = 1; step <= kAbilityTotal; ++step) {
+            const Ability next = static_cast<Ability>((static_cast<u32>(m_ability) + step) % kAbilityTotal);
+            if (knows(next)) {
+                m_ability = next;
+                break;
+            }
+        }
+        say(knows(m_ability) ? std::format("habilidade: {}", abilityName(m_ability)) : std::string("você não conhece nenhuma técnica"));
     }
     if (commands.nextElement) {
-        // Straight to the elemental abilities, then round them.
+        // Straight to the elemental abilities, then round them, among the known ones.
         const u32 current = static_cast<u32>(m_ability);
-        const u32 count   = kAbilityCount - kFirstElementalAbility;
-        m_ability = static_cast<Ability>(current < kFirstElementalAbility ? kFirstElementalAbility
-                                                                           : kFirstElementalAbility + (current - kFirstElementalAbility + 1u) % count);
-        say(std::format("elemento: {}", abilityName(m_ability)));
+        const bool inside = current >= kFirstElementalAbility && current < kFirstElementalAbility + kElementalAbilityCount;
+        bool found        = false;
+        for (u32 step = inside ? 1u : 0u; step < kElementalAbilityCount + (inside ? 1u : 0u) && !found; ++step) {
+            const u32 from     = inside ? current - kFirstElementalAbility : 0u;
+            const Ability next = static_cast<Ability>(kFirstElementalAbility + (from + step) % kElementalAbilityCount);
+            if (knows(next)) {
+                m_ability = next;
+                found     = true;
+            }
+        }
+        say(found ? std::format("elemento: {}", abilityName(m_ability)) : std::string("você não conhece nenhuma técnica elemental"));
+    }
+    if (commands.selectAbility >= 0) {
+        // The direct path a menu, a favourite or a shortcut takes.
+        if (static_cast<u32>(commands.selectAbility) < kAbilityTotal && knows(static_cast<Ability>(commands.selectAbility))) {
+            m_ability = static_cast<Ability>(commands.selectAbility);
+            say(std::format("habilidade: {}", abilityName(m_ability)));
+        } else {
+            say("seleção recusada: técnica desconhecida");
+        }
     }
     if (commands.nextVariant) {
-        m_variant = static_cast<FieldVariant>((static_cast<u32>(m_variant) + 1u) % kFieldVariantCount);
-        say(std::format("campo gravitacional: {}", fieldVariantName(m_variant)));
+        if (m_ability == Ability::AnchoredZone) {
+            m_zoneElement = m_zoneElement == Element::Fire ? Element::Frost : Element::Fire;
+            say(std::format("zona ancorada: {}", m_zoneElement == Element::Fire ? "fogo" : "frio"));
+        } else {
+            m_variant = static_cast<FieldVariant>((static_cast<u32>(m_variant) + 1u) % kFieldVariantCount);
+            say(std::format("campo gravitacional: {}", fieldVariantName(m_variant)));
+        }
     }
+    if (commands.useStation) {
+        useStation(aim);
+    }
+    m_charge = std::min(m_charge, absorberCapacity());
     m_swordPending |= commands.nextSword;
     if (m_swordPending && m_fighter.phase() != combat::SwordPhase::Active) {
         m_swordPending = false;
@@ -1788,7 +2103,7 @@ void ArcanaGame::tick(const PlayerCommands& commandsIn, const AimFrame& aimIn, C
     bool castSlash = false;
     if (commands.cast) {
         if (m_ability == Ability::EnergySlash) {
-            castSlash = true;
+            castSlash = mayUse(Ability::EnergySlash);
         } else {
             castSelected(aim, character);
         }
@@ -1799,7 +2114,7 @@ void ArcanaGame::tick(const PlayerCommands& commandsIn, const AimFrame& aimIn, C
     if (commands.throwObject && isHolding()) {
         const BodyHandle target = m_arcana.get(m_hold)->target;
         if (m_arcana.throwTelekinesis(m_hold, aim.direction)) {
-            noteMover(target, m_player); // what it hits, it hits on the player's account
+            noteMover(target, m_player, skill::Telekinesis); // what it hits, it hits on the player's account
             if (const RigidBody* body = m_world->getBody(target)) {
                 say(std::format("arremesso: {:.0f} kg a {:.1f} m/s", body->mass, body->linearVelocity.length()));
             }
@@ -1812,7 +2127,9 @@ void ArcanaGame::tick(const PlayerCommands& commandsIn, const AimFrame& aimIn, C
     m_strength = m_rpg.stat(m_player, Stat::PhysicalPower);
 
     m_aimed        = (m_ability == Ability::Telekinesis && !isHolding() && alive) ? pickTelekinesisTarget(aim, character) : BodyHandle{};
-    m_fieldPreview = m_ability == Ability::GravityField ? fieldCenter(aim, character) : Vec3::zero();
+    m_fieldPreview = m_ability == Ability::GravityField ? fieldCenter(aim, character)
+                   : m_ability == Ability::Singularity ? zoneCenter(aim) + aim.up * 1.6f
+                   : m_ability == Ability::AnchoredZone ? zoneCenter(aim) : Vec3::zero();
 
     updateSword(commands, aim, character, castSlash, dt);
     updateEmitters(character, dt);
@@ -1836,11 +2153,13 @@ void ArcanaGame::tick(const PlayerCommands& commandsIn, const AimFrame& aimIn, C
     // events). The events are told first, so that the consequence of a hit is
     // the last thing said in the tick it lands.
     takeCharge(m_arcana.guardOutcome().energyAbsorbed);
+    practiseArtifact(m_arcana.guardOutcome());
     readEvents();
     readElementEvents();
     resolveSlashContacts();
     resolveElementContacts();
     resolveElements();
+    practiseFields(dt);
     if (link.guard.active && link.guard.artifact == ArtifactKind::Nullifier) {
         // Raised in guard, the nullifying blade strips what is magical on its wielder.
         const u32 ended = m_rpg.dispel(m_player);
@@ -1861,6 +2180,729 @@ void ArcanaGame::tick(const PlayerCommands& commandsIn, const AimFrame& aimIn, C
     }
     character.setModifiers(modifiers);
     updateSprint(character, dt);
+    if (!m_notice.empty()) {
+        // A level or an attribute gained in this tick is the last thing said in it.
+        say(std::move(m_notice));
+        m_notice.clear();
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Progression (v0.6.3)
+// ---------------------------------------------------------------------------
+// The engine's progression knows nothing of this game. Here is where the two
+// meet: what the game's results are worth as practice, what proficiency makes
+// of a cost or an intensity, what the stations of the yard offer.
+progression::DefId ArcanaGame::skillOf(Ability ability) const noexcept {
+    if (ability == Ability::AnchoredZone) {
+        return m_zoneElement == Element::Frost ? skill::Frost : skill::Fire;
+    }
+    return static_cast<u32>(ability) < kAbilityTotal ? kAbilityRows[static_cast<usize>(ability)].skill : progression::kNoDef;
+}
+
+bool ArcanaGame::knows(Ability ability) const noexcept {
+    return static_cast<u32>(ability) < kAbilityTotal &&
+           m_progression.knows(kPlayerCharacter, kAbilityRows[static_cast<usize>(ability)].knowledge);
+}
+
+f32 ArcanaGame::factor(progression::DefId skillId, Aspect aspect) const noexcept {
+    return m_progression.factor(kPlayerCharacter, skillId, aspect);
+}
+
+// The intensity of what the player casts: what its attributes give
+// (ArcanePower) times what its proficiency gives, bounded, composed here and
+// nowhere else. A manifestation carries it from the cast on (its snapshot);
+// what it then does to matter, and the damage that becomes, is not scaled by
+// attribute or proficiency a second time.
+f32 ArcanaGame::castIntensity(Ability ability) const noexcept {
+    const f32 value = m_rpg.stat(m_player, Stat::ArcanePower) * factor(skillOf(ability), Aspect::Intensity);
+    return std::clamp(value, 0.25f, std::max(m_config.maxCastIntensity, 0.25f));
+}
+
+// Mana to cast the ability now: the rule's price and what practice made of it.
+f32 ArcanaGame::abilityCost(Ability ability) const noexcept {
+    const CombatRules& rules = m_config.rules;
+    f32 base                 = 0.0f;
+    switch (ability) {
+        case Ability::Telekinesis:  base = rules.telekinesisMana; break;
+        case Ability::GravityField: base = rules.fieldMana; break;
+        case Ability::EnergySlash:  base = rules.slashMana; break;
+        case Ability::Enhancement:  base = rules.enhancementMana; break;
+        case Ability::Fire:         base = rules.fireMana; break;
+        case Ability::Frost:        base = rules.frostMana; break;
+        case Ability::Lightning:    base = rules.lightningMana; break;
+        case Ability::Water:        base = rules.waterMana; break;
+        case Ability::Wind:         base = rules.windMana; break;
+        case Ability::Singularity:  base = rules.singularityMana; break;
+        case Ability::AnchoredZone: base = rules.anchoredZoneMana; break;
+    }
+    return base * factor(skillOf(ability), Aspect::Cost);
+}
+
+f32 ArcanaGame::absorberCapacity() const noexcept {
+    return std::max(m_config.absorberCapacity, 0.0f) * factor(skill::Artifacts, Aspect::Capacity);
+}
+
+void ArcanaGame::selectFirstKnown() noexcept {
+    for (u32 i = 0; i < kAbilityTotal; ++i) {
+        if (knows(static_cast<Ability>(i))) {
+            m_ability = static_cast<Ability>(i);
+            return;
+        }
+    }
+}
+
+// Knowing a technique is the first of three questions; the capability it may
+// need and the control it asks for are the other two. Says which one failed.
+bool ArcanaGame::mayUse(Ability ability) {
+    const progression::UseCheck check = m_progression.checkUse(kPlayerCharacter, kAbilityRows[static_cast<usize>(ability)].knowledge);
+    if (check.usable()) {
+        return true;
+    }
+    if (!check.known) {
+        say(std::format("{}: você não conhece esta técnica", abilityName(ability)));
+    } else if (!check.unlocked) {
+        const progression::UnlockDef* def = m_progression.catalog().unlock(check.unlock);
+        say(std::format("{}: conhecida, mas exige a capacidade '{}', que você não adquiriu", abilityName(ability),
+                        def != nullptr ? def->name : std::string("?")));
+    } else {
+        const progression::SkillDef* def = m_progression.catalog().skill(skillOf(ability));
+        say(std::format("{}: conhecida, mas falta controle — exige {} no grau {} e o seu é {}", abilityName(ability),
+                        def != nullptr ? def->name : std::string("?"), check.minLevel, check.level));
+    }
+    push(Feedback::Kind::Refused, m_aim.eye + m_aim.direction * 0.9f, m_aim.direction, 0.0f);
+    return false;
+}
+
+// Whether the reserve can pay for it, telling apart a reserve that is low
+// now from one that is too small to ever hold the price: the second is a
+// matter of capacity, and no amount of resting solves it.
+bool ArcanaGame::affordable(Ability ability, f32 cost) {
+    if (canPay(Resource::Mana, cost)) {
+        return true;
+    }
+    const f32 maximum = m_rpg.resourceMax(m_player, Resource::Mana);
+    refuse(Resource::Mana,
+           cost > maximum
+               ? std::format("{}: conhecida, mas falta capacidade — custa {:.0f} de mana e a sua reserva máxima é {:.0f}", abilityName(ability),
+                             cost, maximum)
+               : std::format("mana insuficiente para {} ({:.0f} de {:.0f})", abilityName(ability), m_rpg.resource(m_player, Resource::Mana),
+                             cost));
+    return false;
+}
+
+// The one way the game reports practice. The answer is the authority (the
+// points are already in the skill); what is kept here is only for telling.
+progression::PracticeAward ArcanaGame::practise(progression::DefId skillId, PracticeStage stage, f32 effort, f32 challenge, u64 action,
+                                                u32 context, std::string_view what) {
+    progression::PracticeReport report{};
+    report.character = kPlayerCharacter;
+    report.skill     = skillId;
+    report.stage     = stage;
+    report.effort    = effort;
+    report.challenge = challenge;
+    report.action    = action;
+    report.context   = context;
+    const progression::PracticeAward award = m_progression.practice(report);
+
+    // For the HUD: what the last moments of practice gave, and why. The
+    // reports of one stretch of a skill are gathered; a report that gave
+    // nothing does not hide one that gave something a moment ago.
+    const bool gave = award.points > 0.0f;
+    if (gave && m_lastGain.skill == skillId && m_lastGain.points > 0.0f && m_lastGain.age < 1.5f) {
+        m_lastGain.points += award.points;
+    } else if (gave || m_lastGain.points <= 0.0f || m_lastGain.age > 1.5f) {
+        m_lastGain.skill  = skillId;
+        m_lastGain.points = award.points;
+    } else {
+        return award;
+    }
+    m_lastGain.note            = award.note;
+    m_lastGain.stage           = stage;
+    m_lastGain.repeatFactor    = award.repeatFactor;
+    m_lastGain.challengeFactor = award.challengeFactor;
+    m_lastGain.what            = what;
+    m_lastGain.age             = 0.0f;
+
+    if (award.levelAfter > award.levelBefore) {
+        const progression::SkillDef* def = m_progression.catalog().skill(skillId);
+        m_notice = std::format("PROGRESSO: {} chegou ao grau {} — {}", def != nullptr ? def->name : std::string("?"), award.levelAfter,
+                               describeAspects(skillId));
+        push(Feedback::Kind::Progress, m_aim.eye + m_aim.direction * 1.2f, m_aim.up, static_cast<f32>(award.levelAfter));
+    }
+    if (award.attributeGained) {
+        m_notice += std::format("{}a prática desenvolveu {}: agora {:.0f}, permanente", m_notice.empty() ? "PROGRESSO: " : " · ",
+                                rpg::statName(award.attribute), m_progression.permanent(kPlayerCharacter, award.attribute));
+    }
+    return award;
+}
+
+// Health taken from somebody else by the player's doing, as practice of what did it.
+void ArcanaGame::practiseHit(progression::DefId skillId, const rpg::DamageRequest& request, const rpg::DamageResult& result, u64 action,
+                             u32 context, std::string_view what) {
+    if (skillId == progression::kNoDef || m_player.isNull() || request.instigator != m_player || request.target == m_player ||
+        !(result.applied > 0.0f)) {
+        return; // nothing was taken, or not by the player: a hit that did nothing teaches nothing
+    }
+    practise(skillId, PracticeStage::Result, result.applied / std::max(m_config.practice.damageReference, 0.1f), 1.0f, action, context, what);
+}
+
+// What an artifact's blade did to manifestations. Acting on somebody else's
+// magic is the practice; undoing one's own is worth little, and does not
+// become a way to train alone.
+void ArcanaGame::practiseArtifact(const ArtifactOutcome& outcome) {
+    const u32 total = outcome.nullified + outcome.reflected + outcome.absorbed;
+    if (total == 0u) {
+        return;
+    }
+    const PracticeRules& how = m_config.practice;
+    const u32 foreign        = std::min(outcome.foreign, total);
+    const u32 own            = total - foreign;
+    const u32 sword          = static_cast<u32>(m_sword);
+    if (foreign > 0u) {
+        practise(skill::Artifacts, PracticeStage::Result, how.artifactForeignEffort * static_cast<f32>(foreign), 1.0f,
+                 kActArtifact | ++m_artifactActions, 0x800u | sword, "magia alheia anulada, refletida ou absorvida");
+    }
+    if (own > 0u) {
+        practise(skill::Artifacts, PracticeStage::Result, how.artifactOwnEffort * static_cast<f32>(own), how.artifactOwnChallenge,
+                 kActArtifact | ++m_artifactActions, 0x810u | sword, "a própria magia desfeita");
+    }
+}
+
+// An elemental bolt of the player that landed. What it reached decides: a
+// living target, matter that now has a state of its own, water or ice on the
+// ground, or bare rock, which is no result at all.
+void ArcanaGame::practiseBolt(const ElementContact& contact) {
+    if (contact.kind != SlashContactKind::Body) {
+        return;
+    }
+    const progression::DefId practised = contact.reflections > 0u ? skill::Artifacts : elementSkill(contact.element);
+    const PracticeRules& how           = m_config.practice;
+    const u32 kind                     = 0x400u | (static_cast<u32>(contact.element) << 4u);
+    const u64 action                   = kActManifestation | contact.serial;
+    if (m_rpg.isAlive(m_rpg.combatantOfBody(contact.body))) { // the defeated are matter like any other
+        practise(practised, PracticeStage::Result, 1.0f, 1.0f, action, kind | 2u, "projétil num alvo vivo");
+    } else if (m_elements.inspect(contact.body).tracked || !m_elements.patchOfSlab(contact.body).isNull()) {
+        practise(practised, PracticeStage::Result, how.objectEffort, how.objectChallenge, action, kind | 1u, "matéria alterada");
+    } else if (!m_elements.patchAt(contact.point).isNull()) {
+        practise(practised, PracticeStage::Result, how.groundEffort, how.groundChallenge, action, kind, "água ou gelo no chão");
+    } else {
+        practise(practised, PracticeStage::Execution, 1.0f, 0.0f, action, kind | 3u, "projétil em rocha nua");
+    }
+}
+
+// What the body did in the character's last update: a jump.
+void ArcanaGame::practiseBody(const CharacterController& character) {
+    if (!character.events().jumped || isDefeated()) {
+        return;
+    }
+    const PracticeRules& how = m_config.practice;
+    practise(skill::Athletics, PracticeStage::Result, how.jumpEffort, how.athleticsChallenge, 0u, 2u, "salto");
+    if (m_enhanced) {
+        practise(skill::Enhancement, PracticeStage::Result, how.enhancedShare * how.jumpEffort, 1.0f, kActManifestation | m_enhancedSerial,
+                 0x702u, "salto com o corpo aprimorado");
+    }
+}
+
+void ArcanaGame::watchField(ManifestationHandle handle, f32 strength) noexcept {
+    const Manifestation* field = m_arcana.get(handle);
+    if (field == nullptr) {
+        return;
+    }
+    FieldWatch* place = &m_fieldWatch[0];
+    for (FieldWatch& watch : m_fieldWatch) {
+        if (!m_arcana.isActive(watch.handle)) {
+            place = &watch;
+            break;
+        }
+        if (watch.serial < place->serial) {
+            place = &watch; // all in use (more than a caster may hold): the oldest
+        }
+    }
+    *place = FieldWatch{handle, field->serial, std::max(m_config.practice.fieldSampleDelay, 0.0f), strength, false};
+}
+
+// What the player's gravity fields are doing, read a moment after each cast
+// and then once a period while it lasts: the mass each one holds awake. A
+// field over nothing is an execution, not a result. Only the player's own
+// fields are looked at (at most kMaxFieldWatches), not the world.
+void ArcanaGame::practiseFields(f32 dt) {
+    const PracticeRules& how = m_config.practice;
+    for (FieldWatch& watch : m_fieldWatch) {
+        if (watch.handle.isNull()) {
+            continue;
+        }
+        const Manifestation* field = m_arcana.get(watch.handle);
+        if (field == nullptr || field->owner != m_playerCaster) {
+            watch = {};
+            continue;
+        }
+        watch.timer -= dt;
+        if (watch.timer > 0.0f) {
+            continue;
+        }
+        watch.timer += std::max(how.fieldSamplePeriod, 0.1f);
+        QueryFilter movable{};
+        movable.bodyTypes = kQueryDynamic;
+        m_queryScratch.clear();
+        m_world->overlapSphere(field->center, field->radius, m_queryScratch, movable);
+        f32 mass = 0.0f;
+        for (const BodyHandle handle : m_queryScratch) {
+            const RigidBody* body = m_world->getBody(handle);
+            // A field rules a body whose centre is inside it; one asleep under it is not being moved by it.
+            if (body != nullptr && body->hasFiniteMass() && !body->isSleeping &&
+                (body->position - field->center).lengthSquared() <= field->radius * field->radius) {
+                mass += std::min(body->mass, 500.0f);
+            }
+        }
+        if ((m_aim.eye - field->center).lengthSquared() <= field->radius * field->radius && !isDefeated()) {
+            mass += m_playerMass; // the caster inside its own field is under it too
+        }
+        const u64 action = kActManifestation | field->serial;
+        if (mass > 0.0f) {
+            practise(skill::Gravity, PracticeStage::Result,
+                     (watch.sampled ? how.fieldSample : how.fieldFirstSample) * std::clamp(mass / std::max(how.fieldMassReference, 1.0f), 0.0f, 3.0f) * watch.strength,
+                     std::clamp(mass / std::max(how.fieldChallengeMass, 1.0f), 0.0f, 1.25f), action,
+                     0x900u | (static_cast<u32>(field->mode) << 4u) | std::min(static_cast<u32>(mass / 100.0f), 7u), "massa sob o campo");
+        } else if (!watch.sampled) {
+            practise(skill::Gravity, PracticeStage::Execution, 1.0f, 0.0f, action, 0x9FFu, "campo sem nada dentro");
+        }
+        watch.sampled = true;
+    }
+}
+
+// Where a zone is anchored: on what the crosshair is on, a little off the surface.
+Vec3 ArcanaGame::zoneCenter(const AimFrame& aim) const {
+    QueryFilter sight{};
+    sight.maskBits       = ~kCharacterCollisionCategory;
+    const f32 reach      = std::max(m_config.anchoredZoneReach, 1.0f);
+    const RaycastHit hit = m_world->raycast(aim.eye, aim.direction, reach, sight);
+    return hit.hit ? hit.point + hit.normal * 0.25f : aim.eye + aim.direction * std::min(reach, 10.0f);
+}
+
+// A technique of gravity: a strong, short pull over a wide sphere. Its price
+// is more than a reserve of 100 holds: learned, it still has to be afforded.
+void ArcanaGame::castSingularity(const AimFrame& aim, const CharacterController& character) {
+    (void)character;
+    const f32 cost = abilityCost(Ability::Singularity);
+    if (!affordable(Ability::Singularity, cost)) {
+        return;
+    }
+    GravityFieldDesc desc{};
+    desc.mode     = GravityFieldMode::Attract;
+    desc.center   = zoneCenter(aim) + aim.up * 1.6f; // what it pulls gathers in the air
+    desc.radius   = m_config.singularityRadius;
+    desc.strength = m_config.singularityStrength;
+    desc.duration = m_config.singularityDuration * factor(skill::Gravity, Aspect::Duration);
+    const ManifestationHandle field = m_arcana.castGravityField(m_playerCaster, desc);
+    if (field.isNull()) {
+        say("singularidade: não conjurada");
+        return; // refused: no mana is taken
+    }
+    m_rpg.spend(m_player, Resource::Mana, cost);
+    watchField(field, std::clamp(desc.strength / 9.81f, 0.5f, 2.5f));
+    say(std::format("singularidade: atração de {:.0f} m/s² num raio de {:.1f} m por {:.1f} s, por {:.0f} de mana", desc.strength, desc.radius,
+                    desc.duration, cost));
+}
+
+// The capability a unique source gives: a zone of fire or of cold set where
+// one looks, with no bolt to carry it there.
+void ArcanaGame::castAnchoredZone(const AimFrame& aim) {
+    const f32 cost = abilityCost(Ability::AnchoredZone);
+    if (!affordable(Ability::AnchoredZone, cost)) {
+        return;
+    }
+    ElementZoneDesc zone{};
+    zone.element   = m_zoneElement;
+    zone.center    = zoneCenter(aim);
+    zone.intensity = castIntensity(Ability::AnchoredZone);
+    zone.duration  = m_config.anchoredZoneDuration;
+    const ManifestationHandle cast = m_arcana.castElementZone(m_playerCaster, zone);
+    const Manifestation* made      = m_arcana.get(cast);
+    if (made == nullptr) {
+        say("zona ancorada: não conjurada");
+        return;
+    }
+    m_rpg.spend(m_player, Resource::Mana, cost);
+    // Worth what it was set on: matter small enough to have a temperature of
+    // its own, or water on the ground. Who it then hurts is counted with the damage.
+    QueryFilter anything{};
+    anything.maskBits = ~kCharacterCollisionCategory;
+    m_queryScratch.clear();
+    m_world->overlapSphere(made->center, made->radius, m_queryScratch, anything);
+    u32 things = 0;
+    for (const BodyHandle handle : m_queryScratch) {
+        const RigidBody* body = m_world->getBody(handle);
+        if (body == nullptr) {
+            continue;
+        }
+        const f32 extent = body->collider.type == ColliderType::Sphere ? body->collider.radius : body->collider.halfExtents.length();
+        things += extent <= m_elements.config().maxLumpedExtent ? 1u : 0u;
+    }
+    const PracticeRules& how = m_config.practice;
+    const u64 action         = kActManifestation | made->serial;
+    const u32 kind           = 0xB00u | (static_cast<u32>(m_zoneElement) << 4u);
+    if (things > 0u) {
+        practise(skillOf(Ability::AnchoredZone), PracticeStage::Result, how.objectEffort * static_cast<f32>(std::min(things, 3u)),
+                 how.objectChallenge, action, kind | 1u, "matéria sob a zona");
+    } else if (!m_elements.patchAt(made->center).isNull()) {
+        practise(skillOf(Ability::AnchoredZone), PracticeStage::Result, how.groundEffort, how.groundChallenge, action, kind, "água ou gelo sob a zona");
+    } else {
+        practise(skillOf(Ability::AnchoredZone), PracticeStage::Execution, 1.0f, 0.0f, action, kind | 3u, "zona sobre rocha nua");
+    }
+    say(std::format("zona ancorada de {} por {:.0f} s, raio {:.1f} m, por {:.0f} de mana (intensidade {:.2f})",
+                    m_zoneElement == Element::Fire ? "fogo" : "frio", zone.duration, made->radius, cost, zone.intensity));
+}
+
+// ---- Stations -------------------------------------------------------------------
+i32 ArcanaGame::stationAt(const AimFrame& aim) const {
+    if (m_stations.empty()) {
+        return -1;
+    }
+    QueryFilter sight{};
+    sight.maskBits       = ~kCharacterCollisionCategory;
+    const RaycastHit hit = m_world->raycast(aim.eye, aim.direction, std::max(m_config.stationReach, 0.5f), sight);
+    if (!hit.hit) {
+        return -1;
+    }
+    for (usize i = 0; i < m_stations.size(); ++i) {
+        if (m_stations[i].body == hit.body) {
+            return static_cast<i32>(i);
+        }
+    }
+    return -1;
+}
+
+const Station* ArcanaGame::aimedStation() const {
+    const i32 index = stationAt(m_aim);
+    return index >= 0 ? &m_stations[static_cast<usize>(index)] : nullptr;
+}
+
+// What a source gives, in words.
+std::string ArcanaGame::describeSource(progression::DefId sourceId) const {
+    const progression::SourceDef* def = m_progression.catalog().source(sourceId);
+    if (def == nullptr) {
+        return "?";
+    }
+    std::string text;
+    for (usize i = 0; i < def->grantCount; ++i) {
+        const progression::Grant& g = def->grants[i];
+        text += text.empty() ? "" : ", ";
+        switch (g.kind) {
+            case progression::GrantKind::Growth:
+                text += std::format("{} +{:.0f} permanente", rpg::statName(g.stat), g.amount);
+                break;
+            case progression::GrantKind::Knowledge: {
+                const progression::KnowledgeDef* k = m_progression.catalog().knowledgeDef(g.subject);
+                text += std::format("{} '{}'", (k != nullptr && k->kind == progression::KnowledgeKind::Principle) ? "o princípio" : "a técnica",
+                                    k != nullptr ? k->name : std::string("?"));
+                break;
+            }
+            case progression::GrantKind::Unlock: {
+                const progression::UnlockDef* u = m_progression.catalog().unlock(g.subject);
+                text += std::format("a capacidade única '{}'", u != nullptr ? u->name : std::string("?"));
+                break;
+            }
+            case progression::GrantKind::Practice: {
+                const progression::SkillDef* s = m_progression.catalog().skill(g.subject);
+                text += std::format("{:.0f} pontos de {}", g.amount, s != nullptr ? s->name : std::string("?"));
+                break;
+            }
+        }
+    }
+    return text;
+}
+
+std::string ArcanaGame::describeRequirement(const progression::AcquireResult& why) const {
+    const progression::Requirement& r = why.requirement;
+    switch (r.kind) {
+        case progression::RequirementKind::SkillLevel: {
+            const progression::SkillDef* s = m_progression.catalog().skill(r.subject);
+            return std::format("{} no grau {:.0f} (o seu é {:.0f})", s != nullptr ? s->name : std::string("?"), why.needs, why.has);
+        }
+        case progression::RequirementKind::Permanent:
+            return std::format("{} permanente em {:.0f} (a sua é {:.0f})", rpg::statName(r.stat), why.needs, why.has);
+        case progression::RequirementKind::Knowledge: {
+            const progression::KnowledgeDef* k = m_progression.catalog().knowledgeDef(r.subject);
+            return std::format("conhecer '{}'", k != nullptr ? k->name : std::string("?"));
+        }
+        case progression::RequirementKind::Unlock: {
+            const progression::UnlockDef* u = m_progression.catalog().unlock(r.subject);
+            return std::format("a capacidade '{}'", u != nullptr ? u->name : std::string("?"));
+        }
+        case progression::RequirementKind::TotalPractice:
+            return std::format("{:.0f} pontos de prática conquistados (você tem {:.0f})", why.needs, why.has);
+    }
+    return "?";
+}
+
+// What practice changed about using a skill, as it is now.
+std::string ArcanaGame::describeAspects(progression::DefId skillId) const {
+    const progression::SkillDef* def = m_progression.catalog().skill(skillId);
+    if (def == nullptr) {
+        return "?";
+    }
+    std::string text;
+    for (usize i = 0; i < def->aspectCount; ++i) {
+        const Aspect aspect = def->aspects[i].aspect;
+        // What the generic aspect means for this skill.
+        std::string_view label = progression::aspectName(aspect);
+        if (skillId == skill::Blade) {
+            label = aspect == Aspect::Cost ? "stamina dos golpes" : "stamina da defesa";
+        } else if (skillId == skill::Athletics) {
+            label = "stamina da corrida";
+        } else if (skillId == skill::Telekinesis && aspect == Aspect::Intensity) {
+            label = "força";
+        } else if (skillId == skill::Artifacts) {
+            label = "capacidade da espada de absorção";
+        }
+        text += std::format("{}{} x{:.2f}", text.empty() ? "" : " · ", label, factor(skillId, aspect));
+    }
+    return text.empty() ? std::string("sem efeito de proficiência") : text;
+}
+
+// The station the crosshair is on offers the first of its sources the player
+// can still acquire from. A source spent, or one that would give only what
+// the player already has, is passed over: nothing is ever given twice. What
+// the station stands for (a teacher, a place, a vestige) is not in the game.
+void ArcanaGame::useStation(const AimFrame& aim) {
+    const i32 index = stationAt(aim);
+    if (index < 0) {
+        say("nenhuma estação de progressão na mira (elas ficam a leste do Círculo; chegue a menos de 5 m e mire nela)");
+        return;
+    }
+    Station& station        = m_stations[static_cast<usize>(index)];
+    const StationInfo& info = progressionStations()[station.info];
+    station.sinceUse        = 0.0f;
+    station.lastGranted     = false;
+    const progression::SourceDef* blocked = nullptr;
+    progression::AcquireResult    why{};
+    for (const progression::DefId id : info.sources) {
+        const progression::AcquireResult preview = m_progression.preview(kPlayerCharacter, id);
+        if (preview.status == progression::AcquireStatus::RequirementNotMet && blocked == nullptr) {
+            blocked = m_progression.catalog().source(id);
+            why     = preview;
+        }
+        if (preview.status != progression::AcquireStatus::Granted) {
+            continue;
+        }
+        const f32 manaBefore                 = m_rpg.resource(m_player, Resource::Mana);
+        const progression::AcquireResult got = m_progression.acquire(kPlayerCharacter, id);
+        const progression::SourceDef* def    = m_progression.catalog().source(id);
+        station.lastGranted                  = true;
+        push(Feedback::Kind::Acquired, station.top, Vec3::up(), 1.0f);
+        std::string text = std::format("{}: {} — {} ({} de {})", info.title, def != nullptr ? def->name : std::string("?"), describeSource(id),
+                                       got.uses, got.maxUses);
+        if (m_rpg.resourceMax(m_player, Resource::Mana) > 0.0f && def != nullptr && def->kind != progression::SourceKind::Knowledge &&
+            def->kind != progression::SourceKind::Unique) {
+            // A larger reserve restores nothing: the mana there was is the mana there is.
+            text += std::format(" · mana {:.0f}/{:.0f} (era {:.0f}: a reserva cresce, nada é restaurado)", m_rpg.resource(m_player, Resource::Mana),
+                                m_rpg.resourceMax(m_player, Resource::Mana), manaBefore);
+        }
+        say(std::move(text));
+        return;
+    }
+    push(Feedback::Kind::Refused, station.top, Vec3::up(), 0.0f);
+    if (blocked != nullptr) {
+        say(std::format("{}: {} exige {}", info.title, blocked->name, describeRequirement(why)));
+    } else {
+        say(std::format("{}: nada mais a adquirir aqui — o que uma fonte dá, dá uma vez; nada foi duplicado", info.title));
+    }
+}
+
+std::string ArcanaGame::describeStation(const Station& station) const {
+    const StationInfo& info = progressionStations()[station.info];
+    std::string text        = std::format("Estação na mira: {} [{}]", info.title, progression::sourceKindName(info.kind));
+    u32 spent               = 0;
+    for (const progression::DefId id : info.sources) {
+        const progression::AcquireResult preview = m_progression.preview(kPlayerCharacter, id);
+        const progression::SourceDef* def        = m_progression.catalog().source(id);
+        if (def == nullptr || preview.status == progression::AcquireStatus::Exhausted || preview.status == progression::AcquireStatus::NothingNew) {
+            ++spent;
+            continue;
+        }
+        text += std::format(" — a seguir: {} ({}), uso {} de {}", def->name, describeSource(id), preview.uses + 1u, preview.maxUses);
+        text += preview.status == progression::AcquireStatus::Granted ? std::string(" · J adquire")
+                                                                      : " · exige " + describeRequirement(preview);
+        return text + std::format(" · {} de {} fonte(s) já esgotada(s) ou sem nada de novo", spent, info.sources.size());
+    }
+    return text + std::format(" — nada mais a adquirir: {} de {} fonte(s) esgotada(s) ou sem nada de novo para você", spent, info.sources.size());
+}
+
+// ---- Bench: starting points, and the state as bytes ---------------------------------
+void ArcanaGame::setProfile(Profile profile) {
+    m_profile = profile == Profile::Restored ? Profile::Bench : profile;
+    std::array<f32, rpg::kStatCount> origin = rpg::defaultBaseStats();
+    if (!profileAttributes(m_profile, origin)) {
+        const BuildPreset& preset = kBuilds[static_cast<usize>(m_build)];
+        origin[static_cast<usize>(Stat::Strength)]     = preset.strength;
+        origin[static_cast<usize>(Stat::Vigor)]        = preset.vigor;
+        origin[static_cast<usize>(Stat::Constitution)] = preset.constitution;
+        origin[static_cast<usize>(Stat::Intelligence)] = preset.intelligence;
+        origin[static_cast<usize>(Stat::Will)]         = preset.will;
+    }
+    m_progression.resetCharacter(kPlayerCharacter, origin);
+    applyProfile(m_progression, kPlayerCharacter, m_profile);
+    m_charge   = std::min(m_charge, absorberCapacity());
+    m_lastGain = {};
+    if (!knows(m_ability)) {
+        selectFirstKnown();
+    }
+    u32 known = 0;
+    for (u32 i = 0; i < kAbilityTotal; ++i) {
+        known += knows(static_cast<Ability>(i)) ? 1u : 0u;
+    }
+    say(std::format("bancada: perfil de progressão '{}' — {} de {} técnicas conhecidas, mana máxima {:.0f}, prática zerada no que o perfil não traz",
+                    profileName(m_profile), known, kAbilityTotal, m_rpg.resourceMax(m_player, Resource::Mana)));
+}
+
+bool ArcanaGame::saveProgression(std::vector<u8>& out) const { return m_progression.save(kPlayerCharacter, out); }
+
+progression::RestoreStatus ArcanaGame::loadProgression(std::span<const u8> bytes) {
+    // The bytes say whose progression they are. Somebody else's is not the player's.
+    if (bytes.size() >= 16u) {
+        u64 character = 0;
+        for (u32 i = 0; i < 8u; ++i) {
+            character |= static_cast<u64>(bytes[8u + i]) << (8u * i);
+        }
+        if (character != kPlayerCharacter) {
+            say("progressão NÃO restaurada: os dados são de outro personagem — nada mudou");
+            return progression::RestoreStatus::BadCharacter;
+        }
+    }
+    const progression::RestoreResult result = m_progression.restore(bytes);
+    if (result.status != progression::RestoreStatus::Ok) {
+        say(std::format("progressão NÃO restaurada: {} — nada mudou", progression::restoreStatusName(result.status)));
+        return result.status;
+    }
+    m_profile  = Profile::Restored;
+    m_charge   = std::min(m_charge, absorberCapacity());
+    m_lastGain = {};
+    if (!knows(m_ability)) {
+        selectFirstKnown();
+    }
+    say(std::format("progressão restaurada: {:.0f} pontos de prática, mana máxima {:.0f} — atributos permanentes, conhecimento, proficiência e desbloqueios como foram salvos",
+                    m_progression.get(kPlayerCharacter)->totalPractice, m_rpg.resourceMax(m_player, Resource::Mana)));
+    return progression::RestoreStatus::Ok;
+}
+
+// ---- The repertoire, as a menu would ask for it ---------------------------------------
+AbilityEntry ArcanaGame::abilityEntry(Ability ability) const {
+    AbilityEntry entry{};
+    if (static_cast<u32>(ability) >= kAbilityTotal) {
+        return entry;
+    }
+    const AbilityRow& row             = kAbilityRows[static_cast<usize>(ability)];
+    const progression::UseCheck check = m_progression.checkUse(kPlayerCharacter, row.knowledge);
+    entry.ability        = ability;
+    entry.category       = row.category;
+    entry.name           = abilityName(ability);
+    entry.skill          = skillOf(ability);
+    entry.knowledge      = row.knowledge;
+    entry.level          = m_progression.level(kPlayerCharacter, entry.skill);
+    entry.minLevel       = check.minLevel;
+    entry.known          = check.known;
+    entry.unlocked       = check.unlocked;
+    entry.controlled     = check.levelMet;
+    entry.cost           = abilityCost(ability);
+    entry.withinCapacity = entry.cost <= m_rpg.resourceMax(m_player, Resource::Mana);
+    entry.affordable     = m_rpg.canSpend(m_player, Resource::Mana, entry.cost);
+    return entry;
+}
+
+std::array<AbilityEntry, kAbilityTotal> ArcanaGame::repertoire() const {
+    std::array<AbilityEntry, kAbilityTotal> all{};
+    for (u32 i = 0; i < kAbilityTotal; ++i) {
+        all[i] = abilityEntry(static_cast<Ability>(i));
+    }
+    return all;
+}
+
+// Three lines: the selected ability and its skill, what practice last gave
+// and why, and what is permanent, known and acquired.
+std::string ArcanaGame::describeProgression() const {
+    const progression::Catalog& catalog = m_progression.catalog();
+    const AbilityEntry entry            = abilityEntry(m_ability);
+    const progression::SkillDef* def    = catalog.skill(entry.skill);
+    const u8 top                        = m_progression.config().maxLevel;
+
+    std::string first = std::format("Progressão [O: {}]: {}", profileName(m_profile), def != nullptr ? def->name : std::string("?"));
+    if (def != nullptr) {
+        const f32 have = m_progression.points(kPlayerCharacter, entry.skill);
+        const f32 from = m_progression.pointsForLevel(entry.level);
+        const f32 to   = m_progression.pointsForLevel(static_cast<u8>(entry.level + 1u));
+        first += entry.level >= top ? std::format(" grau {} (máximo)", entry.level)
+                                    : std::format(" grau {} {} {:.0f}/{:.0f}", entry.level, textBar(have - from, to - from), have - from, to - from);
+        first += "  ·  " + describeAspects(entry.skill);
+    }
+    first += std::format("  ·  {}: {:.1f} de mana", entry.name, entry.cost);
+    if (!entry.known) {
+        first += " — DESCONHECIDA";
+    } else if (!entry.unlocked) {
+        first += " — conhecida, falta a capacidade única";
+    } else if (!entry.controlled) {
+        first += std::format(" — conhecida, falta controle (grau {} exigido)", entry.minLevel);
+    } else if (!entry.withinCapacity) {
+        first += std::format(" — conhecida, falta capacidade (reserva máxima {:.0f})", m_rpg.resourceMax(m_player, Resource::Mana));
+    }
+
+    std::string second = "Último ganho: ";
+    if (m_lastGain.skill == progression::kNoDef || m_lastGain.age > 60.0f) {
+        second += "—";
+    } else {
+        const progression::SkillDef* gained = catalog.skill(m_lastGain.skill);
+        second += std::format("{:+.1f} {} — {} [{}", m_lastGain.points, gained != nullptr ? gained->name : std::string("?"), m_lastGain.what,
+                              progression::practiceStageName(m_lastGain.stage));
+        if (m_lastGain.points > 0.0f) {
+            second += std::format(", desafio x{:.2f}, repetição x{:.2f}, {}", m_lastGain.challengeFactor, m_lastGain.repeatFactor,
+                                  progression::practiceNoteName(m_lastGain.note));
+        } else {
+            second += std::format(": {}", progression::practiceNoteName(m_lastGain.note));
+        }
+        second += "]";
+    }
+    second += "  ·  graus:";
+    for (const progression::SkillDef& s : catalog.skills()) {
+        second += std::format(" {} {}", skillTag(s.id), m_progression.level(kPlayerCharacter, s.id));
+    }
+
+    const progression::CharacterState* state = m_progression.get(kPlayerCharacter);
+    std::string third = std::format("Capacidade: mana máx. {:.0f} ({:+.0f} permanente)", m_rpg.resourceMax(m_player, Resource::Mana),
+                                    m_progression.growth(kPlayerCharacter, Stat::MaxMana));
+    for (usize a = 0; a < rpg::kAttributeCount; ++a) {
+        const Stat stat = static_cast<Stat>(a);
+        if (m_progression.growth(kPlayerCharacter, stat) > 0.0f) {
+            third += std::format(" · {} {:.0f}{:+.0f}", rpg::statName(stat), m_progression.origin(kPlayerCharacter, stat),
+                                 m_progression.growth(kPlayerCharacter, stat));
+        }
+    }
+    u32 known = 0;
+    std::string missing;
+    for (u32 i = 0; i < kAbilityTotal; ++i) {
+        if (knows(static_cast<Ability>(i))) {
+            ++known;
+        } else {
+            missing += (missing.empty() ? "" : ", ") + std::string(abilityName(static_cast<Ability>(i)));
+        }
+    }
+    third += std::format("  ·  conhece {} de {} técnicas", known, kAbilityTotal);
+    if (!missing.empty()) {
+        third += " (falta: " + missing + ")";
+    }
+    if (m_progression.knows(kPlayerCharacter, knowledge::SustainEconomy)) {
+        third += " + princípio da economia";
+    }
+    std::string unique;
+    for (const progression::UnlockDef& u : catalog.unlocks()) {
+        if (m_progression.hasUnlock(kPlayerCharacter, u.id)) {
+            unique += (unique.empty() ? "" : ", ") + u.name;
+        }
+    }
+    third += "  ·  capacidades únicas: " + (unique.empty() ? std::string("nenhuma") : unique);
+    if (state != nullptr) {
+        third += std::format("  ·  prática total {:.0f}", state->totalPractice);
+    }
+    return first + "\n" + second + "\n" + third;
 }
 
 // ---------------------------------------------------------------------------
@@ -1903,11 +2945,13 @@ std::string ArcanaGame::describe(const PhysicsWorld& world) const {
     std::string selection = std::format("Arcana [Tab]: {}", abilityName(m_ability));
     if (m_ability == Ability::GravityField) {
         selection += std::format(" [Z: {}]", fieldVariantName(m_variant));
+    } else if (m_ability == Ability::AnchoredZone) {
+        selection += std::format(" [Z: {}]", m_zoneElement == Element::Fire ? "fogo" : "frio");
     }
     selection += std::format("  ·  Espada [X]: {}", swordName(m_sword));
     if (m_sword == Sword::Absorber) {
-        selection += std::format(" (carga {:.0f}/{:.0f}{})", m_charge, m_config.absorberCapacity,
-                                 m_charge >= m_config.absorberCapacity ? ", saturada" : "");
+        selection += std::format(" (carga {:.0f}/{:.0f}{})", m_charge, absorberCapacity(),
+                                 m_charge >= absorberCapacity() ? ", saturada" : "");
     }
     selection += std::format("  ·  {}", combat::swordPhaseName(m_fighter.phase()));
     if (m_fighter.phase() != combat::SwordPhase::Idle && m_fighter.phase() != combat::SwordPhase::Guard) {
@@ -1965,7 +3009,9 @@ std::string ArcanaGame::describe(const PhysicsWorld& world) const {
 
     // The fixture under the crosshair.
     std::string focus = "Alvo na mira: nenhum";
-    if (const TrainingTarget* target = aimedTarget(world)) {
+    if (const Station* station = aimedStation()) {
+        focus = describeStation(*station);
+    } else if (const TrainingTarget* target = aimedTarget(world)) {
         if (const rpg::Combatant* c = m_rpg.get(target->combatant)) {
             focus = std::format("Alvo na mira: {} — vida {} {:.0f}/{:.0f}{}", target->label,
                                 textBar(c->resource(Resource::Health), c->resourceMax(Resource::Health)), c->resource(Resource::Health),
@@ -2037,8 +3083,9 @@ std::string ArcanaGame::describe(const PhysicsWorld& world) const {
 
     const std::string message = (m_messageAge < 6.0f && !m_message.empty())
         ? "> " + m_message
-        : std::string("F conjura · H encerra · I elemento · clique ataca · botão direito defende · 0 reinicia · F7 a F9, N, M e K: bancada");
-    return vitals + "\n" + selection + "\n" + active + "\n" + focus + "\n" + describeMatter(world) + "\n" + matter + "\n" + hits + "\n" + message;
+        : std::string("F conjura · H encerra · I elemento · J usa a estação na mira · clique ataca · botão direito defende · 0 reinicia · F7 a F9, N, M, K e O: bancada");
+    return vitals + "\n" + selection + "\n" + active + "\n" + focus + "\n" + describeMatter(world) + "\n" + matter + "\n" + hits + "\n" +
+           describeProgression() + "\n" + message;
 }
 
 // The matter under the crosshair, in a line: what it is made of and what that

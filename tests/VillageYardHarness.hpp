@@ -72,6 +72,7 @@ constexpr Vec3 kByTheCrates{38.4f, 2.45f, -1.9f};
 constexpr Vec3 kInTheLane{43.9f, 2.45f, -21.0f};
 constexpr Vec3 kInTheSealedLane{50.9f, 2.45f, -21.0f};
 constexpr Vec3 kElementsYard{41.0f, 2.45f, 29.0f}; // v0.6.2: where key 5 puts the player
+constexpr Vec3 kProgressBench{57.6f, 2.45f, 0.0f}; // v0.6.3: where key U puts the player, in front of the four stations
 
 struct Yard {
     PhysicsWorld                         world{};
@@ -152,7 +153,7 @@ struct Yard {
     // bench for it, by the command the executable has for that.
     void rest() { press(&PlayerCommands::benchRestore); }
     void select(Ability ability) {
-        for (u32 i = 0; i < kAbilityCount && game.ability() != ability; ++i) press(&PlayerCommands::nextAbility);
+        for (u32 i = 0; i < kAbilityTotal && game.ability() != ability; ++i) press(&PlayerCommands::nextAbility);
     }
     void select(FieldVariant variant) {
         for (u32 i = 0; i < kFieldVariantCount && game.fieldVariant() != variant; ++i) press(&PlayerCommands::nextVariant);

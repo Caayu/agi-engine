@@ -28,13 +28,16 @@ void printUsage() {
         "  --demo-time S        com --arcana-demo: parar (e capturar) aos S segundos simulados\n"
         "  --collision-debug    comecar com a visualizacao de colisores (F3) ligada\n"
         "  --reload-check N     recarregar o cenario N vezes ao iniciar e conferir corpos e entidades\n"
+        "  --progression-file ARQ   onde as teclas , e . salvam e carregam a progressao (padrao: build/saves/)\n"
         "Controles: WASD, mouse, Espaco, Shift, Ctrl/C, V (1a/3a pessoa), E (empurrar),\n"
         "           6-9 (teleporte pontos do vilarejo; 9 = area de Arcana), F5/Backspace (recarregar .scene),\n"
         "           F1 (ajuda), F3 (colisores fisicos: mira e bloqueio identificados), F6 (limite de FPS).\n"
         "Espada:    clique esq. (ataque leve), botao do meio ou 4 (ataque forte), clique dir. (defesa),\n"
         "           X (trocar espada: aco, anulacao, reflexao, absorcao).\n"
         "Arcana:    Tab (habilidade), Z (tipo de campo), F (conjurar; telecinese: pegar/soltar), H (encerrar),\n"
-        "           roda/setas/E (distancia, giro e arremesso do objeto seguro), 0 (reiniciar a experimentacao).");
+        "           roda/setas/E (distancia, giro e arremesso do objeto seguro), 0 (reiniciar a experimentacao).\n"
+        "Progressao: U (estacoes, a leste do Circulo), J (usar a estacao na mira), O (perfil: bancada, iniciante,\n"
+        "           experiente), virgula (salvar a progressao), ponto (carregar). Roteiros: --arcana-demo progress-a .. progress-g.");
 }
 
 } // namespace
@@ -57,6 +60,8 @@ int main(int argc, char** argv) {
             ++i;
         } else if (arg == "--screenshot" && i + 1 < argc) {
             options.screenshotPath = argv[++i];
+        } else if (arg == "--progression-file" && i + 1 < argc) {
+            options.progressionPath = argv[++i];
         } else if (arg == "--arcana-demo" && i + 1 < argc) {
             options.arcanaDemo = argv[++i];
         } else if (arg == "--demo-time" && i + 1 < argc) {

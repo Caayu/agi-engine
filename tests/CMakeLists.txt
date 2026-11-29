@@ -184,6 +184,7 @@ add_test(NAME agi_rpg_core_tests COMMAND agi_rpg_core_tests)
 add_executable(agi_arcana_village_tests
     ArcanaVillageTests.cpp
     ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/ArcanaGame.cpp
+    ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/ProgressionContent.cpp
     ${PROJECT_SOURCE_DIR}/sandbox/src/playground/PlaygroundLevel.cpp
     ${PROJECT_SOURCE_DIR}/sandbox/src/village/VillageAssetBuilder.cpp
 )
@@ -198,6 +199,7 @@ add_test(NAME agi_arcana_village_tests COMMAND agi_arcana_village_tests)
 add_executable(agi_rpg_village_tests
     RpgVillageTests.cpp
     ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/ArcanaGame.cpp
+    ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/ProgressionContent.cpp
     ${PROJECT_SOURCE_DIR}/sandbox/src/playground/PlaygroundLevel.cpp
     ${PROJECT_SOURCE_DIR}/sandbox/src/village/VillageAssetBuilder.cpp
 )
@@ -222,6 +224,7 @@ add_test(NAME agi_elements_tests COMMAND agi_elements_tests)
 add_executable(agi_elements_village_tests
     ElementsVillageTests.cpp
     ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/ArcanaGame.cpp
+    ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/ProgressionContent.cpp
     ${PROJECT_SOURCE_DIR}/sandbox/src/playground/PlaygroundLevel.cpp
     ${PROJECT_SOURCE_DIR}/sandbox/src/village/VillageAssetBuilder.cpp
 )
@@ -238,3 +241,21 @@ add_executable(agi_progression_tests ProgressionTests.cpp)
 target_link_libraries(agi_progression_tests PRIVATE agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_progression_tests)
 add_test(NAME agi_progression_tests COMMAND agi_progression_tests)
+
+# v0.6.3: Organic Progression played in the real village through the same game
+# logic: the seven experiments of the delivery (practice, artificial
+# repetition, knowledge and capacity, permanent development, a unique unlock,
+# proficiency and cost, persistence), practice from the results of every
+# system, a novice, reset, reload and defeat. `--report` prints the
+# measurements, `--only NAME` runs one group, `--bench` times the game's
+# tick. Shares VillageYardHarness.hpp with the three above.
+add_executable(agi_progression_village_tests
+    ProgressionVillageTests.cpp
+    ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/ArcanaGame.cpp
+    ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/ProgressionContent.cpp
+    ${PROJECT_SOURCE_DIR}/sandbox/src/playground/PlaygroundLevel.cpp
+    ${PROJECT_SOURCE_DIR}/sandbox/src/village/VillageAssetBuilder.cpp
+)
+target_link_libraries(agi_progression_village_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_progression_village_tests)
+add_test(NAME agi_progression_village_tests COMMAND agi_progression_village_tests)

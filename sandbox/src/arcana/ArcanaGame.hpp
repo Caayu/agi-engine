@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ProgressionContent.hpp"
 #include "agi/Engine.hpp"
 
 #include <array>
@@ -33,12 +34,32 @@ namespace agi::sandbox {
 // reached it. What that takes from health is a rule of this game
 // (CombatRules), asked of RpgWorld::applyDamage like every other hit.
 //
+// Organic progression (v0.6.3) meets the others here too. The player is a
+// character (progression::CharacterId) that the combatant of the moment only
+// plays: a reload or a reset makes a new combatant and the character goes on.
+// What the player does is reported as practice from the same authoritative
+// results that decide damage, where they are resolved, never from an event;
+// what practice, knowledge and sources give is read where an action is priced
+// and cast (cost, sustain, intensity, duration), each of them applied once.
+//
 // Names of abilities and swords are internal and provisional. Every number
 // here is an experimental default to be judged by playing.
 
-enum class Ability : u8 { Telekinesis, GravityField, EnergySlash, Enhancement, Fire, Frost, Lightning, Water, Wind };
-inline constexpr u32 kAbilityCount          = 9;
-inline constexpr u32 kFirstElementalAbility = 4; // Fire .. Wind (v0.6.2)
+enum class Ability : u8 {
+    Telekinesis, GravityField, EnergySlash, Enhancement, Fire, Frost, Lightning, Water, Wind,
+    // v0.6.3: techniques nobody starts with. They are learned or acquired.
+    Singularity,  // gravity: a strong, short pull over a wide sphere, at a price a beginner's reserve cannot pay
+    AnchoredZone  // a zone of fire or of cold where one looks, with no bolt (Z chooses which)
+};
+inline constexpr u32 kAbilityCount          = 9;  // the abilities of v0.6 to v0.6.2: what the bench character knows from the start
+inline constexpr u32 kAbilityTotal          = 11; // with the techniques of v0.6.3
+inline constexpr u32 kFirstElementalAbility = 4;  // Fire .. Wind (v0.6.2)
+inline constexpr u32 kElementalAbilityCount = 5;
+
+// How a menu of abilities would group them (v0.6.3: the contract for one, no
+// menu yet). Provisional, as the abilities are.
+enum class AbilityCategory : u8 { Motion, Body, Weapon, Elements };
+inline constexpr u32 kAbilityCategoryCount = 4;
 
 // What the yard's emitters fire at whoever stands in their lane (bench, v0.6.2).
 enum class EmitterMode : u8 { Slash, Fire, Frost, Lightning, Water };
@@ -73,6 +94,8 @@ enum class Build : u8 { Balanced, Physical, Arcane };
 inline constexpr u32 kBuildCount = 3;
 
 [[nodiscard]] std::string_view abilityName(Ability ability) noexcept;
+[[nodiscard]] std::string_view abilityCategoryName(AbilityCategory category) noexcept;
+[[nodiscard]] AbilityCategory abilityCategory(Ability ability) noexcept;
 [[nodiscard]] std::string_view fieldVariantName(FieldVariant variant) noexcept;
 [[nodiscard]] std::string_view swordName(Sword sword) noexcept;
 [[nodiscard]] std::string_view targetProfileName(TargetProfile profile) noexcept;
@@ -88,11 +111,18 @@ struct PlayerCommands {
     bool throwObject{false};     // throw the held body
     bool nextAbility{false};
     bool nextElement{false};     // straight to the elemental abilities, then the next of them (v0.6.2)
-    bool nextVariant{false};     // next kind of gravity field
+    bool nextVariant{false};     // next kind of gravity field (with the anchored zone selected: fire or cold)
     bool nextSword{false};
     bool lightAttack{false};
     bool heavyAttack{false};
     bool resetExperiment{false};
+    // v0.6.3. Use the progression station the crosshair is on: learn, train,
+    // acquire. What a station stands for is experimental; using one is play.
+    bool useStation{false};
+    // Select an ability directly, by its number (the path a menu, a favourite
+    // or a shortcut would take). -1: none. One the player does not know is
+    // refused, and says so.
+    i32  selectAbility{-1};
 
     // Test bench (v0.6.1): not gameplay, kept apart from it.
     bool benchHeal{false};       // some health back
@@ -101,6 +131,7 @@ struct PlayerCommands {
     bool benchNextBuild{false};  // next set of attributes
     bool benchNextEffect{false}; // apply the next temporary effect of the list
     bool benchNextEmitterMode{false}; // what the emitters fire: slash, fire, frost, lightning, water (v0.6.2)
+    bool benchNextProfile{false};     // next starting point of progression: bench, novice, veteran (v0.6.3)
 
     bool guardHeld{false};
     f32  rotateYaw{0.0f};        // -1..1: turn the held body about the vertical
@@ -174,6 +205,12 @@ struct CombatRules {
     f32 fireproofResistance{0.6f};        // fire damage x 0.4
     f32 frostWeakness{0.5f};              // frost damage x 1.5
 
+    // Techniques (v0.6.3): mana, paid when the manifestation exists. The
+    // singularity asks more than the reserve of a character with attributes
+    // at 10 holds (100): knowing it is not being able to cast it.
+    f32 singularityMana{130.0f};
+    f32 anchoredZoneMana{32.0f};
+
     // Test bench.
     f32 benchHealAmount{25.0f};
     f32 benchEffectDuration{20.0f};
@@ -182,6 +219,48 @@ struct CombatRules {
     f32 armouredTargetArmor{150.0f};     // physical damage x 0.4
     f32 wardedTargetResistance{0.6f};    // arcane damage x 0.4 while the ward lasts
     f32 vulnerableTargetWeakness{1.0f};  // slashing damage x 2
+};
+
+// How results of the simulation are read as practice (v0.6.3). The rules that
+// turn practice into proficiency are progression::ProgressionConfig's; these
+// only say how much one thing done in this game is "effort" (1 is one
+// ordinary effective use) and how hard it was ("challenge", 1 at the limit of
+// what the character can do). Experimental, all of it.
+struct PracticeRules {
+    // Telekinesis: effort per second is the load of the hold (the force asked
+    // of it over the force it has), and so is its challenge: a feather
+    // teaches nothing, a barrel at the limit teaches most.
+    f32 telekinesisEffortPerSecond{1.0f};
+    // Gravity fields: the mass a field holds awake, sampled a moment after
+    // the cast and then every period while the field lasts.
+    f32 fieldMassReference{200.0f}; // kg that are effort 1, before the field's strength
+    f32 fieldChallengeMass{400.0f}; // kg that are challenge 1
+    f32 fieldFirstSample{0.4f};     // weight of the first sample
+    f32 fieldSample{0.15f};         // and of each later one
+    f32 fieldSampleDelay{0.25f};    // s after the cast
+    f32 fieldSamplePeriod{1.0f};    // s
+    // Damage dealt: points of health that are effort 1.
+    f32 damageReference{12.0f};
+    // Something struck that has no health: pushed, heated, wet.
+    f32 objectEffort{0.5f};
+    f32 objectChallenge{0.5f};
+    // An elemental bolt on bare ground that still left something (a puddle, ice).
+    f32 groundEffort{0.3f};
+    f32 groundChallenge{0.3f};
+    // Wind: per dynamic body in the column, and the mass that is challenge 1.
+    f32 windEffortPerBody{0.35f};
+    f32 windChallengeMass{300.0f};
+    // Artifacts: per manifestation of somebody else nullified, reflected or
+    // absorbed, and per one of the wielder's own.
+    f32 artifactForeignEffort{1.2f};
+    f32 artifactOwnEffort{0.3f};
+    f32 artifactOwnChallenge{0.3f};
+    // Running: stamina spent that is effort 1; how hard running and jumping are.
+    f32 sprintStaminaPerEffort{60.0f};
+    f32 athleticsChallenge{0.6f};
+    f32 jumpEffort{0.1f};
+    // While enhanced, this share of what the body does also practises the enhancement.
+    f32 enhancedShare{0.5f};
 };
 
 struct ArcanaGameConfig {
@@ -220,7 +299,24 @@ struct ArcanaGameConfig {
     f32 levitatorHeight{2.2f};
     f32 levitatorRecast{5.0f};
 
-    CombatRules rules{};
+    // v0.6.3. Singularity: an Attract field, wide, strong and short.
+    f32 singularityRadius{6.5f};
+    f32 singularityStrength{42.0f}; // m/s^2, under ArcanaConfig::maxRadialAcceleration
+    f32 singularityDuration{5.0f};
+    // Anchored zone: how far it can be placed, and how long it lasts.
+    f32 anchoredZoneReach{16.0f};
+    f32 anchoredZoneDuration{6.0f};
+    // How near a progression station has to be to be used.
+    f32 stationReach{5.0f};
+    // The intensity of a cast is the caster's ArcanePower times what its
+    // proficiency adds, never more than this: attributes and practice
+    // together do not leave the range the manifestations were made for.
+    f32 maxCastIntensity{4.0f};
+
+    CombatRules   rules{};
+    PracticeRules practice{};
+    // The rules of progression itself. Read when the game is created.
+    progression::ProgressionConfig progression{};
 };
 
 // A fixture that receives blows. With a combatant it has health and
@@ -263,6 +359,49 @@ struct Levitator {
     arcana::ManifestationHandle link{};
 };
 
+// A fixture that stands for a kind of source of progression (v0.6.3): a
+// stone of the yard named progress_station_* in the .scene. The source is the
+// definition (a stable id); this is only where it stands today.
+struct Station {
+    BodyHandle body{};
+    u32        info{0};            // index into progressionStations()
+    math::Vec3 top{};              // where its marker floats
+    f32        sinceUse{1000.0f};  // seconds
+    bool       lastGranted{false}; // the last use gave something
+};
+
+// One ability as a menu would list it (v0.6.3): whether the player knows it,
+// what stands between knowing and using it, and what it costs now. The same
+// answers casting gives.
+struct AbilityEntry {
+    Ability            ability{Ability::Telekinesis};
+    AbilityCategory    category{AbilityCategory::Motion};
+    std::string_view   name;
+    progression::DefId skill{progression::kNoDef};     // what using it practises now
+    progression::DefId knowledge{progression::kNoDef};
+    u8   level{0};              // of that skill
+    u8   minLevel{0};           // control it asks for
+    bool known{false};
+    bool unlocked{false};       // the capability it needs, if any, was acquired
+    bool controlled{false};     // level >= minLevel
+    f32  cost{0.0f};            // mana to cast it now, with what practice changed
+    bool withinCapacity{false}; // the cost fits in the maximum of the reserve
+    bool affordable{false};     // and in what is in it now
+    [[nodiscard]] bool usable() const noexcept { return known && unlocked && controlled && withinCapacity; }
+};
+
+// The last thing practice gave, or did not give, and why (for the HUD).
+struct ProgressGain {
+    progression::DefId         skill{progression::kNoDef};
+    f32                        points{0.0f}; // gathered over the reports of the last moments
+    progression::PracticeNote  note{progression::PracticeNote::NoResult};
+    progression::PracticeStage stage{progression::PracticeStage::Attempt};
+    f32                        repeatFactor{1.0f};
+    f32                        challengeFactor{1.0f};
+    std::string_view           what;         // what was done (a literal)
+    f32                        age{1000.0f}; // seconds
+};
+
 // Something worth showing, produced by the ticks of a frame and drawn by
 // whoever reads it. Presentation only: the list is bounded, and neither Arcana
 // nor combat nor the RPG core depends on it being read.
@@ -278,7 +417,10 @@ struct Feedback {
         Smoke,      // a fire went out
         Frost,      // water froze, or a bolt of frost landed
         Splash,     // water landed, or ice thawed
-        Arc         // charge jumped: from position along direction (its full length)
+        Arc,        // charge jumped: from position along direction (its full length)
+        // v0.6.3:
+        Progress,   // a skill reached a new level (magnitude: the level)
+        Acquired    // a source of progression gave something
     };
     Kind       kind{Kind::MeleeHit};
     math::Vec3 position{};
@@ -346,6 +488,36 @@ public:
     // Seconds since an action was refused for want of this resource.
     [[nodiscard]] f32 refusalAge(rpg::Resource resource) const noexcept { return m_refusalAge[static_cast<usize>(resource)]; }
 
+    // ---- Progression (v0.6.3) -----------------------------------------------------
+    [[nodiscard]] progression::ProgressionWorld& progression() noexcept { return m_progression; }
+    [[nodiscard]] const progression::ProgressionWorld& progression() const noexcept { return m_progression; }
+    [[nodiscard]] Profile profile() const noexcept { return m_profile; }
+    // Puts the player's progression at one of the bench's starting points
+    // (the command benchNextProfile cycles through them).
+    void setProfile(Profile profile);
+    // Every ability the game has, in menu order, as the player stands to it
+    // now: what a future menu of abilities is built on. Selection is the
+    // command PlayerCommands::selectAbility.
+    [[nodiscard]] std::array<AbilityEntry, kAbilityTotal> repertoire() const;
+    [[nodiscard]] AbilityEntry abilityEntry(Ability ability) const;
+    // The skill that using the ability practises now (the anchored zone: fire or cold, as chosen).
+    [[nodiscard]] progression::DefId skillOf(Ability ability) const noexcept;
+    [[nodiscard]] arcana::Element zoneElement() const noexcept { return m_zoneElement; }
+    // What the absorbing sword holds in this wielder's hands: the configured
+    // capacity, scaled by its mastery of artifacts.
+    [[nodiscard]] f32 absorberCapacity() const noexcept;
+    [[nodiscard]] std::span<const Station> stations() const noexcept { return m_stations; }
+    // The station the crosshair is on, near enough to be used (null if none).
+    [[nodiscard]] const Station* aimedStation() const;
+    [[nodiscard]] const ProgressGain& lastGain() const noexcept { return m_lastGain; }
+    // The player's whole progression as bytes, and back. A restore that is
+    // refused changes nothing and says why. This is the state of progression
+    // only: not the world, not a save of the game.
+    bool saveProgression(std::vector<u8>& out) const;
+    progression::RestoreStatus loadProgression(std::span<const u8> bytes);
+    // Lines for the overlay about progression (also part of describe()).
+    [[nodiscard]] std::string describeProgression() const;
+
     // ---- State for the HUD and the effects ------------------------------------
     [[nodiscard]] Ability ability() const noexcept { return m_ability; }
     [[nodiscard]] FieldVariant fieldVariant() const noexcept { return m_variant; }
@@ -410,7 +582,17 @@ private:
         BodyHandle           body{};
         rpg::CombatantHandle by{};
         f32                  remaining{0.0f};
+        progression::DefId   skill{progression::kNoDef}; // what set it in motion, for whoever counts practice (v0.6.3)
     };
+    // A gravity field of the player whose effect is being read as practice.
+    struct FieldWatch {
+        arcana::ManifestationHandle handle{};
+        u32                         serial{0};
+        f32                         timer{0.0f};
+        f32                         strength{1.0f};
+        bool                        sampled{false};
+    };
+    static constexpr usize kMaxFieldWatches = 8;
     static constexpr usize kMaxMovers = 8;
 
     void say(std::string text);
@@ -428,8 +610,36 @@ private:
     void applyBuild();
     void applyWards();
     void linkPlayerBodies(CharacterController& character);
-    void noteMover(BodyHandle body, rpg::CombatantHandle by) noexcept;
+    void noteMover(BodyHandle body, rpg::CombatantHandle by, progression::DefId skillId = progression::kNoDef) noexcept;
     [[nodiscard]] rpg::CombatantHandle moverOf(BodyHandle body) const noexcept;
+    [[nodiscard]] progression::DefId moverSkill(BodyHandle body) const noexcept;
+
+    // ---- Progression (v0.6.3) ---------------------------------------------------
+    [[nodiscard]] bool knows(Ability ability) const noexcept;
+    [[nodiscard]] f32 factor(progression::DefId skillId, progression::Aspect aspect) const noexcept;
+    [[nodiscard]] f32 castIntensity(Ability ability) const noexcept;
+    [[nodiscard]] f32 abilityCost(Ability ability) const noexcept;
+    [[nodiscard]] bool mayUse(Ability ability);
+    [[nodiscard]] bool affordable(Ability ability, f32 cost);
+    void selectFirstKnown() noexcept;
+    progression::PracticeAward practise(progression::DefId skillId, progression::PracticeStage stage, f32 effort, f32 challenge,
+                                        u64 action, u32 context, std::string_view what);
+    void practiseHit(progression::DefId skillId, const rpg::DamageRequest& request, const rpg::DamageResult& result, u64 action,
+                     u32 context, std::string_view what);
+    void practiseArtifact(const arcana::ArtifactOutcome& outcome);
+    void practiseBolt(const arcana::ElementContact& contact);
+    void practiseBody(const CharacterController& character);
+    void watchField(arcana::ManifestationHandle handle, f32 strength) noexcept;
+    void practiseFields(f32 dt);
+    [[nodiscard]] math::Vec3 zoneCenter(const AimFrame& aim) const;
+    void castSingularity(const AimFrame& aim, const CharacterController& character);
+    void castAnchoredZone(const AimFrame& aim);
+    [[nodiscard]] i32 stationAt(const AimFrame& aim) const;
+    void useStation(const AimFrame& aim);
+    [[nodiscard]] std::string describeSource(progression::DefId sourceId) const;
+    [[nodiscard]] std::string describeRequirement(const progression::AcquireResult& why) const;
+    [[nodiscard]] std::string describeAspects(progression::DefId skillId) const;
+    [[nodiscard]] std::string describeStation(const Station& station) const;
 
     // The one place a hit becomes damage, and damage becomes feedback.
     rpg::DamageResult resolve(const rpg::DamageRequest& request, const math::Vec3& position, const math::Vec3& direction,
@@ -468,6 +678,7 @@ private:
     arcana::ArcanaWorld    m_arcana;
     combat::SwordFighter m_fighter{};
     rpg::RpgWorld        m_rpg{};
+    progression::ProgressionWorld m_progression; // after m_rpg: it writes the player's permanent values there
 
     rpg::CombatantHandle m_player{};
     arcana::CasterId     m_playerCaster{arcana::kNoCaster};
@@ -486,6 +697,21 @@ private:
     elements::ObjectHandle m_playerMatter{};
     EmitterMode            m_emitterMode{EmitterMode::Slash};
     std::vector<NamedBody> m_names; // sorted by body bits
+
+    // Progression (v0.6.3)
+    Profile                 m_profile{Profile::Bench};
+    arcana::Element         m_zoneElement{arcana::Element::Fire}; // what the anchored zone is made of
+    ProgressGain            m_lastGain{};
+    std::string             m_notice;                // a level or an attribute gained in this tick: said last
+    std::vector<Station>    m_stations;
+    std::array<FieldWatch, kMaxFieldWatches> m_fieldWatch{};
+    std::vector<BodyHandle> m_queryScratch;          // reused: no allocation per query
+    f32                     m_playerMass{80.0f};
+    u32                     m_sprintBout{0};
+    bool                    m_wasSprinting{false};
+    u32                     m_artifactActions{0};
+    std::array<u32, 4>      m_dischargeSerials{};    // cuts released from the absorbing sword's charge: the artifact's doing
+    u32                     m_dischargeNext{0};
 
     Ability      m_ability{Ability::Telekinesis};
     FieldVariant m_variant{FieldVariant::Light};

@@ -34,6 +34,8 @@ enum Action : u16 {
     BenchHeal, BenchRestore, BenchDrain, BenchBuild, BenchEffect,
     // v0.6.2 Elements
     TeleportElements, NextElement, BenchEmitter,
+    // v0.6.3 Organic Progression
+    UseStation, TeleportProgress, BenchProfile, SaveProgress, LoadProgress,
     ActionCount
 };
 
@@ -295,6 +297,138 @@ struct DemoStep {
                 buttonStep(3.5f, T::Click, MouseButton::Left),
                 finish(8.0f)};                                                           // no zone; the crate burns on
     }
+    // ---- v0.6.3: Organic Progression, the seven experiments -------------------------
+    // U goes to the four stations east of the circle, J uses the one under the
+    // crosshair, O is the next profile of the bench, comma and period save
+    // and load the progression. Tab goes round what is known.
+    const Vec3 atTheBench{57.6f, 2.45f, 0.0f};
+    const Vec3 knowledgeStone{61.0f, 3.2f, -3.0f};
+    const Vec3 trainingStone{61.0f, 3.2f, -1.0f};
+    const Vec3 capacityStone{61.0f, 3.2f, 1.0f};
+    const Vec3 uniqueStone{61.0f, 3.2f, 3.0f};
+    const Vec3 crateWall{43.6f, 2.4f, -4.6f};
+    const Vec3 inTheElementsYard{41.0f, 2.45f, 29.0f};
+    const Vec3 livingTarget{48.5f, 3.3f, 27.9f};
+    if (name == "progress-a") { // meaningful practice: the 318 kg barrel held up, again and again, until telekinesis goes up
+        std::vector<DemoStep> steps{stand(0.0f, {52.7f, 2.45f, -2.0f}, 270.0f, 10.0f)};
+        for (int hold = 0; hold < 6; ++hold) {
+            const f32 t = 0.4f + 13.0f * static_cast<f32>(hold);
+            steps.push_back(aimAt(t, {49.9f, 2.9f, -2.0f}));
+            steps.push_back(keyStep(t + 0.3f, T::Tap, Key::F));       // take it
+            steps.push_back(look(t + 0.8f, 270.0f, -8.0f));           // raise it
+            steps.push_back(keyStep(t + 11.3f, T::Tap, Key::F));      // let go
+            steps.push_back(keyStep(t + 11.9f, T::Tap, Key::Num0));   // the barrel back, the player rested
+        }
+        steps.push_back(aimAt(78.6f, {49.9f, 2.9f, -2.0f}));
+        steps.push_back(keyStep(78.9f, T::Tap, Key::F));              // the same hold, after the practice
+        steps.push_back(look(79.4f, 270.0f, -8.0f));
+        steps.push_back(finish(83.0f));
+        return steps;
+    }
+    if (name == "progress-b") { // twelve casts of fire on bare rock, then three on a living target
+        std::vector<DemoStep> steps{stand(0.0f, {36.0f, 2.45f, 0.0f}, 90.0f, 20.0f), aimAt(0.2f, {38.2f, 2.41f, 0.6f}),
+                                    keyStep(0.3f, T::Tap, Key::I)}; // fire
+        for (int i = 0; i < 12; ++i) {
+            const f32 t = 0.7f + 0.8f * static_cast<f32>(i);
+            steps.push_back(keyStep(t, T::Tap, Key::F));
+            steps.push_back(keyStep(t + 0.4f, T::Tap, Key::F8)); // bench: mana back
+        }
+        steps.push_back(stand(11.0f, inTheElementsYard, 90.0f, 4.0f));
+        steps.push_back(aimAt(11.2f, livingTarget));
+        for (int i = 0; i < 3; ++i) {
+            steps.push_back(keyStep(11.6f + 1.5f * static_cast<f32>(i), T::Tap, Key::F));
+        }
+        steps.push_back(finish(17.0f));
+        return steps;
+    }
+    if (name == "progress-c") { // a technique learned; refused for want of control, then of capacity; then cast
+        std::vector<DemoStep> steps{stand(0.0f, atTheBench, 90.0f, 2.0f), aimAt(0.3f, knowledgeStone),
+                                    keyStep(0.6f, T::Tap, Key::J)}; // the lesson of the singularity
+        f32 t = 1.2f;
+        for (int i = 0; i < 9; ++i, t += 0.25f) {
+            steps.push_back(keyStep(t, T::Tap, Key::Tab)); // round to the singularity
+        }
+        steps.push_back(stand(t, byTheCrates, 100.0f, 18.0f));
+        steps.push_back(aimAt(t + 0.3f, crateWall));
+        steps.push_back(keyStep(t + 0.6f, T::Tap, Key::F)); // refused: no control of gravity yet
+        t += 1.4f;
+        steps.push_back(keyStep(t, T::Tap, Key::Tab)); // telekinesis
+        steps.push_back(keyStep(t + 0.25f, T::Tap, Key::Tab)); // gravity field
+        for (int i = 0; i < 3; ++i) {
+            steps.push_back(keyStep(t + 0.5f + 0.25f * static_cast<f32>(i), T::Tap, Key::Z)); // inverted
+        }
+        t += 1.5f;
+        for (int i = 0; i < 7; ++i, t += 4.4f) { // practice: fields under the wall of crates
+            steps.push_back(keyStep(t, T::Tap, Key::Num0));
+            steps.push_back(keyStep(t + 0.4f, T::Tap, Key::F));
+        }
+        steps.push_back(keyStep(t, T::Tap, Key::Num0));
+        for (int i = 0; i < 8; ++i) {
+            steps.push_back(keyStep(t + 0.4f + 0.25f * static_cast<f32>(i), T::Tap, Key::Tab)); // round to the singularity again
+        }
+        steps.push_back(keyStep(t + 2.8f, T::Tap, Key::F)); // refused: more than the reserve holds
+        t += 3.8f;
+        steps.push_back(stand(t, atTheBench, 90.0f, 2.0f));
+        steps.push_back(aimAt(t + 0.3f, capacityStone));
+        for (int i = 0; i < 3; ++i) {
+            steps.push_back(keyStep(t + 0.6f + 0.5f * static_cast<f32>(i), T::Tap, Key::J)); // three parcels of capacity
+        }
+        steps.push_back(keyStep(t + 2.3f, T::Tap, Key::F8)); // rested
+        steps.push_back(stand(t + 2.8f, byTheCrates, 100.0f, 18.0f));
+        steps.push_back(aimAt(t + 3.1f, crateWall));
+        steps.push_back(keyStep(t + 3.5f, T::Tap, Key::F)); // cast
+        steps.push_back(finish(t + 4.7f));               // the crates pulled into the air
+        return steps;
+    }
+    if (name == "progress-d") { // capacity and training that stay, with a temporary effect on top
+        std::vector<DemoStep> steps{stand(0.0f, atTheBench, 90.0f, 2.0f), aimAt(0.3f, capacityStone),
+                                    keyStep(0.5f, T::Tap, Key::F9)}; // bench: the reserve emptied
+        for (int i = 0; i < 4; ++i) {
+            steps.push_back(keyStep(0.9f + 0.4f * static_cast<f32>(i), T::Tap, Key::J)); // three parcels, and a fourth that is not there
+        }
+        steps.push_back(aimAt(2.8f, trainingStone));
+        steps.push_back(keyStep(3.1f, T::Tap, Key::J)); // refused: no practice yet
+        steps.push_back(stand(4.0f, inTheElementsYard, 90.0f, 4.0f));
+        steps.push_back(aimAt(4.2f, livingTarget));
+        steps.push_back(keyStep(4.3f, T::Tap, Key::I)); // fire
+        for (int i = 0; i < 8; ++i) {                   // practice that hurts a target
+            const f32 t = 4.7f + 1.3f * static_cast<f32>(i);
+            steps.push_back(keyStep(t, T::Tap, Key::F8));
+            steps.push_back(keyStep(t + 0.3f, T::Tap, Key::F));
+        }
+        steps.push_back(stand(16.0f, atTheBench, 90.0f, 2.0f));
+        steps.push_back(aimAt(16.3f, trainingStone));
+        steps.push_back(keyStep(16.6f, T::Tap, Key::J)); // granted
+        steps.push_back(keyStep(17.2f, T::Tap, Key::M)); // a temporary effect on top: Strength +8 for 20 s
+        steps.push_back(finish(18.0f));
+        return steps;
+    }
+    if (name == "progress-e") { // a unique capability: once, not twice, not after the scene is reloaded
+        return {stand(0.0f, atTheBench, 90.0f, 2.0f), aimAt(0.3f, uniqueStone),
+                keyStep(0.6f, T::Tap, Key::J),                                           // acquired
+                keyStep(1.2f, T::Tap, Key::J), keyStep(1.8f, T::Tap, Key::J),            // nothing more
+                keyStep(2.4f, T::Tap, Key::F5),                                          // the scene reloaded: another stone, the same source
+                keyStep(3.0f, T::Tap, Key::U), aimAt(3.4f, uniqueStone),
+                keyStep(3.8f, T::Tap, Key::J),                                           // still nothing more
+                finish(4.6f)};
+    }
+    if (name == "progress-f") { // the same bolt of fire, by the bench character and by the experienced one
+        return {stand(0.0f, inTheElementsYard, 90.0f, -30.0f),                           // into the sky
+                keyStep(0.3f, T::Tap, Key::I), keyStep(0.7f, T::Tap, Key::F),            // 14 mana, intensity 1.00
+                keyStep(1.5f, T::Tap, Key::O), keyStep(1.9f, T::Tap, Key::O),            // the experienced profile (by way of the novice, who knows no fire)
+                keyStep(2.3f, T::Tap, Key::I),                                           // fire again
+                keyStep(2.8f, T::Tap, Key::F),                                           // 12.3 mana, intensity 1.16
+                finish(3.2f)};
+    }
+    if (name == "progress-g") { // saved, changed, restored
+        return {stand(0.0f, atTheBench, 90.0f, 2.0f),
+                keyStep(0.3f, T::Tap, Key::O), keyStep(0.6f, T::Tap, Key::O),            // the experienced profile
+                aimAt(0.9f, uniqueStone), keyStep(1.2f, T::Tap, Key::J),                 // with the unique capability
+                keyStep(1.8f, T::Tap, Key::Comma),                                       // saved
+                keyStep(2.4f, T::Tap, Key::O),                                           // changed: the bench character
+                keyStep(3.0f, T::Tap, Key::Period),                                      // restored
+                finish(3.6f)};
+    }
     return {};
 }
 
@@ -403,6 +537,13 @@ void VillageApp::setupInput() {
     key(TeleportElements, Key::Num5);
     key(NextElement, Key::I);
     key(BenchEmitter, Key::K);
+    // v0.6.3 Organic Progression: J, O and U were the letters left, and the
+    // two keys of < and > make a pair for saving and loading.
+    key(UseStation, Key::J);
+    key(TeleportProgress, Key::U);
+    key(BenchProfile, Key::O);
+    key(SaveProgress, Key::Comma);
+    key(LoadProgress, Key::Period);
     m_input.bindAxis(RotateYaw, AxisBinding::keys(Key::Left, Key::Right));
     m_input.bindAxis(RotatePitch, AxisBinding::keys(Key::Down, Key::Up));
 }
@@ -496,6 +637,10 @@ bool VillageApp::onInit() {
     AGI_LOG_INFO("  Elements: I next element (fire, frost, lightning, water, wind) | F cast | H end | K what the emitters fire | 5 Elements yard");
     AGI_LOG_INFO("  Elements yard: {} puddles and sheets of ice, {} bodies bound as matter, substances by material (wood, stone, metal, ice, flesh)",
                  m_arcanaGame.elements().patches().size(), m_arcanaGame.elements().objects().size());
+    AGI_LOG_INFO("  Progression: J use the station under the crosshair | U progression bench | O profile (bench, novice, veteran) | , save | . load");
+    AGI_LOG_INFO("  Progression bench: {} stations east of the Runestone Circle; {} skills, {} things to know, {} sources defined",
+                 m_arcanaGame.stations().size(), m_arcanaGame.progression().catalog().skills().size(),
+                 m_arcanaGame.progression().catalog().knowledge().size(), m_arcanaGame.progression().catalog().sources().size());
     AGI_LOG_INFO("  Interact: E push | 1 spawn barrel | 2 spawn crate | 3 spawn stool | F5/Backspace hot-reload .scene");
     AGI_LOG_INFO("  Arcana yard: {} targets, {} emitters, {} levitators, {} props around the Runestone Circle (key 9)",
                  m_arcanaGame.targets().size(), m_arcanaGame.emitters().size(), m_arcanaGame.levitators().size(),
@@ -566,6 +711,13 @@ bool VillageApp::checkReloads(u32 count) {
     const usize links    = m_dynamicLinks.size();
     const u32 meshes     = m_assetCache.stats().uniqueMeshesUploaded;
     const u32 textures   = m_assetCache.stats().uniqueTexturesUploaded;
+    // v0.6.3: progression is the character's, not the scene's. Something is
+    // acquired once before the reloads; every reload makes a new combatant,
+    // and each must have exactly what the character has, given once.
+    progression::ProgressionWorld& progress = m_arcanaGame.progression();
+    const progression::AcquireStatus parcel = progress.acquire(sandbox::kPlayerCharacter, sandbox::source::ParcelA).status;
+    progress.setPoints(sandbox::kPlayerCharacter, sandbox::skill::Gravity, progress.pointsForLevel(2));
+    const f32 manaMax = m_arcanaGame.rpg().resourceMax(m_arcanaGame.player(), rpg::Resource::Mana);
     for (u32 i = 0; i < count; ++i) {
         spawnDynamicArchetypeAtAim("crate");
         spawnDynamicArchetypeAtAim("barrel");
@@ -618,7 +770,12 @@ bool VillageApp::checkReloads(u32 count) {
                           m_dynamicLinks.size() == links && m_bodyInfos.size() == bodies &&
                           m_assetCache.stats().uniqueMeshesUploaded == meshes &&
                           m_assetCache.stats().uniqueTexturesUploaded == textures &&
-                          m_character->modifiers() == CharacterModifiers{};
+                          m_character->modifiers() == CharacterModifiers{} &&
+                          parcel == progression::AcquireStatus::Granted &&
+                          progress.sourceUses(sandbox::kPlayerCharacter, sandbox::source::ParcelA) == 1u &&
+                          progress.level(sandbox::kPlayerCharacter, sandbox::skill::Gravity) == 2u &&
+                          m_arcanaGame.rpg().resourceMax(m_arcanaGame.player(), rpg::Resource::Mana) == manaMax &&
+                          m_arcanaGame.stations().size() == sandbox::progressionStations().size();
         if (!same) {
             AGI_LOG_ERROR("VILLAGE RELOAD CHECK FAILED at reload {}: {} entities (expected {}), {} bodies (expected {}), {} links (expected {}), {} GPU meshes (expected {}), {} GPU textures (expected {}), magic left behind: {} ({} manifestations were active before it)",
                           i + 1u, m_scene.entityCount(), entities, m_physics.bodyCount(), bodies, m_dynamicLinks.size(), links,
@@ -629,11 +786,15 @@ bool VillageApp::checkReloads(u32 count) {
     }
     AGI_LOG_INFO("VILLAGE RELOAD CHECK OK: {} reloads, each back to {} entities, {} bodies, {} dynamic links, {} GPU meshes, {} GPU textures, no manifestation, gravity override or modifier left",
                  count, entities, bodies, links, meshes, textures);
+    AGI_LOG_INFO("VILLAGE RELOAD CHECK progression: the character kept its level and its parcel of capacity across {} new combatants (maximum mana {:.0f}, acquired once)",
+                 count, manaMax);
+    // The check is a test of the bench, not a way to start ahead: back to the character the session began with.
+    m_arcanaGame.setProfile(sandbox::Profile::Bench);
     return true;
 }
 
 void VillageApp::resizeOverlay() {
-    m_overlay.resize(1180, (m_overlayMode == 1u ? 598 : 334) + (m_collisionView.enabled() ? 66 : 0));
+    m_overlay.resize(1180, (m_overlayMode == 1u ? 772 : 444) + (m_collisionView.enabled() ? 66 : 0));
 }
 
 void VillageApp::respawnAt(const Vec3& feet, f32 yawDeg, f32 pitchDeg, bool applyLook) {
@@ -866,6 +1027,17 @@ void VillageApp::handleFrameActions(f32 dt) {
         say("teleporte: área de Elementos (I escolhe o elemento, F conjura; materiais ao sul, gelo à frente, água e pista de gelo ao norte, vento além)");
     }
 
+    if (m_input.wasPressed(TeleportProgress)) {
+        respawnAt({57.6f, 2.45f, 0.0f}, 90.0f, 2.0f, true);
+        say("teleporte: bancada de Progressão (mire numa estação e aperte J: ensinamentos, treinamento, ressonância, vestígio; O troca o perfil)");
+    }
+    if (m_input.wasPressed(SaveProgress)) {
+        saveProgression();
+    }
+    if (m_input.wasPressed(LoadProgress)) {
+        loadProgression();
+    }
+
     if (m_input.wasPressed(Respawn)) {
         respawnAt(m_manifest.spawnPosition(), m_manifest.spawnYawDegrees(), m_manifest.spawnPitchDegrees(), false);
         say("respawn na entrada do vilarejo");
@@ -1078,6 +1250,8 @@ sandbox::PlayerCommands VillageApp::gatherArcanaCommands() {
     c.benchDrain      = pressed(BenchDrain);
     c.benchNextBuild  = pressed(BenchBuild);
     c.benchNextEffect = pressed(BenchEffect);
+    c.useStation      = pressed(UseStation);
+    c.benchNextProfile = pressed(BenchProfile);
     c.guardHeld       = m_gameplayInput && m_input.isDown(Guard);
     c.rotateYaw       = m_input.axis(RotateYaw);
     c.rotatePitch     = m_input.axis(RotatePitch);
@@ -1128,6 +1302,59 @@ void VillageApp::updateArcanaVisuals(const CharacterCameraTarget& target, const 
     view.tanHalfFovY   = std::tan(0.5f * m_scene.camera().fovY());
     view.aspect        = m_scene.camera().aspectRatio();
     m_arcanaVisuals.update(m_scene, m_arcanaGame, m_physics, view, dt);
+}
+
+std::filesystem::path VillageApp::progressionFile() const {
+    return m_options.progressionPath.empty() ? std::filesystem::current_path() / "build" / "saves" / "village_progression.agisave"
+                                             : std::filesystem::path{m_options.progressionPath};
+}
+
+// The player's progression to a file, and back (v0.6.3): the state of
+// progression and nothing else. Where the player stands, the yard and the
+// world are not in it: this is not a save of the game.
+void VillageApp::saveProgression() {
+    const std::filesystem::path path = progressionFile();
+    std::vector<u8> bytes;
+    bool ok = m_arcanaGame.saveProgression(bytes);
+    if (ok) {
+        std::error_code ec;
+        if (path.has_parent_path()) {
+            std::filesystem::create_directories(path.parent_path(), ec);
+        }
+        std::FILE* file = nullptr;
+        ok = fopen_s(&file, path.string().c_str(), "wb") == 0 && file != nullptr;
+        if (ok) {
+            ok = std::fwrite(bytes.data(), 1, bytes.size(), file) == bytes.size();
+            std::fclose(file);
+        }
+    }
+    m_status      = ok ? std::format("progressão salva ({} bytes) em {}", bytes.size(), path.string())
+                       : std::format("ERRO: a progressão não foi salva em {}", path.string());
+    m_statusTimer = 6.0f;
+    AGI_LOG_INFO("VILLAGE PROGRESSION {}: {} bytes, {}", ok ? "SAVED" : "SAVE FAILED", bytes.size(), path.string());
+}
+
+void VillageApp::loadProgression() {
+    const std::filesystem::path path = progressionFile();
+    std::vector<u8> bytes;
+    std::FILE* file = nullptr;
+    if (fopen_s(&file, path.string().c_str(), "rb") != 0 || file == nullptr) {
+        m_status      = std::format("nenhuma progressão salva em {} (a tecla da vírgula salva)", path.string());
+        m_statusTimer = 6.0f;
+        AGI_LOG_INFO("VILLAGE PROGRESSION LOAD: no file at {}", path.string());
+        return;
+    }
+    u8 chunk[1024];
+    for (usize n = std::fread(chunk, 1, sizeof(chunk), file); n > 0u && bytes.size() < (1u << 20u); n = std::fread(chunk, 1, sizeof(chunk), file)) {
+        bytes.insert(bytes.end(), chunk, chunk + n);
+    }
+    std::fclose(file);
+    // Whatever the file holds is checked whole before anything changes.
+    const progression::RestoreStatus status = m_arcanaGame.loadProgression(bytes);
+    m_status      = status == progression::RestoreStatus::Ok ? std::format("progressão carregada de {}", path.string())
+                                                             : std::format("progressão NÃO carregada ({}): nada mudou", progression::restoreStatusName(status));
+    m_statusTimer = 6.0f;
+    AGI_LOG_INFO("VILLAGE PROGRESSION LOAD: {} ({} bytes, {})", progression::restoreStatusName(status), bytes.size(), path.string());
 }
 
 void VillageApp::pushAimedBody() {
@@ -1222,7 +1449,7 @@ void VillageApp::arcanaDemoScript() {
     static const std::vector<DemoStep> steps = buildDemo(m_options.arcanaDemo); // one demo per run
     if (steps.empty()) {
         if (!m_demoDone) {
-            AGI_LOG_ERROR("Unknown --arcana-demo '{}' (telekinesis, gravity, combat, slash, enhance, nullify, reflect, absorb, rpg-attack, rpg-guard, rpg-defeat, rpg-mana, rpg-throw, elements-a, elements-b, elements-c, elements-d, elements-e, elements-reflect, elements-nullify)",
+            AGI_LOG_ERROR("Unknown --arcana-demo '{}' (telekinesis, gravity, combat, slash, enhance, nullify, reflect, absorb, rpg-attack, rpg-guard, rpg-defeat, rpg-mana, rpg-throw, elements-a, elements-b, elements-c, elements-d, elements-e, elements-reflect, elements-nullify, progress-a, progress-b, progress-c, progress-d, progress-e, progress-f, progress-g)",
                           m_options.arcanaDemo);
         }
         m_demoDone = true;
@@ -1334,7 +1561,7 @@ void VillageApp::logArcanaDemo() const {
         AGI_LOG_INFO("  player as matter: {:.1f} C, water {:.2f} kg, grip {:.2f}", self->temperature, self->water, m_character->groundTraction());
     }
     AGI_LOG_INFO("  player: speed {:.2f} m/s, sword charge {:.0f}/{:.0f}, blows x{:.2f}; {} shapes drawn",
-                 m_character->velocity().length(), m_arcanaGame.charge(), m_arcanaGame.config().absorberCapacity,
+                 m_character->velocity().length(), m_arcanaGame.charge(), m_arcanaGame.absorberCapacity(),
                  m_arcanaGame.strength(), m_arcanaVisuals.shapesDrawn());
     const rpg::RpgWorld& rpg = m_arcanaGame.rpg();
     if (const rpg::Combatant* p = rpg.get(m_arcanaGame.player())) {
@@ -1353,6 +1580,53 @@ void VillageApp::logArcanaDemo() const {
                      taken.blocked, taken.guardBroken ? ", guard broken" : "");
     }
     AGI_LOG_INFO("  last message: {}", m_arcanaGame.message());
+    // v0.6.3: the character's progression, as the run left it.
+    const progression::ProgressionWorld& progress = m_arcanaGame.progression();
+    if (const progression::CharacterState* sheet = progress.get(sandbox::kPlayerCharacter)) {
+        std::string levels;
+        for (const progression::SkillDef& def : progress.catalog().skills()) {
+            const f32 points = progress.points(sandbox::kPlayerCharacter, def.id);
+            if (points > 0.0f) {
+                levels += std::format(" {} {} ({:.1f} pts)", def.name, progress.level(sandbox::kPlayerCharacter, def.id), points);
+            }
+        }
+        std::string known;
+        for (const progression::KnowledgeDef& def : progress.catalog().knowledge()) {
+            if (progress.knows(sandbox::kPlayerCharacter, def.id)) {
+                known += (known.empty() ? "" : ", ") + def.name;
+            }
+        }
+        std::string unlocked;
+        for (const progression::UnlockDef& def : progress.catalog().unlocks()) {
+            if (progress.hasUnlock(sandbox::kPlayerCharacter, def.id)) {
+                unlocked += (unlocked.empty() ? "" : ", ") + def.name;
+            }
+        }
+        std::string used;
+        for (const progression::SourceDef& def : progress.catalog().sources()) {
+            const u16 uses = progress.sourceUses(sandbox::kPlayerCharacter, def.id);
+            if (uses > 0u) {
+                used += std::format(" {} {}/{}", def.key, uses, def.maxUses);
+            }
+        }
+        std::string grown;
+        for (usize i = 0; i < rpg::kStatCount; ++i) {
+            if (sheet->growth[i] > 0.0f) {
+                grown += std::format(" {} {:+.0f}", rpg::statName(static_cast<rpg::Stat>(i)), sheet->growth[i]);
+            }
+        }
+        AGI_LOG_INFO("  progression [{}]: practice {:.1f} pts;{} | permanent growth:{} | sources used:{}", sandbox::profileName(m_arcanaGame.profile()),
+                     sheet->totalPractice, levels.empty() ? std::string(" no skill practised") : levels,
+                     grown.empty() ? std::string(" none") : grown, used.empty() ? std::string(" none") : used);
+        AGI_LOG_INFO("  progression knows: {} | unique capabilities: {}", known.empty() ? std::string("nothing") : known,
+                     unlocked.empty() ? std::string("none") : unlocked);
+        const sandbox::AbilityEntry selected = m_arcanaGame.abilityEntry(m_arcanaGame.ability());
+        AGI_LOG_INFO("  selected {}: cost {:.2f} mana, known {}, unlocked {}, controlled {} (level {} of {}), within capacity {}, absorber capacity {:.1f}",
+                     selected.name, selected.cost, selected.known, selected.unlocked, selected.controlled, selected.level, selected.minLevel,
+                     selected.withinCapacity, m_arcanaGame.absorberCapacity());
+        const progression::ProgressionStats& ps = progress.stats();
+        AGI_LOG_INFO("  progression stats: {} reports, {} awards, {} actions refused", ps.reports, ps.awards, ps.actionsRefused);
+    }
     for (const sandbox::TrainingTarget& target : m_arcanaGame.targets()) {
         const rpg::Combatant* c = rpg.get(target.combatant);
         if (target.hits > 0u || (c != nullptr && c->damageTaken > 0.0f)) {
@@ -1468,7 +1742,7 @@ void VillageApp::updateOverlay(f32 dt) {
     const std::string gpuStr = m_gpuUs >= 0.0 ? std::format("{:.2f} ms", m_gpuUs / 1000.0) : std::string("n/d");
     const std::string statusLine = m_statusTimer > 0.0f
         ? ("> " + m_status)
-        : std::string("F1: controles · 9: área de Arcana · 5: área de Elementos · 0: reiniciar experimentação · F7/F8/F9, N, M, K: bancada · F5: recarregar .scene");
+        : std::string("F1: controles · 9: área de Arcana · 5: área de Elementos · U: estações de progressão · 0: reiniciar experimentação · F7/F8/F9, N, M, K, O: bancada · F5: recarregar .scene");
 
     std::string text = std::format(
         "AGI v{} — Nordic Living Village   {:.0f} FPS   frame {:.2f} ms   render {:.0f} µs   GPU {}\n"
@@ -1503,7 +1777,11 @@ void VillageApp::updateOverlay(f32 dt) {
             "        segurando: roda do mouse distância · setas girar · E arremessar   |   0 reiniciar experimentação (revive)\n"
             "ELEMENTOS  I próximo elemento: Fogo · Gelo · Raio · Água · Vento (Tab também passa por eles) · F conjura · H encerra a magia\n"
             "        o que a magia já fez à matéria continua: fogo comum, água, gelo, calor. As espadas agem só na manifestação\n"
+            "PROGRESSÃO  praticar com resultado desenvolve a perícia usada (custo, sustentação, intensidade ou duração, conforme a perícia)\n"
+            "        U estações (a leste do Círculo) · J usar a estação na mira: ensinamentos · treinamento · ressonância · vestígio\n"
+            "        Tab passa só pelo que se conhece · Singularidade e Zona ancorada (Z: fogo ou frio) precisam ser aprendidas ou adquiridas\n"
             "BANCADA F7 curar · F8 restaurar vida, mana e stamina · F9 esgotar mana e stamina · N atributos · M efeito temporário · K o que os emissores disparam\n"
+            "        O perfil de progressão: bancada · iniciante · experiente   |   , salvar a progressão em arquivo · . carregar\n"
             "ALVOS   ao norte do altar: blindado · comum · protegido (anulável) · vulnerável a corte · imune a arcano | emissores ao sul\n"
             "        área de Elementos (5): comum · resistente a fogo · vulnerável a frio · imune a eletricidade · boneco de madeira\n"
             "E empurrar · 1 barril · 2 caixa · 3 banqueta · G gravidade do mundo · L impulso · T câmera lenta · P pausa\n"

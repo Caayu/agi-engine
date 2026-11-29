@@ -27,6 +27,9 @@ struct VillageOptions {
     // through the real input path and stop when it ends (v0.6).
     std::string           arcanaDemo{};
     f32                   demoEndTime{0.0f};     // > 0: stop (and capture) at this simulated time instead
+    // Where the bench keys save and load the player's progression (v0.6.3).
+    // Empty: build/saves/village_progression.agisave under the working directory.
+    std::string           progressionPath{};
     bool                  hasPose{false};
     math::Vec3            posePosition{};
     f32                   poseYawDegrees{0.0f};
@@ -92,6 +95,10 @@ private:
     void updateArcanaVisuals(const CharacterCameraTarget& target, const CharacterCameraPose& pose, f32 dt);
     void arcanaDemoScript();
     void logArcanaDemo() const;
+    // v0.6.3: the player's progression to a file and back (bench keys).
+    [[nodiscard]] std::filesystem::path progressionFile() const;
+    void saveProgression();
+    void loadProgression();
 
     void pushAimedBody();
     void spawnDynamicArchetypeAtAim(std::string_view archetypeId);
@@ -181,7 +188,7 @@ private:
     f64  m_totalCharacterUs{0.0};
     f64  m_totalArcanaUs{0.0};
     u64  m_totalTicks{0};
-    std::string m_status{"clique na janela para capturar o mouse | WASD caminhar | 9 área de Arcana | 5 área de Elementos | F1 controles"};
+    std::string m_status{"clique na janela para capturar o mouse | WASD caminhar | 9 área de Arcana | 5 área de Elementos | U estações de progressão | F1 controles"};
     f32  m_statusTimer{7.0f};
 };
 

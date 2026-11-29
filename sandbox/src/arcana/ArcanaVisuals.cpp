@@ -134,7 +134,7 @@ void ArcanaVisuals::drawSword(Scene& scene, const ArcanaGame& game, const View& 
     }
     const Vec3 dir        = along / length;
     const Quat rotation   = rotationFromZ(dir);
-    const f32 charge      = game.charge() / std::max(game.config().absorberCapacity, 1.0f);
+    const f32 charge      = game.charge() / std::max(game.absorberCapacity(), 1.0f);
     const Vec4 color      = swordColor(game.sword(), charge);
     const bool striking   = fighter.phase() == combat::SwordPhase::Active;
     // Blade, cross-guard, grip and pommel.
@@ -344,6 +344,36 @@ void ArcanaVisuals::drawFixtures(Scene& scene, const ArcanaGame& game, const Phy
             const f32 x = (static_cast<f32>(i) - 0.5f * static_cast<f32>(pips - 1u)) * 0.09f;
             m_shapes.solidBox(scene, top + Vec3{x, combatant != nullptr ? 0.36f : 0.24f, 0.0f}, Quat::identity(), {0.03f, 0.03f, 0.03f},
                               {1.0f, 0.85f, 0.3f, 1.0f});
+        }
+    }
+    // v0.6.3: the stations of the progression bench. A marker in the colour of
+    // its kind (lessons blue, training green, capacity violet, the unique one
+    // gold): turning while it has something to give this character, dim while
+    // what it has asks for something first, grey once it has nothing more.
+    const std::span<const StationInfo> infos = progressionStations();
+    for (const Station& s : game.stations()) {
+        const StationInfo& info = infos[s.info];
+        bool available = false;
+        bool blocked   = false;
+        for (const progression::DefId id : info.sources) {
+            const progression::AcquireStatus status = game.progression().preview(kPlayerCharacter, id).status;
+            available = available || status == progression::AcquireStatus::Granted;
+            blocked   = blocked || status == progression::AcquireStatus::RequirementNotMet;
+        }
+        Vec4 color = info.kind == progression::SourceKind::Knowledge ? Vec4{0.5f, 0.75f, 1.0f, 1.0f}
+                   : info.kind == progression::SourceKind::Training ? Vec4{0.45f, 0.9f, 0.5f, 1.0f}
+                   : info.kind == progression::SourceKind::Capacity ? Vec4{0.75f, 0.5f, 1.0f, 1.0f} : Vec4{1.0f, 0.82f, 0.3f, 1.0f};
+        if (!available) {
+            color = blocked ? dim(color, 0.45f) : Vec4{0.25f, 0.25f, 0.27f, 1.0f};
+        }
+        const f32 flash = std::clamp(1.0f - s.sinceUse / 0.7f, 0.0f, 1.0f);
+        color           = mix(color, s.lastGranted ? Vec4{1.0f, 1.0f, 1.0f, 1.0f} : Vec4{0.9f, 0.15f, 0.1f, 1.0f}, flash);
+        const f32 bob   = available ? 0.06f * std::sin(m_time * 3.0f) : 0.0f;
+        m_shapes.solidBox(scene, s.top + Vec3{0.0f, bob, 0.0f},
+                          Quat::fromAxisAngle(Vec3::unitY(), available ? m_time : 0.0f) * Quat::fromAxisAngle(Vec3::unitX(), 0.7854f),
+                          Vec3{0.11f, 0.11f, 0.11f}, color);
+        if (available) {
+            m_shapes.circle(scene, s.top - Vec3{0.0f, 0.22f, 0.0f}, Vec3::unitX(), Vec3::unitZ(), 0.26f, dim(color, 0.7f), 0.02f, 18);
         }
     }
 }
@@ -607,7 +637,7 @@ void ArcanaVisuals::drawVitals(Scene& scene, const ArcanaGame& game, const View&
     }
     // The absorbing sword's charge, under the bars, while that sword is in hand.
     if (game.sword() == Sword::Absorber) {
-        const f32 charge = std::clamp(game.charge() / std::max(game.config().absorberCapacity, 1.0f), 0.0f, 1.0f);
+        const f32 charge = std::clamp(game.charge() / std::max(game.absorberCapacity(), 1.0f), 0.0f, 1.0f);
         box(kLeft - 0.006f, kRight + 0.006f, -0.965f, 0.014f, 0.0f, {0.04f, 0.04f, 0.05f, 1.0f});
         box(kLeft, kLeft + (kRight - kLeft) * charge, -0.965f, 0.009f, 0.001f, mix(kAbsorberEmpty, kAbsorberFull, charge));
     }
@@ -757,6 +787,23 @@ void ArcanaVisuals::drawBursts(Scene& scene, f32 frameDt) {
                     const Vec3 out = Vec3{std::cos(a) * 0.5f, 1.0f, std::sin(a) * 0.5f};
                     m_shapes.line(scene, p + out * (0.6f * t), p + out * (0.6f * t + 0.2f * fade) - Vec3{0.0f, 0.9f * t * t, 0.0f}, color, 0.03f);
                 }
+                break;
+            }
+            case Feedback::Kind::Progress: {
+                // A skill reached a new level: gold rings that rise and widen.
+                const Vec4 color = dim({1.0f, 0.82f, 0.3f, 1.0f}, 0.4f + 0.6f * fade);
+                for (u32 k = 0; k < 3u; ++k) {
+                    const f32 lift = 0.25f * static_cast<f32>(k) + 0.9f * t - 0.4f;
+                    m_shapes.circle(scene, p + Vec3{0.0f, lift, 0.0f}, Vec3::unitX(), Vec3::unitZ(), 0.25f + 0.5f * t + 0.08f * static_cast<f32>(k), color,
+                                    0.025f, 20);
+                }
+                break;
+            }
+            case Feedback::Kind::Acquired: {
+                // A source gave something: a column of light over its stone.
+                const Vec4 color = dim({0.75f, 0.9f, 1.0f, 1.0f}, 0.4f + 0.6f * fade);
+                m_shapes.line(scene, p, p + Vec3{0.0f, 1.0f + 1.6f * t, 0.0f}, color, 0.04f);
+                m_shapes.circle(scene, p + Vec3{0.0f, 0.15f, 0.0f}, Vec3::unitX(), Vec3::unitZ(), 0.3f + 0.7f * t, color, 0.025f, 20);
                 break;
             }
             case Feedback::Kind::Arc: {
