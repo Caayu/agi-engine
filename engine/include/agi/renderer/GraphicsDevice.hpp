@@ -49,6 +49,7 @@ enum class GpuPassId : u8 {
     ClearAndSetup,
     ShadowPass,
     ForwardPass,
+    UiPass,
     Count
 };
 
@@ -60,6 +61,7 @@ inline constexpr usize kGpuPassCount = static_cast<usize>(GpuPassId::Count);
         case GpuPassId::ClearAndSetup: return "ClearAndSetup";
         case GpuPassId::ShadowPass:    return "ShadowPass";
         case GpuPassId::ForwardPass:   return "ForwardPass";
+        case GpuPassId::UiPass:        return "UiPass";
         case GpuPassId::Count:         break;
     }
     return "Unknown";

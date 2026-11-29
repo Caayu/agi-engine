@@ -88,3 +88,6 @@ inline constexpr std::string_view kEngineVersion  = "0.6.3";
 #include "agi/combat/SwordCombat.hpp"
 #include "agi/rpg/RpgWorld.hpp"
 #include "agi/progression/Progression.hpp"
+
+// Screen-space UI (v0.6.3.1): canvas of rectangles, images and text, and its D3D12 pass
+#include "agi/ui/Ui.hpp"

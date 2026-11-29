@@ -54,6 +54,8 @@ add_library(agi_engine STATIC
     src/renderer/Shader.cpp
     src/renderer/ShadowMap.cpp
     src/renderer/Texture2D.cpp
+    src/renderer/UiRenderer.cpp
+    src/ui/Ui.cpp
     src/rpg/RpgWorld.cpp
     src/scene/Camera.cpp
     src/scene/Scene.cpp
