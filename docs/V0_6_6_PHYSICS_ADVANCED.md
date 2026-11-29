@@ -213,3 +213,122 @@ que o RPG Core converte em dano: ele diz com que força; estes eventos dizem se.
   por arredondamento) dá `End` e `Begin` de novo: não há histerese.
 - `isGrounded` e os eventos de contato não substituem `CharacterEvents`: o
   personagem não é um corpo dinâmico.
+
+## 6.6D — Colisores avançados
+
+Três formas novas: **cápsula**, **casco convexo** e **composto**. Caixa e esfera
+mantêm os caminhos especializados de sempre (golden hashes inalterados). O
+`Collider` continua com 20 bytes: a referência à forma compartilhada ocupa os
+três bytes que eram preenchimento, e o corpo não cresceu.
+
+| Forma | Como se cria | O que é |
+| --- | --- | --- |
+| `Box`, `Sphere` | `Collider::makeBox`, `makeSphere` | como antes |
+| `Capsule` | `Collider::makeCapsule(raio, meiaAltura)` | segmento no eixo Y local varrido por uma esfera |
+| `Hull` | `CollisionShapes::createHull(pontos)` → `CollisionShapes::collider(id)` | poliedro convexo de até 32 vértices, em torno do centro de massa |
+| `Compound` | `CollisionShapes::createCompound(filhos)` → `collider(id)` | até 16 filhos convexos (caixa, esfera, cápsula, casco) em poses fixas |
+
+Formas de casco e composto ficam num registro por processo
+(`engine/include/agi/physics/CollisionShapes.hpp`): imutáveis, compartilhadas
+por qualquer número de corpos. `ShapeBuild::centerOfMass` diz onde o centro de
+massa ficou no espaço do modelo: um corpo cujo modelo deve ficar em `P` com
+rotação `R` vai em `P + R·centerOfMass`. Um colisor cuja forma foi destruída se
+comporta como vazio (não colide com nada); não lê memória liberada.
+
+**O casco não é a malha visual.** O construtor reduz qualquer nuvem aos pontos
+extremos em 64 direções e, se o casco ainda tiver mais de 32 vértices, aos 32
+mais afastados entre si: o resultado fica *dentro* do casco verdadeiro (uma
+esfera de 600 pontos vira 32 vértices com 79% do volume). Recusa, com motivo,
+nuvens sem volume (planas, colineares), menos de quatro pontos e valores não
+finitos.
+
+### Matriz de contato (narrowphase)
+
+Cada célula diz o algoritmo e quantos pontos o manifold pode ter. A matriz é
+simétrica.
+
+| | Esfera | Caixa | Cápsula | Casco | Composto |
+| --- | --- | --- | --- | --- | --- |
+| **Esfera** | centros (1) | ponto mais próximo da caixa (1) | eixo × centro (1) | feição mais próxima; dentro: face mais rasa (1) | por filho |
+| **Caixa** | | SAT de 15 eixos + recorte (4) | feição mais próxima; deitada numa face: 2 pontos | SAT de poliedros + recorte (4) | por filho |
+| **Cápsula** | | | segmento × segmento; paralelas: 2 pontos | feição mais próxima; deitada numa face: 2 pontos | por filho |
+| **Casco** | | | | SAT com mapa de Gauss + recorte (4) | por filho |
+| **Composto** | | | | | par de filhos a par de filhos (até 16 manifolds por par de corpos) |
+
+- **Poliedro × poliedro**: eixos separadores (normais das faces dos dois e os
+  pares de arestas que formam face da diferença de Minkowski, achados no mapa
+  de Gauss). O contato é a face incidente recortada contra a de referência: até
+  quatro pontos num plano, que é o que deixa as coisas repousarem.
+- **Redondo × poliedro**: feições mais próximas exatas enquanto estão
+  separados; eixos separadores só quando o eixo da cápsula já está dentro.
+- GJK e EPA **não** são usados: com 32 vértices por forma, enumerar feições é
+  exato e mais simples de confiar do que uma iteração a calibrar. Registrado
+  como alternativa se o custo de cascos grandes pesar (ver *Custo*).
+
+Oráculo: 4.000 pares aleatórios de caixas colididos como caixas e como cascos
+dos mesmos cantos concordam em todos os casos de acerto ou erro, e a
+profundidade difere em 0,7 mm no máximo quando escolhem o mesmo eixo.
+
+### O que cada forma suporta
+
+| Caminho | Caixa, esfera | Cápsula | Casco | Composto |
+| --- | --- | --- | --- | --- |
+| Massa, centro de massa, tensor de inércia | sim | sim (cilindro + esfera) | sim (eixos principais; um casco em forma de caixa tem a inércia da caixa) | sim (eixos paralelos sobre os filhos) |
+| AABB, broadphase | sim | exato | caixa local orientada (limite, não exato) | caixa local orientada |
+| Solver, juntas, sono, impactos, eventos de contato | sim | sim | sim | sim (um manifold por par de filhos; *warm start* por filho) |
+| `raycast` | sim | sim | sim | sim (o filho mais próximo) |
+| `overlapSphere`, `overlapCapsule`, `overlapBox` | sim | sim | sim | sim (algum filho) |
+| `sphereCast`, `capsuleCast` | sim | sim | sim | sim (por filho) |
+| Dentro de um sensor | sim | sim | sim | sim |
+| **Forma** de sensor | sim | sim | não | não |
+| CCD por subpassos (raio característico) | sim | raio | raio interno do casco | maior raio interno entre os filhos |
+| Resistência ao rolamento | esfera | sim (rola como esfera do mesmo raio) | não | não |
+| Personagem anda sobre / é barrado por | sim | sim; **um tronco redondo não é degrau** (o degrau exige topo andável) | sim (rampa de casco: 0,438 m em x = 7, esperado 0,40 mais a cápsula) | sim, com a ressalva abaixo |
+| Colisor em `.scene` | sim | **não** | **não** | **não** |
+| `CollisionDebugView` (`F3`) | sim | 6.6F | 6.6F | 6.6F |
+
+**Ressalvas.**
+
+- Composto é o único colisor não convexo. Consultas que devolvem *um* ponto
+  mais próximo (`closestSegmentBody`, usado pelo personagem para se afastar e
+  achar o chão) devolvem o do filho mais próximo. Para um personagem encostado
+  ao mesmo tempo no piso e numa parede do **mesmo** composto isso é uma
+  aproximação; pisos e paredes em corpos separados não têm o problema.
+- `ElementWorld`, `ArcanaVisuals` e o afastamento profundo do personagem
+  (`deepSeparation`) só conhecem esfera e caixa: para as formas novas usam a
+  caixa envolvente (`Collider::halfExtents`), que as contém.
+- Um par de compostos com mais de 16 pares de filhos em contato ao mesmo tempo
+  fica com os 16 primeiros.
+- Formas não são escaláveis por instância: cada tamanho é uma forma.
+- Destruir uma forma em uso é erro de quem chama (o corpo vira fantasma).
+
+### Custo (medido, `agi_collider_tests --bench`, Release, Ryzen 5800X, duas execuções)
+
+| Par | ns por par |
+| --- | --- |
+| caixa × caixa (especializado) | 384 · 497 |
+| cápsula × cápsula | 130 · 105 |
+| cápsula × caixa | 467 · 665 |
+| casco(caixa) × casco(caixa), 8 vértices | 1.848 · 1.635 |
+| esfera × casco(32) | 1.919 · 2.173 |
+| cápsula × casco(32) | 3.595 · 4.140 |
+| casco(32) × caixa | 7.343 · 8.102 |
+| casco(32) × casco(32) | 44.331 · 44.063 |
+
+O custo de casco × casco cresce com o produto das arestas (90 × 90 pares no pior
+caso). **Use cascos pequenos** (8 a 16 vértices) para objetos que se empilham;
+32 vértices é para peças isoladas. Oportunidades registradas no
+[Performance Backlog](PERFORMANCE_BACKLOG.md) (P32).
+
+### Adiado: malha de triângulos estática e *heightfield*
+
+Avaliados e **não implementados** nesta entrega. Motivo, dependências e
+viabilidade:
+
+| | |
+| --- | --- |
+| Não há consumidor | O terreno do vilarejo é feito de caixas conferidas contra a malha desenhada (0 buracos em 89.401 amostras); não existe *pipeline* que produza mapa de alturas nem malha de colisão |
+| O personagem ainda não está pronto para corpo côncavo | O `CharacterController` trata um ponto de contato por corpo. Um piso e uma parede na mesma malha exigem contatos por triângulo na detecção de chão e no afastamento: trabalho da `v0.6.7` (Motion). Sem isso, declarar "suporte a malha" seria falso para o caso que mais importa |
+| O que esta entrega já deixou pronto | Vários manifolds por par de corpos com identificador de feição (o composto usa); `convex::Polytope` aceita um triângulo como poliedro de duas faces; registro de formas; descarte por caixa de filho |
+| O que falta | BVH sobre os triângulos (a `DynamicAabbTree` com reconstrução SAH serve); marcação de arestas ativas para não haver colisão-fantasma em emendas internas; fusão de manifolds entre triângulos; a malha em cada consulta (raio: BVH + Möller–Trumbore; sobreposições e *casts* por triângulo); face única. *Heightfield* é o mesmo caminho com triângulos implícitos |
+| Quando | Junto com o terreno real do *First Playable* ou com a `v0.6.7`, o que vier primeiro. Decisão do responsável |
