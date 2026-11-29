@@ -293,6 +293,11 @@ struct DamageRequest {
     // geometry, decided by whoever knows positions; what the guard then stops
     // and what it costs is decided here.
     bool guarded{false};
+    // What the target's own skill makes of the price of its guard (v0.6.3):
+    // multiplies RpgConfig::blockStaminaPerDamage for this hit, inside
+    // [0.25, 4]. Given by whoever knows how practised the target is; what the
+    // guard stops is unchanged. 1: the configured price.
+    f32  guardCostScale{1.0f};
     u8   reflections{0};
     // Identity of the hit, for the rule "one hit, one damage": while a key is
     // remembered by the target (hitWindow seconds), another request with the
@@ -401,6 +406,10 @@ public:
     // derives the effective ones again. False for a stale handle or a
     // non-finite value.
     bool setBase(CombatantHandle handle, Stat stat, f32 value);
+    // Every fundamental and innate value at once, derived once (v0.6.3): how
+    // whatever owns a combatant's permanent values writes them. False, and
+    // nothing changes, for a stale handle or any non-finite value.
+    bool setBases(CombatantHandle handle, const std::array<f32, kStatCount>& values);
     bool setImmunities(CombatantHandle handle, u8 immunities) noexcept;
     // Effective value; 0 for a stale handle.
     [[nodiscard]] f32 stat(CombatantHandle handle, Stat stat) const noexcept;

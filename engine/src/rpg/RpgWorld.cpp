@@ -320,6 +320,23 @@ bool RpgWorld::setBase(CombatantHandle handle, Stat stat, f32 value) {
     return true;
 }
 
+bool RpgWorld::setBases(CombatantHandle handle, const std::array<f32, kStatCount>& values) {
+    Combatant* c = m_combatants.get(handle);
+    if (c == nullptr) {
+        return false;
+    }
+    for (const f32 value : values) {
+        if (!std::isfinite(value)) {
+            return false;
+        }
+    }
+    for (usize i = 0; i < kStatCount; ++i) {
+        c->base[i] = i < kAttributeCount ? std::clamp(values[i], 0.0f, kMaxAttribute) : std::clamp(values[i], -kMaxMagnitude, kMaxMagnitude);
+    }
+    derive(*c, handle);
+    return true;
+}
+
 bool RpgWorld::setImmunities(CombatantHandle handle, u8 immunities) noexcept {
     Combatant* c = m_combatants.get(handle);
     if (c == nullptr) {
@@ -462,7 +479,7 @@ DamageResult RpgWorld::applyDamage(const DamageRequest& request) {
     }
     result.healthAfter = target->current[index(Resource::Health)];
     if (request.componentCount == 0u || request.componentCount > DamageRequest::kMaxComponents ||
-        !validAmount(request.scale)) {
+        !validAmount(request.scale) || !validAmount(request.guardCostScale)) {
         return result; // InvalidRequest
     }
     f32 largest = -1.0f;
@@ -511,7 +528,7 @@ DamageResult RpgWorld::applyDamage(const DamageRequest& request) {
         }
         if (stoppable > 0.0f) {
             f32& stamina   = target->current[index(Resource::Stamina)];
-            const f32 cost = std::max(m_config.blockStaminaPerDamage, 0.0f) * stoppable;
+            const f32 cost = std::max(m_config.blockStaminaPerDamage, 0.0f) * std::clamp(request.guardCostScale, 0.25f, 4.0f) * stoppable;
             f32 share      = 1.0f;
             if (cost > stamina) {
                 share              = stamina / cost; // cost > stamina >= 0, so cost > 0
