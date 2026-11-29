@@ -67,3 +67,73 @@ velocidade). Números medidos por `agi_gravity_stability_tests --report`.
   freio; as demais só desvanecem.
 - Um campo que mude a gravidade de um corpo adormecido em menos de 0,1 m/s² não
   o acorda (`kSleeperGravityTolerance`, inalterado).
+
+## 6.6B — Juntas
+
+`PhysicsWorld` resolve restrições entre dois corpos (pelo menos um dinâmico)
+junto com os contatos. Tipos e campos em `engine/include/agi/physics/Joint.hpp`;
+contratos no comentário de `PhysicsWorld.hpp` (seção *Joints*); solver em
+`engine/src/physics/Joints.cpp`.
+
+| Junta | O que mantém | Opcional |
+| --- | --- | --- |
+| `Distance` | distância entre duas âncoras dentro de `[lowerLimit, upperLimit]`: iguais = haste rígida; mínimo 0 = amarra que só puxa | — |
+| `Fixed` | pose relativa inteira (solda) | — |
+| `Hinge` | âncoras juntas e um eixo comum; livre para girar em torno dele | limites (rad, dentro de ±π) e motor (rad/s, limitado em N·m) |
+| `Slider` | um eixo de translação, sem rotação | limites (m) e motor (m/s, limitado em N) |
+
+**Como é resolvido.** Impulsos sequenciais com as linhas que andam juntas em
+bloco (3×3 para as âncoras, 3×3 ou 2×2 para a rotação), *warm start* com os
+impulsos do subpasso anterior e correção de posição por projeção das poses
+(nenhuma velocidade é criada para corrigir deriva). Limites são linhas
+especulativas: um limite a uma distância `d` deixa os corpos se aproximarem a
+`d / dt`, de modo que uma porta chega ao batente sem ricochetear de uma
+penetração.
+
+**Quem tem a última palavra.** Nas passadas de velocidade as juntas vêm antes
+dos contatos (nada fica se movendo para dentro do que toca). Nas passadas de
+posição vêm depois (afastar dois corpos nunca deixa uma dobradiça aberta nem
+uma porta trancada entreaberta; cede quem está livre). Com um limite engatado,
+a folga das âncoras é fechada só por translação, para não desfazer a rotação
+já corrigida.
+
+**Sono, wake-up e remoção.**
+
+- Corpos unidos por junta formam uma ilha, por mais distantes que estejam. Um
+  corpo pendurado conta como sustentado e adormece.
+- Um corpo adormecido acorda quando o corpo a que está ligado acorda, se move
+  (cinemático), é teleportado, editado ou removido, e quando uma junta dele é
+  criada, editada (`getJointMut`) ou removida.
+- Remover um corpo remove as juntas dele (os `JointHandle` ficam obsoletos) e
+  acorda o que pendia delas. `clear()` invalida todas.
+- Corpos unidos não colidem entre si, salvo `collideConnected`.
+- Custo: uma leitura de atividade por junta por subpasso; o solver só roda nas
+  juntas com corpo acordado (64 placas penduradas, uma balançando: 1 junta
+  resolvida por passo, 0 alocações).
+
+**Medições** (`agi_joint_tests --report`, Release, 120 Hz, 16 iterações):
+
+| Caso | Resultado |
+| --- | --- |
+| Pêndulo de haste, 2 m, 10° | erro de comprimento 2,4e-7 m; período 2,8423 s (teoria 2,8424); amplitude 0,346 m depois de 20 s (partiu de 0,347) |
+| Amarra de 3 m, corpo em queda livre | comprimento máximo 3,0005 m |
+| Solda solta de 3 m, massas 333 : 17, 333 : 3,3 e 333 : 0,2 kg | pior desvio 0,00 mm e 0,005° durante o impacto; 0 em repouso |
+| Porta de 102 kg empurrada a 4 m/s, limites 0 a 100° | abre até 100,04°; folga na dobradiça 0,000 mm; adormece aberta |
+| **Porta trancada** (limites 0 a 0) atingida por caixote de 140 kg a 15 m/s | abre 0,115° no máximo; o caixote não passa (afunda até 8 cm na folha no primeiro contato, 12,5 cm por passo, e é devolvido) |
+| Porta empurrada por motor de 4 kN·m contra um batente | para no batente; 9 mm de penetração no golpe, menos de 6 mm em repouso; dobradiça 0,000 mm |
+| Motor de dobradiça, 50 N·m sobre 44,9 kg·m² | 2 rad/s em 1,792 s (o limite de torque dá 1,797); travado num limite: 0,0000° de deriva em 2 s |
+| Grade de 3,8 t em corrediça, motor e limites 0 a 1,6 m | sobe a 1,6000 m, volta a 0,0000 m; desvio lateral 0,000 mm |
+| Corrente de 4 elos com carga de 1×, 10× e 100× a massa de um elo | pior folga 0,55 · 2,14 · 14,7 mm balançando; 0,06 · 0,08 · 0,57 mm depois de 6 s |
+
+**Limites conhecidos.**
+
+- Razões de massa: uma corrente com a ponta 100× mais pesada abre 1,5 cm
+  enquanto balança (não se desfaz). É o limite do método com 16 iterações;
+  aumentar `velocityIterations` reduz.
+- Ângulo de dobradiça medido em (−π, π]: limites que deem mais de meia volta
+  para cada lado não são suportados.
+- Uma porta trancada não se abre, mas um corpo rápido ainda afunda na folha no
+  primeiro contato (CCD discreto); a unidade 6.6E trata disso.
+- Não há junta esférica com limite de cone, mola, quebra por força, nem
+  correntes prontas para cordas, veículos ou *ragdolls* (fora do escopo).
+- Juntas não são salvas nem declaradas em `.scene`; quem cria é o código.
