@@ -260,6 +260,15 @@ target_link_libraries(agi_progression_village_tests PRIVATE agi_engine agi_proje
 agi_apply_optimization_policy(agi_progression_village_tests)
 add_test(NAME agi_progression_village_tests COMMAND agi_progression_village_tests)
 
+# v0.6.4 Inventory & Equipment: definitions, instances, carrying, weight,
+# equipment through the RPG core, consumables, loose items, what a holder
+# knows of an object and is shown of it (Legacies), save and restore, damaged
+# saves. `--report` prints the measurements, `--bench` times a tick.
+add_executable(agi_inventory_tests InventoryTests.cpp)
+target_link_libraries(agi_inventory_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_inventory_tests)
+add_test(NAME agi_inventory_tests COMMAND agi_inventory_tests)
+
 add_executable(agi_ui_tests
     UiTests.cpp
     ${PROJECT_SOURCE_DIR}/sandbox/src/ui/PlayerUi.cpp

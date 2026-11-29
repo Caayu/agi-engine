@@ -35,6 +35,7 @@ add_library(agi_engine STATIC
     src/core/Time.cpp
     src/elements/Elements.cpp
     src/input/InputMap.cpp
+    src/inventory/Inventory.cpp
     src/motion/CharacterCamera.cpp
     src/motion/CharacterController.cpp
     src/physics/DynamicAabbTree.cpp
