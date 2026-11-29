@@ -26,7 +26,7 @@ Conhecimento operacional por domínio fica em `.agents/skills/<nome>/SKILL.md`
 abra a skill correspondente, mesmo que o seu agente não as descubra sozinho:
 `agi-cpp-engineering`, `agi-physics`, `agi-rendering`, `agi-performance`,
 `agi-responsive-gameplay`, `agi-testing`, `agi-assets`, `agi-arcana`,
-`agi-rpg-core`, `agi-delivery`.
+`agi-rpg-core`, `agi-elements`, `agi-delivery`.
 Elas não repetem este arquivo; em conflito, este arquivo vence. Descoberta por
 agente, como adicionar e como atualizar: [.agents/README.md](.agents/README.md).
 
@@ -105,6 +105,15 @@ RPG Core (v0.6.1): o jogador, cinco alvos e os emissores são combatentes de
 e revive. Roteiros `--arcana-demo rpg-attack|rpg-guard|rpg-defeat|rpg-mana|rpg-throw`;
 `agi_rpg_core_tests` e `agi_rpg_village_tests` jogam as regras sem janela.
 Estado essencial (dano, custo, carga, morte) nunca sai de fila de eventos.
+Elements (v0.6.2): área de Elementos ao norte do Círculo (tecla `5`; `I` troca o
+elemento, `K` o que os emissores disparam). Matéria é do `elements::ElementWorld`
+(substância vem do material do `.scene`, nunca do modelo); ele reporta física e
+todo dano continua passando por `RpgWorld::applyDamage`. Com Elements, a ordem
+por tick é: plataformas cinemáticas, `ArcanaGame::tick` (que termina em
+`ArcanaWorld::update` e `ElementWorld::update`), `CharacterController::update`,
+`PhysicsWorld::stepFixed`. Roteiros `--arcana-demo elements-a` a `elements-e`,
+`elements-reflect`, `elements-nullify`; `agi_elements_tests` e
+`agi_elements_village_tests` jogam as regras sem janela.
 Sensação de movimentação, câmera e combate só se valida jogando: não declare playtest.
 O fluxo normal também aceita `cmake --preset msvc-x64`, `cmake --build --preset
 release` e `ctest --preset release`. MSBuild serial com `/nr:false` foi o caminho

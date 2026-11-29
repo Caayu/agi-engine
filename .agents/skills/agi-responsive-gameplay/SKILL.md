@@ -71,6 +71,12 @@ o personagem usa são de `agi-physics`.
 - **Efeito temporário não mexe no `CharacterConfig`.** Velocidade e salto
   aumentados passam por `CharacterModifiers` (v0.6): encerrar o efeito é
   escrever a identidade, sem valor antigo para restaurar.
+- **A aderência vem do chão, não de uma regra de gelo (v0.6.2).** A aceleração
+  e a frenagem no chão são multiplicadas pelo atrito estático do corpo sob os
+  pés sobre `CharacterConfig::slipperyFriction`, entre `minTraction` e 1. Em
+  todo material comum o fator é exatamente 1 (nada muda, bit a bit); em
+  `PhysicsMaterial::ice` é 0,12. A velocidade máxima não é tocada.
+  `groundTraction` diz o valor. Quem cria o gelo é a skill `agi-elements`.
 - **Comando de jogo é consumido no tick**, não lido no frame: no vilarejo,
   ataque, defesa e conjuração passam por `InputMap::consumePress`, como o salto
   (`VillageApp::gatherArcanaCommands`).

@@ -41,7 +41,14 @@ ajustada aos limites do modelo**, em qualquer escala. É o padrão para props.
 | `collider_sphere` | `nome papel x y z raio` e, opcional, `material` |
 
 - **Papel:** `static`, `dynamic` ou `decor` (`decor` não vale para colisor avulso).
-- **Material:** `wood`, `stone`, `metal`, `rubber`.
+- **Material:** `wood`, `stone`, `metal`, `rubber`, `ice`, `flesh` (os dois
+  últimos desde a v0.6.2). O material define atrito e densidade **e a
+  substância** do corpo (`Substance`): é dele, não do modelo, que o Elements lê
+  se a coisa queima, conduz ou derrete (skill `agi-elements`).
+- **Água (v0.6.2):** `water nome x y z raio profundidade_mm condutividade` e,
+  opcional, `temperatura` em °C. Uma poça no chão; abaixo de zero, uma camada
+  de gelo. Não cria corpo nem entidade: quem tem um `ElementWorld` a coloca
+  (`ArcanaGame::bind`), e o gelo vira corpo no primeiro tick.
 - **Rotação:** `yaw` em torno de Y, `pitch` em torno de X, `roll` em torno de Z.
   As rampas do terreno mostram o uso: a rampa norte inclina por `pitch`, as
   rampas leste e oeste por `roll`.

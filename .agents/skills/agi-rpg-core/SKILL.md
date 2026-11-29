@@ -46,7 +46,10 @@ corpos podem ser o mesmo combatente, e um corpo sem vínculo não tem vida.
   defesa física, resistência, imunidade, vida, morte. Uma etapa nova entra
   nessa função, nunca ao lado dela.
 - **Um golpe, um dano:** `DamageRequest::hitKey` nomeia o golpe; repetido dentro
-  de `hitWindow` volta `Duplicate`.
+  de `hitWindow` volta `Duplicate`. Um golpe respondido nunca é esquecido antes
+  da sua janela, com quantas fontes forem (v0.6.2): os oito lugares do
+  combatente são o caminho rápido, e o que não cabe fica numa lista de
+  `RpgWorld` (`overflowHitCount`).
 - **Morto:** não toma dano, não morre de novo, não gasta, não recupera, não
   recebe efeito. Só `RpgWorld::reset` o traz de volta.
 - **Resultado na chamada.** `DamageResult`, o retorno de `spend`/`drain` e os
@@ -75,6 +78,14 @@ corpos podem ser o mesmo combatente, e um corpo sem vínculo não tem vida.
 
 ## Erros conhecidos
 
+- **Unicidade de dano dependia de um cache de oito lugares.** Até a v0.6.1 a
+  nona fonte dentro de uma janela tomava o lugar do golpe mais perto de
+  expirar, que podia então ser respondido de novo. Corrigido em `rememberHit`:
+  nada vivo é despejado. Não volte a limitar essa memória por capacidade.
+- **Dano elemental não é calculado aqui nem em Elements.** Exposição (K·s) e
+  carga viram `DamageRequest` em `ArcanaGame::resolveElements`, com causa
+  `Exposure` ou `Discharge` (skill `agi-elements`). Imunidade a dano não muda o
+  que a matéria faz: o imune a eletricidade continua conduzindo.
 - **Estado essencial lido de fila limitada.** Na v0.6.0 a carga da espada de
   absorção e a contagem de golpes saíam de `ArcanaWorld::events`, que descarta
   quando enche. Hoje vêm de resultados; `agi_rpg_village_tests` enche a fila em
@@ -96,9 +107,10 @@ corpos podem ser o mesmo combatente, e um corpo sem vínculo não tem vida.
 
 ## Performance
 
-`RpgWorld::update` mediu 19 ns por tick com 8 combatentes e 1 efeito (Release,
-Ryzen 5800X, `agi_rpg_village_tests --bench`); o tick ocioso do jogo inteiro,
-5,7 µs. Nenhuma alocação por tick em regime (os dois testes conferem).
+`RpgWorld::update` mediu 30 ns por tick com 14 combatentes e 1 efeito (Release,
+Ryzen 5800X, `agi_rpg_village_tests --bench`, v0.6.2); o tick ocioso do jogo
+inteiro, 9,0 a 9,4 µs (na v0.6.1, com 8 combatentes e sem a camada de matéria: 19 ns
+e 5,7 µs). Nenhuma alocação por tick em regime (os dois testes conferem).
 `derive` só roda quando algo muda. Servem para notar regressão, não como
 orçamento.
 

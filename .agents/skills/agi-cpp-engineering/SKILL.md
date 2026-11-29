@@ -14,7 +14,7 @@ o código e os handoffs.
 Código C++ que não pertence a um domínio com skill própria, e as convenções que
 todos os domínios compartilham. Fora daqui: `agi-physics`, `agi-rendering`,
 `agi-responsive-gameplay`, `agi-assets`, `agi-arcana`, `agi-rpg-core`,
-`agi-performance`, `agi-testing`.
+`agi-elements`, `agi-performance`, `agi-testing`.
 
 ## Antes de escrever
 

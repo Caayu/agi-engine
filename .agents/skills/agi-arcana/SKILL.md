@@ -20,7 +20,11 @@ comentários de `engine/include/agi/arcana/Arcana.hpp` e
 | Feedback visual temporário | `sandbox/src/arcana/ArcanaVisuals.cpp`, `sandbox/src/common/ShapeBatch.cpp` | cena |
 
 Arcana e combate não se incluem, e nenhum dos dois inclui o RPG Core: quem os
-junta é `ArcanaGame` (skill `agi-rpg-core`). Nada nas três primeiras camadas
+junta é `ArcanaGame` (skill `agi-rpg-core`). Desde a v0.6.2 a Arcana inclui
+Elements: projétil elemental, zona térmica e rajada (`ElementBolt`,
+`ElementZone`, `WindGust`) mantêm fontes num `ElementWorld` dado por
+`setElements`, e o que fazem à matéria é da skill `agi-elements`. O que as
+três espadas fazem com cada uma está na tabela de `docs/V0_6_2_ELEMENTS.md`. Nada nas três primeiras camadas
 conhece janela, renderer ou dispositivo: é o que deixa
 `agi_arcana_village_tests` rodar o mesmo `ArcanaGame` do executável.
 

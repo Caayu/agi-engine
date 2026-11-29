@@ -75,6 +75,11 @@ Padrões em `PhysicsConfig`: 120 Hz, 16 iterações de velocidade, 5 de posiçã
   área de contato **antes** do solver. Só leitura dentro de
   `preStepConstraints`: contato em repouso nunca entra, nada é descartado e
   os golden não mudam. O que um impacto significa é de quem lê (`agi-rpg-core`).
+- **`PhysicsMaterial` diz também do que o corpo é feito (v0.6.2):** `Substance`
+  (madeira, pedra, metal, borracha, gelo, carne), posta pelos presets e
+  guardada no que era preenchimento. A física não a lê; quem lê é o
+  `ElementWorld` (`agi-elements`), que também cria e remove corpos estáticos de
+  gelo em tempo de execução e aplica o vento com `applyForce`.
 - Reprodutibilidade vale para o mesmo build; não entre toolchains.
 
 ## Golden hashes
