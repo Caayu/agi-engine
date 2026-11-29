@@ -331,7 +331,7 @@ ArtifactKind artifactOf(Sword sword) noexcept {
 
 ArcanaGame::ArcanaGame(PhysicsWorld& world, const ArcanaGameConfig& config)
     : m_world(&world), m_config(config), m_elements(world), m_arcana(world), m_progression(config.progression),
-      m_inventory(config.inventory) {
+      m_inventory(config.inventory), m_society(world, m_rpg, m_inventory, kPlayerCharacter) {
     m_feedback.reserve(kMaxFeedback);
     m_queryScratch.reserve(64);
     m_arcana.setElements(&m_elements); // what an elemental manifestation acts on
@@ -444,6 +444,9 @@ std::string ArcanaGame::nameOf(CombatantHandle combatant) const {
     if (combatant == m_player && !combatant.isNull()) {
         return "você";
     }
+    if (const identity::CharacterId who = m_society.characterOf(combatant); who != identity::kNoCharacter) {
+        return std::string(m_society.registry().nameOf(who)); // a person of the social yard (v0.6.5)
+    }
     for (const TrainingTarget& target : m_targets) {
         if (target.combatant == combatant && !combatant.isNull()) {
             return target.label;
@@ -524,6 +527,7 @@ void ArcanaGame::linkPlayerBodies(CharacterController& character) {
             m_elements.addBody(m_playerMatter, m_playerBodies[i]); // charge and water that reach a proxy reach the player
         }
     }
+    m_society.setPlayerBodies(m_playerBodies); // what the player does is not hidden by the player's own body
 }
 
 void ArcanaGame::noteMover(BodyHandle body, CombatantHandle by, progression::DefId skillId) noexcept {
@@ -765,6 +769,11 @@ void ArcanaGame::bind(std::span<const SceneBodyInfo> bodies, std::span<const Sce
             }
         }
     }
+    // The persons of the social yard (v0.6.5): combatants like the rest, with
+    // matter and impacts; who they are is the society's.
+    for (const VillageSociety::Created& made : m_society.bind(bodies, m_player)) {
+        listen(made.body, made.combatant);
+    }
     applyWards();
 }
 
@@ -808,6 +817,7 @@ void ArcanaGame::resetExperiment() {
         m_rpg.reset(m_rpg.handleAt(i));
     }
     applyWards();
+    m_society.reset(); // persons stand again where the experiment starts; what they know stays
     m_movers         = {};
     m_lastDealt      = {};
     m_lastTaken      = {};
@@ -838,6 +848,7 @@ rpg::DamageResult ArcanaGame::resolve(const rpg::DamageRequest& request, const V
         result.status == DamageStatus::Duplicate) {
         return result; // nothing happened that anybody should hear of
     }
+    m_society.onDamage(request, result, position); // a blow between persons is a social fact (v0.6.5)
     const bool onPlayer    = request.target == m_player;
     const bool byPlayer    = request.instigator == m_player && !onPlayer;
     if (onPlayer && request.guarded && result.blocked > 0.0f) {
@@ -1753,6 +1764,7 @@ void ArcanaGame::updateSword(const PlayerCommands& commands, const AimFrame& aim
             if (target != nullptr) {
                 say(std::format("{}: {} de {:.0f} N·s ({} golpes)", target->name, target->lastBy, blow, target->hits));
             }
+            m_society.onObjectStruck(hit.body, hit.point, m_player); // somebody's object struck (v0.6.5)
             if (hit.bodyType == BodyType::Dynamic) {
                 noteMover(hit.body, m_player, skill::Blade);
                 // Something sent flying: a result, if a small one. A wall struck is not.
@@ -2042,6 +2054,7 @@ void ArcanaGame::tick(const PlayerCommands& commandsIn, const AimFrame& aimIn, C
     m_playerMass     = character.config().mass;
     m_dropsSinceTick = 0;
     m_progression.advance(dt); // a clock, nothing else: progression looks for nothing by itself
+    m_society.advance(dt, aim.eye); // the social clock and where the player looks from: nothing else runs
     m_lastGain.age  += dt;
     for (Station& station : m_stations) {
         station.sinceUse += dt;
@@ -2136,6 +2149,14 @@ void ArcanaGame::tick(const PlayerCommands& commandsIn, const AimFrame& aimIn, C
         // telekinesis the hands are busy: nothing is picked up.
         m_aimedItem = isHolding() ? inventory::kNoItem : pickItem(aim);
         takeAimedItem();
+    }
+    if (commands.interact && !isDefeated()) {
+        const SocialOutcome outcome = m_society.interact(m_society.aimedPerson(aim.eye, aim.direction));
+        if (outcome.handChanged) {
+            m_swordPending = false;
+            refreshWeapon();
+        }
+        say(outcome.text);
     }
     m_charge = std::min(m_charge, absorberCapacity());
     m_swordPending |= commands.nextSword;
@@ -3113,6 +3134,7 @@ ItemOutcome ArcanaGame::takeAimedItem() {
     const inventory::ItemDef* def = m_inventory.catalog().find(loose->def);
     const std::string_view name   = m_inventory.present(kPlayerHolder, loose->id).name; // as the character knows it
     const bool wasBurdened        = m_inventory.burdened(kPlayerHolder);
+    const std::string owned       = m_society.onTake(loose->id); // somebody's? (v0.6.5) Told before the body goes
     const inventory::TakeResult taken = m_inventory.take(kPlayerHolder, loose->id);
     if (taken.taken == 0u) {
         say("você não tem como carregar mais nada");
@@ -3124,7 +3146,8 @@ ItemOutcome ArcanaGame::takeAimedItem() {
         weighItemBody(taken.body, def->weight * static_cast<f32>(taken.left));
     }
     m_aimedItem = inventory::kNoItem;
-    say(taken.taken > 1u ? std::format("você pegou {} ({})", name, taken.taken) : std::format("você pegou {}", name));
+    const std::string what = taken.taken > 1u ? std::format("você pegou {} ({})", name, taken.taken) : std::format("você pegou {}", name);
+    say(owned.empty() ? what : std::format("{} — {}", what, owned));
     noteBurden(wasBurdened);
     return {ItemAction::Taken, "Item coletado."};
 }

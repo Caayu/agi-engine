@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../social/VillageSociety.hpp"
 #include "InventoryContent.hpp"
 #include "ProgressionContent.hpp"
 #include "agi/Engine.hpp"
@@ -53,6 +54,13 @@ namespace agi::sandbox {
 // by agi::inventory; an item lying in the world is a rigid body like any
 // other (it falls, is pushed, is held by telekinesis) that the inventory
 // knows by its BodyHandle.
+//
+// Identity & Karma (v0.6.5) meets the others through VillageSociety, which
+// this game owns and only calls into: a hit resolved between two persons, a
+// blade landing on somebody's object and an owned item taken are reported
+// where they are decided (resolve, updateSword, takeAimedItem); E on a person
+// is interact(). The rules are agi::social's, the words SocialText's, the
+// bench's actions SocialBench's: none of them live here.
 //
 // Names of abilities and swords are internal and provisional. Every number
 // here is an experimental default to be judged by playing.
@@ -136,6 +144,9 @@ struct PlayerCommands {
     bool useStation{false};
     // v0.6.4. Pick up the loose item the crosshair is on.
     bool takeItem{false};
+    // v0.6.5. E on the person the crosshair is on: give back what was taken
+    // from them, give something that heals to one who is hurt, or talk.
+    bool interact{false};
     // Select an ability directly, by its number (the path a menu, a favourite
     // or a shortcut would take). -1: none. One the player does not know is
     // refused, and says so.
@@ -617,6 +628,12 @@ public:
     inventory::RestoreStatus loadInventory(std::span<const u8> bytes);
     [[nodiscard]] std::string describeInventory() const;
 
+    // ---- Identity & Karma (v0.6.5) ----------------------------------------------------
+    [[nodiscard]] VillageSociety& society() noexcept { return m_society; }
+    [[nodiscard]] const VillageSociety& society() const noexcept { return m_society; }
+    // The person the crosshair is on, within reach (kNoCharacter: none). A ray: ask it when it is needed.
+    [[nodiscard]] identity::CharacterId aimedPerson() const noexcept { return m_society.aimedPerson(m_aim.eye, m_aim.direction); }
+
     // ---- State for the HUD and the effects ------------------------------------
     [[nodiscard]] Ability ability() const noexcept { return m_ability; }
     [[nodiscard]] FieldVariant fieldVariant() const noexcept { return m_variant; }
@@ -789,6 +806,7 @@ private:
     rpg::RpgWorld        m_rpg{};
     progression::ProgressionWorld m_progression; // after m_rpg: it writes the player's permanent values there
     inventory::InventoryWorld     m_inventory;   // after m_rpg: it writes what the player wears there
+    VillageSociety                m_society;     // after m_rpg and m_inventory: it plays persons there and hands things over
 
     // Inventory & equipment (v0.6.4)
     ItemSpawner             m_itemSpawner;

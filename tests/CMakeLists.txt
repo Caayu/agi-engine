@@ -252,6 +252,17 @@ target_link_libraries(agi_social_tests PRIVATE agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_social_tests)
 add_test(NAME agi_social_tests COMMAND agi_social_tests)
 
+# v0.6.5: Identity & Karma played in the real village through the same game
+# logic: the social yard of the .scene, a blow seen and unseen, a witness
+# behind a house, rumours, a lie, reputations that diverge, theft of owned
+# goods and their return, help, protection, self-defence, death, save and
+# reload, idle ticks. `--report` prints the measurements, `--only NAME` runs
+# one group, `--bench` times the game's tick. Shares VillageYardHarness.hpp.
+add_executable(agi_social_village_tests SocialVillageTests.cpp)
+target_link_libraries(agi_social_village_tests PRIVATE agi_arcana_game agi_playground_level agi_village_assets agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_social_village_tests)
+add_test(NAME agi_social_village_tests COMMAND agi_social_village_tests WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+
 add_executable(agi_ui_tests UiTests.cpp)
 target_link_libraries(agi_ui_tests PRIVATE agi_player_ui agi_arcana_game agi_playground_level agi_village_assets agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_ui_tests)
@@ -279,7 +290,7 @@ set_property(TEST
     agi_playground_level_tests agi_asset_scene_tests agi_village_level_tests
     agi_village_collision_tests agi_arcana_village_tests agi_rpg_village_tests
     agi_elements_village_tests agi_progression_village_tests
-    agi_inventory_village_tests agi_ui_tests agi_village_ui_check
+    agi_inventory_village_tests agi_social_village_tests agi_ui_tests agi_village_ui_check
     APPEND PROPERTY LABELS village)
 set_property(TEST agi_ui_tests agi_village_ui_check agi_input_tap_tests APPEND PROPERTY LABELS ui)
 # Under one second in Release: the quick loop while editing rules.

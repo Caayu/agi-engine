@@ -18,6 +18,14 @@ agi_sandbox_library(agi_arcana_game
     src/arcana/ProgressionContent.cpp
     src/arcana/InventoryContent.hpp
     src/arcana/InventoryContent.cpp
+    src/social/SocialContent.hpp
+    src/social/SocialContent.cpp
+    src/social/VillageSociety.hpp
+    src/social/VillageSociety.cpp
+    src/social/SocialText.hpp
+    src/social/SocialText.cpp
+    src/social/SocialBench.hpp
+    src/social/SocialBench.cpp
 )
 agi_sandbox_library(agi_player_ui src/ui/PlayerUi.hpp src/ui/PlayerUi.cpp)
 target_link_libraries(agi_player_ui PUBLIC agi_arcana_game)

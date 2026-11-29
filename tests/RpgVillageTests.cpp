@@ -130,7 +130,9 @@ void testYardOfCombatants() {
     AGI_EXPECT(y.game.emitters()[0].caster != y.game.emitters()[1].caster);
     const Levitator& levitator = y.game.levitators()[0];
     AGI_EXPECT(levitator.caster != kNoCaster && world.findByActor(levitator.caster).isNull()); // it acts, and is nobody's opponent
-    AGI_EXPECT(world.count() == 14u); // the player; five stones and two emitters of the Arcana yard; six targets of the Elements yard (v0.6.2)
+    // The player; five stones and two emitters of the Arcana yard; six targets
+    // of the Elements yard (v0.6.2); the persons of the social yard (v0.6.5).
+    AGI_EXPECT(world.count() == 14u + socialPeople().size());
 
     // The character's proxies are the player's bodies.
     u32 linked = 0;
@@ -1007,7 +1009,7 @@ void testDefeatAndReset() {
     y.tick();
     AGI_EXPECT(!world.exists(oldPlayer) && !world.exists(oldStone) && y.game.player() != oldPlayer);
     AGI_EXPECT(y.game.playerCaster() > oldCaster && world.findByActor(oldCaster).isNull());
-    AGI_EXPECT(world.count() == 14u && world.effectCount() == 1u && !y.game.isDefeated() && vital(y, Resource::Health) == 100.0f);
+    AGI_EXPECT(world.count() == 14u + socialPeople().size() && world.effectCount() == 1u && !y.game.isDefeated() && vital(y, Resource::Health) == 100.0f);
     blow.target = oldPlayer;
     AGI_EXPECT(world.applyDamage(blow).status == DamageStatus::InvalidTarget && vital(y, Resource::Health) == 100.0f);
     report(std::format("after a reload the player casts as {} (was {}); {} combatants, {} effect", y.game.playerCaster(), oldCaster, world.count(),
