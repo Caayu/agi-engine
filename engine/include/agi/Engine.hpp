@@ -51,12 +51,15 @@ inline constexpr std::string_view kEngineVersion  = "0.6.5";
 // Physics
 #include "agi/physics/Collider.hpp"
 #include "agi/physics/CollisionFilter.hpp"
+#include "agi/physics/CollisionShapes.hpp"
 #include "agi/physics/Contact.hpp"
 #include "agi/physics/DynamicAabbTree.hpp"
+#include "agi/physics/Joint.hpp"
 #include "agi/physics/Narrowphase.hpp"
 #include "agi/physics/PhysicsMaterial.hpp"
 #include "agi/physics/PhysicsWorld.hpp"
 #include "agi/physics/RigidBody.hpp"
+#include "agi/physics/Sensor.hpp"
 #include "agi/physics/SpatialQuery.hpp"
 
 // Renderer

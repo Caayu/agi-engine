@@ -43,8 +43,18 @@ constexpr f32 kSensorMargin = 0.05f; // fat box of a sensor in its tree
         case ColliderType::Box:
             return isFinite(shape.halfExtents) && shape.halfExtents.x > 0.0f && shape.halfExtents.y > 0.0f &&
                    shape.halfExtents.z > 0.0f;
+        case ColliderType::Capsule:
+            return std::isfinite(shape.radius) && shape.radius > 0.0f && isFinite(shape.halfExtents);
+        case ColliderType::Hull:
+        case ColliderType::Compound:
+            return false; // a sensor is a box, a sphere or a capsule
     }
     return false;
+}
+
+[[nodiscard]] Capsule sensorCapsule(const Sensor& sensor) noexcept {
+    const math::Vec3 half = sensor.rotation.rotate({0.0f, sensor.shape.capsuleHalfHeight(), 0.0f});
+    return {sensor.position - half, sensor.position + half, sensor.shape.radius};
 }
 
 // Exact test of a sensor's volume against a body's collider: the predicates
@@ -54,6 +64,11 @@ constexpr f32 kSensorMargin = 0.05f; // fat box of a sensor in its tree
         case ColliderType::Sphere: return SpatialQuery::overlapSphere(body, sensor.position, sensor.shape.radius);
         case ColliderType::Box:
             return SpatialQuery::overlapBox(body, sensor.position, sensor.shape.halfExtents, sensor.rotation);
+        case ColliderType::Capsule:
+            return SpatialQuery::overlapCapsule(body, sensorCapsule(sensor));
+        case ColliderType::Hull:
+        case ColliderType::Compound:
+            break;
     }
     return false;
 }
@@ -302,6 +317,8 @@ void PhysicsWorld::updateSensorPairs() {
             }
             if (sensor.shape.type == ColliderType::Sphere) {
                 overlapSphere(sensor.position, sensor.shape.radius, m_sensorScratch, sensor.filter);
+            } else if (sensor.shape.type == ColliderType::Capsule) {
+                overlapCapsule(sensorCapsule(sensor), m_sensorScratch, sensor.filter);
             } else {
                 overlapBox(sensor.position, sensor.shape.halfExtents, sensor.rotation, m_sensorScratch, sensor.filter);
             }

@@ -291,6 +291,16 @@ target_link_libraries(agi_sensor_tests PRIVATE agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_sensor_tests)
 add_test(NAME agi_sensor_tests COMMAND agi_sensor_tests)
 
+# v0.6.6D Advanced Colliders: capsules, convex hulls and compounds: shapes
+# from points and the registry, mass properties, box-shaped hulls against the
+# box narrowphase, every type resting on every type, queries against oracles,
+# the character over them. `--report` prints the measurements, `--bench` times
+# the narrowphase per pair of types.
+add_executable(agi_collider_tests ColliderTests.cpp)
+target_link_libraries(agi_collider_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_collider_tests)
+add_test(NAME agi_collider_tests COMMAND agi_collider_tests)
+
 add_executable(agi_ui_tests UiTests.cpp)
 target_link_libraries(agi_ui_tests PRIVATE agi_player_ui agi_arcana_game agi_playground_level agi_village_assets agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_ui_tests)
@@ -313,7 +323,7 @@ set_property(TEST ${AGI_DESKTOP_TESTS} APPEND PROPERTY LABELS gpu)
 set_property(TEST
     agi_golden_physics_tests agi_spatial_physics_tests agi_kinematic_contact_tests
     agi_sleep_solver_tests agi_contact_impact_tests agi_data_foundation_tests
-    agi_gravity_stability_tests agi_joint_tests agi_sensor_tests
+    agi_gravity_stability_tests agi_joint_tests agi_sensor_tests agi_collider_tests
     APPEND PROPERTY LABELS physics)
 set_property(TEST
     agi_playground_level_tests agi_asset_scene_tests agi_village_level_tests

@@ -22,7 +22,22 @@ namespace agi::Narrowphase {
     const math::Vec3& worldGravity,
     ContactManifold& outManifold) noexcept;
 
-// Exact analytical ray intersection against Sphere or Oriented Box (OBB).
+// v0.6.6: every contact manifold of the pair. Two convex colliders (box,
+// sphere, capsule, hull) give at most one, the one collide() gives. A
+// Compound gives one for each pair of children that touch, told apart by
+// ContactManifold::featureId. Writes at most `capacity` manifolds and returns
+// how many; kMaxPairManifolds is enough for any pair but two compounds with
+// many children in contact at once (the deepest are not preferred: the first
+// found are kept).
+inline constexpr u32 kMaxPairManifolds = 16;
+[[nodiscard]] u32 collideAll(
+    const RigidBody& bodyA,
+    const RigidBody& bodyB,
+    const math::Vec3& worldGravity,
+    ContactManifold* outManifolds,
+    u32 capacity) noexcept;
+
+// Exact ray intersection against a body's collider (v0.6.6: any type).
 // outHit.body is left null; PhysicsWorld::raycast fills it.
 [[nodiscard]] bool raycastBody(
     const RigidBody& body,

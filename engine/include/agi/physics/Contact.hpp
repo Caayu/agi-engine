@@ -49,6 +49,10 @@ struct ContactManifold {
     // impulse without limit (PhysicsConfig::kinematicPushAcceleration).
     // Negative only inside a step, between collision detection and pre-step.
     f32                                  normalImpulseLimit{std::numeric_limits<f32>::infinity()};
+    // v0.6.6: which contact of the pair this is. 0 for two convex colliders
+    // (one manifold a pair); for a Compound, the two children that touch
+    // (PhysicsWorld keys its warm-start cache by pair and feature).
+    u32                                  featureId{0};
 
     void addPoint(const math::Vec3& worldPos, f32 penetrationDepth) noexcept;
 };

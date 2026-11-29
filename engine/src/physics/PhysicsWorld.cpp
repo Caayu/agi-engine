@@ -1392,16 +1392,38 @@ void PhysicsWorld::detectCollisions() {
         RigidBody& a = bodies[pair.indexA];
         RigidBody& b = bodies[pair.indexB];
 
+        // v0.6.6: a compound touches through its children, one manifold each.
+        if (!a.collider.isConvex() || !b.collider.isConvex()) {
+            ContactManifold many[Narrowphase::kMaxPairManifolds];
+            const u32 count = Narrowphase::collideAll(a, b, m_config.gravity, many, Narrowphase::kMaxPairManifolds);
+            for (u32 k = 0; k < count; ++k) {
+                contactPoints += addManifold(many[k], pair);
+            }
+            continue;
+        }
+
         ContactManifold manifold{};
         if (!Narrowphase::collide(a, b, m_config.gravity, manifold)) {
             continue;
         }
+        contactPoints += addManifold(manifold, pair);
+    }
+    m_stepStats.manifolds     = static_cast<u32>(m_manifolds.size());
+    m_stepStats.activePairs   = activePairs;
+    m_stepStats.contactPoints = contactPoints;
+}
 
+// Gives a manifold of the narrowphase its identity, the impulses it had in
+// the last substep (warm start) and its place in the list of this one.
+// Returns its number of points.
+u32 PhysicsWorld::addManifold(ContactManifold& manifold, const BroadphasePair& pair) {
+    const RigidBody& a = m_bodies.atDense(pair.indexA);
+    const RigidBody& b = m_bodies.atDense(pair.indexB);
+    {
         manifold.indexA = pair.indexA;
         manifold.indexB = pair.indexB;
         manifold.bodyA  = m_bodies.handleAt(pair.indexA);
         manifold.bodyB  = m_bodies.handleAt(pair.indexB);
-        contactPoints  += manifold.pointCount;
         // Exactly one kinematic body means kinematic against dynamic (no pair
         // forms without a finite mass). Marked for limitKinematicPush().
         if ((a.type == BodyType::Kinematic) != (b.type == BodyType::Kinematic)) {
@@ -1411,7 +1433,7 @@ void PhysicsWorld::detectCollisions() {
 
         // Match cached impulses for Warm-Starting
         if (m_config.enableWarmStarting) {
-            if (const CachedManifold* cachedPtr = findCachedManifold(manifold.bodyA, manifold.bodyB)) {
+            if (const CachedManifold* cachedPtr = findCachedManifold(manifold.bodyA, manifold.bodyB, manifold.featureId)) {
                 const CachedManifold& cached = *cachedPtr;
                 ++m_stepStats.warmStartedManifolds;
                 // v0.5.1: the cached impulses are carried over whole. Until
@@ -1446,9 +1468,7 @@ void PhysicsWorld::detectCollisions() {
 
         m_manifolds.push_back(manifold);
     }
-    m_stepStats.manifolds     = static_cast<u32>(m_manifolds.size());
-    m_stepStats.activePairs   = activePairs;
-    m_stepStats.contactPoints = contactPoints;
+    return manifold.pointCount;
 }
 
 void PhysicsWorld::rebuildManifoldCache() {
@@ -1469,18 +1489,22 @@ void PhysicsWorld::rebuildManifoldCache() {
         const bool aIsLo     = m.bodyA.index < m.bodyB.index;
         cached.generationLo  = aIsLo ? m.bodyA.generation : m.bodyB.generation;
         cached.generationHi  = aIsLo ? m.bodyB.generation : m.bodyA.generation;
-        m_cacheKeys.push_back(CacheKey{makePairKey(m.bodyA, m.bodyB), static_cast<u32>(m_cacheEntries.size())});
+        m_cacheKeys.push_back(CacheKey{makePairKey(m.bodyA, m.bodyB), static_cast<u32>(m_cacheEntries.size()), m.featureId});
         m_cacheEntries.push_back(cached);
     }
-    std::sort(m_cacheKeys.begin(), m_cacheKeys.end(),
-              [](const CacheKey& l, const CacheKey& r) { return l.key < r.key; });
+    // By pair, then by feature (v0.6.6). Two convex bodies have one manifold
+    // with feature 0, so for them this is the order it always was.
+    std::sort(m_cacheKeys.begin(), m_cacheKeys.end(), [](const CacheKey& l, const CacheKey& r) {
+        return l.key < r.key || (l.key == r.key && l.feature < r.feature);
+    });
 }
 
-const PhysicsWorld::CachedManifold* PhysicsWorld::findCachedManifold(BodyHandle a, BodyHandle b) const noexcept {
+const PhysicsWorld::CachedManifold* PhysicsWorld::findCachedManifold(BodyHandle a, BodyHandle b, u32 feature) const noexcept {
     const u64 key = makePairKey(a, b);
-    const auto it = std::lower_bound(m_cacheKeys.begin(), m_cacheKeys.end(), key,
-                                     [](const CacheKey& entry, u64 k) { return entry.key < k; });
-    if (it == m_cacheKeys.end() || it->key != key) {
+    const auto it = std::lower_bound(m_cacheKeys.begin(), m_cacheKeys.end(), key, [feature](const CacheKey& entry, u64 k) {
+        return entry.key < k || (entry.key == k && entry.feature < feature);
+    });
+    if (it == m_cacheKeys.end() || it->key != key || it->feature != feature) {
         return nullptr;
     }
     const CachedManifold& cached = m_cacheEntries[it->entry];
@@ -1780,8 +1804,11 @@ void PhysicsWorld::solveVelocityConstraints() {
 
             // 3. Rolling Resistance Torque for Spherical Colliders (Rubber > Wood > Metal > Ice)
             auto applySphereRollingResistance = [&](RigidBody& sphere) {
+                // v0.6.6: a capsule rolls like a sphere of its radius and
+                // needs the same resistance, or one lying on the ground
+                // never stops.
                 if (!sphere.hasFiniteMass() || sphere.isSleeping || sphere.lockRotation ||
-                    sphere.collider.type != ColliderType::Sphere) {
+                    (sphere.collider.type != ColliderType::Sphere && sphere.collider.type != ColliderType::Capsule)) {
                     return;
                 }
                 const f32 wLen = sphere.angularVelocity.length();

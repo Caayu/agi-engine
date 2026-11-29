@@ -73,9 +73,10 @@ struct ClosestPoints {
     math::Vec3 onSegment{};
     math::Vec3 onBody{};
     math::Vec3 normal{0.0f, 1.0f, 0.0f}; // unit, from the body towards the segment
-    // Spheres: distance between the segment and the sphere surface, negative
-    // inside. Boxes: Euclidean segment-box distance, 0 when they intersect
-    // (the normal is then a fallback, not a penetration direction).
+    // Spheres and capsules: distance between the segment and the surface,
+    // negative inside. Boxes and hulls: Euclidean distance, 0 when they
+    // intersect (the normal is then a fallback, not a penetration direction).
+    // Compounds: that of the nearest child.
     f32        distance{0.0f};
     bool       normalValid{false};
 };

@@ -39,6 +39,8 @@ add_library(agi_engine STATIC
     src/inventory/Inventory.cpp
     src/motion/CharacterCamera.cpp
     src/motion/CharacterController.cpp
+    src/physics/CollisionShapes.cpp
+    src/physics/ConvexPolytope.cpp
     src/physics/DynamicAabbTree.cpp
     src/physics/Joints.cpp
     src/physics/Narrowphase.cpp

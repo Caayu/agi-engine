@@ -472,6 +472,7 @@ private:
     struct CacheKey {
         u64 key{0};
         u32 entry{0};
+        u32 feature{0}; // v0.6.6: ContactManifold::featureId (a compound has several manifolds a pair)
     };
 
     struct LocalSurfaceAnchor {
@@ -580,7 +581,8 @@ private:
     void solveJointVelocities(f32 dt);
     void solveJointPositions();
     void accumulateJointSupport(math::Vec3* held) const noexcept;
-    [[nodiscard]] const CachedManifold* findCachedManifold(BodyHandle a, BodyHandle b) const noexcept;
+    [[nodiscard]] const CachedManifold* findCachedManifold(BodyHandle a, BodyHandle b, u32 feature) const noexcept;
+    u32 addManifold(ContactManifold& manifold, const BroadphasePair& pair);
 
     void markPoseDirty(BodyHandle handle) noexcept;
     // Hot path (integration/NGS): check the slot flag before building the handle.

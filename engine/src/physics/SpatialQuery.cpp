@@ -1,5 +1,7 @@
 #include "agi/physics/SpatialQuery.hpp"
+#include "ConvexPolytope.hpp"
 #include "agi/math/Mat3.hpp"
+#include "agi/physics/CollisionShapes.hpp"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -31,6 +33,63 @@ namespace {
     }
     const f32 s = clampf(math::Vec3::dot(p - a, ab) / len2, 0.0f, 1.0f);
     return a + ab * s;
+}
+
+// A child of a compound as a body of its own, for the predicates below (only
+// collider and pose are read).
+[[nodiscard]] RigidBody childBody(const RigidBody& body, const CompoundChild& child) noexcept {
+    RigidBody out{};
+    out.type     = body.type;
+    out.collider = child.collider;
+    out.position = body.position + body.rotation.rotate(child.position);
+    out.rotation = body.rotation * child.rotation;
+    return out;
+}
+
+// The segment a capsule collider is swept from.
+void capsuleAxis(const RigidBody& body, math::Vec3& a, math::Vec3& b) noexcept {
+    const math::Vec3 half = body.rotation.rotate({0.0f, body.collider.capsuleHalfHeight(), 0.0f});
+    a = body.position - half;
+    b = body.position + half;
+}
+
+// v0.6.6: capsule, hull and compound bodies.
+[[nodiscard]] ClosestPoints closestSegmentAdvanced(const RigidBody& body, const math::Vec3& a, const math::Vec3& b) noexcept {
+    ClosestPoints out{};
+    if (body.collider.type == ColliderType::Capsule) {
+        math::Vec3 axisA{}, axisB{};
+        capsuleAxis(body, axisA, axisB);
+        math::Vec3 onSegment{}, onAxis{};
+        convex::closestSegmentSegment(a, b, axisA, axisB, onSegment, onAxis);
+        const math::Vec3 off = onSegment - onAxis;
+        const f32 len        = off.length();
+        out.onSegment        = onSegment;
+        out.distance         = len - body.collider.radius; // negative inside, as for a sphere
+        if (len > 1.0e-7f) {
+            out.normal      = off / len;
+            out.normalValid = true;
+        }
+        out.onBody = onAxis + out.normal * body.collider.radius;
+        return out;
+    }
+    if (const CompoundShape* compound = CollisionShapes::compound(body.collider)) {
+        // The nearest child. A compound is not convex: this is the closest
+        // point of the whole, which is all a single answer can be.
+        out.distance = std::numeric_limits<f32>::infinity();
+        for (const CompoundChild& child : compound->children) {
+            const ClosestPoints candidate = closestSegmentBody(childBody(body, child), a, b);
+            if (candidate.distance < out.distance) {
+                out = candidate;
+            }
+        }
+        return out;
+    }
+    convex::Polytope polytope;
+    if (convex::place(polytope, body.collider, body.position, body.rotation)) {
+        return convex::closestSegment(polytope, a, b);
+    }
+    out.distance = std::numeric_limits<f32>::infinity(); // a shape that no longer exists touches nothing
+    return out;
 }
 
 } // namespace
@@ -133,6 +192,9 @@ ClosestPoints closestSegmentBody(const RigidBody& body, const math::Vec3& a, con
         out.onBody = body.position + out.normal * body.collider.radius;
         return out;
     }
+    if (body.collider.type != ColliderType::Box) {
+        return closestSegmentAdvanced(body, a, b);
+    }
     return closestSegmentBox(a, b, body.position, body.rotation, body.collider.halfExtents);
 }
 
@@ -144,6 +206,9 @@ bool overlapSphere(const RigidBody& body, const math::Vec3& center, f32 radius) 
     if (body.collider.type == ColliderType::Sphere) {
         const f32 r = radius + body.collider.radius;
         return (center - body.position).lengthSquared() <= r * r;
+    }
+    if (body.collider.type != ColliderType::Box) {
+        return closestSegmentAdvanced(body, center, center).distance <= radius;
     }
     const ClosestPoints cp = closestSegmentBox(center, center, body.position, body.rotation, body.collider.halfExtents);
     return cp.distance <= radius;
@@ -158,6 +223,28 @@ bool overlapBox(const RigidBody& body, const math::Vec3& center, const math::Vec
     if (body.collider.type == ColliderType::Sphere) {
         const ClosestPoints cp = closestSegmentBox(body.position, body.position, center, rotation, halfExtents);
         return cp.distance <= body.collider.radius;
+    }
+    if (body.collider.type != ColliderType::Box) { // v0.6.6
+        if (body.collider.type == ColliderType::Capsule) {
+            math::Vec3 axisA{}, axisB{};
+            capsuleAxis(body, axisA, axisB);
+            return closestSegmentBox(axisA, axisB, center, rotation, halfExtents).distance <= body.collider.radius;
+        }
+        if (const CompoundShape* compound = CollisionShapes::compound(body.collider)) {
+            for (const CompoundChild& child : compound->children) {
+                if (overlapBox(childBody(body, child), center, halfExtents, rotation)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        convex::Polytope hull;
+        convex::Polytope box;
+        if (!convex::place(hull, body.collider, body.position, body.rotation)) {
+            return false;
+        }
+        convex::placeBox(box, center, rotation, halfExtents);
+        return convex::overlap(hull, box);
     }
 
     // OBB-OBB separating axis test (Ericson, Real-Time Collision Detection 4.4.1).
@@ -209,6 +296,18 @@ bool overlapBox(const RigidBody& body, const math::Vec3& center, const math::Vec
 bool castCapsule(const RigidBody& body, const Capsule& capsule, const math::Vec3& direction,
                  f32 maxDistance, ShapeCastHit& out) noexcept {
     out = ShapeCastHit{};
+    if (const CompoundShape* compound = CollisionShapes::compound(body.collider)) {
+        // v0.6.6: a compound is not convex, its children are: the first one hit.
+        f32 best = maxDistance;
+        for (const CompoundChild& child : compound->children) {
+            ShapeCastHit hit{};
+            if (castCapsule(childBody(body, child), capsule, direction, best, hit) && (!out.hit || hit.distance < out.distance)) {
+                out  = hit;
+                best = hit.distance;
+            }
+        }
+        return out.hit;
+    }
     // Tolerance scales with the coordinates so far-from-origin casts still
     // converge despite float spacing (~6e-8 relative).
     const f32 scale = std::max({std::fabs(capsule.pointA.x), std::fabs(capsule.pointA.y), std::fabs(capsule.pointA.z),

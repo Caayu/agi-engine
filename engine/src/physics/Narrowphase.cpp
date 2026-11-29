@@ -1,5 +1,7 @@
 #include "agi/physics/Narrowphase.hpp"
+#include "ConvexPolytope.hpp"
 #include "agi/math/Math.hpp"
+#include "agi/physics/CollisionShapes.hpp"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -642,6 +644,200 @@ bool collideBoxBox(
     return outManifold.pointCount > 0;
 }
 
+// ---------------------------------------------------------------------------
+// v0.6.6: capsules, hulls. Boxes and spheres among themselves keep the
+// functions above, untouched.
+// ---------------------------------------------------------------------------
+struct Axis {
+    math::Vec3 a{};
+    math::Vec3 b{};
+};
+// The segment a capsule is swept from; a sphere's is its centre twice.
+[[nodiscard]] Axis axisOf(const RigidBody& body) noexcept {
+    if (body.collider.type != ColliderType::Capsule) {
+        return {body.position, body.position};
+    }
+    const math::Vec3 half = body.rotation.rotate({0.0f, body.collider.capsuleHalfHeight(), 0.0f});
+    return {body.position - half, body.position + half};
+}
+
+[[nodiscard]] constexpr bool isRound(ColliderType type) noexcept {
+    return type == ColliderType::Sphere || type == ColliderType::Capsule;
+}
+[[nodiscard]] constexpr bool isPolyhedron(ColliderType type) noexcept {
+    return type == ColliderType::Box || type == ColliderType::Hull;
+}
+
+// Two round shapes (sphere or capsule each): the closest points of the two
+// axes, then as two spheres there. Two capsules side by side get two points.
+bool collideRoundRound(const RigidBody& a, const RigidBody& b, ContactManifold& outManifold) noexcept {
+    const Axis axisA    = axisOf(a);
+    const Axis axisB    = axisOf(b);
+    const f32 rA        = a.collider.radius;
+    const f32 rB        = b.collider.radius;
+    const f32 radiusSum = rA + rB;
+    math::Vec3 onA{}, onB{};
+    convex::closestSegmentSegment(axisA.a, axisA.b, axisB.a, axisB.b, onA, onB);
+    const math::Vec3 d = onB - onA;
+    const f32 distSq   = d.lengthSquared();
+    if (distSq >= radiusSum * radiusSum) {
+        return false;
+    }
+    const f32 dist          = std::sqrt(distSq);
+    const math::Vec3 normal = (dist > 1.0e-6f) ? (d / dist) : math::Vec3::up();
+    outManifold.normal      = normal;
+
+    // Parallel axes that overlap along their length: the two ends of the
+    // overlap, so one capsule can lie along another without rocking.
+    const math::Vec3 dA = axisA.b - axisA.a;
+    const math::Vec3 dB = axisB.b - axisB.a;
+    const f32 lenA2     = dA.lengthSquared();
+    const f32 lenB2     = dB.lengthSquared();
+    if (lenA2 > 1.0e-8f && lenB2 > 1.0e-8f &&
+        math::Vec3::cross(dA, dB).lengthSquared() < 1.0e-4f * lenA2 * lenB2) {
+        f32 t0 = math::Vec3::dot(axisB.a - axisA.a, dA) / lenA2;
+        f32 t1 = math::Vec3::dot(axisB.b - axisA.a, dA) / lenA2;
+        if (t0 > t1) {
+            std::swap(t0, t1);
+        }
+        t0 = std::max(t0, 0.0f);
+        t1 = std::min(t1, 1.0f);
+        if (t1 - t0 > 1.0e-3f) {
+            for (const f32 t : {t0, t1}) {
+                const math::Vec3 pA = axisA.a + dA * t;
+                math::Vec3 pB{}, ignored{};
+                convex::closestSegmentSegment(axisB.a, axisB.b, pA, pA, pB, ignored);
+                const f32 gap = math::Vec3::dot(pB - pA, normal);
+                if (radiusSum - gap > 0.0f) {
+                    outManifold.addPoint(pA + normal * (rA - 0.5f * (radiusSum - gap)), radiusSum - gap);
+                }
+            }
+            if (outManifold.pointCount == 2u) {
+                return true;
+            }
+            outManifold.pointCount = 0;
+        }
+    }
+    const f32 penetration = radiusSum - dist;
+    outManifold.addPoint(onA + normal * (rA - 0.5f * penetration), penetration);
+    return true;
+}
+
+// Every pair that has a capsule or a hull in it; the normal ends up A -> B.
+bool collideAdvanced(const RigidBody& a, const RigidBody& b, ContactManifold& outManifold) noexcept {
+    const ColliderType ta = a.collider.type;
+    const ColliderType tb = b.collider.type;
+    if (isRound(ta) && isRound(tb)) {
+        return collideRoundRound(a, b, outManifold);
+    }
+    if (isRound(ta) && isPolyhedron(tb)) {
+        convex::Polytope polytope;
+        if (!convex::place(polytope, b.collider, b.position, b.rotation)) {
+            return false;
+        }
+        const Axis axis = axisOf(a);
+        return convex::collideCapsule(axis.a, axis.b, a.collider.radius, polytope, outManifold);
+    }
+    if (isPolyhedron(ta) && isRound(tb)) {
+        convex::Polytope polytope;
+        if (!convex::place(polytope, a.collider, a.position, a.rotation)) {
+            return false;
+        }
+        const Axis axis = axisOf(b);
+        if (!convex::collideCapsule(axis.a, axis.b, b.collider.radius, polytope, outManifold)) {
+            return false;
+        }
+        outManifold.normal = -outManifold.normal; // written from the capsule: B -> A
+        return true;
+    }
+    if (isPolyhedron(ta) && isPolyhedron(tb)) {
+        convex::Polytope pa;
+        convex::Polytope pb;
+        if (!convex::place(pa, a.collider, a.position, a.rotation) || !convex::place(pb, b.collider, b.position, b.rotation)) {
+            return false;
+        }
+        return convex::collide(pa, pb, outManifold);
+    }
+    return false; // a compound: its children are collided one by one (collideAll)
+}
+
+// A child of a compound as a body of its own: everything of the body but the
+// collider and the pose.
+[[nodiscard]] RigidBody childBody(const RigidBody& body, const CompoundChild& child) noexcept {
+    RigidBody out = body;
+    out.collider  = child.collider;
+    out.position  = body.position + body.rotation.rotate(child.position);
+    out.rotation  = body.rotation * child.rotation;
+    return out;
+}
+
+[[nodiscard]] bool rayAgainstSphere(const math::Vec3& origin, const math::Vec3& dir, const math::Vec3& centre, f32 radius,
+                                    f32 maxDistance, f32& outT) noexcept {
+    const math::Vec3 m = origin - centre;
+    const f32 b        = math::Vec3::dot(m, dir);
+    const f32 c        = math::Vec3::dot(m, m) - radius * radius;
+    if (c > 0.0f && b > 0.0f) {
+        return false;
+    }
+    const f32 discr = b * b - c;
+    if (discr < 0.0f) {
+        return false;
+    }
+    const f32 t = std::max(-b - std::sqrt(discr), 0.0f);
+    if (t > maxDistance) {
+        return false;
+    }
+    outT = t;
+    return true;
+}
+
+bool raycastCapsule(const RigidBody& body, const math::Vec3& origin, const math::Vec3& dir, f32 maxDistance, RaycastHit& outHit) noexcept {
+    const Axis axis    = axisOf(body);
+    const f32 radius   = body.collider.radius;
+    const math::Vec3 d = axis.b - axis.a;
+    const f32 dd       = math::Vec3::dot(d, d);
+    f32 best           = std::numeric_limits<f32>::infinity();
+    math::Vec3 normal{};
+    // The two ends as spheres, and the side between them as a cylinder: the
+    // nearest of the three is the capsule.
+    for (const math::Vec3& centre : {axis.a, axis.b}) {
+        f32 t = 0.0f;
+        if (rayAgainstSphere(origin, dir, centre, radius, maxDistance, t) && t < best) {
+            best   = t;
+            normal = (origin + dir * t - centre).normalized();
+        }
+    }
+    if (dd > 1.0e-10f) {
+        const math::Vec3 m = origin - axis.a;
+        const f32 md       = math::Vec3::dot(m, d);
+        const f32 nd       = math::Vec3::dot(dir, d);
+        const f32 a        = dd - nd * nd;
+        const f32 k        = math::Vec3::dot(m, m) - radius * radius;
+        const f32 c        = dd * k - md * md;
+        if (std::fabs(a) > 1.0e-9f) {
+            const f32 b     = dd * math::Vec3::dot(m, dir) - nd * md;
+            const f32 discr = b * b - a * c;
+            if (discr >= 0.0f) {
+                const f32 t = (c <= 0.0f) ? 0.0f : (-b - std::sqrt(discr)) / a; // c <= 0: starts inside the cylinder
+                const f32 y = md + t * nd; // along the axis, times its length squared
+                if (t >= 0.0f && t <= maxDistance && y >= 0.0f && y <= dd && t < best) {
+                    best               = t;
+                    const math::Vec3 p = origin + dir * t;
+                    normal             = (p - (axis.a + d * (y / dd))).normalized();
+                }
+            }
+        }
+    }
+    if (!(best <= maxDistance)) {
+        return false;
+    }
+    outHit.hit      = true;
+    outHit.distance = best;
+    outHit.point    = origin + dir * best;
+    outHit.normal   = normal.lengthSquared() > 0.5f ? normal : -dir;
+    return true;
+}
+
 } // namespace
 
 bool collide(
@@ -673,14 +869,77 @@ bool collide(
             outManifold.points     = reversed.points;
             outManifold.pointCount = reversed.pointCount;
         }
-    } else {
+    } else if (bodyA.collider.type == ColliderType::Box && bodyB.collider.type == ColliderType::Box) {
         hit = collideBoxBox(bodyA, bodyB, worldGravity, outManifold);
+    } else if (bodyA.collider.isConvex() && bodyB.collider.isConvex()) {
+        hit = collideAdvanced(bodyA, bodyB, outManifold); // v0.6.6: a capsule or a hull is involved
+    } else {
+        // A compound through this one-manifold entry: its deepest contact.
+        // The step uses collideAll(), which gives them all.
+        ContactManifold all[kMaxPairManifolds];
+        const u32 count = collideAll(bodyA, bodyB, worldGravity, all, kMaxPairManifolds);
+        f32 deepest     = -1.0f;
+        for (u32 i = 0; i < count; ++i) {
+            for (u32 p = 0; p < all[i].pointCount; ++p) {
+                if (all[i].points[p].penetration > deepest) {
+                    deepest     = all[i].points[p].penetration;
+                    outManifold = all[i];
+                }
+            }
+        }
+        return count != 0u;
     }
 
     if (hit) {
         buildTangentBasis(outManifold.normal, outManifold.tangent1, outManifold.tangent2);
     }
     return hit;
+}
+
+u32 collideAll(
+    const RigidBody& bodyA,
+    const RigidBody& bodyB,
+    const math::Vec3& worldGravity,
+    ContactManifold* outManifolds,
+    u32 capacity) noexcept {
+
+    if (capacity == 0u) {
+        return 0u;
+    }
+    const CompoundShape* compoundA = CollisionShapes::compound(bodyA.collider);
+    const CompoundShape* compoundB = CollisionShapes::compound(bodyB.collider);
+    if (compoundA == nullptr && compoundB == nullptr) {
+        if (!bodyA.collider.isConvex() || !bodyB.collider.isConvex()) {
+            return 0u; // a compound whose shape is gone
+        }
+        return collide(bodyA, bodyB, worldGravity, outManifolds[0]) ? 1u : 0u;
+    }
+    // Children against the other body (or its children), each pair of boxes
+    // of bounds that overlap collided as two convex bodies.
+    const AABB boundsA = bodyA.collider.computeWorldAABB(bodyA.position, bodyA.rotation);
+    const AABB boundsB = bodyB.collider.computeWorldAABB(bodyB.position, bodyB.rotation);
+    const usize countA = compoundA != nullptr ? compoundA->children.size() : 1u;
+    const usize countB = compoundB != nullptr ? compoundB->children.size() : 1u;
+    u32 written = 0;
+    for (usize i = 0; i < countA && written < capacity; ++i) {
+        const RigidBody childA = compoundA != nullptr ? childBody(bodyA, compoundA->children[i]) : bodyA;
+        const AABB boxA        = compoundA != nullptr ? childA.collider.computeWorldAABB(childA.position, childA.rotation) : boundsA;
+        if (!boxA.overlaps(boundsB)) {
+            continue;
+        }
+        for (usize j = 0; j < countB && written < capacity; ++j) {
+            const RigidBody childB = compoundB != nullptr ? childBody(bodyB, compoundB->children[j]) : bodyB;
+            if (compoundB != nullptr && !boxA.overlaps(childB.collider.computeWorldAABB(childB.position, childB.rotation))) {
+                continue;
+            }
+            ContactManifold& manifold = outManifolds[written];
+            if (collide(childA, childB, worldGravity, manifold)) {
+                manifold.featureId = static_cast<u32>(i * kMaxCompoundChildren + j) + 1u;
+                ++written;
+            }
+        }
+    }
+    return written;
 }
 
 bool raycastBody(
@@ -714,6 +973,34 @@ bool raycastBody(
         outHit.distance = t;
         outHit.point    = rayOrigin + rayDirNormalized * t;
         outHit.normal   = (outHit.point - body.position).normalized();
+        return true;
+    }
+    if (body.collider.type != ColliderType::Box) { // v0.6.6
+        if (body.collider.type == ColliderType::Capsule) {
+            return raycastCapsule(body, rayOrigin, rayDirNormalized, maxDistance, outHit);
+        }
+        if (const CompoundShape* compound = CollisionShapes::compound(body.collider)) {
+            f32 best = maxDistance;
+            for (const CompoundChild& child : compound->children) {
+                RaycastHit hit{};
+                if (raycastBody(childBody(body, child), rayOrigin, rayDirNormalized, best, hit)) {
+                    outHit = hit;
+                    best   = hit.distance;
+                }
+            }
+            return outHit.hit;
+        }
+        convex::Polytope polytope;
+        f32 distance = 0.0f;
+        math::Vec3 normal{};
+        if (!convex::place(polytope, body.collider, body.position, body.rotation) ||
+            !convex::raycast(polytope, rayOrigin, rayDirNormalized, maxDistance, distance, normal)) {
+            return false;
+        }
+        outHit.hit      = true;
+        outHit.distance = distance;
+        outHit.point    = rayOrigin + rayDirNormalized * distance;
+        outHit.normal   = normal;
         return true;
     }
 
