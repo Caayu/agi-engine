@@ -854,6 +854,24 @@ constexpr ItemColor kLeather{{0.38f, 0.25f, 0.14f}, 0.85f, 0.08f};
 constexpr ItemColor kDarkLeather{{0.20f, 0.13f, 0.08f}, 0.85f, 0.08f};
 constexpr ItemColor kWood{{0.42f, 0.29f, 0.17f}, 0.80f, 0.10f};
 
+// v0.6.5: a person of the social yard. Boxes again: legs, body, arms, a head
+// with a nose that says where it looks (+z), a belt. A representation for
+// trying witnesses and reputation, not a character's appearance: only the
+// colours tell one role from another across the yard. Feet on the origin.
+[[nodiscard]] GltfModelData buildPersonGlb(const char* name, const ItemColor& tunic, const ItemColor& trousers, const ItemColor& accent) {
+    constexpr ItemColor skin{{0.78f, 0.62f, 0.50f}, 0.75f, 0.10f};
+    return buildItemGlb(name, {tunic, trousers, skin, accent},
+                        {{{-0.11f, 0.43f, 0.0f}, {0.09f, 0.43f, 0.10f}, 1},
+                         {{0.11f, 0.43f, 0.0f}, {0.09f, 0.43f, 0.10f}, 1},
+                         {{0.0f, 1.20f, 0.0f}, {0.24f, 0.36f, 0.14f}, 0},
+                         {{0.0f, 0.88f, 0.0f}, {0.25f, 0.04f, 0.15f}, 3},
+                         {{-0.33f, 1.18f, 0.0f}, {0.07f, 0.32f, 0.08f}, 0},
+                         {{0.33f, 1.18f, 0.0f}, {0.07f, 0.32f, 0.08f}, 0},
+                         {{0.0f, 1.70f, 0.0f}, {0.12f, 0.13f, 0.12f}, 2},
+                         {{0.0f, 1.86f, -0.02f}, {0.13f, 0.04f, 0.13f}, 3},
+                         {{0.0f, 1.69f, 0.14f}, {0.025f, 0.03f, 0.03f}, 2}});
+}
+
 [[nodiscard]] GltfModelData buildItemSwordGlb(const char* name, const ItemColor& blade, const ItemColor& guard, const ItemColor& grip) {
     return buildItemGlb(name, {blade, guard, grip},
                         {{{0.0f, 0.035f, 0.17f}, {0.035f, 0.012f, 0.36f}, 0},
@@ -1287,6 +1305,12 @@ bool ensureVillageAssetsOnDisk(
         {"item_bread.glb",     []() { return buildItemGlb("item_bread", {ItemColor{{0.62f, 0.42f, 0.20f}, 0.90f, 0.04f}, ItemColor{{0.45f, 0.28f, 0.12f}, 0.90f, 0.04f}}, {{{0.0f, 0.045f, 0.0f}, {0.085f, 0.045f, 0.15f}, 0}, {{0.0f, 0.094f, 0.0f}, {0.06f, 0.006f, 0.12f}, 1}}); }},
         {"item_ingot.glb",     []() { return buildItemGlb("item_ingot", {kIron, kSteel}, {{{0.0f, 0.035f, 0.0f}, {0.06f, 0.035f, 0.13f}, 0}, {{0.0f, 0.072f, 0.0f}, {0.045f, 0.003f, 0.11f}, 1}}); }},
         {"item_pouch.glb",     []() { return buildItemGlb("item_pouch", {kLeather, ItemColor{{0.80f, 0.64f, 0.22f}, 0.35f, 0.60f}}, {{{0.0f, 0.06f, 0.0f}, {0.07f, 0.06f, 0.07f}, 0}, {{0.0f, 0.138f, 0.0f}, {0.035f, 0.018f, 0.035f}, 0}, {{0.0f, 0.125f, 0.0f}, {0.046f, 0.008f, 0.046f}, 1}}); }},
+        // v0.6.5: the persons of the social yard
+        {"person_guard.glb",      []() { return buildPersonGlb("person_guard", ItemColor{{0.20f, 0.30f, 0.52f}, 0.80f, 0.10f}, kDarkLeather, kIron); }},
+        {"person_villager.glb",   []() { return buildPersonGlb("person_villager", ItemColor{{0.28f, 0.44f, 0.26f}, 0.90f, 0.05f}, kLeather, kDarkLeather); }},
+        {"person_villager_b.glb", []() { return buildPersonGlb("person_villager_b", ItemColor{{0.70f, 0.55f, 0.24f}, 0.90f, 0.05f}, kDarkLeather, kLeather); }},
+        {"person_outlaw.glb",     []() { return buildPersonGlb("person_outlaw", ItemColor{{0.36f, 0.10f, 0.10f}, 0.90f, 0.05f}, kDarkIron, ItemColor{{0.06f, 0.06f, 0.07f}, 0.90f, 0.05f}); }},
+        {"person_smith.glb",      []() { return buildPersonGlb("person_smith", kLeather, kDarkIron, kIron); }},
         {"item_anvil.glb",     []() { return buildItemGlb("item_anvil", {kDarkIron, kIron}, {{{0.0f, 0.05f, 0.0f}, {0.20f, 0.05f, 0.12f}, 0}, {{0.0f, 0.17f, 0.0f}, {0.10f, 0.07f, 0.07f}, 0}, {{0.0f, 0.29f, 0.0f}, {0.24f, 0.05f, 0.10f}, 1}, {{0.30f, 0.30f, 0.0f}, {0.08f, 0.03f, 0.05f}, 1}}); }},
     };
 

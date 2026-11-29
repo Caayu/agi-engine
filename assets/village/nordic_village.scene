@@ -603,3 +603,32 @@ object rock_cluster_1        rock_large  static -19.5 0.0   3.5    40 0 0   1.8 
 object rock_cluster_2        rock_wide   static  19.5 0.0   4.5   130 0 0   1.8 1.8 1.8 stone
 object rock_cluster_3        rock_large  static -18.5 0.0 -21.0   220 0 0   1.7 1.7 1.7 stone
 object rock_cluster_4        rock_wide   static  18.5 0.0 -21.5   310 0 0   1.7 1.7 1.7 stone
+
+# ============================================================================
+# Social yard (v0.6.5, Identity & Karma): south-east of the sanctuary plateau
+# ============================================================================
+# Representations for trying witnesses, knowledge and reputation: boxes with
+# a nose that shows where each one looks (+z of the object). Who each one is,
+# what they care about and what they own: sandbox/src/social/SocialContent.cpp.
+#   social_person_<key>   a person (static; one fitted box; looks along its yaw)
+#   social_house          hides Tove from Sigrid and Astrid (occlusion)
+#   item_*_2              Bjorn's goods: two before his eyes, one behind his back
+# Laboratory (F10): "Pátio social" arrives at (56, -41) looking south.
+archetype person_guard       models/person_guard.glb
+archetype person_villager    models/person_villager.glb
+archetype person_villager_b  models/person_villager_b.glb
+archetype person_outlaw      models/person_outlaw.glb
+archetype person_smith       models/person_smith.glb
+
+object social_person_ingrid  person_guard      static  47.0 2.4 -50.0    59 0 0   1.0 1.0 1.0 flesh
+object social_person_leif    person_villager   static  52.0 2.4 -47.0     0 0 0   1.0 1.0 1.0 flesh
+object social_person_astrid  person_villager_b static  55.0 2.4 -52.0    90 0 0   1.0 1.0 1.0 flesh
+object social_person_ulf     person_outlaw     static  57.0 2.4 -45.0   248 0 0   1.0 1.0 1.0 flesh
+object social_person_bjorn   person_smith      static  47.0 2.4 -58.0     0 0 0   1.0 1.0 1.0 flesh
+object social_person_hilda   person_villager_b static  61.0 2.4 -46.0     0 0 0   1.0 1.0 1.0 flesh
+object social_person_sigrid  person_villager   static  52.0 2.4 -56.0    90 0 0   1.0 1.0 1.0 flesh
+object social_person_tove    person_villager   static  66.5 2.4 -56.0    90 0 0   1.0 1.0 1.0 flesh
+object social_house          cottage_b         static  60.0 2.4 -56.0     0 0 0   1.0 1.0 1.0 stone
+object item_iron_axe_2       item_axe          dynamic 47.6 2.41 -55.6   30 0 0   1.3 1.3 1.3 metal
+object item_dagger_2         item_dagger       dynamic 46.3 2.41 -55.6   70 0 0   1.3 1.3 1.3 metal
+object item_iron_helm_2      item_helm         dynamic 47.0 2.41 -60.6    0 0 0   1.3 1.3 1.3 metal
