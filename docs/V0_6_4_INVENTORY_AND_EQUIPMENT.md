@@ -80,8 +80,15 @@ defesa física não muda nada, e só queda e objeto arremessado são físicos. P
 isso a tela de inventário mostra a defesa total e a fração de um golpe físico
 que ela tira (`RpgWorld::physicalFactor`), e o laboratório tem *Receber golpe
 físico de teste* (30 de corte, que diz quanto passou). Uma bota sozinha (+6)
-tira 6%; o conjunto de ferro (110) tira 52%. Se armadura deve ou não proteger
-de magia é decisão de design em aberto.
+tira 6%; o conjunto de ferro (110) tira 52%.
+
+**Decisão do responsável (2026-11-29):** a defesa física fica separada das
+resistências mágicas. Armadura convencional protege de dano físico;
+resistência mágica é propriedade específica de um material, de um encantamento
+ou de um equipamento (como o manto rúnico), nunca consequência da defesa
+física. Uma integração mais profunda dos equipamentos com Elements
+(propriedades térmicas, elétricas e de material) é direção futura e **não**
+faz parte desta entrega.
 
 | Peça | Lugar | Efeito | Peso |
 | --- | --- | --- | --- |
