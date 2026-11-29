@@ -62,12 +62,15 @@ depois de um tick.
   expressão de antes (golden hashes inalterados).
 - Os campos de `ArcanaWorld` são donos desse vetor nos corpos dentro deles:
   não o use para outro fim num corpo que possa entrar num campo.
-- Um corpo sob aceleração muito fraca (abaixo de ~0,075 m/s², isto é,
-  `gravityScale` menor que ~0,008 a 1 g) não passa de 0,045 m/s em 0,6 s, é
-  considerado em repouso e **adormece no ar**: o critério de sono olha só
-  velocidades (0,045 m/s e 0,065 rad/s por 0,6 s). Para levitação parada isso
-  é o desejado; para uma queda muito lenta use `canSleep = false` no corpo
-  enquanto o efeito durar.
+- *v0.6.6:* o sono exige suporte. Um corpo que a gravidade dele e as forças do
+  passo moveriam (mais de 0,01 m/s²) só adormece enquanto os contatos devolvem
+  pelo menos metade desse empurrão; um corpo sem peso adormece onde flutua
+  (levitação parada). Até a `v0.6.5` um corpo sob menos de ~0,075 m/s²
+  adormecia no ar; `canSleep = false` deixou de ser necessário para queda lenta.
+- *v0.6.6:* os campos de `ArcanaWorld` desvanecem na borda e freiam, onde se
+  opõem à gravidade de fora, o movimento ao longo dessa oposição: o que cai
+  para cima para na borda. Regras e números em
+  [v0.6.6, seção 6.6A](V0_6_6_PHYSICS_ADVANCED.md).
 
 ## C. Gravidade arbitrária no Character Controller
 
@@ -178,15 +181,16 @@ critério mudaria comportamento validado.
 
 | Local | O que assume | Efeito com gravidade local | Quando mexer |
 | --- | --- | --- | --- |
-| `Narrowphase.cpp`, guarda de costura em `collideBoxBox` (`faceAxis(slot).y`) | Em contato raso (< 1,5 cm) entre caixa estática e dinâmica, prefere a face `+Y` da estática como suporte, para não tropeçar na emenda de dois pisos | Sobre uma "parede que virou chão" a guarda não age: volta o risco de enroscar na emenda. Não cria contato errado | Ao ter chão em outra orientação: passar a direção de suporte (`-g` do corpo dinâmico) |
-| `PhysicsWorld::isGrounded` (`normal.y`) | Suporte = normal com componente `+Y` | Responde errado para corpo sob gravidade não vertical | Junto com o vetor de gravidade por corpo (seção B). Hoje só o cubo de `agi_sandbox` usa |
+| `Narrowphase.cpp`, guarda de costura em `collideBoxBox` | **Resolvido na `v0.6.6`:** a face preferida é a que sustenta o corpo móvel contra a gravidade dele (`supportUp`) | Parede ou teto que é chão para o corpo recebe a mesma guarda | — |
+| `PhysicsWorld::isGrounded` | **Resolvido na `v0.6.6`:** "para cima" é `-effectiveGravity` do corpo; `isSupported(h, up)` aceita qualquer direção | Corpo sem peso responde `false` | — |
 | `CharacterController::jump` | Módulo da gravidade do mundo | A altura do salto muda com o campo local (decisão da v0.6, seção C) | Se o responsável preferir altura constante: `gravity()` (uma linha) |
 | `ArcanaWorld::fieldGravityAt`, `ArcanaWorld::reflect` (*v0.6*) | `Vec3::up()` como eixo de desempate: repulsão exatamente no centro do campo; envergadura de um corte refletido | Nenhum fora desses casos degenerados | Junto com gravidade arbitrária do personagem |
 | `ArcanaGame::fieldCenter`, emissores e raias (*v0.6*) | Campos e raias montados sobre o chão em `+Y` | É conteúdo do vilarejo | Ao criar cenário com outro "para baixo" |
 | `CharacterCamera` / `Camera` (`lookAtLH` com `Vec3::up()`) | Horizonte do mundo | Com `up` do personagem inclinado a câmera não rola junto | Quando a gravidade do jogador puder mudar de direção em jogo |
 | `Capsule::upright` | Constrói no eixo `Y` | Só um construtor de conveniência; o controlador usa `m_up` | Não precisa |
 | Normais de fallback (`Vec3::up()` em contatos degenerados) | Eixo arbitrário quando dois centros coincidem | Nenhum | Não precisa |
-| Critério de sono | Nenhum eixo, mas ignora forças | Ver seção B (adormecer no ar sob gravidade fraca) | Se levitação precisar ficar ativa |
+| Critério de sono | **Resolvido na `v0.6.6`:** exige suporte contra a gravidade do corpo e as forças do passo (seção B) | — | — |
+| `ElementWorld` (queda d'água), `CharacterCamera` | Continuam com `+Y` | Fora da física; a câmera é da `v0.6.7` | Junto com a reorientação do jogador |
 | `PlaygroundLevel`, `PlaygroundApp` (`cycleGravity`, respawn, HUD) | Nível construído com `Y` para cima; gravidades só verticais | É conteúdo, não engine | Ao criar a bancada de gravidade local |
 | Renderer (`computeLightViewProj`) | `up` de referência da luz | Sem relação com a física | Não precisa |
 
