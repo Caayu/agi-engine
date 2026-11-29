@@ -3,6 +3,7 @@
 #include "agi/core/NonCopyable.hpp"
 #include "agi/core/SlotMap.hpp"
 #include "agi/core/Types.hpp"
+#include "agi/elements/Elements.hpp"
 #include "agi/math/Math.hpp"
 #include "agi/math/Quat.hpp"
 #include "agi/math/Vec3.hpp"
@@ -23,11 +24,21 @@ class CharacterController;
 // character are under, the character's abilities) and that stops doing so the
 // moment it ends.
 //
-// Scope of this version, on purpose: four kinds of manifestation (telekinesis,
-// gravity field, energy slash, enhancement) and the three antimagic artifacts
-// that act on them. No spell scripting, no schools, no damage: those wait for
-// the RPG Core. Depends on physics and on the character controller only;
-// nothing here knows a window, a renderer or an input device.
+// Scope, on purpose: four kinds of manifestation of v0.6 (telekinesis, gravity
+// field, energy slash, enhancement), the three elemental ones of v0.6.2 (bolt,
+// zone, gust) and the three antimagic artifacts that act on them. No spell
+// scripting, no schools, no damage: what a manifestation costs whoever it
+// reaches is decided by the game from results. Depends on physics, on the
+// character controller and on elements::ElementWorld (the matter an elemental
+// manifestation acts on); nothing here knows a window, a renderer or an input
+// device.
+//
+// An elemental manifestation is magic for as long as it lives and no longer:
+// it holds a source in the ElementWorld (something hot, something cold,
+// moving air) or delivers one thing at its end (a pulse of charge, a mass of
+// water). What that did to matter is matter's: a crate set alight goes on
+// burning, meltwater stays, a pushed body keeps its momentum. Ending the
+// manifestation, by time or by an artifact, removes the source and nothing else.
 namespace arcana {
 
 struct ManifestationTag;
@@ -44,9 +55,16 @@ enum class ManifestationKind : u8 {
     Telekinesis  = 0, // holds one dynamic body at a point with a bounded force
     GravityField = 1, // a sphere inside which gravity is different
     EnergySlash  = 2, // a travelling cut projected from a blade
-    Enhancement  = 3  // temporary scaling of what a character can do
+    Enhancement  = 3, // temporary scaling of what a character can do
+    ElementBolt  = 4, // v0.6.2: a travelling charge of fire, frost, lightning or water
+    ElementZone  = 5, // v0.6.2: a place kept hot or cold for a while
+    WindGust     = 6  // v0.6.2: a column of moving air
 };
-inline constexpr usize kManifestationKindCount = 4;
+inline constexpr usize kManifestationKindCount = 7;
+
+// What an elemental bolt carries, and a zone is made of (fire and frost only).
+enum class Element : u8 { Fire, Frost, Lightning, Water };
+inline constexpr usize kElementCount = 4;
 
 // Why a manifestation ended. Ending never undoes what it already did to the
 // world: a thrown body keeps flying, a dropped one stays where it fell.
@@ -81,6 +99,12 @@ enum class GravityFieldMode : u8 {
 enum class ArtifactKind : u8 { None, Nullifier, Reflector, Absorber };
 
 [[nodiscard]] std::string_view manifestationKindName(ManifestationKind kind) noexcept;
+[[nodiscard]] std::string_view elementName(Element element) noexcept;
+// What an artifact may do to a bolt of each element unless its caster says
+// otherwise. Fire, frost and lightning are energy: all three artifacts act on
+// them. Conjured water is matter held together by magic: it can be nullified
+// (the water falls where it is) and reflected, never absorbed.
+[[nodiscard]] u8 defaultBoltEligibility(Element element) noexcept;
 [[nodiscard]] std::string_view endReasonName(EndReason reason) noexcept;
 
 // One active manifestation. Plain data; read it through ArcanaWorld::get().
@@ -130,6 +154,14 @@ struct Manifestation {
     f32               speedScale{1.0f};
     f32               jumpScale{1.0f};
     f32               strengthScale{1.0f};
+
+    // Elemental (v0.6.2). A bolt is a sphere (slashRadius) travelling like a
+    // slash: position, direction, speed, range, travelled. A zone is center
+    // and radius, with coreRadius for the artifacts. A gust is origin,
+    // direction, range (its length) and radius.
+    Element                    element{Element::Fire};
+    elements::HeatSourceHandle heat{}; // ElementZone: the source it keeps in the ElementWorld
+    elements::WindHandle       wind{}; // WindGust: the moving air it keeps there
 };
 
 struct TelekinesisDesc {
@@ -166,6 +198,33 @@ struct EnergySlashDesc {
     f32        radius{0.16f};
     f32        intensity{1.0f};
     u8         eligibility{kEligibleAll};
+};
+
+inline constexpr u8 kElementDefaultEligibility = 0x80u; // ElementBoltDesc: use defaultBoltEligibility()
+
+struct ElementBoltDesc {
+    Element    element{Element::Fire};
+    math::Vec3 origin{};
+    math::Vec3 direction{0.0f, 0.0f, 1.0f};
+    f32        intensity{1.0f};
+    u8         eligibility{kElementDefaultEligibility};
+};
+
+// A blaze or a magical cold held in place. Bolts of fire and frost leave one
+// where they land; it can also be cast directly.
+struct ElementZoneDesc {
+    Element    element{Element::Fire}; // Fire or Frost
+    math::Vec3 center{};
+    f32        intensity{1.0f};
+    f32        duration{0.0f};         // <= 0: ArcanaConfig::zoneDuration
+    u8         eligibility{kNullifiable | kAbsorbable};
+};
+
+struct WindGustDesc {
+    math::Vec3 origin{};
+    math::Vec3 direction{0.0f, 0.0f, 1.0f};
+    f32        intensity{1.0f};
+    u8         eligibility{kNullifiable | kAbsorbable};
 };
 
 struct EnhancementDesc {
@@ -223,6 +282,36 @@ struct ArcanaConfig {
     // itself (the RPG core's effects, in the village): two writers of the
     // same value would be two modifier systems.
     bool driveCharacterModifiers{true};
+
+    // Elemental manifestations (v0.6.2). Their intensity scales how far from
+    // the world's temperature a blaze or a cold is, a pulse's charge, the mass
+    // of water, and the force of a gust (its speed by the square root).
+    u32 maxBoltsPerCaster{8};
+    u32 maxZonesPerCaster{4};
+    u32 maxGustsPerCaster{2};
+    f32 boltSpeed{26.0f};          // m/s (lightning: lightningSpeed)
+    f32 lightningSpeed{90.0f};
+    f32 boltRange{30.0f};
+    f32 boltRadius{0.18f};
+    f32 fireTemperature{900.0f};   // deg C of a blaze at intensity 1
+    f32 frostTemperature{-150.0f}; // deg C of a magical cold at intensity 1
+    f32 zoneConductance{1200.0f};  // W/(m^2*K) at the centre of a zone
+    f32 zoneRadius{1.4f};
+    f32 zoneDuration{4.0f};
+    f32 zoneCoreFraction{0.45f};   // of the radius: what an artifact has to touch
+    f32 impactSeconds{0.5f};       // of that exchange, given at once to what a bolt strikes
+    f32 lightningCharge{100.0f};   // units of charge at intensity 1
+    f32 waterMass{8.0f};           // kg
+    f32 waterSplashRadius{1.3f};
+    f32 waterConductivity{0.5f};   // 0..1 of conjured water
+    f32 waterImpulse{80.0f};       // N*s on a dynamic body it bursts on
+    f32 gustSpeed{70.0f};          // m/s: a hurricane in a narrow column
+    f32 gustLength{12.0f};
+    f32 gustRadius{1.5f};
+    f32 gustDuration{0.7f};
+    f32 boltEnergy{20.0f};         // what an absorbing artifact takes from each
+    f32 zoneEnergy{25.0f};
+    f32 gustEnergy{15.0f};
 };
 
 enum class EventType : u8 {
@@ -232,7 +321,8 @@ enum class EventType : u8 {
     SlashHitBody,      // an energy slash reached a physics body
     SlashHitCharacter, // an energy slash reached an unguarded character
     SlashBlocked,      // an energy slash was stopped by a guard
-    AbsorbRefused      // the absorbing artifact had no room for it
+    AbsorbRefused,     // the absorbing artifact had no room for it
+    ElementImpact      // an elemental bolt landed (v0.6.2)
 };
 
 // What happened, for presentation only: effects, HUD, audio, messages. The
@@ -243,6 +333,7 @@ enum class EventType : u8 {
 struct ArcanaEvent {
     EventType           type{EventType::Cast};
     ManifestationKind   kind{ManifestationKind::Telekinesis};
+    Element             element{Element::Fire};      // elemental kinds only
     EndReason           reason{EndReason::Released}; // Ended only
     ManifestationHandle manifestation{};             // stale for Ended
     u32                 serial{0};
@@ -271,6 +362,9 @@ struct CharacterLink {
     CharacterController* controller{nullptr};
     CasterId             caster{kNoCaster};
     Guard                guard{};
+    // The character as matter (v0.6.2): what a bolt that lands on it heats,
+    // chills, wets or charges. Null: bolts still land, on nobody's matter.
+    elements::ObjectHandle matter{};
 };
 
 // The blade of an artifact at one instant of an attack.
@@ -314,6 +408,24 @@ struct SlashContact {
     f32              impulse{0.0f};        // N*s it applied
 };
 
+// What an elemental bolt reached in one update() (v0.6.2), for whoever counts
+// hits and tells the player. It carries no damage: what the bolt did went
+// into the ElementWorld (heat, charge, water), and what that costs in health
+// comes back from there (exposures, electricHits), with the same attribution.
+struct ElementContact {
+    Element          element{Element::Fire};
+    SlashContactKind kind{SlashContactKind::Body}; // Body or Character
+    u8               reflections{0};
+    u32              serial{0};
+    CasterId         source{kNoCaster};
+    CasterId         owner{kNoCaster};
+    CasterId         character{kNoCaster};
+    BodyHandle       body{};
+    math::Vec3       point{};
+    math::Vec3       direction{};
+    f32              intensity{0.0f};
+};
+
 struct ArcanaStats {
     std::array<u32, kManifestationKindCount> active{};
     u32 bodiesUnderFields{0}; // dynamic bodies whose gravity a field is setting
@@ -344,6 +456,12 @@ class ArcanaWorld final : public NonCopyable {
 public:
     explicit ArcanaWorld(PhysicsWorld& world, const ArcanaConfig& config = {});
 
+    // The matter elemental manifestations act on (v0.6.2). It must outlive
+    // this object or be taken away with setElements(nullptr). Without one,
+    // elemental casts are refused; every other kind is as it was.
+    void setElements(elements::ElementWorld* elements) noexcept { m_elements = elements; }
+    [[nodiscard]] elements::ElementWorld* elements() const noexcept { return m_elements; }
+
     // ---- Casting ---------------------------------------------------------------
     // Each returns a null handle when refused: unknown or non-dynamic target,
     // out of range, non-finite numbers, or the store is full. Per-caster
@@ -354,6 +472,14 @@ public:
     ManifestationHandle castGravityField(CasterId caster, const GravityFieldDesc& desc);
     ManifestationHandle castEnergySlash(CasterId caster, const EnergySlashDesc& desc);
     ManifestationHandle castEnhancement(CasterId caster, const EnhancementDesc& desc);
+    // v0.6.2. A bolt travels until it reaches a body, a character or its
+    // range; then fire and frost give their heat to what they struck and
+    // leave a zone there, lightning releases its pulse into it, water bursts
+    // over it. Limits per caster: maxBoltsPerCaster, maxZonesPerCaster,
+    // maxGustsPerCaster.
+    ManifestationHandle castElementBolt(CasterId caster, const ElementBoltDesc& desc);
+    ManifestationHandle castElementZone(CasterId caster, const ElementZoneDesc& desc);
+    ManifestationHandle castWindGust(CasterId caster, const WindGustDesc& desc);
 
     // ---- Telekinesis control -----------------------------------------------------
     // Where the body should be and how it should be turned, from the next
@@ -387,10 +513,14 @@ public:
     //             keeping the manifestation (same handle and serial, new owner);
     //   Absorber  ends what is absorbable and reports its energy, while it fits
     //             in `absorbRoom`; what does not fit is left untouched.
-    // A blade touches an energy slash by overlapping it, a gravity field by
-    // reaching its core, a telekinesis by touching the body it holds. A
-    // wielder's own slashes are never touched. Enhancements are not reached
-    // by a blade: see Guard.
+    // A blade touches an energy slash or an elemental bolt by overlapping it,
+    // a gravity field or an elemental zone by reaching its core, a gust by
+    // entering its column, a telekinesis by touching the body it holds. A
+    // wielder's own slashes, bolts and gusts are never touched. Enhancements
+    // are not reached by a blade: see Guard.
+    // Only manifestations are touched. Fire that already burns by itself,
+    // heat already given, water already on the ground and bodies already in
+    // motion are not magic any more, and no artifact acts on them.
     ArtifactOutcome sweepArtifact(const ArtifactSweep& sweep);
 
     // ---- Queries -------------------------------------------------------------------
@@ -416,6 +546,8 @@ public:
     // nullified, reflected, absorbed or refused, the enhancement it stripped
     // from its wielder, and the energy an absorber took.
     [[nodiscard]] const ArtifactOutcome& guardOutcome() const noexcept { return m_guardOutcome; }
+    // Every elemental bolt that landed in the last update() (v0.6.2). Never drops.
+    [[nodiscard]] std::span<const ElementContact> elementContacts() const noexcept { return m_elementContacts; }
 
     // Presentation events since the last clearEvents(), oldest first.
     [[nodiscard]] std::span<const ArcanaEvent> events() const noexcept { return m_events; }
@@ -434,6 +566,14 @@ private:
         u32 serial{0};
         u32 dense{0};
     };
+    // A zone a bolt asked for when it landed, made once the bolts were stepped.
+    struct PendingZone {
+        Element    element{Element::Fire};
+        math::Vec3 center{};
+        f32        intensity{1.0f};
+        CasterId   source{kNoCaster};
+        CasterId   owner{kNoCaster};
+    };
 
     ManifestationHandle add(const Manifestation& m);
     void enforceLimit(CasterId owner, ManifestationKind kind, u32 limit);
@@ -451,16 +591,26 @@ private:
                      const math::Vec3& point, f32 impulse) noexcept;
     void stepTelekinesis(ManifestationHandle handle, f32 dt);
     void stepSlash(ManifestationHandle handle, f32 dt, const CharacterLink& character, f32& absorbRoom);
+    void stepBolt(ManifestationHandle handle, f32 dt, const CharacterLink& character, f32& absorbRoom);
+    void landBolt(ManifestationHandle handle, const math::Vec3& point, BodyHandle body, const CharacterLink* character);
+    void spillWater(const Manifestation& m);
+    void releaseElemental(const Manifestation& m) noexcept;
+    ManifestationHandle makeZone(Element element, const math::Vec3& center, f32 intensity, f32 duration, u8 eligibility,
+                                 CasterId source, CasterId owner);
+    [[nodiscard]] f32 elementTemperature(Element element, f32 intensity) const noexcept;
     void reflect(ManifestationHandle handle, CasterId reflector, const math::Vec3& direction);
     // True when the artifact ended or redirected the manifestation.
     bool applyArtifact(ManifestationHandle handle, ArtifactKind artifact, CasterId wielder, const math::Vec3& redirect,
                        f32& absorbRoom, ArtifactOutcome& outcome);
 
     PhysicsWorld*                            m_world;
+    elements::ElementWorld*                  m_elements{nullptr};
     ArcanaConfig                             m_config;
     SlotMap<Manifestation, ManifestationTag> m_items;
     std::vector<ArcanaEvent>                 m_events;
     std::vector<SlashContact>                m_slashContacts; // capacity kMaxManifestations, reserved
+    std::vector<ElementContact>              m_elementContacts; // capacity kMaxManifestations, reserved
+    std::vector<PendingZone>                 m_pendingZones;    // capacity kMaxManifestations, reserved
     ArtifactOutcome                          m_guardOutcome{};
     ArcanaStats                              m_stats{};
     u32                                      m_nextSerial{1};

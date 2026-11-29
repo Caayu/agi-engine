@@ -18,6 +18,7 @@ namespace {
 
 using namespace agi;
 using namespace agi::elements;
+using namespace agi::arcana;
 using math::Quat;
 using math::Vec3;
 
@@ -963,6 +964,301 @@ void testRecordPool() {
 }
 
 // ---------------------------------------------------------------------------
+// Elemental manifestations: magic while they live, and no longer
+// ---------------------------------------------------------------------------
+void testElementalManifestations() {
+    Lab lab;
+    ArcanaWorld arcana(lab.world);
+    const auto tick = [&](int ticks = 1) {
+        for (int i = 0; i < ticks; ++i) {
+            arcana.update(kDt);
+            lab.tick();
+        }
+    };
+    // Without matter to act on, nothing elemental is cast; everything else is as it was.
+    ElementBoltDesc bolt{};
+    bolt.origin    = {0.0f, 0.3f, -6.0f}; // at the height of the crate it will be sent at
+    bolt.direction = {0.0f, 0.0f, 1.0f};
+    WindGustDesc gust{};
+    gust.origin    = {0.0f, 1.0f, -6.0f};
+    AGI_EXPECT(arcana.castElementBolt(1u, bolt).isNull() && arcana.castElementZone(1u, {}).isNull() && arcana.castWindGust(1u, gust).isNull());
+    AGI_EXPECT(!arcana.castEnergySlash(1u, {}).isNull());
+    arcana.clear();
+    arcana.setElements(&lab.elements);
+
+    // Refused: non-finite numbers, no direction, an element that is not one, a zone of lightning.
+    ElementBoltDesc bad = bolt;
+    bad.direction       = {0.0f, 0.0f, 0.0f};
+    AGI_EXPECT(arcana.castElementBolt(1u, bad).isNull());
+    bad           = bolt;
+    bad.intensity = kNaN;
+    AGI_EXPECT(arcana.castElementBolt(1u, bad).isNull());
+    bad         = bolt;
+    bad.element = static_cast<Element>(9);
+    AGI_EXPECT(arcana.castElementBolt(1u, bad).isNull());
+    ElementZoneDesc badZone{};
+    badZone.element = Element::Lightning;
+    AGI_EXPECT(arcana.castElementZone(1u, badZone).isNull());
+    badZone         = {};
+    badZone.center  = {kInf, 0.0f, 0.0f};
+    AGI_EXPECT(arcana.castElementZone(1u, badZone).isNull() && arcana.count() == 0u && lab.elements.heatSources().empty());
+
+    // Default eligibility: energy is everybody's business, conjured water is not the absorber's.
+    AGI_EXPECT(defaultBoltEligibility(Element::Fire) == kEligibleAll && defaultBoltEligibility(Element::Lightning) == kEligibleAll);
+    AGI_EXPECT((defaultBoltEligibility(Element::Water) & kAbsorbable) == 0u && (defaultBoltEligibility(Element::Water) & kNullifiable) != 0u);
+
+    // A bolt of fire flies, strikes a crate, and leaves a zone: the bolt is over, the zone holds a source.
+    const BodyHandle crate = lab.box({0.0f, 0.25f, 0.0f}, 0.25f, PhysicsMaterial::wood());
+    lab.run(0.5f);
+    const ManifestationHandle flying = arcana.castElementBolt(7u, bolt);
+    AGI_EXPECT(!flying.isNull() && arcana.get(flying)->eligibility == kEligibleAll && lab.elements.heatSources().empty());
+    int flight = 0;
+    while (arcana.isActive(flying) && flight++ < 240) {
+        tick();
+    }
+    AGI_EXPECT(!arcana.isActive(flying) && arcana.elementContacts().size() == 1u);
+    if (arcana.elementContacts().empty()) {
+        return;
+    }
+    const ElementContact landed = arcana.elementContacts()[0];
+    AGI_EXPECT(landed.element == Element::Fire && landed.body == crate && landed.kind == SlashContactKind::Body && landed.source == 7u);
+    AGI_EXPECT(arcana.stats().active[static_cast<usize>(ManifestationKind::ElementZone)] == 1u && lab.elements.heatSources().size() == 1u);
+    const Manifestation zone = *arcana.get(arcana.find(7u, ManifestationKind::ElementZone));
+    AGI_EXPECT(zone.source == 7u && zone.owner == 7u && (zone.eligibility & kReflectable) == 0u && near(zone.duration, arcana.config().zoneDuration, 1.0e-5f));
+    AGI_EXPECT(lab.elements.heatSources()[0].desc.by.owner == 7u && near(lab.elements.heatSources()[0].desc.temperature, 900.0f, 0.5f));
+    report(std::format("a bolt of fire: {:.2f} s of flight, the crate at {:.0f} C from the strike alone, a zone of {:.1f} m for {:.0f} s",
+                       static_cast<f32>(flight) * kDt, lab.temperature(crate), zone.radius, zone.duration));
+    AGI_EXPECT(lab.temperature(crate) > 40.0f); // the strike itself gave it heat
+    tick(1);
+    AGI_EXPECT(arcana.elementContacts().empty()); // results are those of one update
+    // The zone runs its time and takes its source with it. The crate caught meanwhile, and burns on.
+    tick(static_cast<int>(4.2f / kDt));
+    AGI_EXPECT(arcana.count() == 0u && lab.elements.heatSources().empty() && lab.view(crate).burning);
+
+    // Intensity scales how far from the world's temperature a blaze is; a cold likewise.
+    ElementZoneDesc strong{};
+    strong.center    = {20.0f, 1.0f, 0.0f};
+    strong.intensity = 1.5f;
+    arcana.castElementZone(3u, strong);
+    strong.element = Element::Frost;
+    strong.center  = {24.0f, 1.0f, 0.0f};
+    arcana.castElementZone(3u, strong);
+    AGI_EXPECT(near(lab.elements.heatSources()[0].desc.temperature, 15.0f + 885.0f * 1.5f, 0.5f));
+    AGI_EXPECT(near(lab.elements.heatSources()[1].desc.temperature, 15.0f - 165.0f * 1.5f, 0.5f));
+    // Limits per caster: the oldest gives way, and its source goes with it.
+    for (int i = 0; i < 6; ++i) {
+        ElementZoneDesc more{};
+        more.center = {30.0f + 4.0f * static_cast<f32>(i), 1.0f, 0.0f};
+        AGI_EXPECT(!arcana.castElementZone(3u, more).isNull());
+    }
+    AGI_EXPECT(arcana.stats().active[static_cast<usize>(ManifestationKind::ElementZone)] == arcana.config().maxZonesPerCaster);
+    AGI_EXPECT(lab.elements.heatSources().size() == arcana.config().maxZonesPerCaster);
+    for (int i = 0; i < 12; ++i) {
+        ElementBoltDesc up = bolt;
+        up.origin          = {60.0f, 5.0f, 0.0f};
+        up.direction       = {0.0f, 1.0f, 0.0f};
+        arcana.castElementBolt(3u, up);
+    }
+    AGI_EXPECT(arcana.stats().active[static_cast<usize>(ManifestationKind::ElementBolt)] == arcana.config().maxBoltsPerCaster);
+    for (int i = 0; i < 5; ++i) {
+        WindGustDesc more = gust;
+        more.origin       = {80.0f, 5.0f, 0.0f};
+        arcana.castWindGust(3u, more);
+    }
+    AGI_EXPECT(arcana.stats().active[static_cast<usize>(ManifestationKind::WindGust)] == arcana.config().maxGustsPerCaster);
+    AGI_EXPECT(lab.elements.winds().size() == arcana.config().maxGustsPerCaster);
+    // clear(): every manifestation and everything they kept in the ElementWorld.
+    arcana.clear();
+    AGI_EXPECT(arcana.count() == 0u && lab.elements.heatSources().empty() && lab.elements.winds().empty());
+    AGI_EXPECT(lab.view(crate).burning); // and not the fire that is already the crate's own
+
+    // A bolt that reaches nothing: fire is simply gone; water falls where its flight ended.
+    lab.elements.reset();
+    ElementBoltDesc away = bolt;
+    away.origin          = {-20.0f, 1.2f, -20.0f};
+    away.direction       = {-1.0f, 0.0f, 0.0f};
+    arcana.castElementBolt(4u, away);
+    away.element = Element::Water;
+    away.origin  = {14.0f, 1.2f, 20.0f}; // its 30 m end over the floor
+    arcana.castElementBolt(4u, away);
+    tick(static_cast<int>(1.6f / kDt));
+    AGI_EXPECT(arcana.count() == 0u && lab.elements.heatSources().empty() && arcana.stats().active[static_cast<usize>(ManifestationKind::ElementZone)] == 0u);
+    AGI_EXPECT(lab.elements.patches().size() == 1u);
+    if (!lab.elements.patches().empty()) {
+        const SurfacePatch& fallen = lab.elements.patches()[0];
+        report(std::format("an orb of water that reached nothing: {:.1f} kg on the ground where its range ended ({:.1f} m away)", fallen.water,
+                           14.0f - fallen.center.x));
+        AGI_EXPECT(near(14.0f - fallen.center.x, arcana.config().boltRange, 0.5f) && fallen.water > 6.0f);
+    }
+
+    // Reflection: the same manifestation under another, weaker each time, and not for ever.
+    lab.elements.reset();
+    ElementBoltDesc slow = bolt;
+    slow.element         = Element::Lightning;
+    slow.origin          = {0.0f, 6.0f, -8.0f};
+    const ManifestationHandle arc = arcana.castElementBolt(5u, slow);
+    const u32 serial              = arcana.get(arc)->serial;
+    tick(2);
+    f32 intensity = 1.0f;
+    for (u32 turn = 1; turn <= arcana.config().maxReflections + 1u; ++turn) {
+        const Manifestation* m = arcana.get(arc);
+        ArtifactSweep sweep{};
+        sweep.artifact = ArtifactKind::Reflector;
+        sweep.wielder  = 10u + turn;
+        sweep.blade    = Capsule{m->position - Vec3{0.3f, 0.0f, 0.0f}, m->position + Vec3{0.3f, 0.0f, 0.0f}, 0.05f};
+        sweep.redirect = -m->direction;
+        const ArtifactOutcome outcome = arcana.sweepArtifact(sweep);
+        m                             = arcana.get(arc);
+        if (turn <= arcana.config().maxReflections) {
+            intensity *= arcana.config().reflectRetention;
+            AGI_EXPECT(outcome.reflected == 1u && m != nullptr && m->serial == serial && m->source == 5u && m->owner == 10u + turn);
+            AGI_EXPECT(m != nullptr && near(m->intensity, intensity, 1.0e-5f) && m->reflections == turn);
+        } else {
+            AGI_EXPECT(outcome.reflected == 0u); // it can no longer be sent back
+        }
+        tick(1);
+    }
+    // Its own wielder's blade does not touch it; another's nullifier ends it.
+    {
+        const Manifestation* m = arcana.get(arc);
+        AGI_EXPECT(m != nullptr);
+        if (m != nullptr) {
+            ArtifactSweep sweep{};
+            sweep.artifact = ArtifactKind::Nullifier;
+            sweep.wielder  = m->owner;
+            sweep.blade    = Capsule{m->position - Vec3{0.3f, 0.0f, 0.0f}, m->position + Vec3{0.3f, 0.0f, 0.0f}, 0.05f};
+            AGI_EXPECT(arcana.sweepArtifact(sweep).nullified == 0u && arcana.isActive(arc));
+            sweep.wielder = 99u;
+            AGI_EXPECT(arcana.sweepArtifact(sweep).nullified == 1u && !arcana.isActive(arc));
+        }
+    }
+    tick(2);
+    AGI_EXPECT(lab.elements.electricHits().empty() && lab.elements.stats().pulses == 0u); // nullified: no pulse was ever released
+
+    // A bolt on a character: steel in guard lets it land; the three artifacts act on it.
+    CharacterController person(lab.world);
+    person.teleport({0.0f, 0.02f, 12.0f});
+    ActorDesc flesh{};
+    flesh.actor               = 50u;
+    const ObjectHandle matter = lab.elements.createActor(flesh);
+    CharacterLink link{};
+    link.controller      = &person;
+    link.caster          = 50u;
+    link.matter          = matter;
+    link.guard.active    = true;
+    link.guard.direction = {0.0f, 0.0f, -1.0f};
+    const auto shoot = [&](Element element, ArtifactKind artifact, f32 room) {
+        link.guard.artifact   = artifact;
+        link.guard.absorbRoom = room;
+        ElementBoltDesc at{};
+        at.element   = element;
+        at.origin    = {0.0f, 1.0f, 4.0f};
+        at.direction = {0.0f, 0.0f, 1.0f};
+        const ManifestationHandle handle = arcana.castElementBolt(60u, at);
+        ArtifactOutcome total{};
+        bool landedOnIt = false;
+        for (int i = 0; i < 120 && (arcana.isActive(handle) || i == 0); ++i) {
+            person.update({}, kDt);
+            lab.elements.setActorCapsule(matter, person.capsule());
+            arcana.update(kDt, link);
+            total.nullified      += arcana.guardOutcome().nullified;
+            total.reflected      += arcana.guardOutcome().reflected;
+            total.absorbed       += arcana.guardOutcome().absorbed;
+            total.refused        += arcana.guardOutcome().refused;
+            total.energyAbsorbed += arcana.guardOutcome().energyAbsorbed;
+            for (const ElementContact& c : arcana.elementContacts()) {
+                landedOnIt = landedOnIt || (c.kind == SlashContactKind::Character && c.character == 50u);
+            }
+            lab.tick();
+            if (arcana.get(handle) != nullptr && arcana.get(handle)->owner == 50u) {
+                break; // sent back: enough
+            }
+        }
+        const bool sentBack = arcana.get(handle) != nullptr && arcana.get(handle)->owner == 50u;
+        arcana.clear();
+        return std::tuple<ArtifactOutcome, bool, bool>{total, landedOnIt, sentBack};
+    };
+    {
+        const auto [steel, landedSteel, backSteel] = shoot(Element::Frost, ArtifactKind::None, 0.0f);
+        AGI_EXPECT(landedSteel && !backSteel && steel.nullified + steel.absorbed + steel.reflected == 0u);
+        const auto [nulled, landedNull, backNull] = shoot(Element::Frost, ArtifactKind::Nullifier, 0.0f);
+        AGI_EXPECT(nulled.nullified == 1u && !landedNull && !backNull);
+        const auto [mirrored, landedMirror, backMirror] = shoot(Element::Frost, ArtifactKind::Reflector, 0.0f);
+        AGI_EXPECT(mirrored.reflected == 1u && !landedMirror && backMirror);
+        const auto [taken, landedTaken, backTaken] = shoot(Element::Lightning, ArtifactKind::Absorber, 100.0f);
+        AGI_EXPECT(taken.absorbed == 1u && near(taken.energyAbsorbed, arcana.config().boltEnergy, 1.0e-4f) && !landedTaken && !backTaken);
+        const auto [full, landedFull, backFull] = shoot(Element::Lightning, ArtifactKind::Absorber, 5.0f);
+        AGI_EXPECT(full.refused >= 1u && full.absorbed == 0u && landedFull && !backFull); // no room: it lands
+        const auto [water, landedWater, backWater] = shoot(Element::Water, ArtifactKind::Absorber, 100.0f);
+        AGI_EXPECT(water.absorbed == 0u && water.refused == 0u && landedWater && !backWater); // matter: not the absorber's
+        AGI_EXPECT(lab.elements.get(matter)->water > 0.5f);
+    }
+    // The guard only counts facing the bolt.
+    link.guard.direction = {0.0f, 0.0f, 1.0f};
+    {
+        const auto [away2, landedAway, backAway] = shoot(Element::Fire, ArtifactKind::Nullifier, 0.0f);
+        AGI_EXPECT(away2.nullified == 0u && landedAway && !backAway);
+    }
+}
+
+// The presentation list full, and never read: every result and every state is the same.
+void testEventsDoNotMatter() {
+    const auto play = [](bool readEvents, std::vector<f32>& trace, u32& dropped) {
+        Lab lab;
+        std::vector<BodyHandle> crates;
+        for (int i = 0; i < 6; ++i) {
+            crates.push_back(lab.box({0.6f * static_cast<f32>(i), 0.25f, 0.0f}, 0.25f, (i % 2) == 0 ? PhysicsMaterial::wood() : PhysicsMaterial::metal()));
+        }
+        ActorDesc person{};
+        const ObjectHandle walker = lab.elements.createActor(person);
+        lab.elements.setActorCapsule(walker, Capsule::upright({1.5f, 0.9f, 1.0f}, 0.55f, 0.35f));
+        lab.elements.addPatch({1.5f, 0.0f, 0.5f}, 2.0f, 24.0f, 0.8f, 15.0f);
+        lab.run(0.5f);
+        for (int i = 0; i < 120 * 20; ++i) {
+            if ((i % 120) == 0) {
+                lab.fire({0.6f * static_cast<f32>((i / 120) % 6), 0.6f, 0.0f}, 2.5f);
+                DischargeDesc strike{};
+                strike.point = {1.5f, 0.0f, 0.5f};
+                lab.elements.discharge(strike);
+            }
+            if ((i % 240) == 60) {
+                lab.elements.addWater({1.5f, 0.8f, 0.0f}, 1.0f, 2.0f, 0.5f);
+            }
+            if (readEvents) {
+                lab.elements.clearEvents();
+            }
+            lab.tick();
+            f32 sum = 0.0f;
+            for (const ThermalExposure& e : lab.elements.exposures()) {
+                sum += e.dose;
+            }
+            for (const ElectricHit& h : lab.elements.electricHits()) {
+                sum += h.level;
+            }
+            trace.push_back(sum);
+        }
+        for (const BodyHandle crate : crates) {
+            const ObjectView v = lab.view(crate);
+            trace.push_back(v.temperature);
+            trace.push_back(v.fuel);
+            trace.push_back(v.water);
+        }
+        dropped = lab.elements.stats().eventsDropped;
+    };
+    std::vector<f32> read, unread;
+    u32 droppedRead = 0, droppedUnread = 0;
+    play(true, read, droppedRead);
+    play(false, unread, droppedUnread);
+    bool same = read.size() == unread.size();
+    for (usize i = 0; same && i < read.size(); ++i) {
+        same = read[i] == unread[i]; // bit for bit
+    }
+    report(std::format("20 s with the event list read every tick and never read: {} dropped, {} values compared, {}", droppedUnread, read.size(),
+                       same ? "identical" : "DIFFERENT"));
+    AGI_EXPECT(droppedRead == 0u && droppedUnread > 0u && same);
+}
+
+// ---------------------------------------------------------------------------
 // Steady state allocates nothing; a busy update is measured
 // ---------------------------------------------------------------------------
 void busyScene(Lab& lab, std::vector<BodyHandle>& crates) {
@@ -1095,6 +1391,8 @@ int main(int argc, char** argv) {
     testExposure();
     testRobustness();
     testRecordPool();
+    testElementalManifestations();
+    testEventsDoNotMatter();
     testSteadyStateAllocations();
     if (g_failures != 0) {
         std::cerr << g_failures << " elements test failure(s)\n";

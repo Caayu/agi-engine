@@ -101,7 +101,14 @@ struct ElementConfig {
     f32 iceSpecificHeat{2100.0f};
     f32 latentFusion{120.0e3f};         // J/kg
     f32 latentVaporization{2.26e6f};    // J/kg
-    f32 boilCoefficient{4.0e-4f};       // kg/(m^2*s*K) boiled off per degree above 100 deg C
+    // kg/(m^2*s*K) boiled off a hot body per degree its surface is above 100
+    // deg C: the body can be hotter than the water on it, which takes its
+    // heat at this rate.
+    f32 boilCoefficient{4.0e-4f};
+    // kg/(m^2*s). Water on the ground is itself what has the temperature: it
+    // never passes 100 deg C, and under heat that would take it further it
+    // boils at no more than this (the rest of that heat leaves with the steam).
+    f32 poolBoilRate{0.04f};
     // kg/(m^2*s) a wet body dries by in still air at ambient temperature, a
     // rate of the game (the heat for it is not taken from the body).
     f32 ambientDrying{0.004f};
@@ -603,7 +610,7 @@ private:
     bool addPulseNode(const PulseNode& node);
     [[nodiscard]] f32 nodeConductivity(const PulseNode& node) const noexcept;
     void applyHeat(f32& temperature, f32& water, f32& ice, f32 capacity, f32 area, f32 gSum, f32 gtSum, f32 heatIn, f32 dt,
-                   bool boils, f32& evaporated) const noexcept;
+                   bool bulkWater, f32& evaporated) const noexcept;
     void meltBody(ElementObject& object);
     void ignite(ElementObject& object, const Attribution& by);
     void extinguish(ElementObject& object, bool burntOut);

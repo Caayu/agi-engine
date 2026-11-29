@@ -987,8 +987,12 @@ void ElementWorld::removePatch(PatchHandle handle) {
 // so no conductance, however large, can overshoot. Then the latent heats: at
 // 0 deg C freezing gives heat back and melting takes it, each limited by the
 // heat there is; above 100 deg C water boils off, taking its heat with it.
+// On a body, the temperature is the body's surface: it may be far above 100
+// deg C with water still on it, boiling at a rate that grows with the excess.
+// Water on the ground (`bulkWater`) is itself what is hot: it stays at 100
+// deg C while any is left, boiling at a bounded rate.
 void ElementWorld::applyHeat(f32& temperature, f32& water, f32& ice, f32 capacity, f32 area, f32 gSum, f32 gtSum, f32 heatIn, f32 dt,
-                             bool boils, f32& evaporated) const noexcept {
+                             bool bulkWater, f32& evaporated) const noexcept {
     evaporated   = 0.0f;
     capacity     = std::max(capacity, kMinCapacity);
     f32 t        = temperature;
@@ -1009,13 +1013,17 @@ void ElementWorld::applyHeat(f32& temperature, f32& water, f32& ice, f32 capacit
         water += melted;
         t     -= melted * fusion / capacity;
     }
-    if (boils && t > kBoilingPoint && water > 0.0f) {
+    if (t > kBoilingPoint && water > 0.0f) {
         const f32 vaporization = std::max(m_config.latentVaporization, 1.0f);
         const f32 excess       = t - kBoilingPoint;
-        const f32 boiled       = std::min({water, std::max(m_config.boilCoefficient, 0.0f) * area * excess * dt, capacity * excess / vaporization});
+        const f32 rate         = bulkWater ? std::max(m_config.poolBoilRate, 0.0f) : std::max(m_config.boilCoefficient, 0.0f) * excess;
+        const f32 boiled       = std::min({water, rate * area * dt, capacity * excess / vaporization});
         water      -= boiled;
         t          -= boiled * vaporization / capacity;
         evaporated  = boiled;
+        if (bulkWater && water > 0.0f) {
+            t = kBoilingPoint;
+        }
     }
     temperature = isFinite(t) ? std::clamp(t, kMinTemperature, kMaxTemperature) : m_config.ambientTemperature;
     water       = (isFinite(water) && water > 0.0f) ? water : 0.0f;
@@ -1045,8 +1053,12 @@ void ElementWorld::stepSources(f32 dt) {
             }
             const f32 distance = std::max(SpatialQuery::closestSegmentBody(*rigid, desc.position, desc.position).distance, 0.0f);
             ObjectHandle handle{};
-            if (distance < desc.radius && touch(body, &handle) != nullptr) {
-                m_sourceHits.push_back({handle.bits(), distance});
+            if (distance < desc.radius) {
+                const ElementObject* object = touch(body, &handle);
+                // A character's proxies are the character: reached below, by its capsule.
+                if (object != nullptr && !object->has(kObjectActor)) {
+                    m_sourceHits.push_back({handle.bits(), distance});
+                }
             }
         }
         std::sort(m_sourceHits.begin(), m_sourceHits.end(), [](const SourceHit& a, const SourceHit& b) noexcept {
@@ -1209,6 +1221,12 @@ void ElementWorld::stepNeighbours(ObjectHandle handle, f32 dt) {
             const BodyLink* found = findLink(other);
             if (found != nullptr && (!found->patch.isNull() || found->object == handle)) {
                 continue; // a slab of ice, or another body of this same thing
+            }
+            if (found != nullptr) {
+                const ElementObject* linked = m_objects.get(found->object);
+                if (linked != nullptr && linked->has(kObjectActor)) {
+                    continue; // a character's proxy: characters are reached by their capsule
+                }
             }
             const RigidBody* body = m_world->getBody(other);
             if (body == nullptr || (found == nullptr && (body->type == BodyType::Kinematic ||
@@ -1427,7 +1445,7 @@ void ElementWorld::stepObject(ObjectHandle handle, f32 dt) {
     // A body of ice is its own ice: only its outer layer follows the exchange.
     const f32 capacity = o.heatCapacity + m_config.waterSpecificHeat * o.water + (p.melts ? 0.0f : m_config.iceSpecificHeat * o.ice);
     f32 evaporated     = 0.0f;
-    applyHeat(o.temperature, o.water, o.ice, capacity, o.area, gSum, gtSum, o.heatIn, dt, true, evaporated);
+    applyHeat(o.temperature, o.water, o.ice, capacity, o.area, gSum, gtSum, o.heatIn, dt, false, evaporated);
     o.gSum = o.gtSum = o.heatIn = 0.0f;
     if (evaporated > 0.0f && (m_tick & 31u) == (handle.index & 31u)) {
         pushEvent(ElementEvent::Type::Steam, o.position, evaporated);
@@ -1668,12 +1686,20 @@ void ElementWorld::resolvePulse(const DischargeDesc& desc, u32 serial) {
         first.object = found->object;
         first.patch  = found->patch;
         first.body   = found->patch.isNull() ? desc.body : BodyHandle{};
-    } else if (m_world->isAlive(desc.body)) {
-        first.body = desc.body;
     } else {
-        first.patch = patchAt(desc.point);
+        // Nobody's body, or none. If it is ground (too large to be a thing of
+        // its own) or nothing at all, what was struck is the water on the
+        // ground there, if there is any; otherwise the body itself.
+        const RigidBody* rigid = m_world->getBody(desc.body);
+        const bool ground      = rigid == nullptr || colliderExtent(rigid->collider) > m_config.maxLumpedExtent;
+        if (ground) {
+            first.patch = patchAt(desc.point);
+        }
         if (first.patch.isNull()) {
-            return; // it struck nothing that holds charge: gone
+            if (rigid == nullptr) {
+                return; // it struck nothing that holds charge: gone
+            }
+            first.body = desc.body;
         }
     }
     if (!first.patch.isNull()) {

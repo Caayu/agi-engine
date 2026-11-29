@@ -114,8 +114,25 @@ std::string_view manifestationKindName(ManifestationKind kind) noexcept {
         case ManifestationKind::GravityField: return "campo gravitacional";
         case ManifestationKind::EnergySlash:  return "corte de energia";
         case ManifestationKind::Enhancement:  return "aprimoramento";
+        case ManifestationKind::ElementBolt:  return "projétil elemental";
+        case ManifestationKind::ElementZone:  return "zona elemental";
+        case ManifestationKind::WindGust:     return "rajada de vento";
     }
     return "?";
+}
+
+std::string_view elementName(Element element) noexcept {
+    switch (element) {
+        case Element::Fire:      return "fogo";
+        case Element::Frost:     return "gelo";
+        case Element::Lightning: return "raio";
+        case Element::Water:     return "água";
+    }
+    return "?";
+}
+
+u8 defaultBoltEligibility(Element element) noexcept {
+    return element == Element::Water ? static_cast<u8>(kNullifiable | kReflectable) : kEligibleAll;
 }
 
 std::string_view endReasonName(EndReason reason) noexcept {
@@ -140,6 +157,8 @@ ArcanaWorld::ArcanaWorld(PhysicsWorld& world, const ArcanaConfig& config)
     : m_world(&world), m_config(config) {
     m_events.reserve(kMaxEvents);
     m_slashContacts.reserve(kMaxManifestations);
+    m_elementContacts.reserve(kMaxManifestations);
+    m_pendingZones.reserve(kMaxManifestations);
     m_items.reserve(32);
 }
 
@@ -155,9 +174,18 @@ Vec3 ArcanaWorld::positionOf(const Manifestation& m) const noexcept {
         case ManifestationKind::GravityField: return m.center;
         case ManifestationKind::EnergySlash:  return m.position;
         case ManifestationKind::Enhancement:  return m.origin;
+        case ManifestationKind::ElementBolt:  return m.position;
+        case ManifestationKind::ElementZone:  return m.center;
+        case ManifestationKind::WindGust:     return m.origin;
     }
     return m.origin;
 }
+
+namespace {
+[[nodiscard]] bool travels(ManifestationKind kind) noexcept {
+    return kind == ManifestationKind::EnergySlash || kind == ManifestationKind::ElementBolt || kind == ManifestationKind::WindGust;
+}
+} // namespace
 
 void ArcanaWorld::pushEvent(EventType type, const Manifestation& m, ManifestationHandle handle, CasterId actor,
                             const Vec3& position, const Vec3& direction, f32 magnitude, BodyHandle body, EndReason reason) {
@@ -168,6 +196,7 @@ void ArcanaWorld::pushEvent(EventType type, const Manifestation& m, Manifestatio
     ArcanaEvent event{};
     event.type          = type;
     event.kind          = m.kind;
+    event.element       = m.element;
     event.reason        = reason;
     event.manifestation = handle;
     event.serial        = m.serial;
@@ -215,8 +244,23 @@ ManifestationHandle ArcanaWorld::add(const Manifestation& m) {
     ++m_stats.active[static_cast<usize>(item.kind)];
     rebuildFieldOrder();
     pushEvent(EventType::Cast, item, handle, item.source, positionOf(item),
-              item.kind == ManifestationKind::EnergySlash ? item.direction : Vec3::zero(), item.intensity, item.target);
+              travels(item.kind) ? item.direction : Vec3::zero(), item.intensity, item.target);
     return handle;
+}
+
+// What an elemental manifestation keeps in the ElementWorld goes with it, at
+// once: an ended zone heats nothing in the next update, an ended gust pushes
+// nothing in the next step. What they already did is not theirs to take back.
+void ArcanaWorld::releaseElemental(const Manifestation& m) noexcept {
+    if (m_elements == nullptr) {
+        return;
+    }
+    if (!m.heat.isNull()) {
+        m_elements->removeHeatSource(m.heat);
+    }
+    if (!m.wind.isNull()) {
+        m_elements->removeWind(m.wind);
+    }
 }
 
 bool ArcanaWorld::end(ManifestationHandle handle, EndReason reason, CasterId actor) {
@@ -226,7 +270,8 @@ bool ArcanaWorld::end(ManifestationHandle handle, EndReason reason, CasterId act
     }
     const ManifestationKind kind = m->kind;
     pushEvent(EventType::Ended, *m, handle, actor, positionOf(*m),
-              kind == ManifestationKind::EnergySlash ? m->direction : Vec3::zero(), m->energy, m->target, reason);
+              travels(kind) ? m->direction : Vec3::zero(), m->energy, m->target, reason);
+    releaseElemental(*m);
     m_items.erase(handle);
     ++m_stats.endedTotal;
     --m_stats.active[static_cast<usize>(kind)];
@@ -257,9 +302,14 @@ u32 ArcanaWorld::endAll(CasterId owner, ManifestationKind kind, EndReason reason
 
 void ArcanaWorld::clear() {
     m_stats.endedTotal += static_cast<u32>(m_items.size());
+    for (const Manifestation& m : m_items.dense()) {
+        releaseElemental(m);
+    }
     m_items.clear();
     m_events.clear();
     m_slashContacts.clear();
+    m_elementContacts.clear();
+    m_pendingZones.clear();
     m_guardOutcome = {};
     m_fieldOrder.clear();
     m_stats.active = {};
@@ -431,6 +481,132 @@ ManifestationHandle ArcanaWorld::castEnhancement(CasterId caster, const Enhancem
     m.speedScale    = desc.speedScale;
     m.jumpScale     = desc.jumpScale;
     m.strengthScale = desc.strengthScale;
+    return add(m);
+}
+
+// ---------------------------------------------------------------------------
+// Elemental casts (v0.6.2)
+// ---------------------------------------------------------------------------
+// How hot a blaze or how cold a magical cold of this intensity is: the
+// intensity scales its distance from the world's temperature.
+f32 ArcanaWorld::elementTemperature(Element element, f32 intensity) const noexcept {
+    const f32 ambient = m_elements != nullptr ? m_elements->config().ambientTemperature : 15.0f;
+    const f32 base    = element == Element::Frost ? m_config.frostTemperature : m_config.fireTemperature;
+    return std::clamp(ambient + (base - ambient) * intensity, -270.0f, 2500.0f);
+}
+
+ManifestationHandle ArcanaWorld::castElementBolt(CasterId caster, const ElementBoltDesc& desc) {
+    const Vec3 direction = desc.direction.normalized();
+    if (m_elements == nullptr || static_cast<usize>(desc.element) >= kElementCount || !isFinite(desc.origin) ||
+        !isFinite(desc.direction) || direction.lengthSquared() < 0.5f || !isFinite(desc.intensity) || desc.intensity <= 0.0f) {
+        return {};
+    }
+    enforceLimit(caster, ManifestationKind::ElementBolt, m_config.maxBoltsPerCaster);
+
+    Manifestation m{};
+    m.kind          = ManifestationKind::ElementBolt;
+    m.element       = desc.element;
+    m.eligibility   = desc.eligibility == kElementDefaultEligibility ? defaultBoltEligibility(desc.element)
+                                                                     : static_cast<u8>(desc.eligibility & kEligibleAll);
+    m.source        = caster;
+    m.owner         = caster;
+    m.intensity     = desc.intensity;
+    m.castIntensity = desc.intensity;
+    m.energy        = m_config.boltEnergy * desc.intensity;
+    m.origin        = desc.origin;
+    m.position      = desc.origin;
+    m.direction     = direction;
+    m.lateral       = lateralFor(direction, Vec3::up());
+    m.speed         = std::max(desc.element == Element::Lightning ? m_config.lightningSpeed : m_config.boltSpeed, 0.1f);
+    m.range         = std::max(m_config.boltRange, 0.1f);
+    m.halfSpan      = 0.0f;
+    m.slashRadius   = std::max(m_config.boltRadius, 0.01f);
+    return add(m);
+}
+
+ManifestationHandle ArcanaWorld::makeZone(Element element, const Vec3& center, f32 intensity, f32 duration, u8 eligibility,
+                                          CasterId source, CasterId owner) {
+    if (m_elements == nullptr || (element != Element::Fire && element != Element::Frost)) {
+        return {};
+    }
+    enforceLimit(owner, ManifestationKind::ElementZone, m_config.maxZonesPerCaster);
+    if (m_items.size() >= kMaxManifestations) {
+        return {};
+    }
+    elements::HeatSourceDesc heat{};
+    heat.position    = center;
+    heat.radius      = std::max(m_config.zoneRadius, 0.05f);
+    heat.temperature = elementTemperature(element, intensity);
+    heat.conductance = std::max(m_config.zoneConductance, 0.0f);
+    heat.duration    = 0.0f; // it lasts exactly as long as the manifestation does
+    heat.by          = {owner, source};
+    const elements::HeatSourceHandle held = m_elements->addHeatSource(heat);
+    if (held.isNull()) {
+        return {}; // no room for another source: the zone is not cast
+    }
+    Manifestation m{};
+    m.kind          = ManifestationKind::ElementZone;
+    m.element       = element;
+    m.eligibility   = static_cast<u8>(eligibility & (kNullifiable | kAbsorbable)); // a place is not sent back
+    m.source        = source;
+    m.owner         = owner;
+    m.intensity     = intensity;
+    m.castIntensity = intensity;
+    m.energy        = m_config.zoneEnergy * intensity;
+    m.duration      = duration > 0.0f ? duration : std::max(m_config.zoneDuration, 0.05f);
+    m.origin        = center;
+    m.center        = center;
+    m.radius        = heat.radius;
+    m.coreRadius    = std::clamp(m_config.zoneCoreFraction, 0.05f, 1.0f) * heat.radius;
+    m.heat          = held;
+    return add(m);
+}
+
+ManifestationHandle ArcanaWorld::castElementZone(CasterId caster, const ElementZoneDesc& desc) {
+    if (!isFinite(desc.center) || !isFinite(desc.intensity) || desc.intensity <= 0.0f || !isFinite(desc.duration)) {
+        return {};
+    }
+    return makeZone(desc.element, desc.center, desc.intensity, desc.duration, desc.eligibility, caster, caster);
+}
+
+ManifestationHandle ArcanaWorld::castWindGust(CasterId caster, const WindGustDesc& desc) {
+    const Vec3 direction = desc.direction.normalized();
+    if (m_elements == nullptr || !isFinite(desc.origin) || !isFinite(desc.direction) || direction.lengthSquared() < 0.5f ||
+        !isFinite(desc.intensity) || desc.intensity <= 0.0f) {
+        return {};
+    }
+    enforceLimit(caster, ManifestationKind::WindGust, m_config.maxGustsPerCaster);
+    if (m_items.size() >= kMaxManifestations) {
+        return {};
+    }
+    elements::WindDesc wind{};
+    wind.origin    = desc.origin;
+    wind.direction = direction;
+    wind.length    = std::max(m_config.gustLength, 0.1f);
+    wind.radius    = std::max(m_config.gustRadius, 0.05f);
+    wind.speed     = std::max(m_config.gustSpeed, 0.0f) * std::sqrt(desc.intensity); // the force goes with the square of it
+    wind.duration  = 0.0f;
+    wind.by        = {caster, caster};
+    const elements::WindHandle held = m_elements->addWind(wind);
+    if (held.isNull()) {
+        return {};
+    }
+    Manifestation m{};
+    m.kind          = ManifestationKind::WindGust;
+    m.eligibility   = static_cast<u8>(desc.eligibility & (kNullifiable | kAbsorbable)); // moving air is not sent back
+    m.source        = caster;
+    m.owner         = caster;
+    m.intensity     = desc.intensity;
+    m.castIntensity = desc.intensity;
+    m.energy        = m_config.gustEnergy * desc.intensity;
+    m.duration      = std::max(m_config.gustDuration, 0.02f);
+    m.origin        = desc.origin;
+    m.position      = desc.origin;
+    m.direction     = direction;
+    m.range         = wind.length;
+    m.radius        = wind.radius;
+    m.speed         = wind.speed;
+    m.wind          = held;
     return add(m);
 }
 
@@ -692,11 +868,17 @@ bool ArcanaWorld::applyArtifact(ManifestationHandle handle, ArtifactKind artifac
             if ((m->eligibility & kNullifiable) == 0u) {
                 return false;
             }
+            if (m->kind == ManifestationKind::ElementBolt && m->element == Element::Water) {
+                spillWater(*m); // the magic that held it ends; the water is water, and falls where it was
+            }
             end(handle, EndReason::Nullified, wielder);
             ++outcome.nullified;
             return true;
         case ArtifactKind::Reflector:
-            if (m->kind != ManifestationKind::EnergySlash || (m->eligibility & kReflectable) == 0u) {
+            // What travels can be sent back. A zone, a gust, a field, a hold and
+            // an enhancement cannot, whatever their eligibility says.
+            if ((m->kind != ManifestationKind::EnergySlash && m->kind != ManifestationKind::ElementBolt) ||
+                (m->eligibility & kReflectable) == 0u) {
                 return false;
             }
             reflect(handle, wielder, redirect);
@@ -752,7 +934,7 @@ void ArcanaWorld::reflect(ManifestationHandle handle, CasterId reflector, const 
     m.owner     = reflector;
     m.travelled = 0.0f;
     m.intensity = std::min(m.intensity * std::clamp(m_config.reflectRetention, 0.0f, 1.0f), m.castIntensity);
-    m.energy    = m_config.slashEnergy * m.intensity;
+    m.energy    = (m.kind == ManifestationKind::ElementBolt ? m_config.boltEnergy : m_config.slashEnergy) * m.intensity;
     if (m.reflections < 255u) {
         ++m.reflections;
     }
@@ -847,6 +1029,140 @@ void ArcanaWorld::stepSlash(ManifestationHandle handle, f32 dt, const CharacterL
 }
 
 // ---------------------------------------------------------------------------
+// Elemental bolts (v0.6.2)
+// ---------------------------------------------------------------------------
+// Conjured water whose binding ended before it struck anything: it falls
+// where it is, as ordinary water.
+void ArcanaWorld::spillWater(const Manifestation& m) {
+    if (m_elements != nullptr) {
+        m_elements->addWater(m.position, 0.6f * std::max(m_config.waterSplashRadius, 0.1f), std::max(m_config.waterMass, 0.0f) * m.intensity,
+                             m_config.waterConductivity, {m.owner, m.source});
+    }
+}
+
+// The end of a bolt's flight: what it carries goes into matter, under the
+// name of whoever answers for it now and of whoever cast it. Fire and frost
+// give what they struck an instant of their heat and ask for a zone there;
+// lightning releases its pulse; water bursts.
+void ArcanaWorld::landBolt(ManifestationHandle handle, const Vec3& point, BodyHandle body, const CharacterLink* character) {
+    const Manifestation m = *m_items.get(handle); // a copy: what follows may move the store
+    const elements::Attribution by{m.owner, m.source};
+    const elements::ObjectHandle matter = character != nullptr ? character->matter : elements::ObjectHandle{};
+    switch (m.element) {
+        case Element::Fire:
+        case Element::Frost:
+            m_elements->exposeTo(body, matter, elementTemperature(m.element, m.intensity), m_config.zoneConductance,
+                                 std::max(m_config.impactSeconds, 0.0f), by);
+            if (m_pendingZones.size() < m_pendingZones.capacity()) {
+                // A little off the surface it struck, so the zone is not half inside it.
+                m_pendingZones.push_back({m.element, point - m.direction * 0.15f, m.intensity, m.source, m.owner});
+            }
+            break;
+        case Element::Lightning: {
+            elements::DischargeDesc pulse{};
+            pulse.point  = point;
+            pulse.body   = body;
+            pulse.object = matter;
+            pulse.charge = std::max(m_config.lightningCharge, 0.0f) * m.intensity;
+            pulse.by     = by;
+            m_elements->discharge(pulse); // refused only with the queue full: counted there
+            break;
+        }
+        case Element::Water:
+            m_elements->addWater(point - m.direction * 0.15f, std::max(m_config.waterSplashRadius, 0.1f),
+                                 std::max(m_config.waterMass, 0.0f) * m.intensity, m_config.waterConductivity, by);
+            if (RigidBody* struck = m_world->getBodyMut(body); struck != nullptr && struck->hasFiniteMass()) {
+                struck->applyImpulseAtPoint(m.direction * std::min(m_config.waterImpulse * m.intensity, struck->mass * 4.0f), point);
+            }
+            break;
+    }
+    if (m_elementContacts.size() < m_elementContacts.capacity()) { // one per bolt: the capacity is never exceeded
+        ElementContact contact{};
+        contact.element     = m.element;
+        contact.kind        = character != nullptr ? SlashContactKind::Character : SlashContactKind::Body;
+        contact.reflections = m.reflections;
+        contact.serial      = m.serial;
+        contact.source      = m.source;
+        contact.owner       = m.owner;
+        contact.character   = character != nullptr ? character->caster : kNoCaster;
+        contact.body        = body;
+        contact.point       = point;
+        contact.direction   = m.direction;
+        contact.intensity   = m.intensity;
+        m_elementContacts.push_back(contact);
+    }
+    pushEvent(EventType::ElementImpact, m, handle, character != nullptr ? character->caster : kNoCaster, point, m.direction, m.intensity, body);
+    end(handle, EndReason::Impact);
+}
+
+void ArcanaWorld::stepBolt(ManifestationHandle handle, f32 dt, const CharacterLink& character, f32& absorbRoom) {
+    Manifestation& m    = *m_items.get(handle);
+    const f32 remaining = std::min(m.speed * dt, m.range - m.travelled);
+    if (!(remaining > 0.0f) || m_elements == nullptr) {
+        if (m.element == Element::Water) {
+            spillWater(m);
+        }
+        end(handle, EndReason::Expired);
+        return;
+    }
+    // What it reaches first along this tick's travel, as a slash does: a body
+    // by an exact shape cast, the character by its capsule sampled at steps
+    // shorter than the bolt is wide.
+    QueryFilter filter{};
+    filter.maskBits = ~kCharacterCollisionCategory;
+    const ShapeCastHit bodyHit = m_world->sphereCast(m.position, m.slashRadius, m.direction, remaining, filter);
+    const f32 bodyTravel       = bodyHit.hit ? bodyHit.distance : kInfinity;
+
+    f32 characterTravel = kInfinity;
+    if (character.controller != nullptr && m.owner != character.caster) {
+        const Capsule body = character.controller->capsule();
+        const f32 reach    = m.slashRadius + body.radius;
+        const f32 step     = std::max(std::min(m.slashRadius, 0.5f * reach), 0.02f);
+        const u32 samples  = static_cast<u32>(std::min(std::ceil(remaining / step), 64.0f));
+        for (u32 k = 0; k <= samples; ++k) {
+            const f32 travel  = samples == 0u ? 0.0f : remaining * static_cast<f32>(k) / static_cast<f32>(samples);
+            const Vec3 centre = m.position + m.direction * travel;
+            if (segmentSegmentDistanceSq(centre, centre, body.pointA, body.pointB) <= reach * reach) {
+                characterTravel = travel;
+                break;
+            }
+        }
+    }
+
+    if (characterTravel <= bodyTravel && characterTravel <= remaining) {
+        m.position  += m.direction * characterTravel;
+        m.travelled += characterTravel;
+        const Guard& guard  = character.guard;
+        const Vec3 guardDir = guard.direction.normalized();
+        const bool guarded  = guard.active &&
+                              Vec3::dot(-m.direction, guardDir) >= std::cos(std::clamp(m_config.guardArc, 0.0f, math::kPi));
+        if (guarded && applyArtifact(handle, guard.artifact, character.caster, guardDir, absorbRoom, m_guardOutcome)) {
+            return; // nullified, absorbed, or sent back along the aim
+        }
+        // Steel parries a cut; it stops no heat, cold, current or water. A
+        // plain blade, an artifact this bolt is not eligible for and an
+        // absorber that is full all let it land.
+        const Vec3 point = m.position;
+        landBolt(handle, point, {}, &character);
+        return;
+    }
+    if (bodyHit.hit) {
+        m.position  += m.direction * bodyHit.distance;
+        m.travelled += bodyHit.distance;
+        landBolt(handle, bodyHit.point, bodyHit.body, nullptr);
+        return;
+    }
+    m.position  += m.direction * remaining;
+    m.travelled += remaining;
+    if (m.travelled >= m.range - 1.0e-4f) {
+        if (m.element == Element::Water) {
+            spillWater(m);
+        }
+        end(handle, EndReason::Expired);
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Artifacts
 // ---------------------------------------------------------------------------
 ArtifactOutcome ArcanaWorld::sweepArtifact(const ArtifactSweep& sweep) {
@@ -882,6 +1198,24 @@ ArtifactOutcome ArcanaWorld::sweepArtifact(const ArtifactSweep& sweep) {
                 break;
             case ManifestationKind::Enhancement:
                 break; // carried by a character, not somewhere a blade can reach
+            case ManifestationKind::ElementBolt:
+                if (m.owner != sweep.wielder) {
+                    const f32 reach = blade.radius + m.slashRadius;
+                    touched         = pointSegmentDistanceSq(m.position, blade.pointA, blade.pointB) <= reach * reach;
+                }
+                break;
+            case ManifestationKind::ElementZone: {
+                const f32 reach = blade.radius + m.coreRadius;
+                touched         = pointSegmentDistanceSq(m.center, blade.pointA, blade.pointB) <= reach * reach;
+                break;
+            }
+            case ManifestationKind::WindGust:
+                if (m.owner != sweep.wielder) {
+                    const f32 reach = blade.radius + m.radius;
+                    touched = segmentSegmentDistanceSq(m.origin, m.origin + m.direction * m.range, blade.pointA, blade.pointB) <=
+                              reach * reach;
+                }
+                break;
         }
         if (touched) {
             applyArtifact(handle, sweep.artifact, sweep.wielder, sweep.redirect, absorbRoom, outcome);
@@ -902,6 +1236,8 @@ void ArcanaWorld::update(f32 dt, const CharacterLink& character) {
     }
     m_inUpdate = true;
     m_slashContacts.clear(); // the results are those of this update
+    m_elementContacts.clear();
+    m_pendingZones.clear();
     m_guardOutcome = {};
 
     // 1. Time. What expires here applies nothing in this tick.
@@ -945,6 +1281,25 @@ void ArcanaWorld::update(f32 dt, const CharacterLink& character) {
             ++i;
         }
     }
+    // 5. Elemental bolts (v0.6.2), then the zones those that landed asked
+    // for: made here, with every bolt already stepped, so that nothing is
+    // added to or removed from the store under the loop above. Zones and
+    // gusts need no step of their own: what they keep in the ElementWorld
+    // acts there for as long as they live.
+    for (usize i = 0; i < m_items.size();) {
+        const ManifestationHandle handle = m_items.handleAt(i);
+        if (m_items.atDense(i).kind == ManifestationKind::ElementBolt) {
+            stepBolt(handle, dt, character, absorbRoom);
+        }
+        if (m_items.contains(handle)) {
+            ++i;
+        }
+    }
+    for (usize i = 0; i < m_pendingZones.size(); ++i) {
+        const PendingZone zone = m_pendingZones[i];
+        makeZone(zone.element, zone.center, zone.intensity, 0.0f, kNullifiable | kAbsorbable, zone.source, zone.owner);
+    }
+    m_pendingZones.clear();
 
     m_inUpdate = false;
     if (m_fieldsDirty) {
