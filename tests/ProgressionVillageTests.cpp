@@ -330,6 +330,7 @@ void testExperimentB() {
         AGI_EXPECT(near(spent, 30.0f * rules.fireMana, 0.5f) && pointsOf(y, skill::Fire) == 0.0f && practised(y) == 0.0f);
         AGI_EXPECT(last.skill == skill::Fire && last.stage == PracticeStage::Execution && last.note == PracticeNote::NoResult && last.points == 0.0f);
         AGI_EXPECT(prog(y).stats().reports == 60u && prog(y).stats().awards == 0u); // thirty attempts and thirty executions: no result among them
+        const std::string_view onRock = last.what; // what the HUD said of the last of them, before the next cast replaces it
         // Into the sky: it reaches nothing at all. It stays the attempt it was when it was paid for.
         const u64 reports = prog(y).stats().reports;
         y.rest();
@@ -339,7 +340,7 @@ void testExperimentB() {
         AGI_EXPECT(prog(y).stats().reports == reports + 1u && practised(y) == 0.0f && y.game.lastGain().stage == PracticeStage::Attempt &&
                    y.game.lastGain().note == PracticeNote::NoResult);
         report(std::format("30 casts of fire on bare rock: {:.0f} mana spent, {:.1f} points of fire ('{}')", spent, pointsOf(y, skill::Fire),
-                           last.what));
+                           onRock));
     }
     // Ten casts that reach something: living targets and wood, in turn.
     f32 real = 0.0f;
