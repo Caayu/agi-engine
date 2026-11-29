@@ -74,6 +74,14 @@ itens que o personagem de bancada já carrega; as três de artefato são
 | Espada antiga (Legado) | ×1,10 | cortante | ×1,00 | 3,2 kg |
 
 **Armadura** é a defesa física do RPG Core (dano físico × 100 / (100 + defesa)).
+**Ela só age em dano físico** (corte, perfuração, contusão). No vilarejo, os
+emissores disparam corte de energia (arcano), fogo, gelo e raio: contra eles a
+defesa física não muda nada, e só queda e objeto arremessado são físicos. Por
+isso a tela de inventário mostra a defesa total e a fração de um golpe físico
+que ela tira (`RpgWorld::physicalFactor`), e o laboratório tem *Receber golpe
+físico de teste* (30 de corte, que diz quanto passou). Uma bota sozinha (+6)
+tira 6%; o conjunto de ferro (110) tira 52%. Se armadura deve ou não proteger
+de magia é decisão de design em aberto.
 
 | Peça | Lugar | Efeito | Peso |
 | --- | --- | --- | --- |
@@ -142,7 +150,8 @@ mostra a arma em mãos, o nome do item na mira com `E Pegar`, e
 spawn, dos dois lados da estrada sul; armas, armaduras de ferro, lingotes e a
 bigorna diante da forja; consumíveis e uma bolsa de moedas ao sul da barraca
 leste do mercado; a espada antiga e o manto rúnico no fundo do salão do Jarl.
-O laboratório (`F10`) tem *Forja*, *Mercado* e *Receber kit de itens (bancada)*.
+O laboratório (`F10`) tem *Forja*, *Mercado*, *Receber kit de itens (bancada)*
+e *Receber golpe físico de teste*.
 
 ## Performance (medição de uso, não orçamento)
 
