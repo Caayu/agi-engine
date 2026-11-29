@@ -228,3 +228,13 @@ add_executable(agi_elements_village_tests
 target_link_libraries(agi_elements_village_tests PRIVATE agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_elements_village_tests)
 add_test(NAME agi_elements_village_tests COMMAND agi_elements_village_tests)
+
+# v0.6.3 Organic Progression: agi::progression::ProgressionWorld over a real
+# rpg::RpgWorld: practice by result, repetition, the limit of one action,
+# freshness, permanent growth against temporary effects, sources, knowledge,
+# identity across combatants, save and restore, damaged saves. `--report`
+# prints the measurements, `--bench` times a report.
+add_executable(agi_progression_tests ProgressionTests.cpp)
+target_link_libraries(agi_progression_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_progression_tests)
+add_test(NAME agi_progression_tests COMMAND agi_progression_tests)

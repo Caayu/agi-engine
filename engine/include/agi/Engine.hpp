@@ -82,8 +82,9 @@ inline constexpr std::string_view kEngineVersion  = "0.6.2";
 #include "agi/assets/SceneManifest.hpp"
 
 // Gameplay foundations (v0.6): systemic magic and melee; (v0.6.1) the RPG core;
-// (v0.6.2) matter: heat, water, ice, charge and wind
+// (v0.6.2) matter: heat, water, ice, charge and wind; (v0.6.3) organic progression
 #include "agi/elements/Elements.hpp"
 #include "agi/arcana/Arcana.hpp"
 #include "agi/combat/SwordCombat.hpp"
 #include "agi/rpg/RpgWorld.hpp"
+#include "agi/progression/Progression.hpp"

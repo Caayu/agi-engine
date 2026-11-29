@@ -46,6 +46,7 @@ add_library(agi_engine STATIC
     src/platform/GamepadXInput.cpp
     src/platform/Input.cpp
     src/platform/WindowWin32.cpp
+    src/progression/Progression.cpp
     src/renderer/GraphicsDevice.cpp
     src/renderer/Mesh.cpp
     src/renderer/Primitives.cpp
