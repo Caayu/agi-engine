@@ -272,6 +272,15 @@ target_link_libraries(agi_gravity_stability_tests PRIVATE agi_engine agi_project
 agi_apply_optimization_policy(agi_gravity_stability_tests)
 add_test(NAME agi_gravity_stability_tests COMMAND agi_gravity_stability_tests)
 
+# v0.6.6B Constraint System: distance, fixed, hinge and slider joints over the
+# real step: a pendulum, a tether, a weld through an impact, doors (limits, a
+# locked door hit by a crate, a stop), motors, a gate, heavy ends, sleeping and
+# wake-up across joints, lifetime, cost. `--report` prints the measurements.
+add_executable(agi_joint_tests JointTests.cpp)
+target_link_libraries(agi_joint_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_joint_tests)
+add_test(NAME agi_joint_tests COMMAND agi_joint_tests)
+
 add_executable(agi_ui_tests UiTests.cpp)
 target_link_libraries(agi_ui_tests PRIVATE agi_player_ui agi_arcana_game agi_playground_level agi_village_assets agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_ui_tests)
@@ -294,7 +303,7 @@ set_property(TEST ${AGI_DESKTOP_TESTS} APPEND PROPERTY LABELS gpu)
 set_property(TEST
     agi_golden_physics_tests agi_spatial_physics_tests agi_kinematic_contact_tests
     agi_sleep_solver_tests agi_contact_impact_tests agi_data_foundation_tests
-    agi_gravity_stability_tests
+    agi_gravity_stability_tests agi_joint_tests
     APPEND PROPERTY LABELS physics)
 set_property(TEST
     agi_playground_level_tests agi_asset_scene_tests agi_village_level_tests

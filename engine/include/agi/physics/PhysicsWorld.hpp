@@ -5,6 +5,7 @@
 #include "agi/math/Vec3.hpp"
 #include "agi/physics/Contact.hpp"
 #include "agi/physics/DynamicAabbTree.hpp"
+#include "agi/physics/Joint.hpp"
 #include "agi/physics/SpatialQuery.hpp"
 #include "agi/physics/RigidBody.hpp"
 #include "agi/scene/Scene.hpp"
@@ -136,6 +137,7 @@ struct PhysicsStepStats {
     u32 activePairs{0};        // broadphase pairs handed to the narrowphase
     u32 contactPoints{0};      // contact points handed to the solver
     u32 velocityIterations{0}; // solver passes run (0 when there was no contact)
+    u32 joints{0};             // v0.6.6: joints solved by the last substep (those with an awake body)
     // Bodies woken by the world since the previous stepFixed() returned:
     // wake-up propagation inside the step plus support changes before it
     // (removal, teleport, filter, gravity). Explicit RigidBody::wakeUp() calls
@@ -162,8 +164,59 @@ public:
         const math::Quat& rotation = math::Quat::identity(),
         EntityHandle linkedEntity = {}
     );
-    // Returns false for null/stale handles.
+    // Returns false for null/stale handles. v0.6.6: the joints of the body
+    // are removed with it (their handles go stale) and what they were
+    // attached to wakes.
     bool removeBody(BodyHandle handle) noexcept;
+
+    // ---- Joints (v0.6.6) -------------------------------------------------------
+    // Constraints between two bodies, at least one of them dynamic, solved
+    // with the contacts (see Joint.hpp for the four types). The helpers take
+    // world-space points and axes at the bodies' current poses; createJoint()
+    // takes local frames. A null handle is returned for a stale body, a body
+    // jointed to itself, two bodies that cannot move, or non-finite input.
+    //
+    // Contracts:
+    //   - Jointed bodies do not collide with each other unless
+    //     JointDesc::collideConnected. They still collide with everything else.
+    //   - Jointed bodies sleep and wake as one island: a sleeping body wakes
+    //     when what it is jointed to wakes, moves (kinematic), is teleported,
+    //     edited or removed, and when a joint of its own is created, edited
+    //     (getJointMut) or removed. A body hanging from a joint counts as held.
+    //   - Removing a body removes its joints. A joint whose two bodies both
+    //     stopped being dynamic is kept and does nothing.
+    //   - The contacts are solved after the joints in every pass: where a
+    //     joint and a contact disagree (a door pushed into its frame), the
+    //     contact wins and the joint gives.
+    //   - Cost: one activity check per joint per substep, and the solver only
+    //     for joints with an awake body.
+    JointHandle createJoint(const JointDesc& desc);
+    // Keeps the distance between two world points of the bodies inside
+    // [minLength, maxLength]; a negative value means the current distance.
+    JointHandle createDistanceJoint(BodyHandle bodyA, BodyHandle bodyB, const math::Vec3& worldAnchorA,
+                                    const math::Vec3& worldAnchorB, f32 minLength = -1.0f, f32 maxLength = -1.0f);
+    // Welds the bodies in the relative pose they have now.
+    JointHandle createFixedJoint(BodyHandle bodyA, BodyHandle bodyB);
+    // Hinge through worldPivot about worldAxis; the angle is 0 at the poses
+    // the bodies have now and grows as B turns about the axis (right hand).
+    JointHandle createHingeJoint(BodyHandle bodyA, BodyHandle bodyB, const math::Vec3& worldPivot, const math::Vec3& worldAxis);
+    // B slides along worldAxis (fixed in A) without turning; translation 0 is
+    // where B is now.
+    JointHandle createSliderJoint(BodyHandle bodyA, BodyHandle bodyB, const math::Vec3& worldAxis);
+    bool removeJoint(JointHandle handle) noexcept;
+    [[nodiscard]] const Joint* getJoint(JointHandle handle) const noexcept { return m_joints.get(handle); }
+    // For editing limits, motor and collideConnected. Wakes both bodies.
+    [[nodiscard]] Joint* getJointMut(JointHandle handle) noexcept;
+    [[nodiscard]] bool isAlive(JointHandle handle) const noexcept { return m_joints.contains(handle); }
+    [[nodiscard]] usize jointCount() const noexcept { return m_joints.size(); }
+    [[nodiscard]] std::span<const Joint> joints() const noexcept { return m_joints.dense(); }
+    [[nodiscard]] JointHandle jointHandleAt(usize denseIndex) const noexcept { return m_joints.handleAt(denseIndex); }
+    // Hinge angle (rad), slider translation (m) or distance (m) at the
+    // bodies' current poses; 0 for a fixed joint or a stale handle.
+    [[nodiscard]] f32 jointPosition(JointHandle handle) const noexcept;
+    // World anchors on the two bodies and the joint's axis (for a Distance
+    // joint, the direction from A's anchor to B's), for tools and debug views.
+    bool jointWorldFrame(JointHandle handle, math::Vec3& anchorA, math::Vec3& anchorB, math::Vec3& axis) const noexcept;
 
     [[nodiscard]] const RigidBody* getBody(BodyHandle handle) const noexcept { return m_bodies.get(handle); }
     // Mutable access marks the body pose as changed (conservatively), so any
@@ -444,6 +497,18 @@ private:
     void preStepConstraints(f32 dt);
     void solveVelocityConstraints();
     void rebuildManifoldCache();
+    // Joints (v0.6.6, Joints.cpp).
+    void removeJointsOf(BodyHandle body) noexcept;
+    void wakeJointPartners(u32 slot) noexcept;
+    bool wakeIfAsleep(BodyHandle handle) noexcept;
+    bool wakeThroughJoints() noexcept;
+    void rebuildJointFilter();
+    [[nodiscard]] bool jointsForbid(u32 denseA, u32 denseB) const noexcept;
+    u32  prepareJoints();
+    void warmStartJoints();
+    void solveJointVelocities(f32 dt);
+    void solveJointPositions();
+    void accumulateJointSupport(math::Vec3* held) const noexcept;
     [[nodiscard]] const CachedManifold* findCachedManifold(BodyHandle a, BodyHandle b) const noexcept;
 
     void markPoseDirty(BodyHandle handle) noexcept;
@@ -507,6 +572,15 @@ private:
     // real count: bodies only fall asleep inside a step, which recounts).
     u32                            m_sleepingCount{0};
     u32                            m_wokenPending{0};  // reported by the next stepFixed()
+
+    // Joints (v0.6.6). m_activeJoints holds dense joint indices and is valid
+    // inside a substep; its capacity and the filter's cover every joint, so
+    // the step does not allocate. m_slotJointCount is indexed by body slot.
+    SlotMap<Joint, JointTag>       m_joints;
+    std::vector<u32>               m_activeJoints;
+    std::vector<u16>               m_slotJointCount;
+    std::vector<u64>               m_jointFilterKeys; // (slotLo << 32) | slotHi of pairs a joint keeps from colliding, sorted
+    bool                           m_jointFilterDirty{false};
 
     // Pose change tracking (ADR 0004): one flag per slot deduplicates, the
     // list holds handles so removed/reused slots are detected at sync time.

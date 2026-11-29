@@ -91,6 +91,11 @@ void PhysicsWorld::clear() {
     m_impacts.clear();
     m_cacheEntries.clear();
     m_cacheKeys.clear();
+    m_joints.clear();
+    m_activeJoints.clear();
+    m_jointFilterKeys.clear();
+    m_jointFilterDirty = false;
+    std::fill(m_slotJointCount.begin(), m_slotJointCount.end(), u16{0});
     m_activity.clear();
     m_watchList.clear();
     m_sleepingCount = 0u;
@@ -151,6 +156,9 @@ BodyHandle PhysicsWorld::createBody(
     if (m_watchList.capacity() < slotsAfter) {
         m_watchList.reserve(std::max(slotsAfter, 2u * m_watchList.capacity()));
     }
+    if (m_slotJointCount.size() < slotsAfter) {
+        m_slotJointCount.resize(slotsAfter, u16{0});
+    }
 
     // A static or kinematic body placed where bodies sleep: they wake to
     // resolve the overlap. (A new dynamic body is awake and wakes what it
@@ -177,6 +185,9 @@ bool PhysicsWorld::removeBody(BodyHandle handle) noexcept {
     const RigidBody* body = m_bodies.get(handle);
     if (body == nullptr) {
         return false;
+    }
+    if (m_slotJointCount[handle.index] != 0u) {
+        removeJointsOf(handle); // and what hung from it wakes
     }
     // Whatever sleeps against this body loses its support (or its neighbour).
     const bool wakeAround = m_sleepingCount != 0u;
@@ -452,6 +463,8 @@ void PhysicsWorld::stepSingleInternal(f32 dt) {
         m_stepStats.activePairs          = 0;
         m_stepStats.contactPoints        = 0;
         m_stepStats.velocityIterations   = 0;
+        m_stepStats.joints               = 0;
+        m_activeJoints.clear();
         m_bpStats.candidates             = 0;
         m_bpStats.pairs                  = 0;
         return;
@@ -465,11 +478,26 @@ void PhysicsWorld::stepSingleInternal(f32 dt) {
         AGI_PROFILE_SCOPE(ProfileZoneId::PhysicsSolver);
 
         m_stepStats.velocityIterations = 0;
-        if (!m_manifolds.empty()) {
-            preStepConstraints(dt);
-
+        // v0.6.6: joints. Prepared before anything writes a velocity, warm
+        // started after the contacts have read the impact speeds, and solved
+        // before the contacts in every pass, so a contact has the last word.
+        // Without joints this is the code of v0.6.5.
+        const u32 activeJoints = prepareJoints();
+        m_stepStats.joints     = activeJoints;
+        if (!m_manifolds.empty() || activeJoints != 0u) {
+            if (!m_manifolds.empty()) {
+                preStepConstraints(dt);
+            }
+            if (activeJoints != 0u) {
+                warmStartJoints();
+            }
             for (u32 iter = 0; iter < m_config.velocityIterations; ++iter) {
-                solveVelocityConstraints();
+                if (activeJoints != 0u) {
+                    solveJointVelocities(dt);
+                }
+                if (!m_manifolds.empty()) {
+                    solveVelocityConstraints();
+                }
             }
             m_stepStats.velocityIterations = m_config.velocityIterations;
         }
@@ -594,6 +622,14 @@ void PhysicsWorld::stepSingleInternal(f32 dt) {
                     }
                 }
             }
+            // v0.6.6: joints after the contacts. In the velocity passes a
+            // contact has the last word (nothing is left moving into what it
+            // touches); here the joint has it, so pushing two bodies apart
+            // never leaves a hinge open or a locked door ajar: what gives is
+            // the body that is free to.
+            if (!m_activeJoints.empty()) {
+                solveJointPositions();
+            }
         }
     }
 
@@ -668,6 +704,23 @@ void PhysicsWorld::updateSleeping(f32 dt) {
             bodies[pair.indexB].sleepTimer = 0.0f;
         }
     }
+    // v0.6.6: jointed bodies are one island, however far apart they are.
+    for (const u32 dense : m_activeJoints) {
+        const Joint& joint = m_joints.atDense(dense);
+        const u8 a = activity[joint.indexA];
+        const u8 b = activity[joint.indexB];
+        if (a == kAwake && b == kAwake) {
+            const u32 ra = find(joint.indexA);
+            const u32 rb = find(joint.indexB);
+            if (ra != rb) {
+                parent[std::max(ra, rb)] = std::min(ra, rb);
+            }
+        } else if (a == kAwake && b == kMover) {
+            bodies[joint.indexA].sleepTimer = 0.0f;
+        } else if (b == kAwake && a == kMover) {
+            bodies[joint.indexB].sleepTimer = 0.0f;
+        }
+    }
     m_islandTimer.resize(count);
     f32* const lowest = m_islandTimer.data();
     for (usize i = 0; i < count; ++i) {
@@ -705,6 +758,7 @@ void PhysicsWorld::updateSleeping(f32 dt) {
             held[m.indexB] += impulse;
             held[m.indexA] -= impulse;
         }
+        accumulateJointSupport(held); // a body hanging from a joint is held too
         for (usize i = 0; i < count; ++i) {
             if (activity[i] != kAwake) {
                 continue;
@@ -829,6 +883,9 @@ void PhysicsWorld::applyPendingWakeUps() noexcept {
                 wakeSleepingIn(watched.bounds, kWakeMargin); // what it held
             }
             wakeSleepingIn(now, kWakeMargin);                // what it now overlaps, itself included
+            if (m_slotJointCount[watched.slot] != 0u) {
+                wakeJointPartners(watched.slot);             // v0.6.6: and what hangs from it by a joint
+            }
         }
         // v0.6: local gravity given, taken away or changed counts like a new scale.
         const bool gravityChanged =
@@ -1251,15 +1308,32 @@ void PhysicsWorld::detectCollisions() {
     // With few active bodies the pairs come from one tree query per active
     // body, which wakes sleepers as it finds them; otherwise from the full
     // pair list followed by the propagation pass.
-    if (!computeActivePairs()) {
-        computeBroadphasePairs(m_broadphasePairs);
-        if (!m_broadphasePairs.empty() && m_sleepingCount != 0u) {
-            propagateWakeUps();
+    // v0.6.6: a wake-up also crosses joints, which need not overlap. A body
+    // that a joint wakes after the pairs were found may touch other sleepers,
+    // so the pairs are found again; that happens only in the substep in which
+    // a jointed sleeper wakes.
+    const bool jointWake = m_sleepingCount != 0u && !m_joints.empty();
+    if (jointWake) {
+        wakeThroughJoints();
+    }
+    for (;;) {
+        if (!computeActivePairs()) {
+            computeBroadphasePairs(m_broadphasePairs);
+            if (!m_broadphasePairs.empty() && m_sleepingCount != 0u) {
+                propagateWakeUps();
+            }
+        }
+        if (!jointWake || m_sleepingCount == 0u || !wakeThroughJoints()) {
+            break;
         }
     }
     if (m_broadphasePairs.empty()) {
         return;
     }
+    if (m_jointFilterDirty) {
+        rebuildJointFilter();
+    }
+    const bool jointFilter = !m_jointFilterKeys.empty();
 
     AGI_PROFILE_SCOPE(ProfileZoneId::PhysicsNarrowphase);
 
@@ -1273,6 +1347,9 @@ void PhysicsWorld::detectCollisions() {
         // so no manifold ever holds a sleeping body.
         if (activity[pair.indexA] != kAwake && activity[pair.indexB] != kAwake) {
             continue;
+        }
+        if (jointFilter && jointsForbid(pair.indexA, pair.indexB)) {
+            continue; // v0.6.6: jointed and not meant to collide with each other
         }
         ++activePairs;
         RigidBody& a = bodies[pair.indexA];

@@ -40,6 +40,7 @@ add_library(agi_engine STATIC
     src/motion/CharacterCamera.cpp
     src/motion/CharacterController.cpp
     src/physics/DynamicAabbTree.cpp
+    src/physics/Joints.cpp
     src/physics/Narrowphase.cpp
     src/physics/PhysicsMaterial.cpp
     src/physics/PhysicsWorld.cpp
