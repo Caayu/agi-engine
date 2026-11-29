@@ -30,7 +30,7 @@ void printUsage() {
         "  --reload-check N     recarregar o cenario N vezes ao iniciar e conferir corpos e entidades\n"
         "  --progression-file ARQ   onde as teclas , e . salvam e carregam a progressao (padrao: build/saves/)\n"
         "  --resolution W H    tamanho da janela\n"
-        "  --ui-page NOME      captura: magic, gravity, favorites, equipment, lab, pause (menu aberto);\n"
+        "  --ui-page NOME      captura: magic, gravity, favorites, equipment, inventory, armor, legacy, lab, pause (menu aberto);\n"
         "                      absorber, hud, progress (roteiro curto pelo proprio jogo)\n"
         "  --ui-scale N        escala (0.85 a 1.25; ajustada para caber na tela)\n"
         "  --ui-config ARQ     preferencias de favoritos, atalhos e escala\n"

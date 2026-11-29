@@ -56,6 +56,31 @@ int main(int argc, char** argv) {
     AGI_EXPECT(frozen==yard.game.rpg().resource(yard.game.player(),rpg::Resource::Mana));
     AGI_EXPECT(tap(Key::Enter)); AGI_EXPECT(menu.paused());
     AGI_EXPECT(tap(Key::Escape)); AGI_EXPECT(!menu.paused());
+    // v0.6.4: the inventory by the same event path. The game decides every action; the menu only asks.
+    {
+        const auto& bag=yard.game.inventory();
+        const auto armour=[&] { return yard.game.rpg().stat(yard.game.player(),rpg::Stat::Armor); };
+        yard.game.giveBenchKit();
+        AGI_EXPECT(tap(Key::I)); AGI_EXPECT(menu.page()==UiPage::Inventory);
+        const auto frozenTime=yard.game.messageAge();
+        tap(Key::Down); tap(Key::Enter);                                   // the second thing carried: the nullifying sword
+        AGI_EXPECT(yard.game.sword()==Sword::Nullifier && yard.game.armed());
+        tap(Key::Enter); AGI_EXPECT(!yard.game.armed());                   // the same action takes it off
+        tap(Key::E); AGI_EXPECT(yard.game.sword()==Sword::Nullifier);      // E is Enter in a menu
+        const auto records=bag.items(kPlayerHolder).size();
+        tap(Key::R); AGI_EXPECT(bag.items(kPlayerHolder).size()==records); // an artifact is its bearer's: not dropped
+        tap(Key::Right); tap(Key::Right);                                  // two categories on: armour
+        AGI_EXPECT(armour()==0); tap(Key::Enter); AGI_EXPECT(armour()>0);  // the first piece of it goes on
+        tap(Key::R);                                                       // dropped while worn: it comes off, and lies in the world
+        AGI_EXPECT(bag.items(kPlayerHolder).size()==records-1 && armour()==0 && bag.looseItems().size()>0);
+        tap(Key::Left); tap(Key::Left); tap(Key::Left);                    // round to the last category
+        AGI_EXPECT(yard.game.messageAge()==frozenTime || yard.game.messageAge()==0); // no tick ran: only what an action said is new
+        AGI_EXPECT(tap(Key::X)); AGI_EXPECT(menu.page()==UiPage::Equipment);
+        tap(Key::Enter); AGI_EXPECT(yard.game.sword()==Sword::Steel);      // the quick page lists weapons only, the steel one first
+        AGI_EXPECT(tap(Key::I)); AGI_EXPECT(menu.page()==UiPage::Inventory);
+        AGI_EXPECT(tap(Key::I)); AGI_EXPECT(!menu.paused());               // the key that opens it closes it
+        for (int i=0;i<7;++i) (void)yard.game.studyLegacy();               // the longest description there is, for the layout checks below
+    }
     UiInputGate gate;
     InputMap combat(2,1);
     combat.bindAction(0,ButtonBinding::key(Key::F));
@@ -101,8 +126,9 @@ int main(int argc, char** argv) {
     // never leaving less than 660 logical pixels of height. What can be clicked is whole on the screen.
     const auto vertices=canvas.vertices().capacity();
     menu.setStatus("uma linha do aplicativo");
-    for (const auto page : {UiPage::None,UiPage::Magic,UiPage::Favorites,UiPage::Equipment,UiPage::Laboratory,UiPage::Pause}) {
+    for (const auto page : {UiPage::None,UiPage::Magic,UiPage::Favorites,UiPage::Equipment,UiPage::Laboratory,UiPage::Pause,UiPage::Inventory}) {
         menu.open(page);
+        if (page==UiPage::Inventory) { menu.setItemCategory(1); menu.setFocus(7); } // weapons, on the object with a history
         for (const auto& size : std::array<math::Vec2,6>{{{1280,720},{1920,1080},{2560,1440},{3840,2160},{1024,768},{2560,1080}}}) {
             for (const f32 player : {.85f,1.f,1.25f}) {
                 const f32 scale=std::min(std::min(size.x/1280,size.y/720)*player,size.y/660);
@@ -180,6 +206,16 @@ int main(int argc, char** argv) {
     const auto us=std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-start).count()/2000;
     const auto delta=MemoryTracker::diff(before,MemoryTracker::captureSnapshot());
     if (MemoryTracker::isEnabled()) AGI_EXPECT(delta.allocations==0);
+    // The same for the inventory: every row and the whole detail asked of the game each frame, nothing allocated.
+    menu.open(UiPage::Inventory); canvas.begin(1280,720); menu.draw(canvas,yard.game,yard.world);
+    const auto bagBefore=MemoryTracker::captureSnapshot();
+    for (int i=0;i<2000;++i) {
+        tap(i%7==0?Key::Right:i%2?Key::Down:Key::Up); canvas.begin(1280,720); menu.draw(canvas,yard.game,yard.world);
+    }
+    const auto bagDelta=MemoryTracker::diff(bagBefore,MemoryTracker::captureSnapshot());
+    if (MemoryTracker::isEnabled()) AGI_EXPECT(bagDelta.allocations==0);
+    AGI_EXPECT(menu.page()==UiPage::Inventory);
+    std::printf("UI inventory: %llu allocations in 2000 navigations\n",static_cast<unsigned long long>(bagDelta.allocations));
     std::printf("UI update+geometry: %.2f us/frame, %llu allocations in 2000 navigations, %zu bytes retained vertices\n",us,static_cast<unsigned long long>(delta.allocations),vertices*sizeof(ui::Vertex));
     // The HUD the player looks at while playing: status line up, bars animating, nothing allocated.
     tap(Key::Escape); AGI_EXPECT(!menu.paused());

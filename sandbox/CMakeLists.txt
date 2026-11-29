@@ -78,7 +78,9 @@ add_executable(agi_village
     src/arcana/ArcanaGame.hpp
     src/arcana/ArcanaGame.cpp
     src/arcana/ProgressionContent.hpp
+    src/arcana/InventoryContent.hpp
     src/arcana/ProgressionContent.cpp
+    src/arcana/InventoryContent.cpp
     src/arcana/ArcanaVisuals.hpp
     src/arcana/ArcanaVisuals.cpp
     src/physics_demo/DemoOverlay.hpp

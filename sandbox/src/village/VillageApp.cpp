@@ -613,6 +613,8 @@ bool VillageApp::onInit() {
     m_collisionView.setEnabled(m_options.collisionDebug);
     m_arcanaVisuals.initialize(m_cubeMesh);
     setupInput();
+    // An item the player drops gets the model its definition names, by the scene's own path.
+    m_arcanaGame.setItemSpawner([this](const sandbox::ItemDrop& drop) { return spawnDroppedItem(drop); });
     // A scripted run is its own keyboard and mouse.
     window().setDeviceInputEnabled(m_options.smokeFrames == 0u);
     // The keys the HUD names are the ones bound: the historical demos keep
@@ -663,6 +665,22 @@ bool VillageApp::onInit() {
         if (m_options.uiPage=="equipment" || m_options.uiPage=="absorber") m_playerUi.open(sandbox::UiPage::Equipment);
         if (m_options.uiPage=="lab") m_playerUi.open(sandbox::UiPage::Laboratory);
         if (m_options.uiPage=="pause") m_playerUi.open(sandbox::UiPage::Pause);
+        if (m_options.uiPage=="inventory" || m_options.uiPage=="armor" || m_options.uiPage=="legacy") {
+            // The bench kit in the bag, some of it on, and for the object with a history a few things found out.
+            m_arcanaGame.giveBenchKit();
+            for (const inventory::DefId def : {sandbox::item::IronHelm, sandbox::item::IronCuirass, sandbox::item::LeatherBoots}) {
+                if (const inventory::CarriedItem* carried = m_arcanaGame.inventory().firstOf(sandbox::kPlayerHolder, def)) {
+                    (void)m_arcanaGame.activateItem(carried->id);
+                }
+            }
+            m_playerUi.open(sandbox::UiPage::Inventory);
+            if (m_options.uiPage=="armor") m_playerUi.setItemCategory(2);
+            if (m_options.uiPage=="legacy") {
+                for (int i = 0; i < 5; ++i) (void)m_arcanaGame.studyLegacy();
+                m_playerUi.setItemCategory(1);
+                m_playerUi.setFocus(7); // the old sword: the eighth weapon carried
+            }
+        }
     }
     const AssetCacheStats& cs = m_assetCache.stats();
     AGI_LOG_INFO("=== AGI v{} — Nordic Living Village ===", kEngineVersion);
@@ -681,7 +699,9 @@ bool VillageApp::onInit() {
     AGI_LOG_INFO("  Progression bench: {} stations east of the Runestone Circle; {} skills, {} things to know, {} sources defined",
                  m_arcanaGame.stations().size(), m_arcanaGame.progression().catalog().skills().size(),
                  m_arcanaGame.progression().catalog().knowledge().size(), m_arcanaGame.progression().catalog().sources().size());
-    AGI_LOG_INFO("  Interact: E uses a station, throws the held body, pushes otherwise");
+    AGI_LOG_INFO("  Interact: E uses a station, throws the held body, picks up the item under the crosshair, pushes otherwise");
+    AGI_LOG_INFO("  Inventory: I everything carried | X weapons | in the menu Enter/E equips, takes off or uses, R drops | {} items lying in the scene",
+                 m_arcanaGame.inventory().looseItems().size());
     AGI_LOG_INFO("  Arcana yard: {} targets, {} emitters, {} levitators, {} props around the Runestone Circle",
                  m_arcanaGame.targets().size(), m_arcanaGame.emitters().size(), m_arcanaGame.levitators().size(),
                  m_arcanaGame.propCount());
@@ -1332,6 +1352,8 @@ void VillageApp::uiCaptureScript() {
             input().onKeyStateChanged(static_cast<u16>(Key::Down), true);
             input().onKeyStateChanged(static_cast<u16>(Key::Down), false);
         }
+    } else if (m_options.uiPage == "pickup") {
+        // Nothing to do: the pose puts an item of the scene under the crosshair and the game ticks.
     } else {
         if (f == 2u) handleLaboratory(sandbox::LabAction::Teach);
         if (f == 30u) {
@@ -1363,6 +1385,11 @@ void VillageApp::handleLaboratory(sandbox::LabAction action) {
     case L::Circle: travel({36.0f, 2.45f, 0.0f}, 90.0f, 2.0f, "Círculo Rúnico"); break;
     case L::Elements: travel({41.0f, 2.45f, 29.0f}, 90.0f, 4.0f, "área de Elementos"); break;
     case L::Progression: travel({57.6f, 2.45f, 0.0f}, 90.0f, 2.0f, "bancada de Progressão (E usa a estação na mira)"); break;
+    case L::Forge: travel({-7.2f, 0.05f, -8.2f}, -90.0f, 24.0f, "forja: armas e armaduras no chão (E pega o item na mira)"); break;
+    case L::Market: travel({7.6f, 0.05f, -2.8f}, 0.0f, 26.0f, "mercado: consumíveis no chão (E pega o item na mira)"); break;
+    // The game says what these two did.
+    case L::ItemKit: m_arcanaGame.giveBenchKit(); break;
+    case L::Study: (void)m_arcanaGame.studyLegacy(); break;
     case L::Teach: case L::Train: case L::Resonance: case L::Vestige: {
         const usize index = static_cast<usize>(action) - static_cast<usize>(L::Teach);
         if (index < m_arcanaGame.stations().size()) {
@@ -1390,8 +1417,8 @@ void VillageApp::handleLaboratory(sandbox::LabAction action) {
             AGI_LOG_ERROR("Laboratory reload failed");
         }
         break;
-    case L::Save: saveProgression(); break;
-    case L::Load: loadProgression(); break;
+    case L::Save: saveProgression(); saveInventoryFile(); break;
+    case L::Load: loadProgression(); loadInventoryFile(); break;
     case L::Barrel: spawnDynamicArchetypeAtAim("barrel"); break;
     case L::Crate: spawnDynamicArchetypeAtAim("crate"); break;
     case L::Stool: spawnDynamicArchetypeAtAim("stool"); break;
@@ -1570,9 +1597,15 @@ void VillageApp::capturePreviousPoses() {
 }
 
 void VillageApp::syncAndInterpolateDynamicVisuals(f32 alpha) {
+    bool gone = false;
     for (const DynamicVisualLink& link : m_dynamicLinks) {
         const RigidBody* body = m_physics.getBody(link.body);
         if (body == nullptr) {
+            // v0.6.4: the body was removed (an item was picked up): what drew it goes with it.
+            for (const DynamicVisualLink::PartOffset& part : link.parts) {
+                m_scene.destroyEntity(part.entity);
+            }
+            gone = true;
             continue;
         }
         Vec3 interpPos = body->position;
@@ -1598,6 +1631,9 @@ void VillageApp::syncAndInterpolateDynamicVisuals(f32 alpha) {
             entity->transform.rotation = (interpRot * part.localRotation).normalized();
             entity->transform.scale    = part.worldScale * shrink;
         }
+    }
+    if (gone) {
+        std::erase_if(m_dynamicLinks, [this](const DynamicVisualLink& link) { return !m_physics.isAlive(link.body); });
     }
 }
 
@@ -1644,6 +1680,7 @@ sandbox::PlayerCommands VillageApp::gatherArcanaCommands() {
     if (pressed(UseStation)) {
         if (!m_options.arcanaDemo.empty() || m_arcanaGame.aimedStation()) c.useStation=true;
         else if (m_arcanaGame.isHolding()) c.throwObject=true;
+        else if (m_arcanaGame.aimedItem() != inventory::kNoItem) c.takeItem=true; // v0.6.4: the same key picks up
         else pushAimedBody();
     }
     c.benchNextProfile = pressed(BenchProfile);
@@ -1751,6 +1788,94 @@ void VillageApp::loadProgression() {
                                                              : std::format("progressão NÃO carregada ({}): nada mudou", progression::restoreStatusName(status));
     m_statusTimer = 6.0f;
     AGI_LOG_INFO("VILLAGE PROGRESSION LOAD: {} ({} bytes, {})", progression::restoreStatusName(status), bytes.size(), path.string());
+}
+
+std::filesystem::path VillageApp::inventoryFile() const {
+    std::filesystem::path path = progressionFile();
+    if (m_options.progressionPath.empty()) {
+        return path.replace_filename("village_inventory.agisave");
+    }
+    path += ".inventory";
+    return path;
+}
+
+// What the player carries, wears and knows of its objects, to a file beside
+// the progression's (v0.6.4), and back. Like that one, this is not a save of
+// the game: what lies in the world is not in it. The line is added to what
+// the progression just said.
+void VillageApp::saveInventoryFile() {
+    const std::filesystem::path path = inventoryFile();
+    std::vector<u8> bytes;
+    bool ok = m_arcanaGame.saveInventory(bytes);
+    if (ok) {
+        std::error_code ec;
+        if (path.has_parent_path()) {
+            std::filesystem::create_directories(path.parent_path(), ec);
+        }
+        std::FILE* file = nullptr;
+        ok = fopen_s(&file, path.string().c_str(), "wb") == 0 && file != nullptr;
+        if (ok) {
+            ok = std::fwrite(bytes.data(), 1, bytes.size(), file) == bytes.size();
+            std::fclose(file);
+        }
+    }
+    m_status     += ok ? std::format("  ·  inventário salvo ({} bytes)", bytes.size()) : std::string("  ·  ERRO: o inventário não foi salvo");
+    m_statusTimer = 6.0f;
+    AGI_LOG_INFO("VILLAGE INVENTORY {}: {} bytes, {}", ok ? "SAVED" : "SAVE FAILED", bytes.size(), path.string());
+}
+
+void VillageApp::loadInventoryFile() {
+    const std::filesystem::path path = inventoryFile();
+    std::vector<u8> bytes;
+    std::FILE* file = nullptr;
+    if (fopen_s(&file, path.string().c_str(), "rb") != 0 || file == nullptr) {
+        m_status     += "  ·  nenhum inventário salvo";
+        m_statusTimer = 6.0f;
+        AGI_LOG_INFO("VILLAGE INVENTORY LOAD: no file at {}", path.string());
+        return;
+    }
+    u8 chunk[1024];
+    for (usize n = std::fread(chunk, 1, sizeof(chunk), file); n > 0u && bytes.size() < (1u << 20u); n = std::fread(chunk, 1, sizeof(chunk), file)) {
+        bytes.insert(bytes.end(), chunk, chunk + n);
+    }
+    std::fclose(file);
+    // Whatever the file holds is checked whole before anything changes.
+    const inventory::RestoreStatus status = m_arcanaGame.loadInventory(bytes);
+    m_status     += status == inventory::RestoreStatus::Ok ? std::string("  ·  inventário carregado")
+                                                           : std::format("  ·  inventário NÃO carregado ({}): nada mudou", inventory::restoreStatusName(status));
+    m_statusTimer = 6.0f;
+    AGI_LOG_INFO("VILLAGE INVENTORY LOAD: {} ({} bytes, {})", inventory::restoreStatusName(status), bytes.size(), path.string());
+}
+
+// The same path the scene loader takes for an item it places, so a dropped
+// item gets the same model and the same fitted box as a placed one.
+BodyHandle VillageApp::spawnDroppedItem(const sandbox::ItemDrop& drop) {
+    const inventory::ItemDef* def      = m_arcanaGame.inventory().catalog().find(drop.def);
+    const sandbox::ItemVisual* visual  = def != nullptr ? sandbox::itemVisual(def->visual) : nullptr;
+    const SceneArchetypeDesc* arch     = visual != nullptr ? m_manifest.findArchetype(visual->archetype) : nullptr;
+    if (arch == nullptr) {
+        return {};
+    }
+    std::string err;
+    const std::shared_ptr<const ModelAsset> model =
+        m_assetCache.loadModel(device(), m_manifest.baseDirectory() / arch->modelRelativePath, &err);
+    if (!model) {
+        AGI_LOG_WARN("Dropped item model unavailable: {}", err);
+        return {};
+    }
+    SceneObjectDesc obj{};
+    obj.name           = std::format("item_{}_dropped_{}", sandbox::itemSceneKey(drop.def), drop.item);
+    obj.archetypeId    = std::string(visual->archetype);
+    obj.role           = SceneObjectRole::Dynamic;
+    obj.materialPreset = def->kind == inventory::ItemKind::Weapon ? SceneMaterialPreset::Metal : SceneMaterialPreset::Stone;
+    obj.position       = drop.position;
+    obj.rotation       = drop.rotation;
+    obj.scale          = Vec3{sandbox::kItemModelScale};
+    const BodyHandle body = m_manifest.instantiateObject(m_scene, m_physics, m_assetCache, *model, obj, m_dynamicLinks, &m_bodyInfos);
+    if (!body.isNull()) {
+        m_collisionView.setBodyInfos(m_bodyInfos);
+    }
+    return body;
 }
 
 void VillageApp::pushAimedBody() {

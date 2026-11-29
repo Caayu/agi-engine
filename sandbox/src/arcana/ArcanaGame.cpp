@@ -59,6 +59,26 @@ constexpr u64 kActPayload       = 0x0FFFFFFFFFFFFFFFull;
 using progression::Aspect;
 using progression::PracticeStage;
 
+// Inventory & equipment (v0.6.4).
+constexpr f32 kMinItemBodyMass = 0.5f; // kg: a body lighter than this is not worth the solver's trouble
+
+// The four swords of v0.6 are items now: which definition each of them is.
+[[nodiscard]] constexpr inventory::DefId swordItem(Sword sword) noexcept {
+    switch (sword) {
+        case Sword::Steel:     return item::SteelSword;
+        case Sword::Nullifier: return item::NullifierSword;
+        case Sword::Reflector: return item::ReflectorSword;
+        case Sword::Absorber:  return item::AbsorberSword;
+    }
+    return inventory::kNoDef;
+}
+// And which artifact a weapon is, from what its definition says it can do.
+[[nodiscard]] constexpr Sword swordOfTechnique(u32 kind) noexcept {
+    return kind == technique::Nullifier ? Sword::Nullifier
+         : kind == technique::Reflector ? Sword::Reflector
+         : kind == technique::Absorber ? Sword::Absorber : Sword::Steel;
+}
+
 // What each ability is to progression: what has to be known to use it, the
 // skill that using it practises, and where a menu would list it.
 struct AbilityRow {
@@ -310,7 +330,8 @@ ArtifactKind artifactOf(Sword sword) noexcept {
 }
 
 ArcanaGame::ArcanaGame(PhysicsWorld& world, const ArcanaGameConfig& config)
-    : m_world(&world), m_config(config), m_elements(world), m_arcana(world), m_progression(config.progression) {
+    : m_world(&world), m_config(config), m_elements(world), m_arcana(world), m_progression(config.progression),
+      m_inventory(config.inventory) {
     m_feedback.reserve(kMaxFeedback);
     m_queryScratch.reserve(64);
     m_arcana.setElements(&m_elements); // what an elemental manifestation acts on
@@ -329,6 +350,20 @@ ArcanaGame::ArcanaGame(PhysicsWorld& world, const ArcanaGameConfig& config)
     m_progression.createCharacter(kPlayerCharacter);
     applyProfile(m_progression, kPlayerCharacter, Profile::Bench);
     m_progression.bind(kPlayerCharacter, m_rpg, m_player);
+    // What the character carries: the definitions, once, and the four swords
+    // of v0.6 with the steel one in the hand. Like progression, it is the
+    // character's and outlives every combatant.
+    [[maybe_unused]] const bool items = registerInventoryContent(m_inventory.catalog());
+    m_inventory.createHolder(kPlayerHolder);
+    for (const inventory::DefId def : startingKit()) {
+        m_inventory.add(kPlayerHolder, def);
+    }
+    if (const inventory::CarriedItem* steel = m_inventory.firstOf(kPlayerHolder, item::SteelSword)) {
+        m_inventory.equip(kPlayerHolder, steel->id);
+    }
+    m_inventory.bind(kPlayerHolder, m_rpg, m_player);
+    m_displaced.reserve(16);
+    refreshWeapon();
 }
 
 std::string_view ArcanaGame::bodyName(BodyHandle body) const noexcept {
@@ -552,6 +587,9 @@ void ArcanaGame::bind(std::span<const SceneBodyInfo> bodies, std::span<const Sce
     m_time         = 0.0f;
     m_message.clear();
     m_messageAge = 1000.0f;
+    m_inventory.clearLoose(); // the world the loose items lay in was cleared; what is carried stays
+    m_aimedItem      = inventory::kNoItem;
+    m_dropsSinceTick = 0;
 
     m_player       = m_rpg.create();
     m_playerCaster = m_rpg.actorOf(m_player);
@@ -559,6 +597,10 @@ void ArcanaGame::bind(std::span<const SceneBodyInfo> bodies, std::span<const Sce
     // (the attributes it started with and everything it developed) are
     // written to the new combatant: nothing is granted again on the way.
     m_progression.bind(kPlayerCharacter, m_rpg, m_player);
+    // And it wears what the character wears (before the rest below, so that it
+    // is born full at the maxima its gear gives).
+    m_inventory.bind(kPlayerHolder, m_rpg, m_player);
+    refreshWeapon();
     // A new combatant is born rested, at the maxima the character has: the
     // one moment a larger reserve comes full (it is a birth, not a growth).
     m_rpg.reset(m_player);
@@ -627,6 +669,7 @@ void ArcanaGame::bind(std::span<const SceneBodyInfo> bodies, std::span<const Sce
         }
     }
     std::sort(m_names.begin(), m_names.end(), [](const NamedBody& a, const NamedBody& b) noexcept { return a.body < b.body; });
+    bindItems(bodies);
 
     for (const SceneBodyInfo& info : bodies) {
         const RigidBody* body = m_world->getBody(info.body);
@@ -1647,9 +1690,9 @@ void ArcanaGame::updateSword(const PlayerCommands& commands, const AimFrame& aim
                              f32 dt) {
     const CombatRules& rules = m_config.rules;
     // What the blows cost this wielder: the rule's price, and what practice with the blade made of it.
-    const f32 bladeCost = factor(skill::Blade, Aspect::Cost);
-    const f32 lightCost = rules.lightAttackStamina * bladeCost;
-    const f32 heavyCost = rules.heavyAttackStamina * bladeCost;
+    // And the weapon in the hand (v0.6.4): a share of that price, as its definition says.
+    const f32 lightCost = blowStamina(m_weapon, false);
+    const f32 heavyCost = blowStamina(m_weapon, true);
     const f32 slashCost = abilityCost(Ability::EnergySlash);
     combat::SwordInput input{};
     input.lightPressed  = commands.lightAttack;
@@ -1727,8 +1770,10 @@ void ArcanaGame::updateSword(const PlayerCommands& commands, const AimFrame& aim
         // blade touched: the blow is named by who gave it and its number.
         request.hitKey     = kMeleeKey | ((static_cast<u64>(m_playerCaster) << 32u) & kKeyPayload) | hit.attackSerial;
         request.hitWindow  = kBlowWindow;
-        request.add(rpg::DamageType::Slashing, hit.attack == combat::AttackKind::Heavy ? rules.heavyDamage
-                                             : hit.attack == combat::AttackKind::Arcane ? rules.arcaneSwingDamage : rules.lightDamage);
+        // The kind of damage and its share of the rules' damage are the weapon's
+        // (the fist's, with nothing in the hand). The steel sword is x 1, slashing.
+        request.add(m_weapon.damage, hit.attack == combat::AttackKind::Arcane ? rules.arcaneSwingDamage * m_weapon.damageScale
+                                                                              : blowDamage(m_weapon, hit.attack == combat::AttackKind::Heavy));
         const rpg::DamageResult result = resolve(request, hit.point, hit.direction, combat::attackKindName(hit.attack));
         // A blow that took health is practice of the blade: the whole blow is
         // one action, however many it touched.
@@ -1995,6 +2040,7 @@ void ArcanaGame::tick(const PlayerCommands& commandsIn, const AimFrame& aimIn, C
     }
     m_aim            = aim;
     m_playerMass     = character.config().mass;
+    m_dropsSinceTick = 0;
     m_progression.advance(dt); // a clock, nothing else: progression looks for nothing by itself
     m_lastGain.age  += dt;
     for (Station& station : m_stations) {
@@ -2085,12 +2131,22 @@ void ArcanaGame::tick(const PlayerCommands& commandsIn, const AimFrame& aimIn, C
     if (commands.useStation) {
         useStation(aim);
     }
+    if (commands.takeItem) {
+        // What the crosshair is on now, not a tick ago. With a body held by
+        // telekinesis the hands are busy: nothing is picked up.
+        m_aimedItem = isHolding() ? inventory::kNoItem : pickItem(aim);
+        takeAimedItem();
+    }
     m_charge = std::min(m_charge, absorberCapacity());
     m_swordPending |= commands.nextSword;
     if (m_swordPending && m_fighter.phase() != combat::SwordPhase::Active) {
         m_swordPending = false;
-        m_sword        = static_cast<Sword>((static_cast<u32>(m_sword) + 1u) % kSwordCount);
-        say(std::format("espada: {}", swordName(m_sword)));
+        // Round the swords the player carries (they are items since v0.6.4).
+        bool changed = false;
+        for (u32 step = 1; step <= kSwordCount && !changed; ++step) {
+            changed = equipSword(static_cast<Sword>((static_cast<u32>(m_sword) + step) % kSwordCount));
+        }
+        say(changed ? std::format("espada: {}", swordName(m_sword)) : std::string("você não carrega nenhuma das espadas"));
     }
     if (!m_arcana.isActive(m_hold)) {
         m_hold = {}; // ended by something else: an artifact, the range, the body removed
@@ -2100,6 +2156,10 @@ void ArcanaGame::tick(const PlayerCommands& commandsIn, const AimFrame& aimIn, C
     if (commands.cast) {
         if (m_ability == Ability::EnergySlash) {
             castSlash = mayUse(Ability::EnergySlash);
+            if (castSlash && !m_armed) {
+                castSlash = false; // the cut is projected by a weapon: the fist projects nothing
+                say("o corte de energia precisa de uma arma na mão");
+            }
         } else {
             castSelected(aim, character);
         }
@@ -2123,6 +2183,18 @@ void ArcanaGame::tick(const PlayerCommands& commandsIn, const AimFrame& aimIn, C
     m_strength = m_rpg.stat(m_player, Stat::PhysicalPower);
 
     m_aimed        = (m_ability == Ability::Telekinesis && !isHolding() && alive) ? pickTelekinesisTarget(aim, character) : BodyHandle{};
+    // The item under the crosshair is looked for a few times a second, not
+    // every tick: its two spatial queries cost about as much as the rest of an
+    // idle tick (measured: 11 to 20 us), and a prompt may well be 50 ms late.
+    // The command that picks up looks again, in its own tick.
+    if (!alive || isHolding()) {
+        m_aimedItem = inventory::kNoItem;
+    } else if (++m_itemScanTick >= kItemScanPeriod) {
+        m_itemScanTick = 0;
+        m_aimedItem    = pickItem(aim);
+    } else if (m_aimedItem != inventory::kNoItem && m_inventory.loose(m_aimedItem) == nullptr) {
+        m_aimedItem = inventory::kNoItem; // it was taken, or the world it lay in was cleared
+    }
     m_fieldPreview = m_ability == Ability::GravityField ? fieldCenter(aim, character)
                    : m_ability == Ability::Singularity ? zoneCenter(aim) + aim.up * 1.6f
                    : m_ability == Ability::AnchoredZone ? zoneCenter(aim) : Vec3::zero();
@@ -2169,6 +2241,7 @@ void ArcanaGame::tick(const PlayerCommands& commandsIn, const AimFrame& aimIn, C
     // 5. Time for the combatants, and the character's abilities from what
     // their stats now are (the identity when nothing is on the player).
     m_rpg.update(dt);
+    m_inventory.update(); // what can be carried follows the Strength of the moment
     CharacterModifiers modifiers{};
     if (const rpg::Combatant* player = m_rpg.get(m_player)) {
         modifiers.speedScale      = player->stat(Stat::MoveSpeed);
@@ -2795,9 +2868,352 @@ bool ArcanaGame::equipAbility(Ability ability, u8 variant) {
     if (ability == Ability::AnchoredZone) m_zoneElement = variant == 0 ? Element::Fire : Element::Frost;
     return true;
 }
-bool ArcanaGame::equipSword(Sword sword) noexcept {
+bool ArcanaGame::equipSword(Sword sword) {
     if (static_cast<u32>(sword) >= kSwordCount || m_fighter.phase() == combat::SwordPhase::Active) return false;
-    m_sword = sword; m_swordPending = false; return true;
+    // The sword is an item: it is put in the hand if the player carries it.
+    const inventory::CarriedItem* carried = m_inventory.firstOf(kPlayerHolder, swordItem(sword));
+    if (carried == nullptr) return false;
+    m_inventory.equip(kPlayerHolder, carried->id);
+    m_swordPending = false;
+    refreshWeapon();
+    return true;
+}
+
+// ---------------------------------------------------------------------------
+// Inventory & equipment (v0.6.4)
+// ---------------------------------------------------------------------------
+// The engine's inventory knows nothing of this game. Here is where the two
+// meet: what a weapon makes of a blow, where a dropped thing lands and what
+// body it gets, what the scene placed, what the player may do with an item
+// and when.
+f32 ArcanaGame::blowDamage(const inventory::WeaponProps& weapon, bool heavy) const noexcept {
+    return (heavy ? m_config.rules.heavyDamage : m_config.rules.lightDamage) * weapon.damageScale;
+}
+
+f32 ArcanaGame::blowStamina(const inventory::WeaponProps& weapon, bool heavy) const noexcept {
+    // The rule's price, what practice with the blade made of it, and the weapon's share.
+    return (heavy ? m_config.rules.heavyAttackStamina : m_config.rules.lightAttackStamina) * factor(skill::Blade, Aspect::Cost) *
+           weapon.staminaScale;
+}
+
+// What is in the hand decides what a blow is. Read from the inventory after
+// every change of the main hand, never kept in step by hand.
+void ArcanaGame::refreshWeapon() noexcept {
+    const inventory::ItemDef* def = m_inventory.equippedDef(kPlayerHolder, inventory::EquipSlot::MainHand);
+    m_armed = def != nullptr;
+    if (m_armed) {
+        m_weapon = def->weapon;
+    } else {
+        m_weapon              = {};
+        m_weapon.damage       = rpg::DamageType::Blunt;
+        m_weapon.damageScale  = m_config.rules.unarmedDamageScale;
+        m_weapon.staminaScale = m_config.rules.unarmedStaminaScale;
+    }
+    m_sword = swordOfTechnique(m_weapon.technique); // which artifact it is; none for an ordinary weapon or the fist
+}
+
+// An item's body weighs what the item weighs: the collider is the model's
+// box, so the density is whatever makes the two agree.
+void ArcanaGame::weighItemBody(BodyHandle handle, f32 kilograms) noexcept {
+    RigidBody* body = m_world->getBodyMut(handle);
+    if (body == nullptr || body->type != BodyType::Dynamic || !std::isfinite(kilograms)) {
+        return;
+    }
+    const f32 volume       = std::max(body->collider.computeVolume(), 1.0e-5f);
+    body->material.density = std::max(kilograms, kMinItemBodyMass) / volume;
+    body->recalculateMassProperties();
+}
+
+// The items the scene placed: every dynamic object named `item_<key>`.
+void ArcanaGame::bindItems(std::span<const SceneBodyInfo> bodies) {
+    for (const SceneBodyInfo& info : bodies) {
+        if (info.colliderIndex != 0u || info.role != SceneObjectRole::Dynamic || !m_world->isAlive(info.body)) {
+            continue;
+        }
+        u32 count                     = 1;
+        const inventory::ItemDef* def = m_inventory.catalog().find(itemOfSceneName(info.name, count));
+        if (def == nullptr) {
+            continue;
+        }
+        count = std::min<u32>(count, def->maxStack);
+        if (m_inventory.spawnLoose(def->id, count, info.body) != inventory::kNoItem) {
+            weighItemBody(info.body, def->weight * static_cast<f32>(count));
+        }
+    }
+}
+
+// The loose item under the crosshair: the one the line of sight hits, or the
+// first one it nearly touches, no farther than what the line itself reaches.
+inventory::ItemId ArcanaGame::pickItem(const AimFrame& aim) const {
+    if (m_inventory.looseItems().empty()) {
+        return inventory::kNoItem;
+    }
+    QueryFilter sight{};
+    sight.maskBits       = ~kCharacterCollisionCategory;
+    const f32 reach      = std::max(m_config.itemReach, 0.5f);
+    const RaycastHit hit = m_world->raycast(aim.eye, aim.direction, reach, sight);
+    if (hit.hit) {
+        if (const inventory::LooseItem* loose = m_inventory.looseOfBody(hit.body)) {
+            return loose->id;
+        }
+    }
+    QueryFilter movable    = sight;
+    movable.bodyTypes      = kQueryDynamic;
+    const ShapeCastHit near = m_world->sphereCast(aim.eye, std::max(m_config.itemAimRadius, 0.01f), aim.direction,
+                                                  hit.hit ? hit.distance : reach, movable);
+    if (near.hit) {
+        if (const inventory::LooseItem* loose = m_inventory.looseOfBody(near.body)) {
+            return loose->id;
+        }
+    }
+    return inventory::kNoItem;
+}
+
+BodyHandle ArcanaGame::spawnItemBody(const ItemDrop& drop) {
+    if (m_itemSpawner) {
+        return m_itemSpawner(drop); // whoever owns the scene: a body and something to be seen as
+    }
+    const inventory::ItemDef* def = m_inventory.catalog().find(drop.def);
+    const ItemVisual* visual      = def != nullptr ? itemVisual(def->visual) : nullptr;
+    const Vec3 half               = visual != nullptr ? visual->halfExtents : Vec3{0.1f, 0.1f, 0.1f};
+    return m_world->createBody(BodyType::Dynamic, Collider::makeBox(half), PhysicsMaterial::metal(), drop.position, drop.rotation);
+}
+
+void ArcanaGame::noteBurden(bool wasBurdened) {
+    const bool burdened = m_inventory.burdened(kPlayerHolder);
+    if (burdened && !wasBurdened) {
+        say(std::format("sobrecarregado: {:.1f} de {:.1f} kg — você anda devagar e não corre", m_inventory.weight(kPlayerHolder),
+                        m_inventory.capacity(kPlayerHolder)));
+    } else if (!burdened && wasBurdened) {
+        say("o peso voltou ao que você aguenta");
+    }
+}
+
+ItemOutcome ArcanaGame::activateItem(inventory::ItemId id) {
+    if (isDefeated()) {
+        return {ItemAction::Refused, "Derrotado: reinicie os experimentos no laboratório."};
+    }
+    const inventory::CarriedItem* entry = m_inventory.item(kPlayerHolder, id);
+    const inventory::ItemDef* def       = entry != nullptr ? m_inventory.catalog().find(entry->def) : nullptr;
+    if (def == nullptr) {
+        return {ItemAction::Refused, "Você não carrega isso."};
+    }
+    const std::string_view name = m_inventory.present(kPlayerHolder, id).name; // as the character knows it
+    const bool wasBurdened      = m_inventory.burdened(kPlayerHolder);
+    if (def->kind == inventory::ItemKind::Consumable) {
+        const inventory::UseResult used = m_inventory.use(kPlayerHolder, id);
+        if (used.status == inventory::UseStatus::NothingToDo) {
+            return {ItemAction::Refused, "Nada a recuperar agora: o item não foi gasto."};
+        }
+        if (used.status != inventory::UseStatus::Used) {
+            return {ItemAction::Refused, "Não foi possível usar."};
+        }
+        std::string told = std::format("você usou {}:", name);
+        constexpr std::string_view resources[] = {"vida", "mana", "stamina"};
+        for (usize r = 0; r < rpg::kResourceCount; ++r) {
+            if (used.restored[r] > 0.0f) {
+                told += std::format(" +{:.0f} de {}", used.restored[r], resources[r]);
+            }
+        }
+        if (used.effectApplied) {
+            told += std::format(" {} {:+.0f} por {:.0f} s", rpg::statName(def->consumable.stat), def->consumable.magnitude,
+                                def->consumable.duration);
+        }
+        say(std::move(told));
+        noteBurden(wasBurdened);
+        return {ItemAction::Used, "Item usado."};
+    }
+    if (def->slot == inventory::EquipSlot::None) {
+        return {ItemAction::Refused, "Isto não se equipa nem se usa."};
+    }
+    const bool hand = def->slot == inventory::EquipSlot::MainHand;
+    if (hand && m_fighter.phase() == combat::SwordPhase::Active) {
+        return {ItemAction::Refused, "Aguarde o golpe terminar."};
+    }
+    if (entry->slot != inventory::EquipSlot::None) {
+        m_inventory.unequip(kPlayerHolder, def->slot); // it was on: the same action takes it off
+        if (hand) {
+            m_swordPending = false;
+            refreshWeapon();
+        }
+        return {ItemAction::Unequipped, "Item desequipado."};
+    }
+    m_inventory.equip(kPlayerHolder, id);
+    if (hand) {
+        m_swordPending = false;
+        refreshWeapon();
+    }
+    return {ItemAction::Equipped, "Item equipado."};
+}
+
+ItemOutcome ArcanaGame::dropItem(inventory::ItemId id, u32 count) {
+    if (isDefeated()) {
+        return {ItemAction::Refused, "Derrotado: reinicie os experimentos no laboratório."};
+    }
+    const inventory::CarriedItem* entry = m_inventory.item(kPlayerHolder, id);
+    const inventory::ItemDef* def       = entry != nullptr ? m_inventory.catalog().find(entry->def) : nullptr;
+    if (def == nullptr) {
+        return {ItemAction::Refused, "Você não carrega isso."};
+    }
+    if (m_time <= 0.0f) {
+        return {ItemAction::Refused, "Ainda não há onde largar."}; // no tick yet: nobody knows where the player stands
+    }
+    const bool hand = entry->slot == inventory::EquipSlot::MainHand;
+    if (hand && m_fighter.phase() == combat::SwordPhase::Active) {
+        return {ItemAction::Refused, "Aguarde o golpe terminar."};
+    }
+    const std::string_view name = m_inventory.present(kPlayerHolder, id).name;
+    const bool wasBurdened      = m_inventory.burdened(kPlayerHolder);
+    const inventory::DropResult dropped = m_inventory.drop(kPlayerHolder, id, count);
+    if (dropped.status == inventory::DropStatus::Bound) {
+        return {ItemAction::Refused, "Um artefato não se larga: é de quem o porta."};
+    }
+    if (dropped.status != inventory::DropStatus::Dropped) {
+        return {ItemAction::Refused, "Não foi possível largar."};
+    }
+    // In front of the player, at the height of the hands; each further thing
+    // dropped before time moves again a little above the last.
+    Vec3 forward = m_aim.direction - m_aim.up * Vec3::dot(m_aim.direction, m_aim.up);
+    forward      = forward.lengthSquared() > 1.0e-4f ? forward.normalized() : Vec3{std::sin(m_aim.yaw), 0.0f, std::cos(m_aim.yaw)};
+    ItemDrop drop{};
+    drop.item     = dropped.loose;
+    drop.def      = dropped.def;
+    drop.count    = dropped.count;
+    drop.position = m_aim.eye + forward * 0.95f - m_aim.up * 0.55f + m_aim.up * (0.24f * static_cast<f32>(m_dropsSinceTick));
+    drop.rotation = Quat::fromAxisAngle(m_aim.up, m_aim.yaw);
+    const BodyHandle body = spawnItemBody(drop);
+    if (body.isNull()) {
+        m_inventory.take(kPlayerHolder, dropped.loose); // nowhere to put it: it never left the hands
+        refreshWeapon();
+        return {ItemAction::Refused, "Não foi possível largar aqui."};
+    }
+    m_inventory.setLooseBody(dropped.loose, body);
+    weighItemBody(body, def->weight * static_cast<f32>(dropped.count));
+    if (RigidBody* rigid = m_world->getBodyMut(body)) {
+        rigid->linearVelocity = forward * 1.4f; // let go, not thrown
+    }
+    ++m_dropsSinceTick;
+    if (dropped.unequipped && hand) {
+        m_swordPending = false;
+        refreshWeapon();
+    }
+    say(dropped.count > 1u ? std::format("você largou {} ({})", name, dropped.count) : std::format("você largou {}", name));
+    noteBurden(wasBurdened);
+    return {ItemAction::Dropped, "Item largado à sua frente."};
+}
+
+ItemOutcome ArcanaGame::takeAimedItem() {
+    if (isDefeated()) {
+        return {ItemAction::Refused, "Derrotado: reinicie os experimentos no laboratório."};
+    }
+    const inventory::LooseItem* loose = m_inventory.loose(m_aimedItem);
+    if (loose == nullptr) {
+        return {ItemAction::Refused, "Nada ao alcance."};
+    }
+    const inventory::ItemDef* def = m_inventory.catalog().find(loose->def);
+    const std::string_view name   = m_inventory.present(kPlayerHolder, loose->id).name; // as the character knows it
+    const bool wasBurdened        = m_inventory.burdened(kPlayerHolder);
+    const inventory::TakeResult taken = m_inventory.take(kPlayerHolder, loose->id);
+    if (taken.taken == 0u) {
+        say("você não tem como carregar mais nada");
+        return {ItemAction::Refused, "Inventário cheio."};
+    }
+    if (taken.left == 0u) {
+        m_world->removeBody(taken.body); // it is in the bag: it does not also lie there
+    } else if (def != nullptr) {
+        weighItemBody(taken.body, def->weight * static_cast<f32>(taken.left));
+    }
+    m_aimedItem = inventory::kNoItem;
+    say(taken.taken > 1u ? std::format("você pegou {} ({})", name, taken.taken) : std::format("você pegou {}", name));
+    noteBurden(wasBurdened);
+    return {ItemAction::Taken, "Item coletado."};
+}
+
+ItemOutcome ArcanaGame::studyLegacy() {
+    for (const inventory::CarriedItem& entry : m_inventory.items(kPlayerHolder)) {
+        const inventory::ItemDef* def = m_inventory.catalog().find(entry.def);
+        if (def == nullptr || def->facts.empty()) {
+            continue;
+        }
+        const u32 known = m_inventory.knownFacts(kPlayerHolder, entry.id);
+        for (const inventory::FactDef& fact : def->facts) {
+            if ((known & (1u << fact.bit)) != 0u) {
+                continue;
+            }
+            const std::string before{m_inventory.present(kPlayerHolder, entry.id).name};
+            if (m_inventory.reveal(kPlayerHolder, entry.id, fact.bit) != inventory::RevealStatus::Revealed) {
+                continue;
+            }
+            // A discovery is told where learning is told, and stays as long.
+            m_progressNotice    = std::format("{}: {}", before, fact.text);
+            m_progressNoticeAge = 0.0f;
+            say(std::string(m_progressNotice));
+            return {ItemAction::Studied, "Você descobriu algo sobre o objeto."};
+        }
+    }
+    say("bancada: nada do que você carrega tem mais o que revelar");
+    return {ItemAction::Refused, "Nada mais a descobrir no que você carrega."};
+}
+
+void ArcanaGame::giveBenchKit() {
+    const bool wasBurdened = m_inventory.burdened(kPlayerHolder);
+    u32 given              = 0;
+    for (const inventory::ItemDef& def : m_inventory.catalog().defs()) {
+        if (def.id == item::Anvil || def.id == item::IronIngot) {
+            continue; // weight to be found and carried, not handed over
+        }
+        const u32 want = def.maxStack > 1u ? 2u : 1u;
+        const u32 has  = m_inventory.countOf(kPlayerHolder, def.id);
+        if (has < want) {
+            given += m_inventory.add(kPlayerHolder, def.id, want - has).added;
+        }
+    }
+    say(given > 0u ? std::format("bancada: {} itens recebidos — estão no inventário", given) : std::string("bancada: você já carrega o kit inteiro"));
+    noteBurden(wasBurdened);
+}
+
+bool ArcanaGame::saveInventory(std::vector<u8>& out) const { return m_inventory.save(kPlayerHolder, out); }
+
+inventory::RestoreStatus ArcanaGame::loadInventory(std::span<const u8> bytes) {
+    // The bytes say whose things they are. Somebody else's are not the player's.
+    if (bytes.size() >= 16u) {
+        u64 holder = 0;
+        for (u32 i = 0; i < 8u; ++i) {
+            holder |= static_cast<u64>(bytes[8u + i]) << (8u * i);
+        }
+        if (holder != kPlayerHolder) {
+            say("inventário NÃO restaurado: os dados são de outro personagem — nada mudou");
+            return inventory::RestoreStatus::BadHolder;
+        }
+    }
+    m_displaced.clear();
+    const inventory::RestoreResult result = m_inventory.restore(bytes, &m_displaced);
+    if (result.status != inventory::RestoreStatus::Ok) {
+        say(std::format("inventário NÃO restaurado: {} — nada mudou", inventory::restoreStatusName(result.status)));
+        return result.status;
+    }
+    for (const BodyHandle body : m_displaced) {
+        m_world->removeBody(body); // a thing is in one place: what the save carries no longer lies in the world
+    }
+    m_aimedItem    = inventory::kNoItem;
+    m_swordPending = false;
+    refreshWeapon();
+    say(std::format("inventário restaurado: {} registros, {:.1f} de {:.1f} kg — o que você carregava, vestia e sabia dos objetos, como foi salvo",
+                    m_inventory.items(kPlayerHolder).size(), m_inventory.weight(kPlayerHolder), m_inventory.capacity(kPlayerHolder)));
+    return inventory::RestoreStatus::Ok;
+}
+
+std::string ArcanaGame::describeInventory() const {
+    const inventory::ItemDef* hand = m_inventory.equippedDef(kPlayerHolder, inventory::EquipSlot::MainHand);
+    u32 worn                       = 0;
+    for (usize slot = 0; slot < inventory::kEquipSlotCount; ++slot) {
+        worn += m_inventory.equipped(kPlayerHolder, static_cast<inventory::EquipSlot>(slot)) != inventory::kNoItem ? 1u : 0u;
+    }
+    return std::format("Inventário: {:.1f} de {:.1f} kg{}  ·  {} registros, {} equipados  ·  mão: {} ({} x{:.2f})  ·  armadura {:.0f}  ·  {} itens no cenário",
+                       m_inventory.weight(kPlayerHolder), m_inventory.capacity(kPlayerHolder),
+                       m_inventory.burdened(kPlayerHolder) ? " (SOBRECARREGADO)" : "", m_inventory.items(kPlayerHolder).size(), worn,
+                       hand != nullptr ? std::string_view(hand->name) : std::string_view("nada"), rpg::damageTypeName(m_weapon.damage),
+                       m_weapon.damageScale, m_rpg.stat(m_player, Stat::Armor), m_inventory.looseItems().size());
 }
 f32 ArcanaGame::holdManaPerSecond(f32 load) const noexcept {
     load = std::isfinite(load) ? std::clamp(load, 0.f, 1.f) : 1.f;

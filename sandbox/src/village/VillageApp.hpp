@@ -19,8 +19,9 @@ namespace agi::village {
 struct VillageOptions {
     u32 width{1280}, height{720};
     // Real captures of the executable. A menu opened on the first frame: magic, gravity, favorites,
-    // equipment, lab, pause. A short script through the real input: absorber (the weapons menu, down
-    // to the absorbing sword), hud, progress.
+    // equipment, lab, pause, and with a bench kit in the bag: inventory, armor, legacy. A short script
+    // through the real input: absorber (the weapons menu, down to the absorbing sword), hud, progress,
+    // pickup (the HUD with an item of the scene under the crosshair: give it a --pose).
     std::string uiPage{};
     std::string uiConfigPath{"build/saves/village_ui.cfg"};
     f32 uiScale{1};
@@ -89,7 +90,7 @@ private:
     void handleLaboratory(sandbox::LabAction action);
     void uiCheckScript();
     void uiCaptureScript();
-    [[nodiscard]] bool uiCaptureScripted() const noexcept { return m_options.uiPage == "hud" || m_options.uiPage == "progress" || m_options.uiPage == "absorber"; }
+    [[nodiscard]] bool uiCaptureScripted() const noexcept { return m_options.uiPage == "hud" || m_options.uiPage == "progress" || m_options.uiPage == "absorber" || m_options.uiPage == "pickup"; }
     void setupPlayerVisuals();
     bool reloadVillageScene(bool resetLook);
     [[nodiscard]] bool checkReloads(u32 count);
@@ -114,6 +115,12 @@ private:
     [[nodiscard]] std::filesystem::path progressionFile() const;
     void saveProgression();
     void loadProgression();
+    // v0.6.4: what the player carries, wears and knows of its objects, beside the progression file.
+    [[nodiscard]] std::filesystem::path inventoryFile() const;
+    void saveInventoryFile();
+    void loadInventoryFile();
+    // The body and the model of an item the player dropped (ArcanaGame asks for it).
+    [[nodiscard]] BodyHandle spawnDroppedItem(const sandbox::ItemDrop& drop);
 
     void pushAimedBody();
     void spawnDynamicArchetypeAtAim(std::string_view archetypeId);

@@ -147,11 +147,11 @@ void registerContent(Catalog& catalog) {
 
     ItemDef legacy     = weapon(def::Legacy, "Espada antiga", 3.5f, 1.1f);
     legacy.description = "Aço escuro, sem marca visível.";
-    legacy.trueName    = "Eidvakt";
+    legacy.trueName    = "Vigia do Norte";
     legacy.facts.push_back({fact::Maker, FactKind::Author, kNoFact, "Obra de uma família de ferreiros."});
     legacy.facts.push_back({fact::Guess, FactKind::Origin, kNoFact, "Parece vir do sul."});
     legacy.facts.push_back({fact::Origin, FactKind::Origin, fact::Guess, "Foi forjada num santuário do norte."});
-    legacy.facts.push_back({fact::Name, FactKind::Name, kNoFact, "Chama-se Eidvakt."});
+    legacy.facts.push_back({fact::Name, FactKind::Name, kNoFact, "Chama-se Vigia do Norte."});
     legacy.facts.push_back({fact::Oath, FactKind::Property, kNoFact, "Guarda a memória de um juramento."});
     legacy.facts.push_back({fact::Balance, FactKind::Property, kNoFact, "O equilíbrio da lâmina é incomum."});
     legacy.modifiers.push_back({Stat::ArcanePower, rpg::ModifierOp::Percent, 0.2f, fact::Oath, true});      // latent
@@ -576,7 +576,7 @@ void testLegacies() {
 
     // Its name, once known, is what it is called.
     AGI_EXPECT(f.inv.reveal(kHero, blade, fact::Name) == RevealStatus::Revealed);
-    AGI_EXPECT(f.inv.present(kHero, blade).name == "Eidvakt");
+    AGI_EXPECT(f.inv.present(kHero, blade).name == "Vigia do Norte");
 
     // Knowing of the passive property changes what is shown, not what it does.
     AGI_EXPECT(f.inv.reveal(kHero, blade, fact::Balance) == RevealStatus::Revealed);
@@ -595,7 +595,7 @@ void testLegacies() {
     // and somebody else looking at it sees a dark old sword.
     f.inv.drop(kHero, blade);
     AGI_EXPECT(near(f.rpg.stat(f.hero, Stat::ArcanePower), 1.0f) && near(f.rpg.stat(f.hero, Stat::PhysicalPower), 1.0f));
-    AGI_EXPECT(f.inv.present(kHero, blade).name == "Eidvakt"); // lying there, recognised
+    AGI_EXPECT(f.inv.present(kHero, blade).name == "Vigia do Norte"); // lying there, recognised
     AGI_EXPECT(f.inv.createHolder(2));
     AGI_EXPECT(f.inv.present(2, blade).name == "Espada antiga" && f.inv.present(2, blade).factCount == 0u);
     f.inv.take(kHero, blade);
@@ -609,7 +609,7 @@ void testLegacies() {
     // The projection itself, for whoever has a definition and a set of facts.
     const ItemDef& truth = *f.inv.catalog().find(def::Legacy);
     AGI_EXPECT(InventoryWorld::project(truth, 0u).undiscovered == 6u);
-    AGI_EXPECT(InventoryWorld::project(truth, Catalog::factMask(truth)).name == "Eidvakt");
+    AGI_EXPECT(InventoryWorld::project(truth, Catalog::factMask(truth)).name == "Vigia do Norte");
 }
 
 [[nodiscard]] std::vector<u8> snapshot(const InventoryWorld& inv, HolderId id) {
@@ -649,7 +649,7 @@ void testPersistence() {
         AGI_EXPECT(g.inv.items(kHero).size() == f.inv.items(kHero).size());
         AGI_EXPECT(g.inv.equipped(kHero, EquipSlot::MainHand) == blade && g.inv.equipped(kHero, EquipSlot::Head) == helmet);
         AGI_EXPECT(near(g.rpg.stat(g.hero, Stat::Armor), 20.0f) && near(g.rpg.stat(g.hero, Stat::ArcanePower), 1.2f));
-        AGI_EXPECT(g.inv.present(kHero, blade).name == "Eidvakt");
+        AGI_EXPECT(g.inv.present(kHero, blade).name == "Vigia do Norte");
         AGI_EXPECT(g.inv.knownFacts(kHero, lost) == 1u); // remembered, though it is not here
         AGI_EXPECT(near(g.inv.weight(kHero), f.inv.weight(kHero)));
         // No identity of the save is issued again.

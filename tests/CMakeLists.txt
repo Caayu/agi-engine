@@ -185,6 +185,7 @@ add_executable(agi_arcana_village_tests
     ArcanaVillageTests.cpp
     ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/ArcanaGame.cpp
     ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/ProgressionContent.cpp
+    ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/InventoryContent.cpp
     ${PROJECT_SOURCE_DIR}/sandbox/src/playground/PlaygroundLevel.cpp
     ${PROJECT_SOURCE_DIR}/sandbox/src/village/VillageAssetBuilder.cpp
 )
@@ -200,6 +201,7 @@ add_executable(agi_rpg_village_tests
     RpgVillageTests.cpp
     ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/ArcanaGame.cpp
     ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/ProgressionContent.cpp
+    ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/InventoryContent.cpp
     ${PROJECT_SOURCE_DIR}/sandbox/src/playground/PlaygroundLevel.cpp
     ${PROJECT_SOURCE_DIR}/sandbox/src/village/VillageAssetBuilder.cpp
 )
@@ -225,6 +227,7 @@ add_executable(agi_elements_village_tests
     ElementsVillageTests.cpp
     ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/ArcanaGame.cpp
     ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/ProgressionContent.cpp
+    ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/InventoryContent.cpp
     ${PROJECT_SOURCE_DIR}/sandbox/src/playground/PlaygroundLevel.cpp
     ${PROJECT_SOURCE_DIR}/sandbox/src/village/VillageAssetBuilder.cpp
 )
@@ -253,6 +256,7 @@ add_executable(agi_progression_village_tests
     ProgressionVillageTests.cpp
     ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/ArcanaGame.cpp
     ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/ProgressionContent.cpp
+    ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/InventoryContent.cpp
     ${PROJECT_SOURCE_DIR}/sandbox/src/playground/PlaygroundLevel.cpp
     ${PROJECT_SOURCE_DIR}/sandbox/src/village/VillageAssetBuilder.cpp
 )
@@ -269,11 +273,31 @@ target_link_libraries(agi_inventory_tests PRIVATE agi_engine agi_project_warning
 agi_apply_optimization_policy(agi_inventory_tests)
 add_test(NAME agi_inventory_tests COMMAND agi_inventory_tests)
 
+# v0.6.4: Inventory & Equipment played in the real village through the same
+# game logic: the items the .scene places, picking up and dropping (bodies
+# that weigh what the items weigh), every weapon and the fist on the yard's
+# targets, armour as worn effects through defeat, reset and a reload,
+# consumables, the burden of carrying too much, an object with a history,
+# save and restore. `--report` prints the measurements, `--only NAME` runs one
+# group, `--bench` times the game's tick. Shares VillageYardHarness.hpp.
+add_executable(agi_inventory_village_tests
+    InventoryVillageTests.cpp
+    ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/ArcanaGame.cpp
+    ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/ProgressionContent.cpp
+    ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/InventoryContent.cpp
+    ${PROJECT_SOURCE_DIR}/sandbox/src/playground/PlaygroundLevel.cpp
+    ${PROJECT_SOURCE_DIR}/sandbox/src/village/VillageAssetBuilder.cpp
+)
+target_link_libraries(agi_inventory_village_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_inventory_village_tests)
+add_test(NAME agi_inventory_village_tests COMMAND agi_inventory_village_tests WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+
 add_executable(agi_ui_tests
     UiTests.cpp
     ${PROJECT_SOURCE_DIR}/sandbox/src/ui/PlayerUi.cpp
     ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/ArcanaGame.cpp
     ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/ProgressionContent.cpp
+    ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/InventoryContent.cpp
     ${PROJECT_SOURCE_DIR}/sandbox/src/playground/PlaygroundLevel.cpp
     ${PROJECT_SOURCE_DIR}/sandbox/src/village/VillageAssetBuilder.cpp
 )

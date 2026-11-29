@@ -7,6 +7,7 @@
 #include <cmath>
 #include <filesystem>
 #include <format>
+#include <initializer_list>
 #include <unordered_map>
 #include <vector>
 
@@ -808,6 +809,84 @@ void addPrimitive(GltfModelData& model, MeshData&& mesh, i32 materialIndex) {
     return model;
 }
 
+// v0.6.4: what an item looks like lying in the world. Plain coloured boxes,
+// a few per item, lying on their origin: enough to tell a sword from a
+// potion from across a yard, and nothing more. These are stand-ins for the
+// representation AGI Forge will author; the item's definition only names a
+// visual, and which model that is belongs to sandbox/src/arcana/InventoryContent.cpp
+// and to the archetypes of the .scene.
+struct ItemColor {
+    Vec3 color;
+    f32  roughness;
+    f32  specular;
+};
+struct ItemBox {
+    Vec3 center;
+    Vec3 half;
+    u32  material;
+};
+
+[[nodiscard]] GltfModelData buildItemGlb(const char* name, std::initializer_list<ItemColor> colors, std::initializer_list<ItemBox> boxes) {
+    GltfModelData model{};
+    std::vector<MeshData> meshes(colors.size());
+    for (const ItemColor& c : colors) {
+        GltfMaterialData mat{};
+        mat.name             = std::format("{}_mat_{}", name, model.materials.size());
+        mat.baseColor        = {c.color.x, c.color.y, c.color.z, 1.0f};
+        mat.roughnessFactor  = c.roughness;
+        mat.specularStrength = c.specular;
+        model.materials.push_back(mat);
+    }
+    for (const ItemBox& b : boxes) {
+        appendBox(meshes[b.material], b.center, b.half);
+    }
+    for (usize i = 0; i < meshes.size(); ++i) {
+        addPrimitive(model, std::move(meshes[i]), static_cast<i32>(i));
+    }
+    finalizeModelSingleNode(model, name);
+    return model;
+}
+
+constexpr ItemColor kSteel{{0.66f, 0.68f, 0.72f}, 0.30f, 0.65f};
+constexpr ItemColor kIron{{0.33f, 0.34f, 0.37f}, 0.45f, 0.45f};
+constexpr ItemColor kDarkIron{{0.17f, 0.18f, 0.20f}, 0.55f, 0.35f};
+constexpr ItemColor kLeather{{0.38f, 0.25f, 0.14f}, 0.85f, 0.08f};
+constexpr ItemColor kDarkLeather{{0.20f, 0.13f, 0.08f}, 0.85f, 0.08f};
+constexpr ItemColor kWood{{0.42f, 0.29f, 0.17f}, 0.80f, 0.10f};
+
+[[nodiscard]] GltfModelData buildItemSwordGlb(const char* name, const ItemColor& blade, const ItemColor& guard, const ItemColor& grip) {
+    return buildItemGlb(name, {blade, guard, grip},
+                        {{{0.0f, 0.035f, 0.17f}, {0.035f, 0.012f, 0.36f}, 0},
+                         {{0.0f, 0.035f, -0.21f}, {0.135f, 0.022f, 0.025f}, 1},
+                         {{0.0f, 0.035f, -0.33f}, {0.022f, 0.022f, 0.095f}, 2},
+                         {{0.0f, 0.035f, -0.455f}, {0.035f, 0.035f, 0.03f}, 1}});
+}
+
+[[nodiscard]] GltfModelData buildItemHelmGlb(const char* name, const ItemColor& dome, const ItemColor& trim, bool nose) {
+    if (nose) {
+        return buildItemGlb(name, {dome, trim},
+                            {{{0.0f, 0.10f, 0.0f}, {0.13f, 0.10f, 0.15f}, 0},
+                             {{0.0f, 0.02f, 0.0f}, {0.145f, 0.02f, 0.165f}, 1},
+                             {{0.0f, 0.07f, 0.16f}, {0.018f, 0.07f, 0.012f}, 1}});
+    }
+    return buildItemGlb(name, {dome, trim}, {{{0.0f, 0.10f, 0.0f}, {0.13f, 0.10f, 0.15f}, 0}, {{0.0f, 0.02f, 0.0f}, {0.145f, 0.02f, 0.165f}, 1}});
+}
+
+[[nodiscard]] GltfModelData buildItemTorsoGlb(const char* name, const ItemColor& body, const ItemColor& trim) {
+    return buildItemGlb(name, {body, trim},
+                        {{{0.0f, 0.10f, 0.0f}, {0.21f, 0.10f, 0.26f}, 0},
+                         {{-0.20f, 0.17f, 0.19f}, {0.07f, 0.035f, 0.07f}, 1},
+                         {{0.20f, 0.17f, 0.19f}, {0.07f, 0.035f, 0.07f}, 1},
+                         {{0.0f, 0.10f, -0.20f}, {0.215f, 0.105f, 0.03f}, 1}});
+}
+
+[[nodiscard]] GltfModelData buildItemPotionGlb(const char* name, const Vec3& liquid) {
+    return buildItemGlb(name, {ItemColor{liquid, 0.12f, 0.80f}, kWood},
+                        {{{0.0f, 0.07f, 0.0f}, {0.055f, 0.07f, 0.055f}, 0},
+                         {{0.0f, 0.165f, 0.0f}, {0.022f, 0.025f, 0.022f}, 0},
+                         {{0.0f, 0.20f, 0.0f}, {0.027f, 0.012f, 0.027f}, 1}});
+}
+
 [[nodiscard]] GltfModelData buildNordicRunestonePillarGlb() {
     GltfModelData model{};
     model.images.push_back(makeRunestoneTexture("runestone_tex"));
@@ -1188,6 +1267,27 @@ bool ensureVillageAssetsOnDisk(
         {"nordic_ice_block.glb",        []() { return buildNordicBlockGlb("nordic_ice_block", {0.60f, 0.80f, 0.94f}, {0.88f, 0.96f, 1.00f}, 811u, 0.5f, 0.15f, 0.70f); }},
         {"nordic_iron_block.glb",       []() { return buildNordicBlockGlb("nordic_iron_block", {0.17f, 0.18f, 0.21f}, {0.36f, 0.37f, 0.41f}, 823u, 0.4f, 0.40f, 0.55f); }},
         {"nordic_stone_block.glb",      []() { return buildNordicBlockGlb("nordic_stone_block", {0.40f, 0.40f, 0.38f}, {0.60f, 0.59f, 0.54f}, 829u, 0.5f, 0.90f, 0.08f); }},
+        // v0.6.4: items lying in the world
+        {"item_sword.glb",     []() { return buildItemSwordGlb("item_sword", kSteel, kDarkIron, kLeather); }},
+        {"item_sword_old.glb", []() { return buildItemSwordGlb("item_sword_old", ItemColor{{0.27f, 0.28f, 0.32f}, 0.40f, 0.50f}, ItemColor{{0.55f, 0.42f, 0.20f}, 0.40f, 0.55f}, kDarkLeather); }},
+        {"item_axe.glb",       []() { return buildItemGlb("item_axe", {kWood, kIron}, {{{0.0f, 0.03f, 0.0f}, {0.022f, 0.022f, 0.40f}, 0}, {{0.085f, 0.03f, 0.30f}, {0.11f, 0.03f, 0.085f}, 1}}); }},
+        {"item_mace.glb",      []() { return buildItemGlb("item_mace", {kWood, kIron}, {{{0.0f, 0.08f, -0.06f}, {0.022f, 0.022f, 0.32f}, 0}, {{0.0f, 0.08f, 0.30f}, {0.08f, 0.08f, 0.08f}, 1}}); }},
+        {"item_dagger.glb",    []() { return buildItemGlb("item_dagger", {kSteel, kDarkIron, kLeather}, {{{0.0f, 0.025f, 0.09f}, {0.026f, 0.010f, 0.15f}, 0}, {{0.0f, 0.025f, -0.07f}, {0.07f, 0.025f, 0.018f}, 1}, {{0.0f, 0.025f, -0.145f}, {0.018f, 0.018f, 0.06f}, 2}}); }},
+        {"item_helm.glb",      []() { return buildItemHelmGlb("item_helm", kIron, kDarkIron, true); }},
+        {"item_cap.glb",       []() { return buildItemHelmGlb("item_cap", kLeather, kDarkLeather, false); }},
+        {"item_cuirass.glb",   []() { return buildItemTorsoGlb("item_cuirass", kIron, kDarkLeather); }},
+        {"item_jerkin.glb",    []() { return buildItemTorsoGlb("item_jerkin", kLeather, kDarkLeather); }},
+        {"item_cloak.glb",     []() { return buildItemGlb("item_cloak", {ItemColor{{0.20f, 0.26f, 0.40f}, 0.90f, 0.05f}, ItemColor{{0.75f, 0.72f, 0.66f}, 0.90f, 0.05f}, ItemColor{{0.45f, 0.75f, 0.95f}, 0.30f, 0.60f}}, {{{0.0f, 0.03f, 0.0f}, {0.27f, 0.03f, 0.36f}, 0}, {{0.0f, 0.07f, 0.33f}, {0.12f, 0.03f, 0.04f}, 1}, {{0.0f, 0.064f, -0.30f}, {0.25f, 0.004f, 0.03f}, 2}}); }},
+        {"item_gauntlets.glb", []() { return buildItemGlb("item_gauntlets", {kIron, kDarkLeather}, {{{-0.085f, 0.058f, 0.02f}, {0.06f, 0.05f, 0.11f}, 0}, {{0.085f, 0.058f, 0.02f}, {0.06f, 0.05f, 0.11f}, 0}, {{-0.085f, 0.058f, -0.10f}, {0.068f, 0.058f, 0.03f}, 1}, {{0.085f, 0.058f, -0.10f}, {0.068f, 0.058f, 0.03f}, 1}}); }},
+        {"item_boots.glb",     []() { return buildItemGlb("item_boots", {kLeather, kDarkLeather}, {{{-0.08f, 0.14f, -0.05f}, {0.05f, 0.12f, 0.055f}, 0}, {{0.08f, 0.14f, -0.05f}, {0.05f, 0.12f, 0.055f}, 0}, {{-0.08f, 0.04f, 0.025f}, {0.052f, 0.04f, 0.13f}, 1}, {{0.08f, 0.04f, 0.025f}, {0.052f, 0.04f, 0.13f}, 1}}); }},
+        {"item_potion_red.glb",   []() { return buildItemPotionGlb("item_potion_red", {0.72f, 0.10f, 0.10f}); }},
+        {"item_potion_blue.glb",  []() { return buildItemPotionGlb("item_potion_blue", {0.14f, 0.32f, 0.80f}); }},
+        {"item_potion_green.glb", []() { return buildItemPotionGlb("item_potion_green", {0.20f, 0.62f, 0.25f}); }},
+        {"item_potion_amber.glb", []() { return buildItemPotionGlb("item_potion_amber", {0.86f, 0.56f, 0.12f}); }},
+        {"item_bread.glb",     []() { return buildItemGlb("item_bread", {ItemColor{{0.62f, 0.42f, 0.20f}, 0.90f, 0.04f}, ItemColor{{0.45f, 0.28f, 0.12f}, 0.90f, 0.04f}}, {{{0.0f, 0.045f, 0.0f}, {0.085f, 0.045f, 0.15f}, 0}, {{0.0f, 0.094f, 0.0f}, {0.06f, 0.006f, 0.12f}, 1}}); }},
+        {"item_ingot.glb",     []() { return buildItemGlb("item_ingot", {kIron, kSteel}, {{{0.0f, 0.035f, 0.0f}, {0.06f, 0.035f, 0.13f}, 0}, {{0.0f, 0.072f, 0.0f}, {0.045f, 0.003f, 0.11f}, 1}}); }},
+        {"item_pouch.glb",     []() { return buildItemGlb("item_pouch", {kLeather, ItemColor{{0.80f, 0.64f, 0.22f}, 0.35f, 0.60f}}, {{{0.0f, 0.06f, 0.0f}, {0.07f, 0.06f, 0.07f}, 0}, {{0.0f, 0.138f, 0.0f}, {0.035f, 0.018f, 0.035f}, 0}, {{0.0f, 0.125f, 0.0f}, {0.046f, 0.008f, 0.046f}, 1}}); }},
+        {"item_anvil.glb",     []() { return buildItemGlb("item_anvil", {kDarkIron, kIron}, {{{0.0f, 0.05f, 0.0f}, {0.20f, 0.05f, 0.12f}, 0}, {{0.0f, 0.17f, 0.0f}, {0.10f, 0.07f, 0.07f}, 0}, {{0.0f, 0.29f, 0.0f}, {0.24f, 0.05f, 0.10f}, 1}, {{0.30f, 0.30f, 0.0f}, {0.08f, 0.03f, 0.05f}, 1}}); }},
     };
 
     for (const Entry& entry : entries) {

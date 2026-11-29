@@ -43,18 +43,19 @@ struct LabItem { std::string_view label; LabAction action; };
 constexpr LabItem labs[]{
     {"Entrada do vilarejo",LabAction::Gate},{"Praça central",LabAction::Square},{"Salão nórdico",LabAction::Longhouse},
     {"Arena de combate",LabAction::Arena},{"Círculo Rúnico",LabAction::Circle},{"Área de Elementos",LabAction::Elements},{"Bancada de Progressão",LabAction::Progression},
+    {"Forja: armas e armaduras",LabAction::Forge},{"Mercado: consumíveis",LabAction::Market},
     {"Estação de ensinamentos",LabAction::Teach},{"Estação de treinamento",LabAction::Train},{"Estação de ressonância",LabAction::Resonance},{"Estação do vestígio",LabAction::Vestige},
     {"Recuperar vida",LabAction::Heal},{"Restaurar recursos",LabAction::Restore},{"Esvaziar mana e stamina",LabAction::Drain},{"Reiniciar experimentos / reviver",LabAction::Reset},
     {"Perfil: bancada",LabAction::Bench},{"Perfil: iniciante",LabAction::Novice},{"Perfil: experiente",LabAction::Veteran},
     {"Próximo conjunto de atributos",LabAction::Build},{"Aplicar efeito temporário",LabAction::Effect},{"Próximo projétil dos emissores",LabAction::Emitter},
-    {"Recarregar cenário",LabAction::Reload},{"Salvar progressão",LabAction::Save},{"Carregar progressão",LabAction::Load},
+    {"Receber kit de itens (bancada)",LabAction::ItemKit},{"Legados: estudar um objeto (bancada)",LabAction::Study},
+    {"Recarregar cenário",LabAction::Reload},{"Salvar progressão e inventário",LabAction::Save},{"Carregar progressão e inventário",LabAction::Load},
     {"Criar barril na mira",LabAction::Barrel},{"Criar caixote na mira",LabAction::Crate},{"Criar banco na mira",LabAction::Stool},
     {"Alternar gravidade global",LabAction::Gravity},{"Impulso vertical",LabAction::Launch},{"Alternar câmera lenta",LabAction::Slow},
     {"Campo de visão",LabAction::Fov},{"Sensibilidade do mouse",LabAction::Sensitivity},{"Inverter câmera Y",LabAction::Invert},
     {"Oscilação ao caminhar",LabAction::Bob},{"Trocar ombro da câmera",LabAction::Shoulder},{"Limite de FPS",LabAction::FrameCap},
     {"VSync",LabAction::Vsync},{"Frustum culling",LabAction::Culling},{"Colisores físicos",LabAction::Colliders}
 };
-constexpr std::string_view swordInfo[]{"Aço comum, sem propriedade de antimagia.\nAtaques físicos e defesa.","Encerra manifestações elegíveis e dissipa\nproteções mágicas ao tocar com a lâmina.","Devolve manifestações refletíveis.\nA direção da defesa orienta o retorno.","Armazena energia de manifestações absorvíveis.\nAtaque forte descarrega a energia armazenada."};
 
 const MagicOption* equipped(const ArcanaGame& game) {
     for (const auto& o : options) if (o.ability == game.ability() &&
@@ -63,6 +64,17 @@ const MagicOption* equipped(const ArcanaGame& game) {
     return nullptr;
 }
 constexpr Vec4 fade(Vec4 color, f32 alpha) noexcept { color.w *= alpha; return color; }
+constexpr std::string_view itemTabs[]{"Tudo","Armas","Armaduras","Consumíveis","Diversos"};
+constexpr std::string_view kindLabels[]{"Arma","Armadura","Consumível","Diversos"};
+constexpr std::string_view resourceLabels[]{"vida","mana","stamina"};
+// One property of an item as the player reads it: "defesa física  +22",
+// "velocidade  -6%", "resistência a frio  +40%". The number is the definition's.
+void modifierLine(char* out, usize size, const inventory::Modifier& m) {
+    const auto name=rpg::statName(m.stat);
+    const bool share=m.op==rpg::ModifierOp::Percent || m.stat>=rpg::Stat::ResistSlashing || m.stat==rpg::Stat::PhysicalPower || m.stat==rpg::Stat::ArcanePower;
+    if (share) std::snprintf(out,size,"%.*s  %+.0f%%",static_cast<int>(name.size()),name.data(),m.magnitude*100);
+    else std::snprintf(out,size,"%.*s  %+.0f",static_cast<int>(name.size()),name.data(),m.magnitude);
+}
 // "1".."8" for the digit row, "N0".."N9" for the numeric keypad.
 const char* keyLabel(Key key, char* out, usize size) {
     const u32 code = static_cast<u32>(key);
@@ -147,6 +159,7 @@ void PlayerUi::configureInput() {
     key(Magic,Key::M); key(Favorites,Key::Q); key(Equipment,Key::X); key(Laboratory,Key::F10); key(Back,Key::Escape);
     key(Up,Key::Up); key(Down,Key::Down); key(Left,Key::Left); key(Right,Key::Right); key(Accept,Key::Enter); key(Favorite,Key::F);
     key(ScaleUp,Key::Equals); key(ScaleDown,Key::Minus); key(Quiet,Key::H);
+    key(Inventory,Key::I); key(Drop,Key::R); key(Accept,Key::E); pad(Drop,GamepadButton::Y);
     pad(Magic,GamepadButton::Back); pad(Favorites,GamepadButton::LeftShoulder); pad(Back,GamepadButton::Start);
     pad(Up,GamepadButton::DpadUp); pad(Down,GamepadButton::DpadDown); pad(Left,GamepadButton::DpadLeft); pad(Right,GamepadButton::DpadRight);
     pad(Accept,GamepadButton::A); pad(Favorite,GamepadButton::X);
@@ -183,9 +196,17 @@ void PlayerUi::setStatus(std::string_view text) noexcept {
 }
 void PlayerUi::rebuild(const ArcanaGame& game) noexcept {
     m_count=0;
-    if (m_page==UiPage::Equipment) m_count=4;
+    if (m_page==UiPage::Equipment || m_page==UiPage::Inventory) {
+        // What is carried, in the order it was acquired: weapons only on the quick page, one category on the full one.
+        const u8 want=m_page==UiPage::Equipment ? u8{1} : m_itemCategory;
+        for (const auto& entry : game.inventory().items(kPlayerHolder)) {
+            const auto* def=game.inventory().catalog().find(entry.def);
+            if (!def || (want && static_cast<u8>(def->kind)+1!=want)) continue;
+            if (m_count<static_cast<i32>(m_items.size())) m_items[static_cast<usize>(m_count++)]=entry.id;
+        }
+    }
     else if (m_page==UiPage::Laboratory) m_count=static_cast<i32>(std::size(labs));
-    else if (m_page==UiPage::Pause) m_count=6;
+    else if (m_page==UiPage::Pause) m_count=7;
     else for (const auto& o : options) {
         if (!game.abilityEntry(o.ability,o.id.variant).known) continue;
         if ((m_page==UiPage::Favorites || m_category==5) && !favorite(o.id)) continue;
@@ -197,11 +218,14 @@ void PlayerUi::rebuild(const ArcanaGame& game) noexcept {
 }
 void PlayerUi::select(ArcanaGame& game) {
     if (!m_count) return;
-    if (m_page==UiPage::Equipment) { m_notice=game.equipSword(static_cast<Sword>(m_focus)) ? "Arma equipada." : "Aguarde o golpe terminar."; return; }
+    if (m_page==UiPage::Equipment || m_page==UiPage::Inventory) {
+        // The item's own action: equipment goes on (or comes off), a consumable is used. The game decides and says.
+        m_notice=game.activateItem(m_items[static_cast<usize>(m_focus)]).note; rebuild(game); return;
+    }
     if (m_page==UiPage::Laboratory) { m_lab=labs[m_focus].action; open(UiPage::None); return; }
     if (m_page==UiPage::Pause) {
-        constexpr UiPage pages[]{UiPage::None,UiPage::Magic,UiPage::Favorites,UiPage::Equipment,UiPage::Laboratory,UiPage::None};
-        if (m_focus==5) m_lab=LabAction::Quit;
+        constexpr UiPage pages[]{UiPage::None,UiPage::Magic,UiPage::Favorites,UiPage::Equipment,UiPage::Inventory,UiPage::Laboratory,UiPage::None};
+        if (m_focus==6) m_lab=LabAction::Quit;
         open(pages[m_focus]); return;
     }
     const auto& o=*m_rows[m_focus];
@@ -226,6 +250,7 @@ bool PlayerUi::update(const InputSystem& input,const GamepadState& pad,f32 dt,Ar
     else if (press(Magic)) open(m_page==UiPage::Magic ? UiPage::None : UiPage::Magic);
     else if (press(Favorites)) open(m_page==UiPage::Favorites ? UiPage::None : UiPage::Favorites);
     else if (press(Equipment)) open(m_page==UiPage::Equipment ? UiPage::None : UiPage::Equipment);
+    else if (press(Inventory)) open(m_page==UiPage::Inventory ? UiPage::None : UiPage::Inventory);
     else if (press(Laboratory)) open(m_page==UiPage::Laboratory ? UiPage::None : UiPage::Laboratory);
     if (!paused()) {
         if (!was) for (u16 i=0;i<8;++i) if (press(static_cast<Action>(Slot0+i))) activate(i,game);
@@ -236,6 +261,7 @@ bool PlayerUi::update(const InputSystem& input,const GamepadState& pad,f32 dt,Ar
     if (press(ScaleDown)) setScale(m_scale-.05f);
     if (press(Quiet)) { m_quiet=!m_quiet; m_dirty=true; }
     if (m_page==UiPage::Magic && (press(Left)||press(Right))) { m_category=static_cast<u8>((m_category+(press(Right)?1:5))%6); m_focus=m_scroll=0; rebuild(game); }
+    if (m_page==UiPage::Inventory && (press(Left)||press(Right))) { m_itemCategory=static_cast<u8>((m_itemCategory+(press(Right)?1:4))%5); m_focus=m_scroll=0; rebuild(game); }
     if (press(Up)) m_focus=std::max(0,m_focus-1);
     if (press(Down)) m_focus=std::min(std::max(0,m_count-1),m_focus+1);
     const auto mouse=input.mousePosition(); const f32 mx=mouse.x/m_drawScale,my=mouse.y/m_drawScale;
@@ -247,6 +273,9 @@ bool PlayerUi::update(const InputSystem& input,const GamepadState& pad,f32 dt,Ar
     if (enabled && m_page==UiPage::Magic && my>=102 && my<142 && mx>=32 && mx<32+m_tabWidth*6 && click) {
         m_category=static_cast<u8>((mx-32)/m_tabWidth); m_focus=m_scroll=0; rebuild(game);
     }
+    if (enabled && m_page==UiPage::Inventory && my>=102 && my<142 && mx>=32 && mx<32+m_tabWidth*5 && click) {
+        m_itemCategory=static_cast<u8>((mx-32)/m_tabWidth); m_focus=m_scroll=0; rebuild(game);
+    }
     if (enabled && m_list.contains(mx,my)) {
         if (input.scrollDelta()!=0) m_scroll=std::clamp(m_scroll-static_cast<i32>(input.scrollDelta()*3),0,std::max(0,m_count-m_visible));
         if (input.mouseDelta().lengthSquared()>0 || click) m_focus=std::clamp(m_scroll+static_cast<i32>((my-m_list.y)/m_rowHeight),0,std::max(0,m_count-1));
@@ -256,6 +285,11 @@ bool PlayerUi::update(const InputSystem& input,const GamepadState& pad,f32 dt,Ar
     if (press(Accept)) select(game);
     if (click && m_equipButton.contains(mx,my)) select(game);
     if (click && m_backButton.contains(mx,my)) { open(UiPage::None); return true; }
+    if ((m_page==UiPage::Equipment || m_page==UiPage::Inventory) && m_count && (press(Drop) || (click && m_favoriteButton.contains(mx,my)))) {
+        // One of it on the ground in front of the player; with Shift, the whole stack.
+        const auto id=m_items[static_cast<usize>(m_focus)]; const auto* entry=game.inventory().item(kPlayerHolder,id);
+        m_notice=game.dropItem(id,entry && input.isKeyDown(Key::Shift) ? entry->count : 1u).note; rebuild(game);
+    }
     if (m_page==UiPage::Magic || m_page==UiPage::Favorites) {
         if (m_count && (press(Favorite) || (click && m_favoriteButton.contains(mx,my)))) { toggleFavorite(m_rows[m_focus]->id); rebuild(game); }
         if (m_count) for (u16 i=0;i<8;++i) if (press(static_cast<Action>(Slot0+i))) { assign(i,m_rows[m_focus]->id); m_notice="Favorito associado ao atalho."; }
@@ -291,7 +325,8 @@ void PlayerUi::advance(f32 dt, const ArcanaGame& game) noexcept {
     // What was just equipped is lit for a moment (what the game starts with is not news).
     const auto* now=equipped(game);
     m_magicAge = !m_barInit ? 1000 : now==m_lastMagic ? m_magicAge+dt : 0; m_lastMagic=now;
-    m_swordAge = !m_barInit ? 1000 : game.sword()==m_lastSword ? m_swordAge+dt : 0; m_lastSword=game.sword();
+    const auto weaponNow=game.inventory().equipped(kPlayerHolder,inventory::EquipSlot::MainHand);
+    m_swordAge = !m_barInit ? 1000 : weaponNow==m_lastWeapon ? m_swordAge+dt : 0; m_lastWeapon=weaponNow;
     m_barInit=true;
     m_statusAge += dt;
 }
@@ -324,7 +359,9 @@ void PlayerUi::drawHud(ui::Canvas& c,const ArcanaGame& game,const PhysicsWorld& 
         }
         y+=27;
     }
-    const auto sword=swordName(game.sword());
+    // What is in the hand, as the character knows it (an item of the inventory since v0.6.4).
+    const auto hand=game.inventory().present(kPlayerHolder,game.inventory().equipped(kPlayerHolder,inventory::EquipSlot::MainHand));
+    const std::string_view sword=hand.valid ? hand.name : std::string_view{"Mãos vazias"};
     if (game.sword()==Sword::Absorber) {
         std::snprintf(buf,sizeof(buf),"%.*s  ·  energia %.0f / %.0f",static_cast<int>(sword.size()),sword.data(),game.charge(),game.absorberCapacity());
         loadout("X",buf,m_swordAge);
@@ -338,7 +375,12 @@ void PlayerUi::drawHud(ui::Canvas& c,const ArcanaGame& game,const PhysicsWorld& 
             right-=c.textWidth(text,14); label(c,right,22+kChipHeight*.5f-14*.68f,text,14,muted);
             right-=7+chipWidth(c,key); chip(c,right,22,key); right-=20;
         };
-        corner("F10","Laboratório"); corner("Esc","Pausa");
+        corner("F10","Laboratório"); corner("Esc","Pausa"); corner("I","Inventário");
+    }
+    // Carrying more than the body takes: said for as long as it lasts.
+    if (game.inventory().burdened(kPlayerHolder)) {
+        std::snprintf(buf,sizeof(buf),"Sobrecarregado  ·  %.1f / %.1f kg",game.inventory().weight(kPlayerHolder),game.inventory().capacity(kPlayerHolder));
+        label(c,left,y+4,buf,15,{.87f,.42f,.30f,1}); y+=25;
     }
     // What is being sustained or is running out, under the loadout.
     y+=6;
@@ -347,7 +389,7 @@ void PlayerUi::drawHud(ui::Canvas& c,const ArcanaGame& game,const PhysicsWorld& 
         std::snprintf(buf,sizeof(buf),"Telecinese  ·  %.1f mana/s",game.holdManaPerSecond(held?held->load:0));
         label(c,left,y,buf,15,gold); y+=23;
     }
-    for (const auto& effect:game.rpg().effects()) if (effect.desc.target==game.player() && y<h*.45f) {
+    for (const auto& effect:game.rpg().effects()) if (effect.desc.target==game.player() && !(effect.desc.flags&rpg::kEffectWorn) && y<h*.45f) { // what is worn is not news
         const auto name=rpg::statName(effect.desc.stat);
         std::snprintf(buf,sizeof(buf),"%.*s  ·  %.1f s",static_cast<int>(name.size()),name.data(),effect.remaining);
         label(c,left,y,buf,15,gold); y+=23;
@@ -378,6 +420,16 @@ void PlayerUi::drawHud(ui::Canvas& c,const ArcanaGame& game,const PhysicsWorld& 
         if (m_keyHints) {
             const Hint held[]{{"E","Arremessar"},{"F","Soltar"}}; prompt(c,cx,below,held);
             centred(c,cx,below+28,"Roda: distância    Setas: girar",14,muted);
+        }
+    } else if (const auto seen=game.inventory().present(kPlayerHolder,game.aimedItem()); seen.valid) {
+        // An item within reach: what the character takes it for, and how many lie there.
+        const auto* lying=game.inventory().loose(game.aimedItem());
+        if (lying && lying->count>1) std::snprintf(buf,sizeof(buf),"%.*s (%u)",static_cast<int>(seen.name.size()),seen.name.data(),lying->count);
+        else std::snprintf(buf,sizeof(buf),"%.*s",static_cast<int>(seen.name.size()),seen.name.data());
+        centred(c,cx,below,buf,16,ink);
+        if (m_keyHints) {
+            if (game.aimedBody()) { const Hint both[]{{"E","Pegar"},{"F","Segurar"}}; prompt(c,cx,below+26,both); }
+            else { const Hint take[]{{"E","Pegar"}}; prompt(c,cx,below+26,take); }
         }
     } else if (game.aimedBody()) {
         if (m_keyHints) { const Hint take[]{{"F","Segurar"}}; prompt(c,cx,below,take); }
@@ -504,9 +556,8 @@ void PlayerUi::drawPage(ui::Canvas& c,const ArcanaGame& game) {
         std::string_view name;
         bool isEquipped=false, fav=false;
         SelectionId id{};
-        if (m_page==UiPage::Equipment) { name=swordName(static_cast<Sword>(row)); isEquipped=row==static_cast<i32>(game.sword()); }
-        else if (m_page==UiPage::Laboratory) name=labs[row].label;
-        else if (m_page==UiPage::Pause) { constexpr std::string_view labels[]{"Retomar","Magia","Favoritos","Armas e artefatos","Laboratório","Sair do jogo"}; name=labels[row]; }
+        if (m_page==UiPage::Laboratory) name=labs[row].label;
+        else if (m_page==UiPage::Pause) { constexpr std::string_view labels[]{"Retomar","Magia","Favoritos","Armas e artefatos","Inventário","Laboratório","Sair do jogo"}; name=labels[row]; }
         else { const auto& o=*m_rows[row]; name=o.name; id=o.id; isEquipped=eq && eq->id==o.id; fav=favorite(o.id); }
         const u32 sigil=(m_page==UiPage::Magic)?m_rows[row]->id.definition:static_cast<u32>(row);
         icon(c,48,y+12,sigil,15,focused?gold:muted);
@@ -556,18 +607,12 @@ void PlayerUi::drawPage(ui::Canvas& c,const ArcanaGame& game) {
         std::snprintf(buf,sizeof(buf),"%s",favorite(o.id)?"Favorito":"F  Adicionar aos favoritos");
         for (usize i=0;i<8;++i) if (m_slots[i]==o.id) std::snprintf(buf,sizeof(buf),"Favorito  ·  atalho %s",keyLabel(m_keys[i],key,sizeof(key)));
         c.text(dx,top+344*detailStep,buf,18,gold);
-    } else if (m_page==UiPage::Equipment) {
-        icon(c,dx,top+10*detailStep,static_cast<u32>(m_focus),54,gold); c.text(dx+80,top+20*detailStep,swordName(static_cast<Sword>(m_focus)),28,ink);
-        c.text(dx+80,top+60*detailStep,m_focus==static_cast<i32>(game.sword()) ? "EQUIPADA" : "Enter / clique para equipar",14,gold);
-        c.text(dx,top+105*detailStep,swordInfo[m_focus],19,muted);
-        if (m_focus==3) { std::snprintf(buf,sizeof(buf),"Energia armazenada  %.1f / %.1f",game.charge(),game.absorberCapacity()); c.text(dx,top+190*detailStep,buf,22,gold); }
-        c.text(dx,top+250*detailStep,"Botão esquerdo: ataque leve    Meio: ataque forte\nBotão direito: defesa\n\nDurante a fase ativa de um golpe a troca aguarda.",17,muted);
     } else if (m_page==UiPage::Laboratory) {
         c.text(dx,top+15*detailStep,"ÁREA EXPERIMENTAL",26,gold);
         c.text(dx,top+80*detailStep,"Teleportes, recursos, perfis e ajustes de bancada.\nFerramentas de experimentação, não do jogador.\n\nOs perfis substituem a progressão atual.\nSalve antes de trocar de perfil.\n\nEnter / clique executa e retoma o jogo.\nF1 abre o diagnóstico sem pausar.",18,muted);
     } else if (m_page==UiPage::Pause) {
         c.text(dx,top+20*detailStep,"THE NORTHERN VALLEY",25,gold);
-        c.text(dx,top+85*detailStep,"WASD  Movimento       Mouse  Câmera\nEspaço  Salto       Shift  Corrida\nCtrl  Agachar       V  Primeira / terceira pessoa\n\nE  Interagir / arremessar objeto seguro\nF  Conjurar       R  Encerrar manifestação\nMouse esquerdo  Ataque       Direito  Defesa\nMouse do meio  Ataque forte\n\nM  Magia       Q  Favoritos       X  Armas\nF10  Laboratório       F1  Diagnóstico",18,muted);
+        c.text(dx,top+85*detailStep,"WASD  Movimento       Mouse  Câmera\nEspaço  Salto       Shift  Corrida\nCtrl  Agachar       V  Primeira / terceira pessoa\n\nE  Interagir / arremessar objeto seguro\nF  Conjurar       R  Encerrar manifestação\nMouse esquerdo  Ataque       Direito  Defesa\nMouse do meio  Ataque forte\n\nM  Magia       Q  Favoritos       X  Armas\nI  Inventário       E  Pegar item na mira\nF10  Laboratório       F1  Diagnóstico",18,muted);
     }
     c.resetClip();
     constexpr std::string_view accept[]{"","Equipar","Equipar","Equipar","Executar","Abrir"};
@@ -591,6 +636,127 @@ void PlayerUi::drawPage(ui::Canvas& c,const ArcanaGame& game) {
     std::snprintf(buf,sizeof(buf),"+ / -: escala %.0f%%    H: HUD %s    Controle: direcional navega, A seleciona%s",m_scale*100,m_quiet?"discreto":"completo",m_page==UiPage::Magic?", X favorita":"");
     c.text(42,h-50,buf,15,muted);
 }
+// The two item pages: the quick weapons page (X) and everything carried (I).
+// Same list, same detail, same actions; the quick page shows weapons only and
+// has no tabs. Everything on it is asked of the inventory and of the game:
+// the name and the facts are what the character knows of the object
+// (InventoryWorld::present), never the definition's whole truth.
+void PlayerUi::drawInventory(ui::Canvas& c,const ArcanaGame& game) {
+    const f32 w=c.width(),h=c.height();
+    char buf[256]{};
+    const auto& bag=game.inventory();
+    const bool full=m_page==UiPage::Inventory;
+    c.rect({0,0,w,h},{.008f,.014f,.02f,.73f});
+    c.rect({20,18,w-40,h-36},panel);
+    c.rect({32,87,w-64,1},gold);
+    c.text(40,31,full ? "INVENTÁRIO" : "ARMAS & ARTEFATOS",30,ink);
+    constexpr std::string_view pausedText="TEMPO PAUSADO  /  Esc voltar";
+    c.text(w-44-c.textWidth(pausedText,15),43,pausedText,15,gold);
+    m_backButton={w-44-c.textWidth(pausedText,15),36,c.textWidth(pausedText,15),30};
+    m_tabWidth=(w-64)/6;
+    // What is carried against what can be: on the tab line, right. Red while it is too much.
+    const bool heavy=bag.burdened(kPlayerHolder);
+    std::snprintf(buf,sizeof(buf),"Peso  %.1f / %.1f kg%s",bag.weight(kPlayerHolder),bag.capacity(kPlayerHolder),heavy?"  ·  sobrecarregado":"");
+    // On a narrow canvas the words give way to the tabs: the colour already says it.
+    if (full && w-44-c.textWidth(buf,16) < 32+m_tabWidth*4+c.textWidth(itemTabs[4],17)+34) std::snprintf(buf,sizeof(buf),"Peso  %.1f / %.1f kg",bag.weight(kPlayerHolder),bag.capacity(kPlayerHolder));
+    c.text(w-44-c.textWidth(buf,16),full?110.f:96.f,buf,16,heavy?red:muted);
+    if (full) for (u8 i=0;i<5;++i) {
+        const f32 x=32+m_tabWidth*i;
+        const bool hover=m_mouseY>=102 && m_mouseY<142 && m_mouseX>=x && m_mouseX<x+m_tabWidth;
+        if (i==m_itemCategory) { c.rect({x,102,m_tabWidth-5,37},{.16f,.19f,.20f,1}); c.rect({x,139,m_tabWidth-5,2},gold); }
+        else if (hover) c.rect({x,102,m_tabWidth-5,37},{.10f,.13f,.14f,1});
+        c.text(x+10,108,itemTabs[i],17,i==m_itemCategory||hover?ink:muted);
+    }
+    const f32 top=full?158.f:122.f;
+    m_visible=std::max(1,static_cast<i32>((h-top-142)/40));
+    m_focus=std::clamp(m_focus,0,std::max(0,m_count-1));
+    m_scroll=std::clamp(m_scroll,std::max(0,m_focus-m_visible+1),std::max(0,std::min(m_focus,m_count-m_visible)));
+    const f32 listWidth=std::min(440.f,w*.42f);
+    m_list={32,top,listWidth,static_cast<f32>(m_visible)*40};
+    c.clip(m_list);
+    for (i32 row=m_scroll; row<std::min(m_count,m_scroll+m_visible); ++row) {
+        const auto id=m_items[static_cast<usize>(row)];
+        const auto* entry=bag.item(kPlayerHolder,id);
+        const auto shown=bag.present(kPlayerHolder,id);
+        if (!entry || !shown.valid) continue;
+        const f32 y=top+static_cast<f32>(row-m_scroll)*40;
+        const bool focused=row==m_focus, worn=entry->slot!=inventory::EquipSlot::None;
+        if (focused) { c.rect({32,y,listWidth,38},{.16f,.20f,.23f,1}); c.rect({32,y,3,38},gold); }
+        icon(c,48,y+12,static_cast<u32>(shown.def->kind),15,focused||worn?gold:muted);
+        // Right of the name: how many, then whether it is on.
+        f32 right=32+listWidth-12;
+        if (worn) { right-=c.textWidth("EQUIPADO",12); c.text(right,y+11,"EQUIPADO",12,gold); right-=12; }
+        if (entry->count>1) { std::snprintf(buf,sizeof(buf),"%u",entry->count); right-=c.textWidth(buf,17); c.text(right,y+8,buf,17,focused?ink:muted); right-=12; }
+        c.clip({78,y,std::max(0.f,right-78),38});
+        c.text(78,y+7,shown.name,19,focused?ink:muted);
+        c.clip(m_list);
+    }
+    c.resetClip();
+    if (!m_count) c.text(48,top+20,full && m_itemCategory ? "Nada desta categoria\nno que você carrega." : full ? "Você não carrega nada.\nItens do cenário: mire e aperte E." : "Nenhuma arma no que você carrega.\nSem arma, os golpes são de punho.",18,muted);
+    if (m_count>m_visible) {
+        c.rect({36+listWidth,top,2,m_list.h},{.2f,.25f,.28f,1});
+        c.rect({36+listWidth,top+m_list.h*static_cast<f32>(m_scroll)/static_cast<f32>(m_count),2,m_list.h*static_cast<f32>(m_visible)/static_cast<f32>(m_count)},gold);
+    }
+    const f32 dx=listWidth+86, buttonsY=h-169, detailWidth=w-dx-50;
+    const auto focusedId=m_count ? m_items[static_cast<usize>(m_focus)] : inventory::kNoItem;
+    const auto* entry=bag.item(kPlayerHolder,focusedId);
+    const auto shown=bag.present(kPlayerHolder,focusedId);
+    std::string_view primary="Equipar";
+    if (entry && shown.valid) {
+        const auto& def=*shown.def;
+        const bool worn=entry->slot!=inventory::EquipSlot::None, gear=def.slot!=inventory::EquipSlot::None;
+        primary=def.kind==inventory::ItemKind::Consumable ? "Usar" : worn ? "Desequipar" : gear ? "Equipar" : "—";
+        c.clip({dx,top,detailWidth,buttonsY-9-top});
+        // A cursor: every line that can be missing leaves no gap behind it.
+        f32 y=top+4;
+        icon(c,dx,y+2,static_cast<u32>(def.kind),42,gold);
+        c.text(dx+62,y,shown.name,26,ink);
+        const auto kind=kindLabels[static_cast<usize>(def.kind)];
+        if (gear) { const auto slot=inventory::equipSlotName(def.slot); std::snprintf(buf,sizeof(buf),"%.*s  ·  %.*s%s",static_cast<int>(kind.size()),kind.data(),static_cast<int>(slot.size()),slot.data(),worn?"  ·  EQUIPADO":""); }
+        else std::snprintf(buf,sizeof(buf),"%.*s",static_cast<int>(kind.size()),kind.data());
+        c.text(dx+62,y+37,buf,14,gold);
+        y+=74;
+        const auto paragraph=[&](std::string_view text,f32 size,Vec4 color) {
+            const f32 height=c.wrappedHeight(detailWidth,text,size,400);
+            c.wrappedText({dx,y,detailWidth,height+1},text,size,color); y+=height+8;
+        };
+        paragraph(shown.description,18,muted);
+        // What the character has found out about it, and nothing it has not.
+        for (u32 i=0;i<shown.factCount;++i) paragraph(shown.facts[i]->text,17,ink);
+        if (shown.undiscovered) paragraph("Parece haver mais nesta peça do que se vê.",16,gold);
+        y+=4;
+        const auto line=[&](Vec4 color) { c.text(dx,y,buf,18,color); y+=27; };
+        if (def.kind==inventory::ItemKind::Weapon) {
+            const auto type=rpg::damageTypeName(def.weapon.damage);
+            std::snprintf(buf,sizeof(buf),"Dano  %.0f leve  /  %.0f forte  (%.*s)",game.blowDamage(def.weapon,false),game.blowDamage(def.weapon,true),static_cast<int>(type.size()),type.data()); line(ink);
+            std::snprintf(buf,sizeof(buf),"Stamina  %.1f leve  /  %.1f forte",game.blowStamina(def.weapon,false),game.blowStamina(def.weapon,true)); line(ink);
+            if (worn && game.sword()==Sword::Absorber) { std::snprintf(buf,sizeof(buf),"Energia armazenada  %.1f / %.1f",game.charge(),game.absorberCapacity()); line(gold); }
+        }
+        for (u32 i=0;i<shown.modifierCount;++i) { modifierLine(buf,sizeof(buf),shown.modifiers[i]); line(ink); }
+        if (def.kind==inventory::ItemKind::Consumable) {
+            for (usize r=0;r<rpg::kResourceCount;++r) if (def.consumable.restore[r]>0) {
+                std::snprintf(buf,sizeof(buf),"Recupera  %.0f de %.*s",def.consumable.restore[r],static_cast<int>(resourceLabels[r].size()),resourceLabels[r].data()); line(ink);
+            }
+            if (def.consumable.magnitude!=0) {
+                const auto stat=rpg::statName(def.consumable.stat);
+                std::snprintf(buf,sizeof(buf),"%.*s  %+.0f  por %.0f s",static_cast<int>(stat.size()),stat.data(),def.consumable.magnitude,def.consumable.duration); line(ink);
+            }
+        }
+        if (entry->count>1) std::snprintf(buf,sizeof(buf),"Peso  %.1f kg cada  ·  %.1f kg ao todo",def.weight,def.weight*static_cast<f32>(entry->count));
+        else std::snprintf(buf,sizeof(buf),"Peso  %.1f kg",def.weight);
+        line(muted);
+        if (def.flags&inventory::kItemBound) { std::snprintf(buf,sizeof(buf),"Artefato: não pode ser largado."); line(muted); }
+        c.resetClip();
+    }
+    m_equipButton={dx,buttonsY,125,32}; drawButton(c,m_equipButton,primary);
+    m_favoriteButton={dx+135,buttonsY,110,32}; drawButton(c,m_favoriteButton,"Largar");
+    c.rect({32,h-121,w-64,1},{.24f,.27f,.27f,1});
+    c.text(42,h-110,m_notice,17,gold);
+    c.text(42,h-79,full ? "Enter / E / clique: equipar, desequipar ou usar    R: largar um (Shift+R: todos)    Setas: navegar e trocar de categoria    I ou Esc: voltar"
+                        : "Enter / E / clique: equipar ou desequipar    R: largar    Setas / roda: navegar    I: inventário completo    X ou Esc: voltar",16,ink);
+    std::snprintf(buf,sizeof(buf),"+ / -: escala %.0f%%    H: HUD %s    Controle: direcional navega, A seleciona, Y larga",m_scale*100,m_quiet?"discreto":"completo");
+    c.text(42,h-50,buf,15,muted);
+}
 void PlayerUi::draw(ui::Canvas& c,const ArcanaGame& game,const PhysicsWorld& world) {
     m_drawScale=c.scale();
     m_equipButton=m_favoriteButton=m_backButton={}; m_slotButtons={};
@@ -598,6 +764,7 @@ void PlayerUi::draw(ui::Canvas& c,const ArcanaGame& game,const PhysicsWorld& wor
     if (!paused()) { drawHud(c,game,world); return; }
     rebuild(game);
     if (m_page==UiPage::Favorites) drawFavorites(c,game);
+    else if (m_page==UiPage::Equipment || m_page==UiPage::Inventory) drawInventory(c,game);
     else drawPage(c,game);
 }
 bool PlayerUi::save(const std::filesystem::path& file) const {

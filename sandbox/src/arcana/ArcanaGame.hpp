@@ -1,9 +1,11 @@
 #pragma once
 
+#include "InventoryContent.hpp"
 #include "ProgressionContent.hpp"
 #include "agi/Engine.hpp"
 
 #include <array>
+#include <functional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -42,8 +44,21 @@ namespace agi::sandbox {
 // what practice, knowledge and sources give is read where an action is priced
 // and cast (cost, sustain, intensity, duration), each of them applied once.
 //
+// Inventory and equipment (v0.6.4) meet the others here as well. What the
+// player carries belongs to the character, as its progression does: a reload
+// or a reset leaves it alone. The weapon in the hand is an item (its
+// definition says what kind of damage a blow does, how much of the rules'
+// damage and at what share of the rules' price, and which artifact it is, if
+// any); armour reaches the combatant as worn effects of the RPG core, written
+// by agi::inventory; an item lying in the world is a rigid body like any
+// other (it falls, is pushed, is held by telekinesis) that the inventory
+// knows by its BodyHandle.
+//
 // Names of abilities and swords are internal and provisional. Every number
 // here is an experimental default to be judged by playing.
+
+// Who carries the player's things: the character, not the combatant of the moment.
+inline constexpr inventory::HolderId kPlayerHolder = kPlayerCharacter;
 
 enum class Ability : u8 {
     Telekinesis, GravityField, EnergySlash, Enhancement, Fire, Frost, Lightning, Water, Wind,
@@ -119,6 +134,8 @@ struct PlayerCommands {
     // v0.6.3. Use the progression station the crosshair is on: learn, train,
     // acquire. What a station stands for is experimental; using one is play.
     bool useStation{false};
+    // v0.6.4. Pick up the loose item the crosshair is on.
+    bool takeItem{false};
     // Select an ability directly, by its number (the path a menu, a favourite
     // or a shortcut would take). -1: none. One the player does not know is
     // refused, and says so.
@@ -155,6 +172,10 @@ struct CombatRules {
     // paid for does not begin.
     f32  lightAttackStamina{10.0f};
     f32  heavyAttackStamina{28.0f};
+    // With nothing in the hand (v0.6.4): a blow of the fist is blunt, takes
+    // this share of a blade's damage and costs this share of its stamina.
+    f32  unarmedDamageScale{0.35f};
+    f32  unarmedStaminaScale{0.7f};
     // Running drains stamina; at zero it stops until sprintResumeStamina is back.
     f32  sprintStaminaPerSecond{6.0f};
     f32  sprintResumeStamina{15.0f};
@@ -308,6 +329,10 @@ struct ArcanaGameConfig {
     f32 anchoredZoneDuration{6.0f};
     // How near a progression station has to be to be used.
     f32 stationReach{5.0f};
+    // v0.6.4. How near a loose item has to be to be picked up, and how far
+    // from the crosshair line it may lie and still be the one meant.
+    f32 itemReach{3.4f};
+    f32 itemAimRadius{0.28f};
     // The intensity of a cast is the caster's ArcanePower times what its
     // proficiency adds, never more than this: attributes and practice
     // together do not leave the range the manifestations were made for.
@@ -317,6 +342,8 @@ struct ArcanaGameConfig {
     PracticeRules practice{};
     // The rules of progression itself. Read when the game is created.
     progression::ProgressionConfig progression{};
+    // The rules of carrying (capacity, the burden). Read when the game is created.
+    inventory::InventoryConfig inventory{};
 };
 
 // A fixture that receives blows. With a combatant it has health and
@@ -441,6 +468,26 @@ struct HitReport {
     f32               age{1000.0f};  // seconds
 };
 
+// What an action on an item did (v0.6.4), for whoever shows it. `note` is a
+// literal: what happened, or why it did not.
+enum class ItemAction : u8 { Refused, Equipped, Unequipped, Used, Dropped, Taken, Studied };
+struct ItemOutcome {
+    ItemAction       action{ItemAction::Refused};
+    std::string_view note;
+    [[nodiscard]] bool done() const noexcept { return action != ItemAction::Refused; }
+};
+
+// An item about to lie in the world. Whoever owns the scene gives it a body
+// (and something to be seen as); with no spawner set the game makes a plain box.
+struct ItemDrop {
+    inventory::ItemId item{inventory::kNoItem};
+    inventory::DefId  def{inventory::kNoDef};
+    u32               count{1};
+    math::Vec3        position{};
+    math::Quat        rotation{math::Quat::identity()};
+};
+using ItemSpawner = std::function<BodyHandle(const ItemDrop&)>;
+
 class ArcanaGame {
 public:
     explicit ArcanaGame(PhysicsWorld& world, const ArcanaGameConfig& config = {});
@@ -481,7 +528,7 @@ public:
     [[nodiscard]] bool isDefeated() const noexcept { return !m_rpg.isAlive(m_player); }
     // False while the player is out of stamina to run (or defeated): the
     // application masks the sprint input with it.
-    [[nodiscard]] bool canSprint() const noexcept { return !m_sprintSpent && !isDefeated(); }
+    [[nodiscard]] bool canSprint() const noexcept { return !m_sprintSpent && !isDefeated() && !m_inventory.burdened(kPlayerHolder); }
     [[nodiscard]] Build build() const noexcept { return m_build; }
     [[nodiscard]] const HitReport& lastDealt() const noexcept { return m_lastDealt; }
     [[nodiscard]] const HitReport& lastTaken() const noexcept { return m_lastTaken; }
@@ -503,7 +550,8 @@ public:
     // Presentation-only selection: valid while paused; never casts or advances time.
     // Variants: Gravity 0..6, AnchoredZone 0 fire / 1 frost, otherwise 0.
     bool equipAbility(Ability ability, u8 variant = 0);
-    bool equipSword(Sword sword) noexcept;
+    // The sword has to be carried (v0.6.4: it is an item of the inventory).
+    bool equipSword(Sword sword);
     [[nodiscard]] AbilityEntry abilityEntry(Ability ability, u8 variant) const;
     [[nodiscard]] f32 holdManaPerSecond(f32 load) const noexcept;
     [[nodiscard]] f32 abilityDuration(Ability ability) const noexcept;
@@ -525,6 +573,43 @@ public:
     progression::RestoreStatus loadProgression(std::span<const u8> bytes);
     // Lines for the overlay about progression (also part of describe()).
     [[nodiscard]] std::string describeProgression() const;
+
+    // ---- Inventory & equipment (v0.6.4) ---------------------------------------------
+    [[nodiscard]] inventory::InventoryWorld& inventory() noexcept { return m_inventory; }
+    [[nodiscard]] const inventory::InventoryWorld& inventory() const noexcept { return m_inventory; }
+    // The loose item the crosshair is on, near enough to be taken (kNoItem: none).
+    [[nodiscard]] inventory::ItemId aimedItem() const noexcept { return m_aimedItem; }
+    // False with nothing in the hand: blows are of the fist.
+    [[nodiscard]] bool armed() const noexcept { return m_armed; }
+    // What a blow does and costs with what is in the hand now.
+    [[nodiscard]] const inventory::WeaponProps& weapon() const noexcept { return m_weapon; }
+    // Health a blow of that weapon asks for, before the wielder's power and
+    // the target's defences, and the stamina it costs this wielder: the same
+    // numbers the blow itself uses.
+    [[nodiscard]] f32 blowDamage(const inventory::WeaponProps& weapon, bool heavy) const noexcept;
+    [[nodiscard]] f32 blowStamina(const inventory::WeaponProps& weapon, bool heavy) const noexcept;
+    // The actions of the inventory. Like equipAbility, they are valid while
+    // paused and advance no time. The primary action of an item: equipment is
+    // put on, or taken off if it is on; a consumable is used.
+    ItemOutcome activateItem(inventory::ItemId item);
+    // Puts `count` of a carried record on the ground in front of the player.
+    ItemOutcome dropItem(inventory::ItemId item, u32 count = 1);
+    ItemOutcome takeAimedItem();
+    // Test bench, standing in for an investigation that does not exist: the
+    // character learns the next fact of the first carried object that still
+    // has one to be learned.
+    ItemOutcome studyLegacy();
+    // Test bench: one of every thing that is worn or held and two of every
+    // thing that is used, straight into the bag (what only weighs stays in the world).
+    void giveBenchKit();
+    // Who gives a dropped item its body. Unset: a plain box.
+    void setItemSpawner(ItemSpawner spawner) { m_itemSpawner = std::move(spawner); }
+    // What the player carries, wears and knows of its objects, as bytes, and
+    // back. A restore that is refused changes nothing. Not a save of the game:
+    // what lies in the world is not in it.
+    bool saveInventory(std::vector<u8>& out) const;
+    inventory::RestoreStatus loadInventory(std::span<const u8> bytes);
+    [[nodiscard]] std::string describeInventory() const;
 
     // ---- State for the HUD and the effects ------------------------------------
     [[nodiscard]] Ability ability() const noexcept { return m_ability; }
@@ -665,6 +750,14 @@ private:
     void takeCharge(f32 energy) noexcept;
     void onPlayerDefeated();
 
+    // ---- Inventory & equipment (v0.6.4) -------------------------------------------
+    void refreshWeapon() noexcept;
+    void bindItems(std::span<const SceneBodyInfo> bodies);
+    void weighItemBody(BodyHandle body, f32 kilograms) noexcept;
+    [[nodiscard]] inventory::ItemId pickItem(const AimFrame& aim) const;
+    [[nodiscard]] BodyHandle spawnItemBody(const ItemDrop& drop);
+    void noteBurden(bool wasBurdened);
+
     void benchCommands(const PlayerCommands& commands);
     void castSelected(const AimFrame& aim, CharacterController& character);
     void endSelected();
@@ -689,6 +782,17 @@ private:
     combat::SwordFighter m_fighter{};
     rpg::RpgWorld        m_rpg{};
     progression::ProgressionWorld m_progression; // after m_rpg: it writes the player's permanent values there
+    inventory::InventoryWorld     m_inventory;   // after m_rpg: it writes what the player wears there
+
+    // Inventory & equipment (v0.6.4)
+    ItemSpawner             m_itemSpawner;
+    inventory::ItemId       m_aimedItem{inventory::kNoItem};
+    inventory::WeaponProps  m_weapon{};           // of what is in the hand (the fist's, with nothing in it)
+    bool                    m_armed{true};
+    u32                     m_dropsSinceTick{0};  // things dropped while no tick ran are not put inside one another
+    u32                     m_itemScanTick{0};    // ticks since the item under the crosshair was last looked for
+    static constexpr u32    kItemScanPeriod = 6;  // ticks: 20 times a second at 120 Hz
+    std::vector<BodyHandle> m_displaced;          // reused by loadInventory
 
     rpg::CombatantHandle m_player{};
     arcana::CasterId     m_playerCaster{arcana::kNoCaster};

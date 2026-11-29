@@ -4,8 +4,10 @@
 #include <filesystem>
 
 namespace agi::sandbox {
-// Persistent quick-selection identity. Domain is reserved for Equipment and
-// Consumable providers in v0.6.4; definitions never depend on visual list order.
+// Persistent quick-selection identity. The Equipment and Consumable domains
+// stay reserved (item favourites and shortcuts are not part of v0.6.4: an item
+// is named by inventory::DefId, which fits `definition` when they come).
+// Definitions never depend on visual list order.
 enum class SelectionDomain : u8 { Magic = 1, Equipment = 2, Consumable = 3 };
 struct SelectionId {
     SelectionDomain domain{SelectionDomain::Magic};
@@ -16,12 +18,16 @@ struct SelectionId {
 struct MagicOption { SelectionId id; Ability ability; std::string_view name, description; u8 category; };
 [[nodiscard]] std::span<const MagicOption> magicOptions() noexcept;
 [[nodiscard]] const MagicOption* findMagic(SelectionId id) noexcept;
-enum class UiPage : u8 { None, Magic, Favorites, Equipment, Laboratory, Pause };
+// Equipment is the quick weapons page (X); Inventory is everything carried (I).
+// Both list items of the inventory and are drawn by the same code.
+enum class UiPage : u8 { None, Magic, Favorites, Equipment, Laboratory, Pause, Inventory };
 enum class LabAction : u8 {
     None, Gate, Square, Longhouse, Arena, Circle, Elements, Progression,
     Teach, Train, Resonance, Vestige, Heal, Restore, Drain, Reset,
     Bench, Novice, Veteran, Build, Effect, Emitter, Reload, Save, Load,
-    Barrel, Crate, Stool, Gravity, Launch, Slow, Fov, Sensitivity, Invert, Bob, Shoulder, FrameCap, Vsync, Culling, Colliders, Quit
+    Barrel, Crate, Stool, Gravity, Launch, Slow, Fov, Sensitivity, Invert, Bob, Shoulder, FrameCap, Vsync, Culling, Colliders,
+    Forge, Market, ItemKit, Study, // v0.6.4: where the items are, a bench kit, a bench discovery about an object
+    Quit
 };
 // Shared by the executable and adversarial tests. Flush gameplay on every UI
 // frame, then require neutral devices before accepting new gameplay edges.
@@ -54,6 +60,9 @@ public:
     [[nodiscard]] f32 scale() const noexcept { return m_scale; }
     void setScale(f32 scale) noexcept;
     void setCategory(u8 category) noexcept { m_category = category; m_focus = 0; m_scroll = 0; }
+    // Inventory page: 0 everything, 1 weapons, 2 armour, 3 consumables, 4 other things.
+    void setItemCategory(u8 category) noexcept { m_itemCategory = category < 5 ? category : u8{0}; m_focus = 0; m_scroll = 0; }
+    void setFocus(i32 row) noexcept { m_focus = row; }
     [[nodiscard]] bool dirty() const noexcept { return m_dirty; }
     void clearDirty() noexcept { m_dirty = false; }
     [[nodiscard]] std::span<const SelectionId> slots() const noexcept { return m_slots; }
@@ -80,15 +89,19 @@ private:
     void drawHud(ui::Canvas& canvas, const ArcanaGame& game, const PhysicsWorld& world);
     void drawFavorites(ui::Canvas& canvas, const ArcanaGame& game);
     void drawPage(ui::Canvas& canvas, const ArcanaGame& game);
+    void drawInventory(ui::Canvas& canvas, const ArcanaGame& game);
     void drawSlots(ui::Canvas& canvas, f32 x, f32 y, SelectionId focused);
     void drawButton(ui::Canvas& canvas, ui::Rect rect, std::string_view label);
-    enum Action : u16 { Magic, Favorites, Equipment, Laboratory, Back, Up, Down, Left, Right, Accept, Favorite, ScaleUp, ScaleDown, Quiet,
+    enum Action : u16 { Magic, Favorites, Equipment, Laboratory, Back, Up, Down, Left, Right, Accept, Favorite, ScaleUp, ScaleDown, Quiet, Inventory, Drop,
                        Slot0, Slot1, Slot2, Slot3, Slot4, Slot5, Slot6, Slot7, Count };
     InputMap m_input{Count,0};
     UiPage m_page{UiPage::None};
     u8 m_category{};
     i32 m_focus{}, m_scroll{}, m_visible{9};
     std::array<const MagicOption*, 18> m_rows{};
+    // The rows of the two item pages: what is carried, by identity (never a position kept across frames).
+    std::array<inventory::ItemId, inventory::InventoryWorld::kMaxEntries> m_items{};
+    u8 m_itemCategory{};
     i32 m_count{};
     std::array<SelectionId,18> m_favorites{};
     std::array<SelectionId,8> m_slots{};
@@ -108,7 +121,7 @@ private:
     std::array<f32,3> m_barShown{1,1,1}, m_barAlpha{1,1,1}, m_barIdle{}, m_barLast{};
     bool m_barInit{};
     const MagicOption* m_lastMagic{};
-    Sword m_lastSword{Sword::Steel};
+    inventory::ItemId m_lastWeapon{inventory::kNoItem};
     f32 m_magicAge{1000}, m_swordAge{1000};
     std::array<char,220> m_status{};
     usize m_statusLength{};
