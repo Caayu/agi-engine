@@ -110,6 +110,8 @@ std::string_view damageCauseName(DamageCause cause) noexcept {
         case DamageCause::Impact:        return "impacto";
         case DamageCause::Fall:          return "queda";
         case DamageCause::Experiment:    return "bancada";
+        case DamageCause::Exposure:      return "exposição";
+        case DamageCause::Discharge:     return "descarga";
     }
     return "?";
 }
@@ -140,6 +142,7 @@ RpgWorld::RpgWorld(const RpgConfig& config) : m_config(config) {
     m_effects.reserve(kMaxEffects);
     m_links.reserve(64);
     m_dirty.reserve(32);
+    m_hitOverflow.reserve(64);
 }
 
 // ---------------------------------------------------------------------------
@@ -223,6 +226,7 @@ bool RpgWorld::destroy(CombatantHandle handle) {
     }
     removeEffectsWhere(handle, 0u, 0u);
     unlinkBodies(handle);
+    forgetOverflowHits(handle);
     m_combatants.erase(handle);
     return true;
 }
@@ -232,6 +236,7 @@ void RpgWorld::clear() {
     m_effects.clear();
     m_links.clear();
     m_dirty.clear();
+    m_hitOverflow.clear();
 }
 
 bool RpgWorld::isAlive(CombatantHandle handle) const noexcept {
@@ -384,29 +389,55 @@ f32 RpgWorld::restore(CombatantHandle handle, Resource resource, f32 amount) noe
 // Damage
 // ---------------------------------------------------------------------------
 // True when the hit is new (and now remembered); false when the target has
-// already answered it.
-bool RpgWorld::rememberHit(Combatant& c, u64 key, f32 window) noexcept {
+// already answered it. A remembered hit is never displaced: until v0.6.1 the
+// combatant's kRecentHits slots were all there was, and the ninth source to
+// strike inside a window took the place of the one closest to being forgotten,
+// which could then be answered a second time. A hit that finds every slot
+// still in use now goes to a list RpgWorld keeps, for as long as its window.
+bool RpgWorld::rememberHit(CombatantHandle handle, Combatant& c, u64 key, f32 window) {
     if (key == 0u || !std::isfinite(window) || window <= 0.0f) {
         return true;
     }
-    usize place    = 0;
-    f32   shortest = c.recentHits[0].remaining;
+    usize free = Combatant::kRecentHits;
     for (usize i = 0; i < Combatant::kRecentHits; ++i) {
         const Combatant::RecentHit& hit = c.recentHits[i];
-        if (hit.remaining > 0.0f && hit.key == key) {
-            return false;
-        }
-        if (hit.remaining < shortest) {
-            shortest = hit.remaining;
-            place    = i;
+        if (hit.remaining > 0.0f) {
+            if (hit.key == key) {
+                return false;
+            }
+        } else if (free == Combatant::kRecentHits) {
+            free = i;
         }
     }
-    // The slot that is free, or the one closest to being forgotten: with more
-    // than kRecentHits sources striking one combatant inside a window, the
-    // oldest of them may be answered again.
-    c.recentHits[place] = {key, window};
-    c.hasRecentHits     = true;
+    if (c.overflowHits > 0u) {
+        for (const OverflowHit& hit : m_hitOverflow) {
+            if (hit.key == key && hit.target == handle && hit.remaining > 0.0f) {
+                return false;
+            }
+        }
+    }
+    const f32 remembered = std::min(window, kMaxHitWindow);
+    if (free < Combatant::kRecentHits) {
+        c.recentHits[free] = {key, remembered};
+    } else {
+        // Grows only while more distinct hits are live than were ever live
+        // before: bounded by what the sources of the game can have in flight.
+        m_hitOverflow.push_back({handle, key, remembered});
+        if (c.overflowHits < 0xFFFFu) {
+            ++c.overflowHits;
+        }
+    }
+    c.hasRecentHits = true;
     return true;
+}
+
+void RpgWorld::forgetOverflowHits(CombatantHandle handle) noexcept {
+    m_hitOverflow.erase(std::remove_if(m_hitOverflow.begin(), m_hitOverflow.end(),
+                                       [handle](const OverflowHit& hit) noexcept { return hit.target == handle; }),
+                        m_hitOverflow.end());
+    if (Combatant* c = m_combatants.get(handle)) {
+        c->overflowHits = 0;
+    }
 }
 
 void RpgWorld::kill(CombatantHandle handle, Combatant& c) noexcept {
@@ -451,7 +482,7 @@ DamageResult RpgWorld::applyDamage(const DamageRequest& request) {
         result.status = DamageStatus::TargetDead;
         return result;
     }
-    if (!rememberHit(*target, request.hitKey, request.hitWindow)) {
+    if (!rememberHit(request.target, *target, request.hitKey, request.hitWindow)) {
         result.status = DamageStatus::Duplicate;
         return result;
     }
@@ -701,6 +732,7 @@ bool RpgWorld::reset(CombatantHandle handle) {
     c->lastDamage  = {};
     c->recentHits  = {};
     c->hasRecentHits = false;
+    forgetOverflowHits(handle);
     c->sinceSpent.fill(kLongAgo);
     c->current.fill(1.0e9f); // clamped to the maxima by derive()
     derive(*c, handle);
@@ -735,10 +767,26 @@ void RpgWorld::update(f32 dt) {
         }
     }
 
-    // 2. Recovery and the memory of answered hits.
+    // 2. The memory of answered hits: the ones kept here first, so that each
+    // combatant then knows how many of its own are left.
+    for (usize i = 0; i < m_hitOverflow.size();) {
+        OverflowHit& hit = m_hitOverflow[i];
+        hit.remaining   -= dt;
+        if (hit.remaining > 0.0f) {
+            ++i;
+            continue;
+        }
+        if (Combatant* c = m_combatants.get(hit.target); c != nullptr && c->overflowHits > 0u) {
+            --c->overflowHits;
+        }
+        m_hitOverflow[i] = m_hitOverflow.back();
+        m_hitOverflow.pop_back();
+    }
+
+    // 3. Recovery.
     for (Combatant& c : m_combatants.dense()) {
         if (c.hasRecentHits) {
-            bool any = false;
+            bool any = c.overflowHits > 0u;
             for (Combatant::RecentHit& hit : c.recentHits) {
                 if (hit.remaining > 0.0f) {
                     hit.remaining -= dt;

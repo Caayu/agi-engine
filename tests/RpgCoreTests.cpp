@@ -642,7 +642,7 @@ void testOneHitOneDamage() {
     run(world, 0.10f, 1.0f / 120.0f);
     AGI_EXPECT(world.applyDamage(blow).status == DamageStatus::Applied);
 
-    // As many sources as the memory holds are all remembered at once.
+    // As many sources as the combatant's own slots hold are all remembered at once.
     world.reset(h);
     for (u64 key = 1; key <= Combatant::kRecentHits; ++key) {
         blow.hitKey = 100u + key;
@@ -653,7 +653,7 @@ void testOneHitOneDamage() {
         blow.hitKey = 100u + key;
         again      += world.applyDamage(blow).status == DamageStatus::Duplicate ? 1u : 0u;
     }
-    AGI_EXPECT(again == Combatant::kRecentHits);
+    AGI_EXPECT(again == Combatant::kRecentHits && world.overflowHitCount() == 0u);
     // No identity, or no window: every request counts.
     blow.hitKey = 0u;
     AGI_EXPECT(world.applyDamage(blow).status == DamageStatus::Applied && world.applyDamage(blow).status == DamageStatus::Applied);
@@ -664,6 +664,86 @@ void testOneHitOneDamage() {
     AGI_EXPECT(world.applyDamage(broken).status == DamageStatus::InvalidRequest);
     broken.components[0].amount = 5.0f;
     AGI_EXPECT(world.applyDamage(broken).status == DamageStatus::Applied);
+}
+
+// ---------------------------------------------------------------------------
+// More sources inside one window than a combatant has slots for (v0.6.2). Until
+// v0.6.1 the ninth one took the place of the hit closest to being forgotten,
+// and that hit could then be answered a second time.
+void testManySourcesOneDamageEach() {
+    RpgWorld world;
+    CombatantDesc big{};
+    big.base[static_cast<usize>(Stat::Constitution)] = 100.0f; // 640 health: forty hits of 5 do not kill it
+    const CombatantHandle h     = world.create(big);
+    const CombatantHandle other = world.create(big);
+    const f32 dt                = 1.0f / 120.0f;
+    constexpr u64 kSources      = 40;
+
+    // Forty sources strike within the same window, each with its own key and a
+    // window of its own length (the first to arrive is not the first to expire).
+    const auto request = [&](CombatantHandle target, u64 source) {
+        DamageRequest blow = hit(target, DamageType::Electric, 5.0f, DamageCause::Discharge);
+        blow.hitKey        = 0x5000u + source;
+        blow.hitWindow     = 0.30f + 0.01f * static_cast<f32>(source % 7u);
+        return blow;
+    };
+    for (u64 s = 0; s < kSources; ++s) {
+        AGI_EXPECT(world.applyDamage(request(h, s)).status == DamageStatus::Applied);
+    }
+    AGI_EXPECT(near(world.get(h)->damageTaken, 5.0f * static_cast<f32>(kSources), 1.0e-3f));
+    AGI_EXPECT(world.overflowHitCount() == kSources - Combatant::kRecentHits && world.get(h)->overflowHits == kSources - Combatant::kRecentHits);
+
+    // Every one of them again, in every tick of the shortest window, in both
+    // orders: nothing is answered twice, whichever arrived first or last.
+    u32 answeredAgain = 0;
+    for (int tick = 0; tick < 35; ++tick) { // 0.29 s
+        for (u64 s = 0; s < kSources; ++s) {
+            const u64 source = (tick & 1) != 0 ? s : kSources - 1u - s;
+            answeredAgain   += world.applyDamage(request(h, source)).status == DamageStatus::Duplicate ? 0u : 1u;
+        }
+        world.update(dt);
+    }
+    report(std::format("{} sources on one combatant inside a window: {} answered again over 35 ticks (damage {:.0f}), {} hits kept outside its slots",
+                       kSources, answeredAgain, world.get(h)->damageTaken, world.overflowHitCount()));
+    AGI_EXPECT(answeredAgain == 0u && near(world.get(h)->damageTaken, 5.0f * static_cast<f32>(kSources), 1.0e-3f));
+    // The same keys are another combatant's business: remembered per target.
+    AGI_EXPECT(world.applyDamage(request(other, 3u)).status == DamageStatus::Applied);
+    AGI_EXPECT(world.applyDamage(request(other, 3u)).status == DamageStatus::Duplicate);
+
+    // Each is forgotten when its own window has passed, and only then.
+    run(world, 0.02f, dt); // 0.31 s since the hits: windows of 0.30 are over, the others are not
+    u32 forgotten = 0, remembered = 0;
+    for (u64 s = 0; s < kSources; ++s) {
+        const bool over = (s % 7u) == 0u;
+        const DamageStatus status = world.applyDamage(request(h, s)).status;
+        forgotten  += (over && status == DamageStatus::Applied) ? 1u : 0u;
+        remembered += (!over && status == DamageStatus::Duplicate) ? 1u : 0u;
+    }
+    AGI_EXPECT(forgotten == 6u && remembered == kSources - 6u); // sources 0, 7, 14, 21, 28, 35
+    // Long after, nothing is kept.
+    run(world, 2.0f, dt);
+    AGI_EXPECT(world.overflowHitCount() == 0u && world.get(h)->overflowHits == 0u && !world.get(h)->hasRecentHits);
+
+    // A reset and a destruction forget what was kept for that combatant, and only for it.
+    for (u64 s = 0; s < kSources; ++s) {
+        world.applyDamage(request(h, s));
+        world.applyDamage(request(other, s));
+    }
+    AGI_EXPECT(world.overflowHitCount() == 2u * (kSources - Combatant::kRecentHits));
+    world.reset(h);
+    AGI_EXPECT(world.overflowHitCount() == kSources - Combatant::kRecentHits && world.get(h)->overflowHits == 0u);
+    AGI_EXPECT(world.applyDamage(request(h, 20u)).status == DamageStatus::Applied);    // h was reset: a new life
+    AGI_EXPECT(world.applyDamage(request(other, 20u)).status == DamageStatus::Duplicate); // the other still remembers
+    world.destroy(other);
+    AGI_EXPECT(world.overflowHitCount() == 0u);
+
+    // A window is bounded; an absurd one cannot be remembered for ever.
+    DamageRequest endless = request(h, 999u);
+    endless.hitWindow     = 1.0e30f;
+    AGI_EXPECT(world.applyDamage(endless).status == DamageStatus::Applied);
+    for (const Combatant::RecentHit& kept : world.get(h)->recentHits) {
+        AGI_EXPECT(kept.remaining <= RpgWorld::kMaxHitWindow);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -772,6 +852,15 @@ void testSteadyStateAllocations() {
         blow.hitKey        = static_cast<u64>(i) + 1u;
         blow.hitWindow     = 0.3f;
         world.applyDamage(blow);
+        // Twenty sources on one combatant in one tick, now and then: more than its slots hold.
+        if ((i % 40) == 0) {
+            for (u64 s = 0; s < 20u; ++s) {
+                DamageRequest burst = hit(b, DamageType::Electric, 0.1f, DamageCause::Discharge);
+                burst.hitKey        = 0x700000u + static_cast<u64>(i) * 32u + s;
+                burst.hitWindow     = 0.25f;
+                world.applyDamage(burst);
+            }
+        }
         world.addEffect(effect(a, 50u, Stat::MoveSpeed, ModifierOp::Percent, 0.35f, 0.2f));
         world.addEffect(effect(a, 50u, Stat::PhysicalPower, ModifierOp::Percent, 0.8f, 0.2f));
         if ((i % 7) == 0) {
@@ -812,6 +901,7 @@ int main(int argc, char** argv) {
     testDamagePipeline();
     testGuard();
     testOneHitOneDamage();
+    testManySourcesOneDamageEach();
     testDeath();
     testImpactDamage();
     testSteadyStateAllocations();

@@ -75,8 +75,9 @@ inline constexpr usize kAttributeCount = 7;
 enum class Resource : u8 { Health, Mana, Stamina };
 inline constexpr usize kResourceCount = 3;
 
-// Fire, frost and electric are the contract the elemental manifestations of
-// v0.6.2 will use; nothing produces them yet.
+// Fire, frost and electric are what the elemental layer of v0.6.2 deals: heat
+// and cold as exposure over time, electric as pulses (agi::elements reports
+// the physics, the game turns it into requests).
 enum class DamageType : u8 { Slashing, Piercing, Blunt, Fire, Frost, Electric, Arcane };
 inline constexpr usize kDamageTypeCount = 7;
 
@@ -142,7 +143,8 @@ struct RpgConfig {
     // faces the attack (the caller decides that it does), and the stamina the
     // guard pays per point stopped. Without the stamina for all of it the
     // guard stops only the share it can pay for and is reported as broken.
-    // Elemental types wait for v0.6.2 to say how a blade answers them.
+    // A blade stops no heat, cold or current (v0.6.2): those three are 0. What
+    // answers an elemental manifestation is an artifact acting on it.
     std::array<f32, kDamageTypeCount> blockEfficiency{0.8f, 0.8f, 0.5f, 0.0f, 0.0f, 0.0f, 0.75f};
     f32 blockStaminaPerDamage{1.2f};
 };
@@ -195,14 +197,18 @@ struct Combatant {
     u32                             kills{0};
     DamageRecord                    lastDamage{};
 
-    // Hits already answered (see DamageRequest::hitKey).
+    // Hits already answered (see DamageRequest::hitKey). These slots are the
+    // fast path, not the limit: a hit that finds them all still remembered is
+    // kept by RpgWorld in a list of its own (v0.6.2), so no answered hit is
+    // ever forgotten before its window has passed, however many sources
+    // strike one combatant at once.
     static constexpr usize kRecentHits = 8;
     struct RecentHit {
         u64 key{0};
         f32 remaining{0.0f};
     };
     std::array<RecentHit, kRecentHits> recentHits{};
-    u8                                 recentCursor{0};
+    u16                                overflowHits{0}; // of this combatant's answered hits that RpgWorld is keeping
     bool                               hasRecentHits{false};
 
     [[nodiscard]] f32 stat(Stat s) const noexcept { return stats[static_cast<usize>(s)]; }
@@ -255,7 +261,9 @@ enum class DamageCause : u8 {
     Manifestation, // something cast (an energy slash)
     Impact,        // a rigid body that struck the target
     Fall,          // the target's own landing
-    Experiment     // the test bench
+    Experiment,    // the test bench
+    Exposure,      // heat or cold of the matter around the target, over time (v0.6.2)
+    Discharge      // a pulse of electric charge that reached the target (v0.6.2)
 };
 
 [[nodiscard]] std::string_view damageCauseName(DamageCause cause) noexcept;
@@ -289,8 +297,11 @@ struct DamageRequest {
     // Identity of the hit, for the rule "one hit, one damage": while a key is
     // remembered by the target (hitWindow seconds), another request with the
     // same key is refused as Duplicate. That is what makes a blow count once
-    // on a combatant made of several bodies, and a body pressed against a
-    // target not hurt it again every tick. 0: not tracked.
+    // on a combatant made of several bodies, a body pressed against a target
+    // not hurt it again every tick, and a pulse that reaches one target by
+    // two paths count once. Every key is remembered for its whole window,
+    // whatever the number of sources (v0.6.2). 0: not tracked. A window is at
+    // most kMaxHitWindow seconds.
     u64  hitKey{0};
     f32  hitWindow{0.0f};
 
@@ -461,23 +472,36 @@ public:
     [[nodiscard]] RpgConfig& config() noexcept { return m_config; }
     [[nodiscard]] const RpgConfig& config() const noexcept { return m_config; }
 
-    static constexpr usize kMaxEffects = 256;
+    // Answered hits currently remembered outside the combatants' own slots
+    // (0 unless more than Combatant::kRecentHits sources struck one combatant
+    // inside a window).
+    [[nodiscard]] usize overflowHitCount() const noexcept { return m_hitOverflow.size(); }
+
+    static constexpr usize kMaxEffects   = 256;
+    static constexpr f32   kMaxHitWindow = 3600.0f; // seconds a hit may be remembered for
 
 private:
     struct BodyLink {
         u64             body{0};
         CombatantHandle combatant{};
     };
+    struct OverflowHit {
+        CombatantHandle target{};
+        u64             key{0};
+        f32             remaining{0.0f};
+    };
 
     void derive(Combatant& c, CombatantHandle handle) const noexcept;
     void kill(CombatantHandle handle, Combatant& c) noexcept;
     u32  removeEffectsWhere(CombatantHandle target, u32 group, u8 requiredFlags);
-    [[nodiscard]] bool rememberHit(Combatant& c, u64 key, f32 window) noexcept;
+    [[nodiscard]] bool rememberHit(CombatantHandle handle, Combatant& c, u64 key, f32 window);
+    void forgetOverflowHits(CombatantHandle handle) noexcept;
 
     RpgConfig                               m_config;
     SlotMap<Combatant, CombatantTag>        m_combatants;
     SlotMap<ActiveEffect, EffectTag>        m_effects;
     std::vector<BodyLink>                   m_links;      // sorted by body bits
+    std::vector<OverflowHit>                m_hitOverflow; // answered hits that found a combatant's slots all in use
     std::vector<CombatantHandle>            m_dirty;      // combatants to derive again at the end of update()
     ActorId                                 m_nextActor{1};
     u32                                     m_nextEffectSerial{1};
