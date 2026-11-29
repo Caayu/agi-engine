@@ -861,6 +861,7 @@ bool ArcanaWorld::applyArtifact(ManifestationHandle handle, ArtifactKind artifac
     if (m == nullptr) {
         return false;
     }
+    const u32 foreign = m->owner != wielder ? 1u : 0u; // read now: ending or reflecting it changes the record
     switch (artifact) {
         case ArtifactKind::None:
             return false;
@@ -873,6 +874,7 @@ bool ArcanaWorld::applyArtifact(ManifestationHandle handle, ArtifactKind artifac
             }
             end(handle, EndReason::Nullified, wielder);
             ++outcome.nullified;
+            outcome.foreign += foreign;
             return true;
         case ArtifactKind::Reflector:
             // What travels can be sent back. A zone, a gust, a field, a hold and
@@ -883,6 +885,7 @@ bool ArcanaWorld::applyArtifact(ManifestationHandle handle, ArtifactKind artifac
             }
             reflect(handle, wielder, redirect);
             ++outcome.reflected;
+            outcome.foreign += foreign;
             return true;
         case ArtifactKind::Absorber: {
             if ((m->eligibility & kAbsorbable) == 0u) {
@@ -900,6 +903,7 @@ bool ArcanaWorld::applyArtifact(ManifestationHandle handle, ArtifactKind artifac
             absorbRoom             -= m->energy;
             outcome.energyAbsorbed += m->energy;
             ++outcome.absorbed;
+            outcome.foreign += foreign;
             end(handle, EndReason::Absorbed, wielder);
             return true;
         }

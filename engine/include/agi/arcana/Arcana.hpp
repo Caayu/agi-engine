@@ -382,6 +382,10 @@ struct ArtifactOutcome {
     u32 absorbed{0};
     u32 refused{0};       // absorbable, but more than the room left
     f32 energyAbsorbed{0.0f};
+    // Of the nullified, reflected and absorbed, how many answered to somebody
+    // other than the wielder (v0.6.3): acting on somebody else's magic and
+    // undoing one's own are different results for whoever counts practice.
+    u32 foreign{0};
 };
 
 // What an energy slash reached in one update() (v0.6.1): the authoritative
