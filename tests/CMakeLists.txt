@@ -281,6 +281,16 @@ target_link_libraries(agi_joint_tests PRIVATE agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_joint_tests)
 add_test(NAME agi_joint_tests COMMAND agi_joint_tests)
 
+# v0.6.6C Sensors & Contact Events: enter and exit once, staying as a state,
+# sleeping bodies, teleports, removal, filters, a disabled sensor, the
+# character's proxies, a fast body through a thin sensor, contact begin and
+# end, no effect on the simulation, no allocation. `--report` prints the
+# measurements.
+add_executable(agi_sensor_tests SensorAndContactEventTests.cpp)
+target_link_libraries(agi_sensor_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_sensor_tests)
+add_test(NAME agi_sensor_tests COMMAND agi_sensor_tests)
+
 add_executable(agi_ui_tests UiTests.cpp)
 target_link_libraries(agi_ui_tests PRIVATE agi_player_ui agi_arcana_game agi_playground_level agi_village_assets agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_ui_tests)
@@ -303,7 +313,7 @@ set_property(TEST ${AGI_DESKTOP_TESTS} APPEND PROPERTY LABELS gpu)
 set_property(TEST
     agi_golden_physics_tests agi_spatial_physics_tests agi_kinematic_contact_tests
     agi_sleep_solver_tests agi_contact_impact_tests agi_data_foundation_tests
-    agi_gravity_stability_tests agi_joint_tests
+    agi_gravity_stability_tests agi_joint_tests agi_sensor_tests
     APPEND PROPERTY LABELS physics)
 set_property(TEST
     agi_playground_level_tests agi_asset_scene_tests agi_village_level_tests

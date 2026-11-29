@@ -91,6 +91,18 @@ void PhysicsWorld::clear() {
     m_impacts.clear();
     m_cacheEntries.clear();
     m_cacheKeys.clear();
+    m_sensors.clear();
+    m_sensorTree.clear();
+    m_sensorPairs.clear();
+    m_contactPairs.clear();
+    m_sensorEvents.clear();
+    m_pendingSensorEvents.clear();
+    m_contactEvents.clear();
+    m_pendingContactEvents.clear();
+    m_sensorTouched.clear();
+    std::fill(m_slotSensorTouched.begin(), m_slotSensorTouched.end(), u8{0});
+    std::fill(m_slotSensorStamp.begin(), m_slotSensorStamp.end(), 0u);
+    m_contactListeners = false;
     m_joints.clear();
     m_activeJoints.clear();
     m_jointFilterKeys.clear();
@@ -159,6 +171,13 @@ BodyHandle PhysicsWorld::createBody(
     if (m_slotJointCount.size() < slotsAfter) {
         m_slotJointCount.resize(slotsAfter, u16{0});
     }
+    if (m_slotSensorStamp.size() < slotsAfter) {
+        m_slotSensorStamp.resize(slotsAfter, 0u);
+        m_slotSensorTouched.resize(slotsAfter, u8{0});
+    }
+    if (m_sensorTouched.capacity() < slotsAfter) {
+        m_sensorTouched.reserve(std::max(slotsAfter, 2u * m_sensorTouched.capacity()));
+    }
 
     // A static or kinematic body placed where bodies sleep: they wake to
     // resolve the overlap. (A new dynamic body is awake and wakes what it
@@ -178,6 +197,9 @@ BodyHandle PhysicsWorld::createBody(
     rec.bodyType     = type;
     queueProxy(handle.index); // inserted into a tree by the next update
     markPoseDirty(handle);    // a new body must publish its initial pose
+    if (!m_sensors.empty()) {
+        touchForSensors(handle.index); // it may have been created inside a sensor
+    }
     return handle;
 }
 
@@ -189,6 +211,7 @@ bool PhysicsWorld::removeBody(BodyHandle handle) noexcept {
     if (m_slotJointCount[handle.index] != 0u) {
         removeJointsOf(handle); // and what hung from it wakes
     }
+    forgetBodyInEvents(handle); // v0.6.6: it leaves the sensors it was in and stops touching what it touched
     // Whatever sleeps against this body loses its support (or its neighbour).
     const bool wakeAround = m_sleepingCount != 0u;
     const AABB bounds     = wakeAround ? body->collider.computeWorldAABB(body->position, body->rotation) : AABB{};
@@ -218,6 +241,9 @@ RigidBody* PhysicsWorld::getBodyMut(BodyHandle handle) noexcept {
         watchBody(handle.index, *body); // before the caller writes
         markPoseDirty(handle);
         queueProxy(handle.index); // pose, collider, type or filter may change
+        if (!m_sensors.empty()) {
+            touchForSensors(handle.index);
+        }
     }
     return body;
 }
@@ -234,6 +260,9 @@ bool PhysicsWorld::teleportBody(BodyHandle handle, const math::Vec3& position, c
     body->wakeUp(); // its contacts are no longer valid
     markPoseDirty(handle);
     queueProxy(handle.index);
+    if (!m_sensors.empty()) {
+        touchForSensors(handle.index);
+    }
     return true;
 }
 
@@ -245,6 +274,9 @@ bool PhysicsWorld::setCollisionFilter(BodyHandle handle, const CollisionFilter& 
     watchBody(handle.index, *body); // a body that stops colliding supports nothing
     body->filter = filter;
     queueProxy(handle.index);
+    if (!m_sensors.empty()) {
+        touchForSensors(handle.index);
+    }
     return true;
 }
 
@@ -358,7 +390,9 @@ void PhysicsWorld::stepFixed(f32 dt) {
         return;
     }
     m_impacts.clear(); // a step that runs starts its own list, also when it finds nothing to do
+    beginEventStep();  // v0.6.6: and so do the sensor and contact events
     if (m_bodies.empty()) {
+        finishEventStep(); // what was removed since the last step is still told
         return;
     }
 
@@ -389,7 +423,9 @@ void PhysicsWorld::stepFixed(f32 dt) {
     const f32 subDt = dt / static_cast<f32>(ccdSubSteps);
     for (u32 s = 0; s < ccdSubSteps; ++s) {
         stepSingleInternal(subDt);
+        trackSubstep(); // v0.6.6: sensors and reported contacts see every substep
     }
+    finishEventStep();
     // Force/torque apply throughout this fixed step, including every CCD substep.
     for (RigidBody& body : m_bodies.dense()) {
         body.forceAccumulator  = math::Vec3::zero();
@@ -414,6 +450,7 @@ void PhysicsWorld::stepSingleInternal(f32 dt) {
     // the one of their last awake step (asleep).
     m_activity.resize(bodies.size());
     u8* const activity = m_activity.data();
+    m_contactListeners = false;
     u32 awake = 0, sleeping = 0, movers = 0;
     for (usize i = 0; i < bodies.size(); ++i) {
         RigidBody& body = bodies[i];
@@ -1545,6 +1582,7 @@ void PhysicsWorld::preStepConstraints(f32 dt) {
         // nothing a body uses.
         const bool listened = a.reportImpacts || b.reportImpacts;
         bool struck         = false;
+        m_contactListeners  = m_contactListeners || a.reportContacts || b.reportContacts; // v0.6.6
 
         for (u32 i = 0; i < m.pointCount; ++i) {
             ContactPoint& cp = m.points[i];

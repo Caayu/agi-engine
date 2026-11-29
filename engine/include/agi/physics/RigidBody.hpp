@@ -61,6 +61,11 @@ struct RigidBody {
     // Reading only: it changes nothing in how the body is simulated. (Kept
     // here, in what was padding, so the body is the size it was.)
     bool       reportImpacts{false};
+    // v0.6.6: the bodies this one starts and stops touching are listed in
+    // PhysicsWorld::contactEvents(), and the ones it touches now in
+    // contactPairs(). Reading only, like reportImpacts (and in what was its
+    // neighbouring padding byte).
+    bool       reportContacts{false};
     math::Vec3 gravityOverride{0.0f, 0.0f, 0.0f};
     bool lockRotation{false};
     bool enableCcd{true};

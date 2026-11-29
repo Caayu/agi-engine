@@ -6,6 +6,8 @@
 #include "agi/physics/Contact.hpp"
 #include "agi/physics/DynamicAabbTree.hpp"
 #include "agi/physics/Joint.hpp"
+#include "agi/physics/PairTracker.hpp"
+#include "agi/physics/Sensor.hpp"
 #include "agi/physics/SpatialQuery.hpp"
 #include "agi/physics/RigidBody.hpp"
 #include "agi/scene/Scene.hpp"
@@ -138,6 +140,8 @@ struct PhysicsStepStats {
     u32 contactPoints{0};      // contact points handed to the solver
     u32 velocityIterations{0}; // solver passes run (0 when there was no contact)
     u32 joints{0};             // v0.6.6: joints solved by the last substep (those with an awake body)
+    u32 sensorOverlaps{0};     // v0.6.6: (sensor, body) pairs inside as the step ended
+    u32 contactPairs{0};       // v0.6.6: pairs of reported bodies touching as the step ended
     // Bodies woken by the world since the previous stepFixed() returned:
     // wake-up propagation inside the step plus support changes before it
     // (removal, teleport, filter, gravity). Explicit RigidBody::wakeUp() calls
@@ -366,6 +370,64 @@ public:
     [[nodiscard]] ShapeCastHit capsuleCast(const Capsule& capsule, const math::Vec3& direction,
                                            f32 maxDistance, const QueryFilter& filter = {}) const noexcept;
 
+    // ---- Sensors (v0.6.6) ------------------------------------------------------
+    // Volumes without collision response that know which bodies are inside
+    // them (Sensor.hpp). A sensor is not a body: no pair, no manifold, not
+    // seen by raycasts or overlaps, and a world without sensors pays nothing.
+    //
+    // Enter and Exit are events, listed by sensorEvents() after each
+    // stepFixed() and valid until the next one. Staying inside is a state,
+    // not an event: sensorOverlaps() and sensorContains(). Contracts:
+    //   - One Enter when a body is found inside and one Exit when it no
+    //     longer is, however many substeps the step had: a body that crosses
+    //     a sensor inside one step is an Enter and an Exit in that step.
+    //   - "Inside" is the exact overlap of the two shapes (the predicates of
+    //     the overlap queries), evaluated at the poses of each substep.
+    //   - A sleeping body inside a sensor stays inside and costs nothing. A
+    //     sensor never wakes a body.
+    //   - Creating, moving (setSensorPose) or editing (getSensorMut) a sensor
+    //     makes the next step look at everything in it, sleeping bodies
+    //     included: what is inside enters, what is no longer inside exits.
+    //     A move is a teleport: the path between the two poses is not swept.
+    //   - A body that is teleported, created or edited is looked at by the
+    //     next step where it is: no sweep either.
+    //   - Removing a body or a sensor ends its pairs: Exit events with reason
+    //     BodyRemoved / SensorRemoved in the next step, carrying the stale
+    //     handle. A disabled sensor (Sensor::enabled) contains nothing.
+    //   - The filter is a QueryFilter: by default kinematic and dynamic
+    //     bodies. The character is seen through its kinematic proxies.
+    //   - clear() removes every sensor and drops the events not yet read.
+    SensorHandle createSensor(const SensorDesc& desc);
+    bool removeSensor(SensorHandle handle);
+    bool setSensorPose(SensorHandle handle, const math::Vec3& position, const math::Quat& rotation) noexcept;
+    [[nodiscard]] const Sensor* getSensor(SensorHandle handle) const noexcept { return m_sensors.get(handle); }
+    // For editing shape, filter, userData and enabled.
+    [[nodiscard]] Sensor* getSensorMut(SensorHandle handle) noexcept;
+    [[nodiscard]] bool isAlive(SensorHandle handle) const noexcept { return m_sensors.contains(handle); }
+    [[nodiscard]] usize sensorCount() const noexcept { return m_sensors.size(); }
+    [[nodiscard]] std::span<const Sensor> sensors() const noexcept { return m_sensors.dense(); }
+    [[nodiscard]] SensorHandle sensorHandleAt(usize denseIndex) const noexcept { return m_sensors.handleAt(denseIndex); }
+    [[nodiscard]] std::span<const SensorEvent> sensorEvents() const noexcept { return m_sensorEvents; }
+    // Bodies inside the sensor as of the last step. Clears `out`; returns its size.
+    usize sensorOverlaps(SensorHandle handle, std::vector<BodyHandle>& out) const;
+    [[nodiscard]] bool sensorContains(SensorHandle sensor, BodyHandle body) const noexcept;
+
+    // ---- Contact events (v0.6.6) ----------------------------------------------
+    // For bodies with RigidBody::reportContacts: Begin when such a body
+    // starts touching another (a contact manifold in some substep of the
+    // step) and End when a step passes without one, listed by
+    // contactEvents() after each stepFixed() and valid until the next one.
+    // A pair in which nothing is simulated (both asleep, or asleep on a
+    // static body) goes on touching: falling asleep is not an End. Removing
+    // one of the bodies is an End with bodyRemoved, in the next step. A pair
+    // that touched and parted inside one step is a Begin and an End in it.
+    // impacts() is unchanged and separate: it is about how hard, this is
+    // about whether.
+    [[nodiscard]] std::span<const ContactEvent> contactEvents() const noexcept { return m_contactEvents; }
+    // Pairs touching now (between a Begin and an End). Clears `out`.
+    usize contactPairs(std::vector<ContactPair>& out) const;
+    [[nodiscard]] bool areTouching(BodyHandle a, BodyHandle b) const noexcept;
+
     [[nodiscard]] PhysicsConfig& config() noexcept { return m_config; }
     [[nodiscard]] const PhysicsConfig& config() const noexcept { return m_config; }
 
@@ -497,6 +559,15 @@ private:
     void preStepConstraints(f32 dt);
     void solveVelocityConstraints();
     void rebuildManifoldCache();
+    // Sensors and contact events (v0.6.6, Sensors.cpp).
+    void touchForSensors(u32 slot) noexcept;
+    void forgetBodyInEvents(BodyHandle body) noexcept;
+    void beginEventStep() noexcept;
+    void trackSubstep();
+    void updateSensorPairs();
+    void updateContactPairs();
+    void finishEventStep();
+
     // Joints (v0.6.6, Joints.cpp).
     void removeJointsOf(BodyHandle body) noexcept;
     void wakeJointPartners(u32 slot) noexcept;
@@ -572,6 +643,25 @@ private:
     // real count: bodies only fall asleep inside a step, which recounts).
     u32                            m_sleepingCount{0};
     u32                            m_wokenPending{0};  // reported by the next stepFixed()
+
+    // Sensors and contact events (v0.6.6). The sensor tree holds one leaf
+    // per sensor (userData = sensor slot). Pair keys: (sensor slot, body
+    // slot) and (lower body slot, higher body slot). m_sensorTouched holds
+    // each body slot at most once (flag in m_slotSensorTouched).
+    SlotMap<Sensor, SensorTag>     m_sensors;
+    DynamicAabbTree                m_sensorTree;
+    detail::PairTracker            m_sensorPairs;
+    detail::PairTracker            m_contactPairs;
+    std::vector<SensorEvent>       m_sensorEvents;          // of the last stepFixed()
+    std::vector<SensorEvent>       m_pendingSensorEvents;   // removals since then
+    std::vector<ContactEvent>      m_contactEvents;
+    std::vector<ContactEvent>      m_pendingContactEvents;
+    std::vector<u32>               m_sensorTouched;
+    std::vector<u8>                m_slotSensorTouched;
+    std::vector<u32>               m_slotSensorStamp;       // substep in which the body in the slot was looked at
+    std::vector<BodyHandle>        m_sensorScratch;
+    u32                            m_sensorStamp{0};
+    bool                           m_contactListeners{false}; // a manifold of this substep has a body with reportContacts
 
     // Joints (v0.6.6). m_activeJoints holds dense joint indices and is valid
     // inside a substep; its capacity and the filter's cover every joint, so
