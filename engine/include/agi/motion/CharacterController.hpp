@@ -55,6 +55,14 @@ struct CharacterConfig {
     f32 stepHeight{0.30f};                   // obstacles up to this height are climbed
     f32 groundSnapDistance{0.30f};           // stays on ground that drops less than this per tick
 
+    // Grip (v0.6.2). The ground acceleration and braking are scaled by the
+    // static friction of the body under the feet over slipperyFriction,
+    // between minTraction and 1: full on anything from 0.25 up (every ordinary
+    // material, so nothing changes there), a small share on ice (0.03). The
+    // top speed is not touched: ice is slow to start on and slow to stop on.
+    f32 slipperyFriction{0.25f};
+    f32 minTraction{0.05f};
+
     // Interaction with dynamic bodies.
     f32  pushForce{1200.0f};       // N, largest force the character puts on a body it walks into
     bool applyWeight{true};        // press on the dynamic body under the feet
@@ -214,6 +222,9 @@ public:
     [[nodiscard]] bool isCrouching() const noexcept { return m_crouching; }
     [[nodiscard]] const math::Vec3& groundNormal() const noexcept { return m_groundNormal; }
     [[nodiscard]] BodyHandle groundBody() const noexcept { return m_groundBody; }
+    // Share of its ground acceleration and braking the character had in the
+    // last update (1 in the air and on ordinary ground; see slipperyFriction).
+    [[nodiscard]] f32 groundTraction() const noexcept { return m_grounded ? m_traction : 1.0f; }
     [[nodiscard]] CharacterMoveState moveState() const noexcept { return m_moveState; }
     [[nodiscard]] const CharacterEvents& events() const noexcept { return m_events; }
     [[nodiscard]] const CharacterDebugInfo& debugInfo() const noexcept { return m_debug; }
@@ -329,6 +340,7 @@ private:
     BodyHandle m_groundBody{};
     BodyType   m_groundBodyType{BodyType::Static};
     f32        m_groundYawDelta{0.0f};
+    f32        m_traction{1.0f};
     math::Vec3 m_steepNormal{}; // steep surface touched in the last air move
 
     f32  m_jumpBufferTimer{0.0f};

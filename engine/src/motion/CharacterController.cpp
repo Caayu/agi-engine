@@ -601,7 +601,15 @@ void CharacterController::updateGroundVelocity(const CharacterInput& input, f32 
     if (moving && Vec3::dot(current, target) < 0.0f) {
         rate = std::max(rate, m_config.groundDeceleration); // reversing brakes at least as hard as stopping
     }
-    m_velocity = moveTowards(current, target, std::max(rate, 0.0f) * dt);
+    // Grip of what is under the feet: the friction of that body, as the
+    // solver would read it. Exactly 1 on every ordinary material.
+    m_traction = 1.0f;
+    if (const RigidBody* ground = m_world->getBody(m_groundBody)) {
+        const f32 full = std::max(m_config.slipperyFriction, 1.0e-3f);
+        const f32 grip = ground->material.staticFriction / full;
+        m_traction     = std::isfinite(grip) ? std::clamp(grip, std::clamp(m_config.minTraction, 0.0f, 1.0f), 1.0f) : 1.0f;
+    }
+    m_velocity = moveTowards(current, target, std::max(rate, 0.0f) * m_traction * dt);
 }
 
 // Gravity and air control. Returns the velocity to move with in this tick

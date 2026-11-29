@@ -32,7 +32,9 @@ enum class SceneMaterialPreset : u8 {
     Wood   = 0,
     Stone  = 1,
     Metal  = 2,
-    Rubber = 3
+    Rubber = 3,
+    Ice    = 4, // v0.6.2
+    Flesh  = 5  // v0.6.2: a living body, or a fixture standing for one
 };
 
 // A simplified box or sphere collider in an archetype's local model space.
@@ -74,6 +76,18 @@ struct StandaloneColliderDesc {
     math::Quat          rotation{math::Quat::identity()};
     math::Vec3          halfExtents{0.5f, 0.5f, 0.5f};
     f32                 radius{0.5f};
+};
+
+// Water standing on the ground at the start (v0.6.2): a puddle, or a sheet of
+// ice when its temperature is below zero. Data only: SceneManifest creates
+// nothing for it; whoever owns an elements::ElementWorld places it.
+struct SceneWaterDesc {
+    std::string name;
+    math::Vec3  position{0.0f, 0.0f, 0.0f}; // on the ground
+    f32         radius{1.0f};               // m
+    f32         depth{2.0f};                // mm of water (= kg/m^2)
+    f32         conductivity{0.25f};        // 0..1: how well this water carries charge
+    f32         temperature{15.0f};         // deg C
 };
 
 // Runtime link between a dynamic PhysicsWorld body and its visual entities,
@@ -184,6 +198,7 @@ public:
     [[nodiscard]] const std::unordered_map<std::string, SceneArchetypeDesc>& archetypes() const noexcept { return m_archetypes; }
     [[nodiscard]] const std::vector<SceneObjectDesc>& objects() const noexcept { return m_objects; }
     [[nodiscard]] const std::vector<StandaloneColliderDesc>& standaloneColliders() const noexcept { return m_standaloneColliders; }
+    [[nodiscard]] const std::vector<SceneWaterDesc>& waters() const noexcept { return m_waters; }
 
     [[nodiscard]] const SceneArchetypeDesc* findArchetype(std::string_view id) const noexcept;
 
@@ -198,6 +213,7 @@ private:
     std::unordered_map<std::string, SceneArchetypeDesc> m_archetypes;
     std::vector<SceneObjectDesc>                        m_objects;
     std::vector<StandaloneColliderDesc>                 m_standaloneColliders;
+    std::vector<SceneWaterDesc>                         m_waters;
 };
 
 } // namespace agi

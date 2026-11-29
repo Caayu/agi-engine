@@ -26,6 +26,8 @@ void reportError(std::string* outError, std::string msg) {
         case SceneMaterialPreset::Stone:  return PhysicsMaterial::stone();
         case SceneMaterialPreset::Metal:  return PhysicsMaterial::metal();
         case SceneMaterialPreset::Rubber: return PhysicsMaterial::rubber();
+        case SceneMaterialPreset::Ice:    return PhysicsMaterial::ice();
+        case SceneMaterialPreset::Flesh:  return PhysicsMaterial::flesh();
     }
     return PhysicsMaterial::wood();
 }
@@ -51,6 +53,8 @@ void reportError(std::string* outError, std::string msg) {
     if (token == "stone")  return SceneMaterialPreset::Stone;
     if (token == "metal")  return SceneMaterialPreset::Metal;
     if (token == "rubber") return SceneMaterialPreset::Rubber;
+    if (token == "ice")    return SceneMaterialPreset::Ice;
+    if (token == "flesh")  return SceneMaterialPreset::Flesh;
     return (role == SceneObjectRole::Dynamic) ? SceneMaterialPreset::Wood : SceneMaterialPreset::Stone;
 }
 
@@ -118,6 +122,7 @@ bool SceneManifest::loadFromString(
     m_archetypes.clear();
     m_objects.clear();
     m_standaloneColliders.clear();
+    m_waters.clear();
 
     std::istringstream stream{std::string(text)};
     std::string line;
@@ -335,6 +340,21 @@ bool SceneManifest::loadFromString(
                     : SceneMaterialPreset::Stone;
             }
             m_standaloneColliders.push_back(std::move(col));
+        } else if (cmd == "water") {
+            SceneWaterDesc water{};
+            if (!(ls >> water.name >> water.position.x >> water.position.y >> water.position.z >> water.radius >> water.depth >>
+                  water.conductivity) ||
+                !(water.radius > 0.0f) || !(water.depth > 0.0f) || !std::isfinite(water.radius) || !std::isfinite(water.depth) ||
+                !std::isfinite(water.conductivity)) {
+                reportError(outError, std::format("Scene line {}: invalid 'water' directive.", lineNumber));
+                return false;
+            }
+            ls >> water.temperature; // optional: stays at 15 when absent
+            if (!std::isfinite(water.temperature)) {
+                water.temperature = 15.0f;
+            }
+            water.conductivity = std::clamp(water.conductivity, 0.0f, 1.0f);
+            m_waters.push_back(std::move(water));
         } else {
             reportError(outError, std::format("Scene line {}: unknown directive '{}'.", lineNumber, cmd));
             return false;

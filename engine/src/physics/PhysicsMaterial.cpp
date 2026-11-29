@@ -29,6 +29,7 @@ PhysicsMaterial PhysicsMaterial::rubber() {
     mat.angularDamping     = 0.08f;
     mat.frictionCombine    = CombineMode::Average;
     mat.restitutionCombine = CombineMode::Maximum;
+    mat.substance          = Substance::Rubber;
     return mat;
 }
 
@@ -43,6 +44,7 @@ PhysicsMaterial PhysicsMaterial::metal() {
     mat.angularDamping     = 0.05f;
     mat.frictionCombine    = CombineMode::Average;
     mat.restitutionCombine = CombineMode::Average;
+    mat.substance          = Substance::Metal;
     return mat;
 }
 
@@ -57,6 +59,7 @@ PhysicsMaterial PhysicsMaterial::wood() {
     mat.angularDamping     = 0.08f;
     mat.frictionCombine    = CombineMode::Average;
     mat.restitutionCombine = CombineMode::Average;
+    mat.substance          = Substance::Wood;
     return mat;
 }
 
@@ -71,6 +74,7 @@ PhysicsMaterial PhysicsMaterial::ice() {
     mat.angularDamping     = 0.02f;
     mat.frictionCombine    = CombineMode::Minimum;
     mat.restitutionCombine = CombineMode::Minimum;
+    mat.substance          = Substance::Ice;
     return mat;
 }
 
@@ -85,6 +89,22 @@ PhysicsMaterial PhysicsMaterial::stone() {
     mat.angularDamping     = 0.09f;
     mat.frictionCombine    = CombineMode::Average;
     mat.restitutionCombine = CombineMode::Average;
+    mat.substance          = Substance::Stone;
+    return mat;
+}
+
+PhysicsMaterial PhysicsMaterial::flesh() {
+    PhysicsMaterial mat{};
+    mat.name               = "Carne";
+    mat.density            = 1000.0f;
+    mat.staticFriction     = 0.60f;
+    mat.dynamicFriction    = 0.45f;
+    mat.restitution        = 0.10f;
+    mat.linearDamping      = 0.05f;
+    mat.angularDamping     = 0.10f;
+    mat.frictionCombine    = CombineMode::Average;
+    mat.restitutionCombine = CombineMode::Average;
+    mat.substance          = Substance::Flesh;
     return mat;
 }
 
