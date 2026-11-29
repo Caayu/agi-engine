@@ -204,3 +204,12 @@ add_executable(agi_rpg_village_tests
 target_link_libraries(agi_rpg_village_tests PRIVATE agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_rpg_village_tests)
 add_test(NAME agi_rpg_village_tests COMMAND agi_rpg_village_tests)
+
+# v0.6.2 Elements: matter as heat, water, ice, charge and wind (agi::elements)
+# over the real PhysicsWorld and CharacterController: substances under the same
+# heat, combustion and its end, freezing and grip, melting, conduction, wind.
+# `--report` prints the measurements, `--bench` times a busy update.
+add_executable(agi_elements_tests ElementsTests.cpp)
+target_link_libraries(agi_elements_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_elements_tests)
+add_test(NAME agi_elements_tests COMMAND agi_elements_tests)

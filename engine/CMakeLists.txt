@@ -33,6 +33,7 @@ add_library(agi_engine STATIC
     src/core/MemoryStats.cpp
     src/core/Profiler.cpp
     src/core/Time.cpp
+    src/elements/Elements.cpp
     src/input/InputMap.cpp
     src/motion/CharacterCamera.cpp
     src/motion/CharacterController.cpp
