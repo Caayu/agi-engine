@@ -268,6 +268,22 @@ void testArmour() {
     report(std::format("a blow of 30: {:.2f} bare, {:.2f} in iron (defence {:.0f}), speed x{:.2f}", bare, clad, stat(y, Stat::Armor),
                        stat(y, Stat::MoveSpeed)));
 
+    // The bench's blow goes through the same path, and says what the defence made of it.
+    y.press(&PlayerCommands::benchRestore);
+    const f32 beforeBlow = vital(y, Resource::Health);
+    AGI_EXPECT(near(y.game.rpg().physicalFactor(y.game.player()), 100.0f / 210.0f, 1.0e-4f));
+    y.game.benchBlow();
+    AGI_EXPECT(near(beforeBlow - vital(y, Resource::Health), y.game.config().rules.benchBlowDamage * 100.0f / 210.0f, 0.01f));
+    AGI_EXPECT(said(y, "defesa física 110") && said(y, "passa 48%"));
+    // What armour is not for: an arcane hit of the same size takes all of it.
+    {
+        rpg::DamageRequest arcane{};
+        arcane.target = y.game.player();
+        arcane.cause  = rpg::DamageCause::Experiment;
+        arcane.add(rpg::DamageType::Arcane, 30.0f);
+        AGI_EXPECT(near(y.game.rpg().applyDamage(arcane).applied, 30.0f, 1.0e-3f));
+    }
+
     // Another thing for the same place takes its place, as a whole.
     AGI_EXPECT(y.game.activateItem(carried(y, item::RuneCloak)).action == ItemAction::Equipped);
     AGI_EXPECT(near(stat(y, Stat::Armor), 22.0f + 6.0f + 12.0f + 6.0f, 1.0e-3f) && near(stat(y, Stat::ResistFrost), 0.40f, 1.0e-4f));

@@ -1390,6 +1390,7 @@ void VillageApp::handleLaboratory(sandbox::LabAction action) {
     // The game says what these two did.
     case L::ItemKit: m_arcanaGame.giveBenchKit(); break;
     case L::Study: (void)m_arcanaGame.studyLegacy(); break;
+    case L::Blow: m_arcanaGame.benchBlow(); break;
     case L::Teach: case L::Train: case L::Resonance: case L::Vestige: {
         const usize index = static_cast<usize>(action) - static_cast<usize>(L::Teach);
         if (index < m_arcanaGame.stations().size()) {

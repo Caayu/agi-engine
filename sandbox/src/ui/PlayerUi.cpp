@@ -45,7 +45,7 @@ constexpr LabItem labs[]{
     {"Arena de combate",LabAction::Arena},{"Círculo Rúnico",LabAction::Circle},{"Área de Elementos",LabAction::Elements},{"Bancada de Progressão",LabAction::Progression},
     {"Forja: armas e armaduras",LabAction::Forge},{"Mercado: consumíveis",LabAction::Market},
     {"Estação de ensinamentos",LabAction::Teach},{"Estação de treinamento",LabAction::Train},{"Estação de ressonância",LabAction::Resonance},{"Estação do vestígio",LabAction::Vestige},
-    {"Recuperar vida",LabAction::Heal},{"Restaurar recursos",LabAction::Restore},{"Esvaziar mana e stamina",LabAction::Drain},{"Reiniciar experimentos / reviver",LabAction::Reset},
+    {"Receber golpe físico de teste",LabAction::Blow},{"Recuperar vida",LabAction::Heal},{"Restaurar recursos",LabAction::Restore},{"Esvaziar mana e stamina",LabAction::Drain},{"Reiniciar experimentos / reviver",LabAction::Reset},
     {"Perfil: bancada",LabAction::Bench},{"Perfil: iniciante",LabAction::Novice},{"Perfil: experiente",LabAction::Veteran},
     {"Próximo conjunto de atributos",LabAction::Build},{"Aplicar efeito temporário",LabAction::Effect},{"Próximo projétil dos emissores",LabAction::Emitter},
     {"Receber kit de itens (bancada)",LabAction::ItemKit},{"Legados: estudar um objeto (bancada)",LabAction::Study},
@@ -658,8 +658,17 @@ void PlayerUi::drawInventory(ui::Canvas& c,const ArcanaGame& game) {
     const bool heavy=bag.burdened(kPlayerHolder);
     std::snprintf(buf,sizeof(buf),"Peso  %.1f / %.1f kg%s",bag.weight(kPlayerHolder),bag.capacity(kPlayerHolder),heavy?"  ·  sobrecarregado":"");
     // On a narrow canvas the words give way to the tabs: the colour already says it.
-    if (full && w-44-c.textWidth(buf,16) < 32+m_tabWidth*4+c.textWidth(itemTabs[4],17)+34) std::snprintf(buf,sizeof(buf),"Peso  %.1f / %.1f kg",bag.weight(kPlayerHolder),bag.capacity(kPlayerHolder));
-    c.text(w-44-c.textWidth(buf,16),full?110.f:96.f,buf,16,heavy?red:muted);
+    const f32 tabsEnd=32+m_tabWidth*4+c.textWidth(itemTabs[4],17)+34;
+    if (full && w-44-c.textWidth(buf,16) < tabsEnd) std::snprintf(buf,sizeof(buf),"Peso  %.1f / %.1f kg",bag.weight(kPlayerHolder),bag.capacity(kPlayerHolder));
+    c.text(w-44-c.textWidth(buf,16),full?103.f:96.f,buf,16,heavy?red:muted);
+    // What all that is worn adds up to, and what it is good against: armour is physical
+    // defence, and the RPG core says what share of a physical blow it stops. Asked, never computed here.
+    const f32 stopped=100*(1-game.rpg().physicalFactor(game.player()));
+    std::snprintf(buf,sizeof(buf),"Defesa física  %.0f  ·  dano físico −%.0f%%",game.rpg().stat(game.player(),rpg::Stat::Armor),stopped);
+    if (full && w-44-c.textWidth(buf,16) < tabsEnd) std::snprintf(buf,sizeof(buf),"Defesa  %.0f  (−%.0f%%)",game.rpg().stat(game.player(),rpg::Stat::Armor),stopped);
+    if (stopped<.5f) std::snprintf(buf,sizeof(buf),"Defesa física  0"); // nothing worn that stops a blow: no share to speak of
+    if (full) c.text(w-44-c.textWidth(buf,16),123,buf,16,muted);
+    else { const f32 weightWidth=c.textWidth("Peso  000.0 / 000.0 kg",16)+40; c.text(w-44-weightWidth-c.textWidth(buf,16),96,buf,16,muted); }
     if (full) for (u8 i=0;i<5;++i) {
         const f32 x=32+m_tabWidth*i;
         const bool hover=m_mouseY>=102 && m_mouseY<142 && m_mouseX>=x && m_mouseX<x+m_tabWidth;

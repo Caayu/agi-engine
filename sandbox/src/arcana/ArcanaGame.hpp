@@ -234,6 +234,7 @@ struct CombatRules {
 
     // Test bench.
     f32 benchHealAmount{25.0f};
+    f32 benchBlowDamage{30.0f}; // v0.6.4: the slashing blow the bench gives the player, to feel armour with
     f32 benchEffectDuration{20.0f};
     // Fixtures of the yard.
     f32 emitterHealth{60.0f};
@@ -602,6 +603,11 @@ public:
     // Test bench: one of every thing that is worn or held and two of every
     // thing that is used, straight into the bag (what only weighs stays in the world).
     void giveBenchKit();
+    // Test bench: a physical (slashing) blow on the player, through the one
+    // path of damage, and what the player's defence made of it in words. The
+    // yard's emitters deal arcane and elemental damage, which armour does not
+    // touch: this is what there is to try armour against.
+    void benchBlow();
     // Who gives a dropped item its body. Unset: a plain box.
     void setItemSpawner(ItemSpawner spawner) { m_itemSpawner = std::move(spawner); }
     // What the player carries, wears and knows of its objects, as bytes, and

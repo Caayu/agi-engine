@@ -26,7 +26,7 @@ enum class LabAction : u8 {
     Teach, Train, Resonance, Vestige, Heal, Restore, Drain, Reset,
     Bench, Novice, Veteran, Build, Effect, Emitter, Reload, Save, Load,
     Barrel, Crate, Stool, Gravity, Launch, Slow, Fov, Sensitivity, Invert, Bob, Shoulder, FrameCap, Vsync, Culling, Colliders,
-    Forge, Market, ItemKit, Study, // v0.6.4: where the items are, a bench kit, a bench discovery about an object
+    Forge, Market, ItemKit, Study, Blow, // v0.6.4: where the items are, a bench kit, a bench discovery about an object, a physical blow to try armour against
     Quit
 };
 // Shared by the executable and adversarial tests. Flush gameplay on every UI

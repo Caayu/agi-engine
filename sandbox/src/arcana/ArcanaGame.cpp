@@ -3172,6 +3172,23 @@ void ArcanaGame::giveBenchKit() {
     noteBurden(wasBurdened);
 }
 
+void ArcanaGame::benchBlow() {
+    if (isDefeated()) {
+        say("bancada: derrotado — reinicie os experimentos antes de outro golpe");
+        return;
+    }
+    rpg::DamageRequest request{};
+    request.target = m_player;
+    request.cause  = rpg::DamageCause::Experiment;
+    request.add(rpg::DamageType::Slashing, std::max(m_config.rules.benchBlowDamage, 0.0f));
+    const f32 defence              = m_rpg.stat(m_player, Stat::Armor);
+    const f32 passes               = m_rpg.physicalFactor(m_player);
+    const rpg::DamageResult result = resolve(request, m_aim.eye, m_aim.direction * -1.0f, "golpe de teste");
+    say(std::format("bancada: golpe físico de {:.0f} (cortante) — você perdeu {:.1f} de vida; defesa física {:.0f}: passa {:.0f}% de um golpe físico "
+                    "(nada muda contra dano arcano, fogo, frio ou raio)",
+                    result.asked, result.applied, defence, 100.0f * passes));
+}
+
 bool ArcanaGame::saveInventory(std::vector<u8>& out) const { return m_inventory.save(kPlayerHolder, out); }
 
 inventory::RestoreStatus ArcanaGame::loadInventory(std::span<const u8> bytes) {
