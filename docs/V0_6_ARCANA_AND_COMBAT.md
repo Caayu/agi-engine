@@ -6,6 +6,13 @@ validação: [handoff v0.6.0](handoffs/v0.6.0.md); números e capturas:
 cabeçalhos (`engine/include/agi/arcana/Arcana.hpp`,
 `engine/include/agi/combat/SwordCombat.hpp`); em divergência, o cabeçalho vence.
 
+> **Atualização `v0.6.1` (2026-11-28):** vida, dano, custos de stamina e mana,
+> resistências e derrota entraram com o [RPG Core](V0_6_1_RPG_CORE.md). O que
+> este documento diz das manifestações, da espada e dos artefatos continua
+> valendo; o item "não há vida, dano, custo" das limitações é o retrato da
+> v0.6.0. As constantes `kPlayerCaster` e afins saíram: o número de conjurador
+> vem de `rpg::RpgWorld` (`ArcanaGame::playerCaster()`).
+
 **Nenhum valor aqui é balanceamento.** Forças, tempos, alcances e capacidades
 são padrões experimentais para jogar e ajustar. Nomes de habilidades e espadas
 são internos e provisórios; nenhuma mitologia foi definida.

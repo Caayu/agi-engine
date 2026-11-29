@@ -1,0 +1,10 @@
+recovery at  30 Hz: stamina 74.0000 after 2.5 s
+recovery at  60 Hz: stamina 74.0000 after 2.5 s
+recovery at 120 Hz: stamina 74.0000 after 2.5 s
+recovery at 240 Hz: stamina 73.9999 after 2.5 s
+recovery with uneven ticks: stamina 74.0000
+guard: 20 arcane -> 5.00 through, 18.00 stamina
+guard with half the stamina: 7.50 blocked, 12.50 through, broken
+impact rule: 16.5 kg at 17 m/s -> 11.6, 76.5 kg at 17 m/s -> 55.0
+12000 ticks of spending, damage, effects and resets: 0 allocations
+All RPG core tests passed.

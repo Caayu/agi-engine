@@ -1,0 +1,9 @@
+pile of 10 crates and a ball, 5 s: 72 impacts heard when listening, 0 when not; poses identical: true
+drop of 249.6 kg from 2 m: first impact at 0.650 s, closing 6.21 m/s (free fall 6.26), effective mass 249.6 kg, 4815 J, 2 listed
+drop of 1022.4 kg from 2 m: first impact at 0.650 s, closing 6.21 m/s (free fall 6.26), effective mass 1022.4 kg, 19723 J, 2 listed
+head-on at 5 m/s each (340 kg): closing 10.00, effective mass 170.2, 8508 J (the pair had 8508 J)
+140 kg crate at 12 m/s into a kinematic body: closing 11.86, effective mass 140.4, 9869 J, 1 listed
+stack of 3 on a kinematic shelf and a crate sliding, all awake for 6 s (16 contact points in the last step): 0 impacts
+12 cm ball at 60 m/s into a wall (10 CCD substeps): 1 impact, closing 60.0 m/s
+bouncing for 20 s: 15 impacts, 0 allocations
+All contact impact tests passed.

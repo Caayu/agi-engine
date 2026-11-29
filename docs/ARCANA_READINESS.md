@@ -99,6 +99,17 @@ depois de um tick.
 
 Não há callbacks. O que existe é leitura depois do passo:
 
+- *v0.6.1:* `PhysicsWorld::impacts()`: para corpos com
+  `RigidBody::reportImpacts`, cada contato em que algum ponto fecha acima de
+  `PhysicsConfig::impactSpeedThreshold` (1 m/s), **em todos os subpassos de
+  CCD do passo**, com velocidade de fechamento, massa efetiva e a velocidade
+  de cada lado, medidos no centro da área de contato antes de o solver
+  responder (`ContactImpact`). Contato em repouso, pilha e deslize nunca
+  entram; nada é descartado. É a evidência que o RPG Core converte em dano
+  ([v0.6.1](V0_6_1_RPG_CORE.md)); os dois itens (1) e (2) da lista de faltas
+  abaixo continuam abertos na forma geral (eventos de início e fim por par,
+  maior impulso do tick).
+
 - `PhysicsWorld::activeManifolds()`: os contatos resolvidos no **último
   subpasso**. Cada `ContactManifold` tem `bodyA`/`bodyB` (handles), `normal`
   (de A para B), até 4 `points` com `position`, `penetration` e

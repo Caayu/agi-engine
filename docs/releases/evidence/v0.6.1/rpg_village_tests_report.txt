@@ -1,0 +1,58 @@
+
+== Yard: 8 combatants (1 effects), player casts as 2, emitters as 9 and 10, levitator as 8 ==
+
+== Melee: damage and stamina ==
+ 30 Hz: light 12 then heavy 30 -> target 58/100, stamina 66.7
+ 60 Hz: light 12 then heavy 30 -> target 58/100, stamina 66.3
+120 Hz: light 12 then heavy 30 -> target 58/100, stamina 66.2
+240 Hz: light 12 then heavy 30 -> target 58/100, stamina 66.1
+
+== One blow, a combatant of two bodies: 2 bodies struck, 12 of damage ==
+
+== Targets: the same blow and the same cut on each ==
+alvo comum       light attack  12.0, energy slash  18.0 -> 70.0/100
+alvo blindado    light attack   4.8, energy slash  18.0 -> 77.2/100
+alvo protegido   light attack  12.0, energy slash   7.2 -> 80.8/100
+alvo vulnerável  light attack  24.0, energy slash  18.0 -> 58.0/100
+alvo imune       light attack  12.0, energy slash   0.0 -> 88.0/100
+
+== The emitter hurts; the guard is a choice ==
+guarded: 4.5 of 18 through, 13.5 blocked for 16.2 stamina
+guard with half the stamina: 6.7 blocked, 11.2 through, broken
+
+== Reflection: whose hit, whose cut ==
+one cut sent back: emitter 43.8/60, by the player (16.2 dealt), cast by the emitter
+defeated after 4 reflected cuts; it fired 4 and no more
+
+== Arcana's event list full in every tick ==
+events dropped: 422342 against 0; charge 100/100, defeated at 25.09 s after 11 shots, in both; one death in both
+
+== Mana: what casting costs ==
+
+== Telekinesis: sustained by mana ==
+holding  16.6 kg: 2.16 mana per second (base 2.0 + effort: 2.16)
+holding  76.7 kg: 2.75 mana per second (base 2.0 + effort: 2.75)
+3 mana left: the hold ended after 1.39 s, the crate was at 4.96 m
+
+== Enhancement: a manifestation and its effects, one thing ==
+enhanced light attack: 21.6 (x1.80)
+
+== Impacts: what a moving body does to who it strikes ==
+ 16.6 kg at 12 m/s: 5.6 of damage (all of its energy would give 5.7)
+ 76.7 kg at 12 m/s: 26.9 of damage (all of its energy would give 27.3)
+thrown from (39.59, 4.13, 1.60) towards (41.30, 4.25, 6.60); nearest 0.66 m at (41.14, 3.81, 6.14)
+light crate thrown at 17.0 m/s at a target 9 m away: 7.0 of blunt damage, attributed to the thrower: yes
+76.5 kg crate dropped 3 m onto the player: 10.2 of damage, once
+
+== Falling ==
+12 m fall: landed at 18.82 m/s (free fall 18.79), 50.6 of damage
+
+== Defeat, and the way back ==
+unguarded in the lane: defeated at 13.12 s by shot 6 of 18 each
+after a reload the player casts as 11 (was 2); 8 combatants, 1 effect
+
+== Running ==
+at 40 stamina per second: running stopped at 2.62 s, allowed again at 4.18 s
+
+== 2400 idle ticks of the whole game: 0 allocations ==
+All RPG village tests passed.
