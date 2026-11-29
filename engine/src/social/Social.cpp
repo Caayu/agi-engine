@@ -1588,6 +1588,17 @@ RestoreStatus SocialWorld::restore(std::span<const u8> data) {
                     }
                 }
             }
+            // What the mind derived must be what its claims say: whom it
+            // believes is one of them, and an opinion goes to whom it believes.
+            bool believedClaimed = k.believed == kNoCharacter;
+            for (u8 j = 0; j < k.claimCount; ++j) {
+                believedClaimed |= k.claims[j].actor == k.believed;
+            }
+            const bool weighs = k.belief == Belief::Confirmed || k.belief == Belief::Believed;
+            if (!believedClaimed || weighs != (k.believed != kNoCharacter) ||
+                (k.contributedTo != kNoCharacter && k.contributedTo != k.believed)) {
+                return RestoreStatus::InvalidValue;
+            }
             list.push_back(k);
         }
         minds.emplace_back(id, std::move(list));

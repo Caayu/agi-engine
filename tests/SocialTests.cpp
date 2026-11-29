@@ -728,6 +728,20 @@ void testPersistence() {
     AGI_EXPECT(h.social.restore(resealed(kFirstEvent + 4, {200})) == RestoreStatus::UnknownKind);
     AGI_EXPECT(h.social.restore(resealed(kFirstEvent, {0, 0, 0, 0})) == RestoreStatus::Duplicate);
     AGI_EXPECT(h.social.restore(resealed(kFirstEvent + 8, {0xEE})) == RestoreStatus::UnknownCharacter);
+    // Knowledge whose belief names somebody no claim names (the first mind's
+    // first piece, believed field): refused, not trusted.
+    {
+        const usize kFirstEventCount = kFirstEvent - 4u;
+        u32 events = 0;
+        std::memcpy(&events, bytes.data() + kFirstEventCount, 4u);
+        usize at = kFirstEvent + events * (4u + 1u + 1u + 2u + 8u * 6u + 12u + 8u + 8u + 4u + 4u + 4u); // past the events
+        u32 owned = 0;
+        std::memcpy(&owned, bytes.data() + at, 4u);
+        at += 4u + owned * (8u + 8u + 8u + 4u) + 4u; // past the property and the count of minds
+        at += 8u + 4u;                               // the first mind's id and count
+        const usize believed = at + 4u + 6u + 8u + 4u + 4u; // event, six bytes, learnedAt, happened, contribution
+        AGI_EXPECT(h.social.restore(resealed(believed, {0x0E})) == RestoreStatus::InvalidValue);
+    }
     AGI_EXPECT(saved(h.social) == untouched);
     AGI_EXPECT(h.social.restore({}) == RestoreStatus::TooShort);
 
