@@ -33,12 +33,19 @@ public:
 
     void setTitle(std::string_view title);
     void setResizeCallback(ResizeCallback callback);
+    // Asks the OS for a client area of this size (the window keeps its place).
+    // The resize callback fires as for a resize by hand. False: not created, or refused.
+    bool setClientSize(u32 width, u32 height);
 
     // Captured: the cursor is hidden and held at the centre of the client area
     // and the InputSystem reports raw mouse motion (InputSystem::lookDelta). Losing
     // focus always releases the capture; it is not taken back automatically,
     // so the application decides when (typically on the next click).
     void setCursorCaptured(bool captured);
+    // False: the window stops passing the OS keyboard and mouse to the
+    // InputSystem (a scripted run injects its own input and must not read what
+    // a person types meanwhile). Focus, resize and close are unaffected.
+    void setDeviceInputEnabled(bool enabled) noexcept;
     [[nodiscard]] bool isCursorCaptured() const noexcept;
     [[nodiscard]] bool hasFocus() const noexcept;
 

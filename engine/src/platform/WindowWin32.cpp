@@ -39,6 +39,7 @@ struct Window::Impl {
     bool           classRegistered{false};
     bool           cursorCaptured{false};
     bool           focused{true};
+    bool           deviceInput{true}; // false: keys, buttons and mouse motion from the OS are not passed on
 
     // Pins the hidden cursor to the middle of the client area: clicks always
     // land on this window (never on an overlay or the title bar) and the
@@ -80,6 +81,15 @@ struct Window::Impl {
             self = reinterpret_cast<Impl*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
         }
 
+        if (msg == WM_GETMINMAXINFO) {
+            // Asked before WM_NCCREATE too. The client area may be larger than
+            // the desktop (a 4K capture on a smaller monitor): the default
+            // limit would shrink the window without saying so.
+            auto* info = reinterpret_cast<MINMAXINFO*>(lParam);
+            if (info->ptMaxTrackSize.x < 16384) info->ptMaxTrackSize.x = 16384;
+            if (info->ptMaxTrackSize.y < 16384) info->ptMaxTrackSize.y = 16384;
+            return 0;
+        }
         if (self != nullptr) {
             return self->handleMessage(hwnd, msg, wParam, lParam);
         }
@@ -87,6 +97,11 @@ struct Window::Impl {
     }
 
     LRESULT handleMessage(HWND msgHwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+        // A scripted run feeds the InputSystem itself: what somebody types or
+        // moves meanwhile is not its input. Focus, size and close still are.
+        if (!deviceInput && ((msg >= WM_KEYFIRST && msg <= WM_KEYLAST) || (msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST) || msg == WM_INPUT)) {
+            return DefWindowProcW(msgHwnd, msg, wParam, lParam);
+        }
         switch (msg) {
             case WM_CLOSE:
                 shouldClose = true;
@@ -309,6 +324,20 @@ void Window::setCursorCaptured(bool captured) {
     m_impl->setCaptured(captured);
 }
 
+bool Window::setClientSize(u32 width, u32 height) {
+    if (m_impl->hwnd == nullptr || width == 0u || height == 0u) {
+        return false;
+    }
+    RECT rect{0, 0, static_cast<LONG>(width), static_cast<LONG>(height)};
+    const auto style   = static_cast<DWORD>(GetWindowLongPtrW(m_impl->hwnd, GWL_STYLE));
+    const auto exStyle = static_cast<DWORD>(GetWindowLongPtrW(m_impl->hwnd, GWL_EXSTYLE));
+    if (!AdjustWindowRectEx(&rect, style, FALSE, exStyle)) {
+        return false;
+    }
+    return SetWindowPos(m_impl->hwnd, nullptr, 0, 0, rect.right - rect.left, rect.bottom - rect.top,
+                        SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE) != FALSE;
+}
+
 bool Window::isCursorCaptured() const noexcept {
     return m_impl->cursorCaptured;
 }
@@ -354,6 +383,10 @@ void Window::setTitle(std::string_view title) {
         const std::wstring wideTitle = utf8ToWide(title);
         SetWindowTextW(m_impl->hwnd, wideTitle.c_str());
     }
+}
+
+void Window::setDeviceInputEnabled(bool enabled) noexcept {
+    m_impl->deviceInput = enabled;
 }
 
 void Window::setResizeCallback(ResizeCallback callback) {
