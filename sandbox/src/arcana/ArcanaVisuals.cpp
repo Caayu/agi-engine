@@ -857,7 +857,7 @@ void ArcanaVisuals::update(Scene& scene, ArcanaGame& game, const PhysicsWorld& w
     drawElements(scene, game, world, view);
     drawElementalManifestations(scene, game);
     drawPlayerEffects(scene, game, view);
-    drawVitals(scene, game, view);
+    if (!view.screenHud) drawVitals(scene, game, view);
     drawBursts(scene, std::max(frameDt, 0.0f));
     m_shapes.end(scene);
 }

@@ -1196,7 +1196,7 @@ void ArcanaGame::onPlayerDefeated() {
     m_arcana.endAll(m_playerCaster, ManifestationKind::Enhancement, EndReason::Released);
     syncEnhancement();
     m_sprintSpent = false;
-    say(std::format("VOCÊ FOI DERROTADO ({}) — 0 reinicia a experimentação",
+    say(std::format("VOCÊ FOI DERROTADO ({}) — reinicie a experimentação no laboratório",
                     m_lastTaken.who.empty() ? std::string("causa desconhecida") : m_lastTaken.who));
 }
 
@@ -1219,7 +1219,7 @@ void ArcanaGame::benchCommands(const PlayerCommands& commands) {
     }
     if (commands.benchHeal) {
         const f32 given = m_rpg.restore(m_player, Resource::Health, rules.benchHealAmount);
-        say(isDefeated() ? std::string("bancada: os derrotados não são curados (0 reinicia a experimentação)")
+        say(isDefeated() ? std::string("bancada: os derrotados não são curados (reinicie a experimentação no laboratório)")
                          : std::format("bancada: cura de {:.0f} (vida {:.0f}/{:.0f})", given, m_rpg.resource(m_player, Resource::Health),
                                        m_rpg.resourceMax(m_player, Resource::Health)));
     }
@@ -1227,7 +1227,7 @@ void ArcanaGame::benchCommands(const PlayerCommands& commands) {
         for (const Resource r : {Resource::Health, Resource::Mana, Resource::Stamina}) {
             m_rpg.restore(m_player, r, 1.0e9f);
         }
-        say(isDefeated() ? std::string("bancada: os derrotados não se recuperam (0 reinicia a experimentação)")
+        say(isDefeated() ? std::string("bancada: os derrotados não se recuperam (reinicie a experimentação no laboratório)")
                          : std::string("bancada: vida, mana e stamina restauradas"));
     }
     if (commands.benchDrain) {
@@ -1365,7 +1365,7 @@ void ArcanaGame::castSelected(const AimFrame& aim, CharacterController& characte
             GravityFieldDesc desc{};
             desc.center   = fieldCenter(aim, character);
             desc.radius   = m_config.fieldRadius;
-            desc.duration = m_config.fieldDuration * factor(skill::Gravity, Aspect::Duration); // held for longer with practice
+            desc.duration = abilityDuration(Ability::GravityField); // same query as the UI
             switch (m_variant) {
                 case FieldVariant::Light:      desc.scale = m_config.lightScale; break;
                 case FieldVariant::Heavy:      desc.scale = m_config.heavyScale; break;
@@ -1423,7 +1423,7 @@ void ArcanaGame::castSelected(const AimFrame& aim, CharacterController& characte
             }
             // Practice makes it last, not hit harder: its scales are what they were.
             EnhancementDesc desc = m_config.enhancement;
-            desc.duration        = desc.duration * factor(skill::Enhancement, Aspect::Duration);
+            desc.duration        = abilityDuration(Ability::Enhancement);
             if (!m_arcana.castEnhancement(m_playerCaster, desc).isNull()) {
                 m_rpg.spend(m_player, Resource::Mana, cost);
                 say(std::format("aprimoramento físico por {:.0f} s: velocidade x{:.2f}, salto x{:.2f}, golpes x{:.2f}", desc.duration,
@@ -1577,13 +1577,8 @@ void ArcanaGame::sustainHold(f32 dt) {
     if (held == nullptr) {
         return;
     }
-    const CombatRules& rules = m_config.rules;
-    const f32 load           = std::isfinite(held->load) ? std::clamp(held->load, 0.0f, 1.0f) : 1.0f;
-    // The price of holding, composed here and nowhere else: what the hold
-    // asks, what Will makes of it (the SustainCost stat) and what practice of
-    // telekinesis makes of it. Each of the three enters once.
-    const f32 need           = std::max(rules.telekinesisManaPerSecond + rules.telekinesisManaPerLoad * load, 0.0f) *
-                               m_rpg.stat(m_player, Stat::SustainCost) * factor(skill::Telekinesis, Aspect::Sustain) * dt;
+    const f32 load = std::isfinite(held->load) ? std::clamp(held->load, 0.f, 1.f) : 1.f;
+    const f32 need = holdManaPerSecond(load) * dt;
     const f32 paid           = m_rpg.drain(m_player, Resource::Mana, need);
     if (paid < need * 0.999f) {
         const BodyHandle body = held->target;
@@ -2007,6 +2002,7 @@ void ArcanaGame::tick(const PlayerCommands& commandsIn, const AimFrame& aimIn, C
     }
     m_time          += dt;
     m_messageAge    += dt;
+    m_progressNoticeAge += dt;
     m_lastDealt.age += dt;
     m_lastTaken.age += dt;
     for (f32& age : m_refusalAge) {
@@ -2181,6 +2177,8 @@ void ArcanaGame::tick(const PlayerCommands& commandsIn, const AimFrame& aimIn, C
     character.setModifiers(modifiers);
     updateSprint(character, dt);
     if (!m_notice.empty()) {
+        m_progressNotice = m_notice;
+        m_progressNoticeAge = 0;
         // A level or an attribute gained in this tick is the last thing said in it.
         say(std::move(m_notice));
         m_notice.clear();
@@ -2493,7 +2491,7 @@ void ArcanaGame::castSingularity(const AimFrame& aim, const CharacterController&
     desc.center   = zoneCenter(aim) + aim.up * 1.6f; // what it pulls gathers in the air
     desc.radius   = m_config.singularityRadius;
     desc.strength = m_config.singularityStrength;
-    desc.duration = m_config.singularityDuration * factor(skill::Gravity, Aspect::Duration);
+    desc.duration = abilityDuration(Ability::Singularity);
     const ManifestationHandle field = m_arcana.castGravityField(m_playerCaster, desc);
     if (field.isNull()) {
         say("singularidade: não conjurada");
@@ -2699,6 +2697,8 @@ void ArcanaGame::useStation(const AimFrame& aim) {
             text += std::format(" · mana {:.0f}/{:.0f} (era {:.0f}: a reserva cresce, nada é restaurado)", m_rpg.resource(m_player, Resource::Mana),
                                 m_rpg.resourceMax(m_player, Resource::Mana), manaBefore);
         }
+        m_progressNotice = text;
+        m_progressNoticeAge = 0;
         say(std::move(text));
         return;
     }
@@ -2722,7 +2722,7 @@ std::string ArcanaGame::describeStation(const Station& station) const {
             continue;
         }
         text += std::format(" — a seguir: {} ({}), uso {} de {}", def->name, describeSource(id), preview.uses + 1u, preview.maxUses);
-        text += preview.status == progression::AcquireStatus::Granted ? std::string(" · J adquire")
+        text += preview.status == progression::AcquireStatus::Granted ? std::string(" · usar a estação adquire")
                                                                       : " · exige " + describeRequirement(preview);
         return text + std::format(" · {} de {} fonte(s) já esgotada(s) ou sem nada de novo", spent, info.sources.size());
     }
@@ -2784,6 +2784,54 @@ progression::RestoreStatus ArcanaGame::loadProgression(std::span<const u8> bytes
     say(std::format("progressão restaurada: {:.0f} pontos de prática, mana máxima {:.0f} — atributos permanentes, conhecimento, proficiência e desbloqueios como foram salvos",
                     m_progression.get(kPlayerCharacter)->totalPractice, m_rpg.resourceMax(m_player, Resource::Mana)));
     return progression::RestoreStatus::Ok;
+}
+
+bool ArcanaGame::equipAbility(Ability ability, u8 variant) {
+    if (static_cast<u32>(ability) >= kAbilityTotal || !knows(ability)) return false;
+    const u8 count = ability == Ability::GravityField ? 7 : ability == Ability::AnchoredZone ? 2 : 1;
+    if (variant >= count) return false;
+    m_ability = ability;
+    if (ability == Ability::GravityField) m_variant = static_cast<FieldVariant>(variant);
+    if (ability == Ability::AnchoredZone) m_zoneElement = variant == 0 ? Element::Fire : Element::Frost;
+    return true;
+}
+bool ArcanaGame::equipSword(Sword sword) noexcept {
+    if (static_cast<u32>(sword) >= kSwordCount || m_fighter.phase() == combat::SwordPhase::Active) return false;
+    m_sword = sword; m_swordPending = false; return true;
+}
+f32 ArcanaGame::holdManaPerSecond(f32 load) const noexcept {
+    load = std::isfinite(load) ? std::clamp(load, 0.f, 1.f) : 1.f;
+    return std::max(m_config.rules.telekinesisManaPerSecond + m_config.rules.telekinesisManaPerLoad * load, 0.f) *
+        m_rpg.stat(m_player, Stat::SustainCost) * factor(skill::Telekinesis, Aspect::Sustain);
+}
+f32 ArcanaGame::abilityDuration(Ability a) const noexcept {
+    switch (a) {
+    case Ability::GravityField: return m_config.fieldDuration * factor(skill::Gravity, Aspect::Duration);
+    case Ability::Singularity: return m_config.singularityDuration * factor(skill::Gravity, Aspect::Duration);
+    case Ability::Enhancement: return m_config.enhancement.duration * factor(skill::Enhancement, Aspect::Duration);
+    case Ability::AnchoredZone: return m_config.anchoredZoneDuration;
+    default: return 0;
+    }
+}
+f32 ArcanaGame::abilityReach(Ability a) const noexcept {
+    if (a == Ability::GravityField || a == Ability::Singularity) return m_config.fieldReach;
+    if (a == Ability::AnchoredZone) return m_config.anchoredZoneReach;
+    if (a == Ability::Telekinesis) return m_arcana.config().telekinesisRange;
+    if (a == Ability::EnergySlash) return m_config.slash.range;
+    if (a >= Ability::Fire && a <= Ability::Water) return m_arcana.config().boltRange;
+    if (a == Ability::Wind) return m_arcana.config().gustLength;
+    return 0;
+}
+AbilityEntry ArcanaGame::abilityEntry(Ability ability, u8 variant) const {
+    auto entry = abilityEntry(ability);
+    if (ability == Ability::AnchoredZone && variant < 2) {
+        entry.skill = variant == 0 ? skill::Fire : skill::Frost;
+        entry.level = m_progression.level(kPlayerCharacter, entry.skill);
+        entry.cost = m_config.rules.anchoredZoneMana * factor(entry.skill, Aspect::Cost);
+        entry.withinCapacity = entry.cost <= m_rpg.resourceMax(m_player, Resource::Mana);
+        entry.affordable = m_rpg.canSpend(m_player, Resource::Mana, entry.cost);
+    }
+    return entry;
 }
 
 // ---- The repertoire, as a menu would ask for it ---------------------------------------
@@ -2938,15 +2986,15 @@ std::string ArcanaGame::describe(const PhysicsWorld& world) const {
                  std::format("  ·  atributos {}: golpes x{:.2f}, arcano x{:.2f}", buildName(m_build),
                              player->stat(Stat::PhysicalPower), player->stat(Stat::ArcanePower));
         if (!player->alive) {
-            vitals = "DERROTADO — 0 reinicia a experimentação  ·  " + vitals;
+            vitals = "DERROTADO — reinicie a experimentação no laboratório  ·  " + vitals;
         }
     }
 
     std::string selection = std::format("Arcana [Tab]: {}", abilityName(m_ability));
     if (m_ability == Ability::GravityField) {
-        selection += std::format(" [Z: {}]", fieldVariantName(m_variant));
+        selection += std::format(" [{}]",fieldVariantName(m_variant));
     } else if (m_ability == Ability::AnchoredZone) {
-        selection += std::format(" [Z: {}]", m_zoneElement == Element::Fire ? "fogo" : "frio");
+        selection += std::format(" [{}]",m_zoneElement == Element::Fire ? "fogo" : "frio");
     }
     selection += std::format("  ·  Espada [X]: {}", swordName(m_sword));
     if (m_sword == Sword::Absorber) {
@@ -3079,11 +3127,11 @@ std::string ArcanaGame::describe(const PhysicsWorld& world) const {
         matter += std::format("  ·  você: {:.0f} °C{}", self->temperature,
                               self->wetness() > 0.02f ? std::format(", molhado {:.0f}%", 100.0f * self->wetness()) : std::string());
     }
-    matter += std::format("  ·  emissores [K]: {}", emitterModeName(m_emitterMode));
+    matter += std::format("  ·  emissores: {}", emitterModeName(m_emitterMode));
 
     const std::string message = (m_messageAge < 6.0f && !m_message.empty())
         ? "> " + m_message
-        : std::string("F conjura · H encerra · I elemento · J usa a estação na mira · clique ataca · botão direito defende · 0 reinicia · F7 a F9, N, M, K e O: bancada");
+        : std::string("F conjura · R encerra · E usa a estação na mira ou arremessa · clique ataca · botão direito defende · M magia · Q favoritos · X armas · F10 laboratório");
     return vitals + "\n" + selection + "\n" + active + "\n" + focus + "\n" + describeMatter(world) + "\n" + matter + "\n" + hits + "\n" +
            describeProgression() + "\n" + message;
 }

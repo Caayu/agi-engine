@@ -46,6 +46,7 @@ public:
     void reset() noexcept;
 
     struct View {
+        bool screenHud{false};
         math::Vec3 eye{};                     // camera position
         math::Vec3 swordOrigin{};             // the sword arm's shoulder, as drawn in this frame
         math::Vec3 forward{0.0f, 0.0f, 1.0f}; // where the player looks

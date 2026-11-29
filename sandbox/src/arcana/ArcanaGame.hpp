@@ -500,6 +500,14 @@ public:
     // command PlayerCommands::selectAbility.
     [[nodiscard]] std::array<AbilityEntry, kAbilityTotal> repertoire() const;
     [[nodiscard]] AbilityEntry abilityEntry(Ability ability) const;
+    // Presentation-only selection: valid while paused; never casts or advances time.
+    // Variants: Gravity 0..6, AnchoredZone 0 fire / 1 frost, otherwise 0.
+    bool equipAbility(Ability ability, u8 variant = 0);
+    bool equipSword(Sword sword) noexcept;
+    [[nodiscard]] AbilityEntry abilityEntry(Ability ability, u8 variant) const;
+    [[nodiscard]] f32 holdManaPerSecond(f32 load) const noexcept;
+    [[nodiscard]] f32 abilityDuration(Ability ability) const noexcept;
+    [[nodiscard]] f32 abilityReach(Ability ability) const noexcept;
     // The skill that using the ability practises now (the anchored zone: fire or cold, as chosen).
     [[nodiscard]] progression::DefId skillOf(Ability ability) const noexcept;
     [[nodiscard]] arcana::Element zoneElement() const noexcept { return m_zoneElement; }
@@ -562,6 +570,8 @@ public:
     // The last thing worth telling the player, and for how long it has been shown.
     [[nodiscard]] const std::string& message() const noexcept { return m_message; }
     [[nodiscard]] f32 messageAge() const noexcept { return m_messageAge; }
+    [[nodiscard]] const std::string& progressNotice() const noexcept { return m_progressNotice; }
+    [[nodiscard]] f32 progressNoticeAge() const noexcept { return m_progressNoticeAge; }
     // Lines for the overlay: vitals, selection, what is active, the target
     // under the crosshair, the last hits and the last message.
     [[nodiscard]] std::string describe(const PhysicsWorld& world) const;
@@ -735,6 +745,8 @@ private:
     std::vector<Prop>           m_props;
     std::vector<Feedback>       m_feedback;
     std::string                 m_message;
+    std::string                 m_progressNotice;
+    f32                         m_progressNoticeAge{1000};
     f32                         m_messageAge{1000.0f};
 };
 
