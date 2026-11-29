@@ -18,4 +18,12 @@ struct CollisionFilter {
     friend constexpr bool operator==(const CollisionFilter&, const CollisionFilter&) noexcept = default;
 };
 
+// v0.6.6: category of bodies that are solid barriers although they move:
+// doors, gates, shutters. Static geometry always stops a blade and hides what
+// is behind it; a dynamic or kinematic body does so only if it carries a
+// category the weapon was told to treat as a barrier
+// (combat::SwordConfig::blockerCategories, this one by default). A crate in
+// the way is struck; a door in the way is in the way.
+inline constexpr u32 kBarrierCollisionCategory = 0x40000000u;
+
 } // namespace agi

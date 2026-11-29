@@ -416,6 +416,14 @@ void CharacterController::updateShape(bool wantCrouch) {
 // Moves the capsule out of static and kinematic bodies that overlap it: a
 // kinematic body that moved into the character, a shape or teleport change.
 // Dynamic bodies are not pushed against here; the proxies keep them out.
+//
+// v0.6.6: static geometry has the last word. Being pushed out of a kinematic
+// body is a move like any other and is swept against what is static: a slab
+// that presses the character against a wall leaves it at the wall, crushed
+// (events().crushed), and passes. Until v0.6.5 the push was applied whole,
+// and once the capsule's axis was past the middle of a thin wall the wall
+// itself pushed the character out of its far side (measured: a slab at
+// 1.5 m/s put the character 1.04 m beyond a 5 cm wall).
 void CharacterController::depenetrate() {
     const QueryFilter filter = queryFilter(kQueryStatic | kQueryKinematic);
     f32 residual             = 0.0f;
@@ -426,8 +434,14 @@ void CharacterController::depenetrate() {
         }
         const bool lastPass = iter == kDepenetrationIterations; // measures what is left
         residual            = 0.0f;
-        for (const BodyHandle handle : m_scratch) {
-            const RigidBody* body = m_world->getBody(handle);
+        // A copy: sweeping a push (below) queries the world into m_scratch.
+        constexpr usize kMaxOverlapping = 16;
+        BodyHandle overlapping[kMaxOverlapping];
+        const usize overlappingCount = std::min(m_scratch.size(), kMaxOverlapping);
+        std::copy_n(m_scratch.begin(), overlappingCount, overlapping);
+        for (usize k = 0; k < overlappingCount; ++k) {
+            const BodyHandle handle = overlapping[k];
+            const RigidBody* body   = m_world->getBody(handle);
             if (body == nullptr) {
                 continue;
             }
@@ -446,7 +460,14 @@ void CharacterController::depenetrate() {
                 m_debug.penetration = std::max(m_debug.penetration, depth);
             }
             if (!lastPass) {
-                m_position += direction * depth;
+                f32 allowed = depth;
+                if (body->type == BodyType::Kinematic) {
+                    SweepHit wall{};
+                    if (sweep(capsule, direction, depth, wall, {}, kQueryStatic)) {
+                        allowed = std::clamp(wall.distance, 0.0f, depth);
+                    }
+                }
+                m_position += direction * allowed;
             }
         }
         if (residual == 0.0f) {

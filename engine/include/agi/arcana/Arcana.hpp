@@ -255,6 +255,18 @@ struct ArcanaConfig {
     f32 telekinesisThrowSpeed{17.0f};      // m/s for a body light enough
     f32 telekinesisThrowImpulse{2800.0f};  // N*s: a 318 kg barrel leaves at 8.8 m/s
     f32 telekinesisEnergy{15.0f};
+    // v0.6.6: whether a body taken by telekinesis is swept from then on
+    // (RigidBody::sweptCcd; the flag stays when the hold ends: what was
+    // thrown is still in flight). Off by default. At telekinesis speeds the
+    // substeps already keep a held or thrown body on its side of a wall
+    // (agi_collision_integrity_tests), so what the sweep buys is that its
+    // speed costs the world no substeps; what it changes is how a thrown box
+    // lands its blow: stopped at the first touch (often a corner), it gives
+    // what that touch gives, where the discrete step arrives already
+    // overlapping and strikes with a whole face (the village's thrown crate
+    // moves the top of the stack 1.43 m without the sweep and 0.24 m with
+    // it). Which of the two feels right is for whoever plays it to say.
+    bool sweepHeldBodies{false};
 
     // Gravity fields
     u32 maxFieldsPerCaster{3};

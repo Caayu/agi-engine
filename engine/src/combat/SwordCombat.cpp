@@ -178,6 +178,37 @@ Capsule SwordFighter::blade(const SwordFrame& frame) const noexcept {
     return bladeAt(frame, now.yaw, now.pitch, now.extend);
 }
 
+// Is something solid on the straight line from `from` to a point on the
+// target? Static geometry always counts; kinematic and dynamic bodies count
+// if they are barriers (SwordConfig::blockerCategories). The last 5 cm are
+// not looked at: a target standing against a wall is still struck.
+bool SwordFighter::blockedFrom(const Vec3& from, const Vec3& point, BodyHandle target, const PhysicsWorld& world,
+                               const QueryFilter& filter) const noexcept {
+    const Vec3 to      = point - from;
+    const f32 distance = to.length();
+    if (distance <= 1.0e-3f) {
+        return false;
+    }
+    const Vec3 dir    = to / distance;
+    QueryFilter sight = filter;
+    sight.bodyTypes   = kQueryStatic;
+    sight.ignoreBody  = target;
+    const RaycastHit wall = world.raycast(from, dir, distance, sight);
+    if (wall.hit && wall.distance < distance - 0.05f) {
+        return true;
+    }
+    if (m_config.blockerCategories != 0u) {
+        sight.bodyTypes    = static_cast<u8>(kQueryKinematic | kQueryDynamic);
+        sight.categoryBits = 0xFFFFFFFFu;
+        sight.maskBits     = m_config.blockerCategories;
+        const RaycastHit barrier = world.raycast(from, dir, distance, sight);
+        if (barrier.hit && barrier.distance < distance - 0.05f) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void SwordFighter::strike(const Capsule& blade, const Vec3& direction, const SwordFrame& frame, PhysicsWorld& world,
                           const QueryFilter& filter, f32 strength) {
     const AttackConfig& atk = attackConfig(m_attack);
@@ -191,19 +222,15 @@ void SwordFighter::strike(const Capsule& blade, const Vec3& direction, const Swo
             continue;
         }
         const Vec3 point = SpatialQuery::closestSegmentBody(*body, blade.pointA, blade.pointB).onBody;
-        // The blade is a volume and would reach through a wall: what static
+        // The blade is a volume and would reach through a wall: what solid
         // geometry hides from the shoulder is not hit (it may still be, later
-        // in the arc, once the way is clear).
-        const Vec3 to      = point - frame.origin;
-        const f32 distance = to.length();
-        if (distance > 1.0e-3f) {
-            QueryFilter sight = filter;
-            sight.bodyTypes   = kQueryStatic;
-            sight.ignoreBody  = handle;
-            const RaycastHit wall = world.raycast(frame.origin, to / distance, distance, sight);
-            if (wall.hit && wall.distance < distance - 0.05f) {
-                continue;
-            }
+        // in the arc, once the way is clear). v0.6.6: nor is what the blade
+        // itself would have to pass through something solid to reach (the
+        // line from its base to the point struck), and a barrier that moves
+        // (a door) hides like a wall.
+        if (blockedFrom(frame.origin, point, handle, world, filter) || blockedFrom(blade.pointA, point, handle, world, filter)) {
+            ++m_events.hitsBlocked;
+            continue;
         }
         if (m_struckCount >= kMaxStruck) {
             return;

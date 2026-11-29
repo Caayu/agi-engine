@@ -386,6 +386,9 @@ ManifestationHandle ArcanaWorld::castTelekinesis(CasterId caster, const Telekine
     }
     enforceLimit(caster, ManifestationKind::Telekinesis, 1u);
 
+    if (m_config.sweepHeldBodies && !m_world->getBody(desc.target)->sweptCcd) {
+        m_world->getBodyMut(desc.target)->sweptCcd = true;
+    }
     body = m_world->getBody(desc.target);
     Manifestation m{};
     m.kind          = ManifestationKind::Telekinesis;

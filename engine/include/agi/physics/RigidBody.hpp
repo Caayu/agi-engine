@@ -66,6 +66,15 @@ struct RigidBody {
     // contactPairs(). Reading only, like reportImpacts (and in what was its
     // neighbouring padding byte).
     bool       reportContacts{false};
+    // v0.6.6: continuous collision by sweeping this body alone. While set
+    // (and enableCcd), a step in which the body would move or turn further
+    // than is safe casts it along its path against everything it may
+    // collide with and stops it at the first thing it would have passed
+    // through, with the impulse of that impact; the world takes no CCD
+    // substeps on its account. For what is small and fast or long and
+    // turning: projectiles, thrown objects, what telekinesis flings.
+    // Without it a body uses the substeps (PhysicsWorld::stepFixed).
+    bool       sweptCcd{false};
     math::Vec3 gravityOverride{0.0f, 0.0f, 0.0f};
     bool lockRotation{false};
     bool enableCcd{true};

@@ -301,6 +301,15 @@ target_link_libraries(agi_collider_tests PRIVATE agi_engine agi_project_warnings
 agi_apply_optimization_policy(agi_collider_tests)
 add_test(NAME agi_collider_tests COMMAND agi_collider_tests)
 
+# v0.6.6E Advanced CCD & Collision Integrity: what must not be passed through.
+# Swept bodies against thin walls and each other, a spinning bar, the cost of
+# a sweep, a locked door, telekinesis and the character against walls, the
+# blade behind obstacles. `--report` prints the measurements.
+add_executable(agi_collision_integrity_tests CollisionIntegrityTests.cpp)
+target_link_libraries(agi_collision_integrity_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_collision_integrity_tests)
+add_test(NAME agi_collision_integrity_tests COMMAND agi_collision_integrity_tests)
+
 add_executable(agi_ui_tests UiTests.cpp)
 target_link_libraries(agi_ui_tests PRIVATE agi_player_ui agi_arcana_game agi_playground_level agi_village_assets agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_ui_tests)
@@ -324,6 +333,7 @@ set_property(TEST
     agi_golden_physics_tests agi_spatial_physics_tests agi_kinematic_contact_tests
     agi_sleep_solver_tests agi_contact_impact_tests agi_data_foundation_tests
     agi_gravity_stability_tests agi_joint_tests agi_sensor_tests agi_collider_tests
+    agi_collision_integrity_tests
     APPEND PROPERTY LABELS physics)
 set_property(TEST
     agi_playground_level_tests agi_asset_scene_tests agi_village_level_tests

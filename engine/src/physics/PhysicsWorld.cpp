@@ -404,8 +404,15 @@ void PhysicsWorld::stepFixed(f32 dt) {
     // Targets 45% of the smallest half-extent/radius, subject to a 16-step cap
     // and 0.05m floor. This is discrete substepping, not a no-tunnelling guarantee.
     u32 ccdSubSteps = 1;
+    m_sweepWanted           = false;
+    m_stepStats.sweptBodies = 0;
+    m_stepStats.sweptHits   = 0;
     for (const RigidBody& body : m_bodies.dense()) {
         if (body.type != BodyType::Dynamic || body.isSleeping || !body.enableCcd) {
+            continue;
+        }
+        if (body.sweptCcd) {
+            m_sweepWanted = true; // v0.6.6: swept alone; the world takes no substeps for it
             continue;
         }
         const f32 speed     = body.linearVelocity.length();
@@ -451,6 +458,8 @@ void PhysicsWorld::stepSingleInternal(f32 dt) {
     m_activity.resize(bodies.size());
     u8* const activity = m_activity.data();
     m_contactListeners = false;
+    m_ccdTouches.clear();
+    m_kinematicBlocks.clear();
     u32 awake = 0, sleeping = 0, movers = 0;
     for (usize i = 0; i < bodies.size(); ++i) {
         RigidBody& body = bodies[i];
@@ -565,6 +574,13 @@ void PhysicsWorld::stepSingleInternal(f32 dt) {
         }
     }
 
+    // v0.6.6: bodies that are swept instead of substepped are stopped here,
+    // after the anchors above were taken from the poses the contacts were
+    // found at and before those poses move.
+    if (m_sweepWanted) {
+        sweepFastBodies(dt);
+    }
+
     // Every pose write inside the step happens here or in the NGS pass below,
     // and only for awake dynamic bodies and kinematic bodies in motion; both
     // mark the pose changed. Sleep is evaluated after integration, so a body
@@ -607,7 +623,12 @@ void PhysicsWorld::stepSingleInternal(f32 dt) {
                         total += m.points[p].normalImpulse;
                     }
                     if (total >= 0.999f * m.normalImpulseLimit) {
-                        m_stepStats.kinematicYields += (iter == 0u) ? 1u : 0u;
+                        if (iter == 0u) {
+                            ++m_stepStats.kinematicYields;
+                            const bool aIsKinematic = a.type == BodyType::Kinematic;
+                            m_kinematicBlocks.push_back({aIsKinematic ? m.bodyA : m.bodyB, aIsKinematic ? m.bodyB : m.bodyA,
+                                                         aIsKinematic ? m.normal : -m.normal});
+                        }
                         continue;
                     }
                 }

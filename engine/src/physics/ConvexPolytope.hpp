@@ -67,6 +67,22 @@ void placeHull(Polytope& out, const ConvexHull& hull, const math::Vec3& position
 [[nodiscard]] bool collideCapsule(const math::Vec3& a, const math::Vec3& b, f32 radius, const Polytope& p,
                                   ContactManifold& out) noexcept;
 
+// How far apart two convex colliders are at the given poses (v0.6.6, for
+// continuous collision). distance > 0: apart by at least that much along
+// `normal` (unit, from a towards b); exact unless both are polyhedra, where
+// it is the widest gap along a separating axis (never more than the true
+// distance). distance <= 0: touching or overlapping. `point` is on or near
+// b's surface where the two are closest. False for a compound and for a
+// shape that no longer exists.
+struct Separation {
+    f32        distance{0.0f};
+    math::Vec3 normal{0.0f, 1.0f, 0.0f};
+    math::Vec3 point{};
+};
+[[nodiscard]] bool separation(const Collider& a, const math::Vec3& positionA, const math::Quat& rotationA,
+                              const Collider& b, const math::Vec3& positionB, const math::Quat& rotationB,
+                              Separation& out) noexcept;
+
 // Closest points of two segments (Ericson 5.1.9).
 void closestSegmentSegment(const math::Vec3& p1, const math::Vec3& q1, const math::Vec3& p2, const math::Vec3& q2,
                            math::Vec3& outC1, math::Vec3& outC2) noexcept;

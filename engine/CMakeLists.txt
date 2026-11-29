@@ -40,6 +40,7 @@ add_library(agi_engine STATIC
     src/motion/CharacterCamera.cpp
     src/motion/CharacterController.cpp
     src/physics/CollisionShapes.cpp
+    src/physics/ContinuousCollision.cpp
     src/physics/ConvexPolytope.cpp
     src/physics/DynamicAabbTree.cpp
     src/physics/Joints.cpp

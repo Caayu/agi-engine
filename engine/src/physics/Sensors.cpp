@@ -254,7 +254,7 @@ void PhysicsWorld::trackSubstep() {
     if (!m_sensors.empty() || !m_sensorPairs.empty() || !m_sensorTouched.empty()) {
         updateSensorPairs();
     }
-    if (m_contactListeners || !m_contactPairs.empty()) {
+    if (m_contactListeners || !m_contactPairs.empty() || !m_ccdTouches.empty()) {
         updateContactPairs();
     }
 }
@@ -358,6 +358,14 @@ void PhysicsWorld::updateContactPairs() {
             const BodyHandle hi = aLow ? m.bodyB : m.bodyA;
             m_contactPairs.confirm(makeKey(lo.index, hi.index), lo.generation, hi.generation, impulse);
         }
+    }
+    // A swept body that was stopped at something touched it, though no
+    // manifold of this substep says so (ContinuousCollision.cpp).
+    for (const SweptTouch& touch : m_ccdTouches) {
+        const bool aLow     = touch.bodyA.index < touch.bodyB.index;
+        const BodyHandle lo = aLow ? touch.bodyA : touch.bodyB;
+        const BodyHandle hi = aLow ? touch.bodyB : touch.bodyA;
+        m_contactPairs.confirm(makeKey(lo.index, hi.index), lo.generation, hi.generation, touch.impulse);
     }
     // Not confirmed: still touching only if neither body was simulated (both
     // asleep, or asleep on something that does not move) and one still listens.

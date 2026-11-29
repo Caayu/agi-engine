@@ -51,8 +51,9 @@ struct FaceQuery {
 };
 
 // The face of `a` that `b` is least behind: its plane's distance to the
-// lowest vertex of b.
-[[nodiscard]] FaceQuery queryFaces(const Polytope& a, const Polytope& b) noexcept {
+// lowest vertex of b. With `widest` the search does not stop at the first
+// separating plane: the answer is the one that separates the two most.
+[[nodiscard]] FaceQuery queryFaces(const Polytope& a, const Polytope& b, bool widest = false) noexcept {
     FaceQuery best{};
     for (u32 f = 0; f < a.faceCount; ++f) {
         const Vec3& n = a.normals[f];
@@ -64,7 +65,7 @@ struct FaceQuery {
         if (separation > best.separation) {
             best.separation = separation;
             best.face       = f;
-            if (separation > 0.0f) {
+            if (separation > 0.0f && !widest) {
                 return best; // a separating plane: no need for the others
             }
         }
@@ -84,7 +85,7 @@ struct EdgeQuery {
 // Only pairs that make a face of the Minkowski difference can be the answer:
 // on the unit sphere, the arc between the normals of the two faces of an edge
 // of a must cross the arc of the edge of b reflected through the origin.
-[[nodiscard]] EdgeQuery queryEdges(const Polytope& a, const Polytope& b) noexcept {
+[[nodiscard]] EdgeQuery queryEdges(const Polytope& a, const Polytope& b, bool widest = false) noexcept {
     EdgeQuery best{};
     Vec3 arcB[kMaxHullEdges]; // cross(vB, uB) of every edge of b
     for (u32 j = 0; j < b.edgeCount; ++j) {
@@ -125,7 +126,7 @@ struct EdgeQuery {
                 best.edgeB      = j;
                 best.normal     = axis;
                 best.found      = true;
-                if (separation > 0.0f) {
+                if (separation > 0.0f && !widest) {
                     return best;
                 }
             }
@@ -326,7 +327,104 @@ void segmentPenetration(const Polytope& p, const Vec3& a, const Vec3& b, Vec3& n
     depth = std::max(-best, 0.0f);
 }
 
+[[nodiscard]] constexpr bool isRound(ColliderType type) noexcept {
+    return type == ColliderType::Sphere || type == ColliderType::Capsule;
+}
+
+// The segment a sphere or a capsule is swept from.
+void roundAxis(const Collider& collider, const Vec3& position, const Quat& rotation, Vec3& a, Vec3& b) noexcept {
+    const Vec3 half = collider.type == ColliderType::Capsule ? rotation.rotate({0.0f, collider.capsuleHalfHeight(), 0.0f}) : Vec3::zero();
+    a = position - half;
+    b = position + half;
+}
+
 } // namespace
+
+bool separation(const Collider& a, const Vec3& positionA, const Quat& rotationA, const Collider& b, const Vec3& positionB,
+                const Quat& rotationB, Separation& out) noexcept {
+    out = Separation{};
+    if (isRound(a.type) && isRound(b.type)) {
+        Vec3 a0{}, a1{}, b0{}, b1{}, onA{}, onB{};
+        roundAxis(a, positionA, rotationA, a0, a1);
+        roundAxis(b, positionB, rotationB, b0, b1);
+        closestSegmentSegment(a0, a1, b0, b1, onA, onB);
+        const Vec3 d  = onB - onA;
+        const f32 len = d.length();
+        out.normal    = len > 1.0e-7f ? d / len : Vec3{0.0f, 1.0f, 0.0f};
+        out.distance  = len - a.radius - b.radius;
+        out.point     = onB - out.normal * b.radius;
+        return true;
+    }
+    if (isRound(a.type) || isRound(b.type)) {
+        const bool roundIsA    = isRound(a.type);
+        const Collider& round  = roundIsA ? a : b;
+        Polytope polytope;
+        if (!place(polytope, roundIsA ? b : a, roundIsA ? positionB : positionA, roundIsA ? rotationB : rotationA)) {
+            return false;
+        }
+        Vec3 r0{}, r1{};
+        roundAxis(round, roundIsA ? positionA : positionB, roundIsA ? rotationA : rotationB, r0, r1);
+        const SpatialQuery::ClosestPoints closest = closestSegment(polytope, r0, r1);
+        if (!(closest.distance > 0.0f) || !closest.normalValid) {
+            out.distance = -round.radius; // the axis is inside: how deep does not matter to a sweep
+            out.point    = closest.onSegment;
+            return true;
+        }
+        // closest.normal points from the polyhedron to the round shape.
+        out.distance = closest.distance - round.radius;
+        out.normal   = roundIsA ? -closest.normal : closest.normal;
+        out.point    = roundIsA ? closest.onBody : closest.onSegment - closest.normal * round.radius;
+        return true;
+    }
+    Polytope pa;
+    Polytope pb;
+    if (!place(pa, a, positionA, rotationA) || !place(pb, b, positionB, rotationB)) {
+        return false;
+    }
+    // The widest gap along a separating axis of the two polyhedra.
+    const FaceQuery faceA = queryFaces(pa, pb, true);
+    const FaceQuery faceB = queryFaces(pb, pa, true);
+    const EdgeQuery edge  = queryEdges(pa, pb, true);
+    // Where the two are closest, on b. Which feature that is depends on the
+    // axis: a face of a means a vertex of b; a face of b means the vertex of
+    // a nearest to it, dropped onto that face (not a corner of the face, which
+    // may be metres away on a wall); an edge pair means the closest points of
+    // the two edges. An impulse applied anywhere else has the wrong lever.
+    if (edge.found && edge.separation > faceA.separation && edge.separation > faceB.separation) {
+        out.distance = edge.separation;
+        out.normal   = edge.normal;
+        Vec3 onA{};
+        closestSegmentSegment(pa.vertices[pa.edges[edge.edgeA].v0], pa.vertices[pa.edges[edge.edgeA].v1],
+                              pb.vertices[pb.edges[edge.edgeB].v0], pb.vertices[pb.edges[edge.edgeB].v1], onA, out.point);
+        return true;
+    }
+    if (faceB.separation > faceA.separation) {
+        out.distance = faceB.separation;
+        out.normal   = -pb.normals[faceB.face];
+        f32 lowest   = std::numeric_limits<f32>::infinity();
+        Vec3 nearest{};
+        for (u32 i = 0; i < pa.vertexCount; ++i) {
+            const f32 d = Vec3::dot(pb.normals[faceB.face], pa.vertices[i]);
+            if (d < lowest) {
+                lowest  = d;
+                nearest = pa.vertices[i];
+            }
+        }
+        out.point = nearest - pb.normals[faceB.face] * faceB.separation;
+        return true;
+    }
+    out.distance = faceA.separation;
+    out.normal   = pa.normals[faceA.face];
+    f32 lowest   = std::numeric_limits<f32>::infinity();
+    for (u32 i = 0; i < pb.vertexCount; ++i) {
+        const f32 d = Vec3::dot(out.normal, pb.vertices[i]);
+        if (d < lowest) {
+            lowest    = d;
+            out.point = pb.vertices[i];
+        }
+    }
+    return true;
+}
 
 void closestSegmentSegment(const Vec3& p1, const Vec3& q1, const Vec3& p2, const Vec3& q2, Vec3& outC1, Vec3& outC2) noexcept {
     const Vec3 d1 = q1 - p1;

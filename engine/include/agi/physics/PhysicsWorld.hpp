@@ -140,6 +140,8 @@ struct PhysicsStepStats {
     u32 contactPoints{0};      // contact points handed to the solver
     u32 velocityIterations{0}; // solver passes run (0 when there was no contact)
     u32 joints{0};             // v0.6.6: joints solved by the last substep (those with an awake body)
+    u32 sweptBodies{0};        // v0.6.6: bodies swept (RigidBody::sweptCcd) in the step, all substeps
+    u32 sweptHits{0};          // v0.6.6: of those, how many were stopped at something
     u32 sensorOverlaps{0};     // v0.6.6: (sensor, body) pairs inside as the step ended
     u32 contactPairs{0};       // v0.6.6: pairs of reported bodies touching as the step ended
     // Bodies woken by the world since the previous stepFixed() returned:
@@ -247,6 +249,23 @@ public:
 
     // Executes one fixed step with bounded discrete CCD substeps. Non-finite
     // or non-positive dt is ignored. Reproducibility is limited to a fixed build.
+    //
+    // Continuous collision (two mechanisms, both bounded):
+    //   - Substeps (the default, every body with enableCcd): the step is
+    //     split so that the fastest such body moves at most 45% of its inner
+    //     radius (never less than 5 cm) per substep, up to 16 substeps. Every
+    //     body in the world pays for them, and a body that needs more than 16
+    //     can still pass through something thin.
+    //   - Sweep (v0.6.6, bodies with RigidBody::sweptCcd): the body alone is
+    //     advanced along its path, turning included, against everything it
+    //     may collide with (static, kinematic and dynamic bodies, moving or
+    //     not), and stopped at the first touch with the impulse of that
+    //     impact, up to four impacts per substep. It asks for no substeps. A
+    //     swept impact is listed in impacts() and in the contact events like
+    //     any other. Once the body touches something only its centre is
+    //     guaranteed not to cross it (ContinuousCollision.cpp).
+    // Neither is a promise that nothing ever tunnels: a kinematic body moved
+    // by its velocity is not swept, and a teleport is not a motion.
     void stepFixed(f32 dt);
 
     // Broadphase (v0.4, ADR 0007): every pair of bodies whose world AABBs
@@ -452,6 +471,20 @@ public:
     // until the next stepFixed().
     [[nodiscard]] std::span<const ContactImpact> impacts() const noexcept { return m_impacts; }
     [[nodiscard]] const PhysicsStepStats& lastStepStats() const noexcept { return m_stepStats; }
+    // v0.6.6: kinematic bodies that could not go on in the last substep. A
+    // kinematic body moves as it is told whatever is in its way; when what is
+    // in its way is a dynamic body that cannot give (it is against a wall,
+    // the floor, another kinematic body), the contact yields at its impulse
+    // limit (PhysicsConfig::kinematicPushAcceleration) and the kinematic body
+    // passes into it rather than crush it. That behaviour is unchanged. This
+    // lists those contacts, so whoever drives the body (a door, a gate, a
+    // lift) can stop or reverse it instead: the physics does not decide that.
+    struct KinematicBlock {
+        BodyHandle kinematic{};
+        BodyHandle blockedBy{}; // the dynamic body that cannot give
+        math::Vec3 normal{};    // unit, from the kinematic body towards it
+    };
+    [[nodiscard]] std::span<const KinematicBlock> kinematicBlocks() const noexcept { return m_kinematicBlocks; }
 
 private:
     struct CachedContactPoint {
@@ -560,6 +593,19 @@ private:
     void preStepConstraints(f32 dt);
     void solveVelocityConstraints();
     void rebuildManifoldCache();
+    // Continuous collision by sweep (v0.6.6, ContinuousCollision.cpp).
+    struct Sweep { // a swept body that touched something: where the substep must leave it
+        u32        body{0}; // dense index
+        math::Vec3 position{};
+        math::Quat rotation{math::Quat::identity()};
+    };
+    struct SweptTouch {
+        BodyHandle bodyA{};
+        BodyHandle bodyB{};
+        f32        impulse{0.0f};
+    };
+    void sweepFastBodies(f32 dt);
+
     // Sensors and contact events (v0.6.6, Sensors.cpp).
     void touchForSensors(u32 slot) noexcept;
     void forgetBodyInEvents(BodyHandle body) noexcept;
@@ -664,6 +710,13 @@ private:
     std::vector<BodyHandle>        m_sensorScratch;
     u32                            m_sensorStamp{0};
     bool                           m_contactListeners{false}; // a manifold of this substep has a body with reportContacts
+
+    std::vector<KinematicBlock>    m_kinematicBlocks; // v0.6.6: of the last substep
+    // Continuous collision by sweep (v0.6.6): scratch of one substep.
+    std::vector<Sweep>             m_sweeps;
+    std::vector<SweptTouch>        m_ccdTouches;   // swept impacts of reported bodies, for the contact events
+    std::vector<BodyHandle>        m_sweepScratch;
+    bool                           m_sweepWanted{false}; // some awake body of this step has sweptCcd
 
     // Joints (v0.6.6). m_activeJoints holds dense joint indices and is valid
     // inside a substep; its capacity and the filter's cover every joint, so

@@ -73,6 +73,12 @@ struct SwordConfig {
     f32 reach{1.80f};        // from the shoulder to the tip
     f32 bladeRadius{0.11f};
     f32 maxHitSpeed{6.0f};   // a blow never gives a body more than this, m/s
+    // v0.6.6: what stops the blade besides static geometry. A kinematic or
+    // dynamic body with one of these categories between the wielder and a
+    // target (from the shoulder to the point struck, or along the blade from
+    // its base to that point) keeps the target from being struck. 0: only
+    // static geometry, as until v0.6.5.
+    u32 blockerCategories{kBarrierCollisionCategory};
 };
 
 // Commands of one tick. The *Pressed fields are edges: true in the tick the
@@ -119,6 +125,10 @@ struct SwordEvents {
     bool       guardRaised{false};   // the guard began to hold in this tick
     bool       commandExpired{false}; // the remembered command was dropped (inputBuffer)
     bool       commandRefused{false}; // a command reached its moment and was not allowed (SwordInput::*Allowed)
+    // v0.6.6: times in this tick the blade reached a body and something solid
+    // was in the way (a body is tried again at every pose of the arc, so one
+    // target behind a wall counts once per pose).
+    u32        hitsBlocked{0};
     AttackKind attack{AttackKind::None}; // the attack the flags above refer to
     AttackKind refused{AttackKind::None}; // the attack commandRefused refers to
 };
@@ -185,6 +195,8 @@ private:
     bool startOrRefuse(const SwordInput& input);
     void enter(SwordPhase phase) noexcept;
     void sweep(f32 fromTime, f32 toTime, const SwordFrame& frame, PhysicsWorld& world, const QueryFilter& filter, f32 strength);
+    [[nodiscard]] bool blockedFrom(const math::Vec3& from, const math::Vec3& point, BodyHandle target, const PhysicsWorld& world,
+                                   const QueryFilter& filter) const noexcept;
     void strike(const Capsule& blade, const math::Vec3& direction, const SwordFrame& frame, PhysicsWorld& world,
                 const QueryFilter& filter, f32 strength);
     void arcAngles(f32 u, f32& yaw, f32& pitch) const noexcept;
