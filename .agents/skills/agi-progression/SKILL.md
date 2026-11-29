@@ -109,7 +109,7 @@ existe nível global.
 - **Mensagem de nível sumia.** `resolve` fala depois de `practise`; o aviso
   fica em `m_notice` e é dito no fim do tick.
 - **Trocar de perfil passando pelo iniciante muda a habilidade selecionada**
-  (ele não conhece a anterior): em roteiro, selecione de novo depois de `O`.
+  (ele não conhece a anterior): em roteiro, selecione de novo depois de trocar o perfil.
 - **Mana logo acima do valor antigo depois de crescer o máximo** é a
   recuperação normal agindo no espaço novo, não restauração: em teste, compare
   no mesmo tick.
@@ -138,7 +138,7 @@ painel só se validam jogando.**
 
 ## Pronto quando
 
-- o efeito é jogável na bancada (tecla `U`), aparece nas três linhas de
+- o efeito é jogável na bancada (laboratório, `F10`; a tecla `U` só em `--arcana-demo`), aparece nas três linhas de
   *Progressão* do painel e no documento;
 - existe teste pelo caminho do jogo com o número medido, o caso sem resultado,
   o caso repetido e o caso saturado;

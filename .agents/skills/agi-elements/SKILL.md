@@ -139,7 +139,7 @@ visual só se validam jogando.**
 
 ## Pronto quando
 
-- o efeito é jogável na área de Elementos (tecla `5`), aparece nas linhas
+- o efeito é jogável na área de Elementos (laboratório, `F10`; a tecla `5` só em `--arcana-demo`), aparece nas linhas
   *Matéria na mira* e *Elementos* do painel e no documento da entrega;
 - existe teste que mostra o efeito pelas propriedades (com o número medido), o
   que persiste depois de a magia acabar, o caso saturado e o caso não finito;

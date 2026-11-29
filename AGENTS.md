@@ -26,7 +26,7 @@ Conhecimento operacional por domínio fica em `.agents/skills/<nome>/SKILL.md`
 abra a skill correspondente, mesmo que o seu agente não as descubra sozinho:
 `agi-cpp-engineering`, `agi-physics`, `agi-rendering`, `agi-performance`,
 `agi-responsive-gameplay`, `agi-testing`, `agi-assets`, `agi-arcana`,
-`agi-rpg-core`, `agi-elements`, `agi-progression`, `agi-delivery`.
+`agi-rpg-core`, `agi-elements`, `agi-progression`, `agi-ui`, `agi-delivery`.
 Elas não repetem este arquivo; em conflito, este arquivo vence. Descoberta por
 agente, como adicionar e como atualizar: [.agents/README.md](.agents/README.md).
 
@@ -123,6 +123,17 @@ resultados, nunca de eventos; custo, sustentação e intensidade recebem o fator
 da perícia uma vez. `ProgressionWorld::advance` abre `ArcanaGame::tick`.
 Roteiros `--arcana-demo progress-a` a `progress-g`; `agi_progression_tests` e
 `agi_progression_village_tests` jogam as regras sem janela.
+Player Experience (v0.6.3.1): o `agi_village` tem HUD e menus em espaço de tela
+(`ui::Canvas`, `ui::Renderer`, `sandbox/src/ui/PlayerUi`). **As teclas dos
+parágrafos acima (`9`, `5`, `I`, `K`, `U`, `J`, `O`, `,`, `.`, `F7` a `F9`, `N`,
+`0`, `Tab`, `Z`) só existem com `--arcana-demo`.** No jogo normal: `M` magia,
+`Q` favoritos, `X` armas e artefatos, `1` a `8` atalhos, `F` conjura, `R`
+encerra, `E` interage, `Esc` pausa, `F10` laboratório (lugares, recursos,
+perfis, save, recarga), `F1` diagnóstico. Menu aberto não roda tick algum; a
+UI só lê os sistemas e nunca copia regra ou preço. `agi_village --ui-check`
+confere pausa e retomada no laço real; `--ui-page NOME --screenshot arq.bmp`
+captura uma tela; `agi_ui_tests` cobre o resto. Controles e limites:
+[v0.6.3.1](docs/V0_6_3_1_PLAYER_EXPERIENCE.md).
 Sensação de movimentação, câmera e combate só se valida jogando: não declare playtest.
 O fluxo normal também aceita `cmake --preset msvc-x64`, `cmake --build --preset
 release` e `ctest --preset release`. MSBuild serial com `/nr:false` foi o caminho

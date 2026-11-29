@@ -80,6 +80,12 @@ o personagem usa são de `agi-physics`.
 - **Comando de jogo é consumido no tick**, não lido no frame: no vilarejo,
   ataque, defesa e conjuração passam por `InputMap::consumePress`, como o salto
   (`VillageApp::gatherArcanaCommands`).
+- **Menu aberto não é jogo (v0.6.3.1).** Com um menu de `PlayerUi` aberto
+  `VillageApp::simulate` não roda tick algum e zera o acumulador; ao fechar,
+  `UiInputGate` segura o input de jogo até teclado, mouse e controle estarem
+  soltos. Uma tecla que vinha apertada do menu não move nem ataca. Os bindings
+  normais do vilarejo são os de `docs/V0_6_3_1_PLAYER_EXPERIENCE.md`; os da
+  v0.6.3 só existem com `--arcana-demo`. Detalhe na skill `agi-ui`.
 - **Recusa de jogo não é input perdido (v0.6.1).** Uma ação sem stamina ou
   mana é recusada no tick em que seria aceita, com mensagem e a barra do
   recurso piscando (`ArcanaGame::refuse`). Correr é mascarado por
@@ -156,7 +162,7 @@ backlog e só importa com dezenas de personagens.
 ## Pronto quando
 
 - o comportamento novo é jogável em um dos executáveis e tem controle
-  documentado no painel (`F1`) e no documento da entrega;
+  documentado no HUD ou no menu que o expõe e no documento da entrega;
 - os testes de personagem, câmera e nível passam, incluindo o caso novo;
 - o resultado é igual em 60/120/240 Hz dentro da tolerância do teste;
 - padrões novos estão em `CharacterConfig`/`CharacterCameraConfig`, com o

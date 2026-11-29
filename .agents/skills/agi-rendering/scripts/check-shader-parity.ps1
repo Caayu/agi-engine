@@ -1,5 +1,6 @@
 # Confere que cada shader em shaders/*.hlsl tem o mesmo codigo que sua copia
-# embutida em engine/src/renderer/BuiltinShaders.hpp. Linhas so de comentario,
+# embutida (engine/src/renderer/BuiltinShaders.hpp; o passe de UI, em
+# engine/src/renderer/UiShader.hpp). Linhas so de comentario,
 # linhas vazias, fins de linha e espacos a direita sao ignorados (os .hlsl tem
 # comentarios que a copia embutida nao tem). Nenhum teste da suite faz essa
 # comparacao.
@@ -13,17 +14,13 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+# Tag: o delimitador do literal bruto que guarda a copia (R"TAG( ... )TAG").
+$builtin = 'engine\src\renderer\BuiltinShaders.hpp'
 $pairs = @(
-    @{ Symbol = 'kShadowDepthHlsl'; File = 'shaders\ShadowDepth.hlsl' },
-    @{ Symbol = 'kLitForwardHlsl';  File = 'shaders\LitForward.hlsl' }
+    @{ Symbol = 'kShadowDepthHlsl'; File = 'shaders\ShadowDepth.hlsl'; Header = $builtin; Tag = 'HLSL' },
+    @{ Symbol = 'kLitForwardHlsl';  File = 'shaders\LitForward.hlsl';  Header = $builtin; Tag = 'HLSL' },
+    @{ Symbol = 'kUiShader';        File = 'shaders\Ui.hlsl';          Header = 'engine\src\renderer\UiShader.hpp'; Tag = 'UI' }
 )
-
-$headerPath = Join-Path $RepoRoot 'engine\src\renderer\BuiltinShaders.hpp'
-if (-not (Test-Path $headerPath)) {
-    Write-Output "AUSENTE: $headerPath"
-    exit 1
-}
-$header = [IO.File]::ReadAllText($headerPath)
 
 function Get-CodeLines([string]$text) {
     $lines = ($text -replace "`r`n", "`n") -split "`n"
@@ -32,11 +29,18 @@ function Get-CodeLines([string]$text) {
 
 $failed = $false
 foreach ($pair in $pairs) {
-    $pattern = [regex]::Escape($pair.Symbol) + '\s*=\s*R"HLSL\((?<body>[\s\S]*?)\)HLSL"'
+    $headerPath = Join-Path $RepoRoot $pair.Header
+    if (-not (Test-Path $headerPath)) {
+        Write-Output "AUSENTE: $($pair.Header)"
+        $failed = $true
+        continue
+    }
+    $header = [IO.File]::ReadAllText($headerPath)
+    $pattern = [regex]::Escape($pair.Symbol) + '(\[\])?\s*=\s*R"' + $pair.Tag + '\((?<body>[\s\S]*?)\)' + $pair.Tag + '"'
     $match = [regex]::Match($header, $pattern)
     $filePath = Join-Path $RepoRoot $pair.File
     if (-not $match.Success) {
-        Write-Output "AUSENTE: $($pair.Symbol) em BuiltinShaders.hpp"
+        Write-Output "AUSENTE: $($pair.Symbol) em $($pair.Header)"
         $failed = $true
         continue
     }

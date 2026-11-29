@@ -15,8 +15,11 @@ lifetime do backend está em `docs/GPU_LIFETIME.md`: leia-o antes de tocar em
 hoje é um forward de dois passes com uma luz direcional sombreada, uma luz
 pontual, ambiente hemisférico, neblina linear e, no próprio `LitForward`, tone
 mapping ACES com correção de gama por `pow` 2,2. **Não existem:** cascatas de
-sombra, instancing, ordenação de draws, render graph, bindless, PBR completo,
-texto/2D no renderer. Não os descreva como disponíveis e não os introduza sem
+sombra, instancing, ordenação de draws, render graph, bindless, PBR completo.
+Texto e 2D não são do `Renderer`: desde a v0.6.3.1 há um passe próprio,
+`GpuPassId::UiPass`, de `ui::Renderer` (`engine/src/renderer/UiRenderer.cpp`),
+submetido depois de `renderScene` e antes de `endFrame`; ele é da skill
+`agi-ui`. Não os descreva como disponíveis e não os introduza sem
 requisito (`AGENTS.md`). Isso é o estado do código hoje, não uma decisão contra
 o que o roadmap e as ADRs aprovaram.
 
@@ -41,6 +44,8 @@ fence daquele slot.
 - **Dois shaders, mesmo código.** `shaders/*.hlsl` (carregado quando há
   `shaderDirectory`) e as strings de `engine/src/renderer/BuiltinShaders.hpp`
   (fallback embutido) precisam ter o mesmo código; hoje só comentários diferem.
+  O mesmo vale para `shaders/Ui.hlsl` e `kUiShader` em
+  `engine/src/renderer/UiShader.hpp` (o passe de UI só usa a cópia embutida).
   Nenhum teste confere isso: rode `scripts/check-shader-parity.ps1` desta skill
   depois de editar qualquer um dos dois.
 - **Layout de constantes:** `PerObjectCBData` tem `static_assert` de 160 B;
@@ -54,7 +59,7 @@ fence daquele slot.
 - **Guarda de geração no hot path:** compare o ID de geração do device, não
   `weak_ptr::lock()` por draw (custou +78% na submissão de 2.000 entidades).
 - **Limites fixos:** 256 SRVs, 8 RTVs, 8 DSVs (`D3D12Internal.hpp`). O vilarejo
-  usa 44 texturas. Estourar um limite é falha explícita, não corrupção.
+  usa 44 texturas, mais uma do atlas da UI. Estourar um limite é falha explícita, não corrupção.
 - Wrappers (`Mesh`, `Texture2D`, `ShadowMap`, `Renderer`) não sobrevivem a um
   reinício do device: recrie-os.
 

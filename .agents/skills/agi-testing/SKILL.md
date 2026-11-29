@@ -67,6 +67,7 @@ Tabela completa dos testes CTest, com opções:
 | Elements (matéria, manifestações elementais, área de Elementos) | `agi_elements_tests`, `agi_elements_village_tests`; os dois de vilarejo acima se o jogo ou o `.scene` mudou; `agi_character_tests` se a aderência mudou |
 | `.scene`, modelos, importador | `agi_village_collision_tests`, `agi_village_level_tests`, `agi_asset_scene_tests` |
 | Renderer, shaders, device | `agi_gpu_validation`, `agi_gpu_failure_tests`, `agi_gpu_diagnostics`, `agi_engine_tests` |
+| HUD, menus, canvas e passe de UI, pausa por menu, bindings do vilarejo | `agi_ui_tests` (77 = gate de GPU aberto), `agi_village_ui_check` (abre uma janela por alguns segundos), `agi_input_tap_tests`; capturas `--ui-page` abertas e olhadas |
 | `SlotMap`, cena, sincronização | `agi_data_foundation_tests`, `agi_audit_tests`, `agi_engine_tests` |
 | Profiler | `agi_profiler_publication_tests`, `agi_dist_strip_tests` |
 
