@@ -259,3 +259,20 @@ add_executable(agi_progression_village_tests
 target_link_libraries(agi_progression_village_tests PRIVATE agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_progression_village_tests)
 add_test(NAME agi_progression_village_tests COMMAND agi_progression_village_tests)
+
+add_executable(agi_ui_tests
+    UiTests.cpp
+    ${PROJECT_SOURCE_DIR}/sandbox/src/ui/PlayerUi.cpp
+    ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/ArcanaGame.cpp
+    ${PROJECT_SOURCE_DIR}/sandbox/src/arcana/ProgressionContent.cpp
+    ${PROJECT_SOURCE_DIR}/sandbox/src/playground/PlaygroundLevel.cpp
+    ${PROJECT_SOURCE_DIR}/sandbox/src/village/VillageAssetBuilder.cpp
+)
+target_link_libraries(agi_ui_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_ui_tests)
+add_test(NAME agi_ui_tests COMMAND agi_ui_tests)
+set_tests_properties(agi_ui_tests PROPERTIES SKIP_RETURN_CODE 77)
+
+# v0.6.3.1: the pause and the input gate of the menus, checked in the loop of
+# the executable itself (a window opens for a few seconds; no person needed).
+add_test(NAME agi_village_ui_check COMMAND agi_village --ui-check WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
