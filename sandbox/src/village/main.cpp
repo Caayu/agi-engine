@@ -29,15 +29,17 @@ void printUsage() {
         "  --collision-debug    comecar com a visualizacao de colisores (F3) ligada\n"
         "  --reload-check N     recarregar o cenario N vezes ao iniciar e conferir corpos e entidades\n"
         "  --progression-file ARQ   onde as teclas , e . salvam e carregam a progressao (padrao: build/saves/)\n"
-        "Controles: WASD, mouse, Espaco, Shift, Ctrl/C, V (1a/3a pessoa), E (empurrar),\n"
-        "           6-9 (teleporte pontos do vilarejo; 9 = area de Arcana), F5/Backspace (recarregar .scene),\n"
-        "           F1 (ajuda), F3 (colisores fisicos: mira e bloqueio identificados), F6 (limite de FPS).\n"
-        "Espada:    clique esq. (ataque leve), botao do meio ou 4 (ataque forte), clique dir. (defesa),\n"
-        "           X (trocar espada: aco, anulacao, reflexao, absorcao).\n"
-        "Arcana:    Tab (habilidade), Z (tipo de campo), F (conjurar; telecinese: pegar/soltar), H (encerrar),\n"
-        "           roda/setas/E (distancia, giro e arremesso do objeto seguro), 0 (reiniciar a experimentacao).\n"
-        "Progressao: U (estacoes, a leste do Circulo), J (usar a estacao na mira), O (perfil: bancada, iniciante,\n"
-        "           experiente), virgula (salvar a progressao), ponto (carregar). Roteiros: --arcana-demo progress-a .. progress-g.");
+        "  --resolution W H    tamanho da janela\n"
+        "  --ui-page NOME      captura: magic, gravity, favorites, equipment, lab, pause (menu aberto);\n"
+        "                      absorber, hud, progress (roteiro curto pelo proprio jogo)\n"
+        "  --ui-scale N        escala (0.85 a 1.25; ajustada para caber na tela)\n"
+        "  --ui-config ARQ     preferencias de favoritos, atalhos e escala\n"
+        "Controles: WASD, mouse, Espaco, Shift, Ctrl, V (camera), E (interagir / arremessar).\n"
+        "M magia | Q favoritos | X armas | 1-8 atalhos | F conjurar | R encerrar.\n"
+        "Mouse esquerdo: ataque; direito: defesa; meio: ataque forte. Roda/setas: telecinese.\n"
+        "Esc pausa/voltar | F1 diagnostico | F10 laboratorio (teleportes, recursos, perfis, saves).\n"
+        "Menus: clique/Enter equipar, F favorito, 1-8 associar, setas/roda navegar.\n"
+        "--arcana-demo habilita explicitamente os bindings legados dos roteiros existentes.");
 }
 
 } // namespace
@@ -46,7 +48,19 @@ int main(int argc, char** argv) {
     agi::village::VillageOptions options{};
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg{argv[i]};
-        if (arg == "--scene" && i + 1 < argc) {
+        if (arg == "--ui-check") {
+            options.uiCheck=true; options.smokeFrames=270; options.vsync=false;
+        } else if (arg == "--resolution" && i+2<argc && parseU32(argv[i+1],options.width) && parseU32(argv[i+2],options.height)) {
+            i+=2;
+            if (options.width<640 || options.height<480 || options.width>7680 || options.height>4320) return 2;
+        } else if (arg == "--ui-page" && i+1<argc) {
+            options.uiPage=argv[++i];
+        } else if (arg == "--ui-config" && i+1<argc) {
+            options.uiConfigPath=argv[++i];
+        } else if (arg == "--ui-scale" && i+1<argc) {
+            const std::string_view value{argv[++i]};
+            if (std::from_chars(value.data(),value.data()+value.size(),options.uiScale).ec!=std::errc{}) return 2;
+        } else if (arg == "--scene" && i + 1 < argc) {
             options.scenePath = argv[++i];
         } else if (arg == "--third-person") {
             options.thirdPerson = true;
@@ -96,5 +110,6 @@ int main(int argc, char** argv) {
         }
     }
     agi::village::VillageApp app{options};
-    return app.run();
+    const int result=app.run();
+    return result!=0 ? result : app.uiCheckFailed() ? 1 : 0;
 }

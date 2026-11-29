@@ -437,8 +437,8 @@ struct DemoStep {
 VillageApp::VillageApp(const VillageOptions& options)
     : Application(ApplicationConfig{
           .title     = std::format("AGI v{} - Nordic Living Village", kEngineVersion),
-          .width     = 1600,
-          .height    = 900,
+          .width     = options.width,
+          .height    = options.height,
           .vsync     = options.vsync,
           .resizable = true}),
       m_options(options) {}
@@ -546,6 +546,20 @@ void VillageApp::setupInput() {
     key(LoadProgress, Key::Period);
     m_input.bindAxis(RotateYaw, AxisBinding::keys(Key::Left, Key::Right));
     m_input.bindAxis(RotatePitch, AxisBinding::keys(Key::Down, Key::Up));
+    // Historical demos explicitly retain their original physical bindings.
+    if (m_options.arcanaDemo.empty()) {
+        for (Action a : {SpawnBarrel,SpawnCrate,SpawnStool,TeleportGate,TeleportSquare,TeleportLonghouse,TeleportArcane,
+                         Respawn,ReloadScene,CycleGravity,Launch,SlowMotion,Pause,Release,NextAbility,NextVariant,NextSword,
+                         ResetArcana,BenchHeal,BenchRestore,BenchDrain,BenchBuild,BenchEffect,TeleportElements,NextElement,
+                         BenchEmitter,TeleportProgress,BenchProfile,SaveProgress,LoadProgress,SwapShoulder}) m_input.clearAction(a);
+        m_input.clearAction(EndArcana); key(EndArcana,Key::R);
+        m_input.clearAction(HeavyAttack); mouse(HeavyAttack,MouseButton::Middle);
+        m_input.clearAction(UseStation); key(UseStation,Key::E); pad(UseStation,GamepadButton::X);
+        m_input.clearAction(Push);
+        pad(CastArcana,GamepadButton::RightShoulder);
+        for (Action a : {ToggleOverlay,ToggleCulling,ToggleColliders}) m_input.clearAction(a);
+        key(ToggleOverlay,Key::F1); key(ToggleCulling,Key::F2); key(ToggleColliders,Key::F3);
+    }
 }
 
 void VillageApp::setupPlayerVisuals() {
@@ -599,6 +613,17 @@ bool VillageApp::onInit() {
     m_collisionView.setEnabled(m_options.collisionDebug);
     m_arcanaVisuals.initialize(m_cubeMesh);
     setupInput();
+    // A scripted run is its own keyboard and mouse.
+    window().setDeviceInputEnabled(m_options.smokeFrames == 0u);
+    // The keys the HUD names are the ones bound: the historical demos keep
+    // theirs, so there the HUD names none.
+    m_playerUi.setKeyHints(m_options.arcanaDemo.empty());
+    if (!m_options.arcanaDemo.empty()) {
+        m_status = "roteiro --arcana-demo: bindings históricos da v0.6.3 (Tab, Z, I, J, dígitos)";
+    }
+    if (!m_uiRenderer.initialize(device(),m_uiCanvas)) return false;
+    if (!m_options.uiCheck && m_options.smokeFrames==0) (void)m_playerUi.load(m_options.uiConfigPath);
+    if (m_options.uiScale != 1.f) m_playerUi.setScale(m_options.uiScale);
     m_character = std::make_unique<CharacterController>(m_physics);
     if (m_options.thirdPerson) {
         m_camera.setView(CameraView::ThirdPerson);
@@ -613,7 +638,9 @@ bool VillageApp::onInit() {
 
     if (m_options.hasPose) {
         respawnAt(m_options.posePosition, m_options.poseYawDegrees, m_options.posePitchDegrees, true);
-        m_paused = true;
+        // A still for a capture. With a person at the keyboard, or a capture
+        // that plays a script, the pose is only where the game starts.
+        m_paused = m_options.smokeFrames > 0u && !uiCaptureScripted();
     }
 
     if (m_options.smokeFrames == 0u) {
@@ -624,34 +651,50 @@ bool VillageApp::onInit() {
         window().setCursorCaptured(true);
     }
 
+
+    m_overlay.setVisible(false);
+    if (!m_options.uiPage.empty()) {
+        if (m_options.uiPage=="magic") m_playerUi.open(sandbox::UiPage::Magic);
+        if (m_options.uiPage=="gravity") { m_playerUi.open(sandbox::UiPage::Magic); m_playerUi.setCategory(2); }
+        if (m_options.uiPage=="favorites") {
+            for (usize i : {usize{0},usize{4},usize{10}}) m_playerUi.toggleFavorite(sandbox::magicOptions()[i].id);
+            m_playerUi.assign(0,sandbox::magicOptions()[4].id); m_playerUi.open(sandbox::UiPage::Favorites);
+        }
+        if (m_options.uiPage=="equipment" || m_options.uiPage=="absorber") m_playerUi.open(sandbox::UiPage::Equipment);
+        if (m_options.uiPage=="lab") m_playerUi.open(sandbox::UiPage::Laboratory);
+        if (m_options.uiPage=="pause") m_playerUi.open(sandbox::UiPage::Pause);
+    }
     const AssetCacheStats& cs = m_assetCache.stats();
     AGI_LOG_INFO("=== AGI v{} — Nordic Living Village ===", kEngineVersion);
     AGI_LOG_INFO("  Scene file: {}", m_sceneFilePath.string());
     AGI_LOG_INFO("  Loaded {} unique glTF/GLB models ({} GPU meshes, {} GPU textures) across {} instances ({} entities, {} physics bodies)",
                  cs.gpuModelsLoaded, cs.uniqueMeshesUploaded, cs.uniqueTexturesUploaded,
                  cs.instancesSpawned, m_scene.entityCount(), m_physics.bodyCount());
-    AGI_LOG_INFO("  Controls: WASD move | Mouse look | Space jump | Shift sprint | Ctrl/C crouch | V 1st/3rd person");
-    AGI_LOG_INFO("  Sword: LMB light attack | MMB/4 heavy attack | RMB guard | X next sword (steel, nullifier, reflector, absorber)");
-    AGI_LOG_INFO("  Arcana: Tab ability | Z gravity field kind | F cast | H end | wheel/arrows/E distance, turn, throw the held body | 0 reset");
-    AGI_LOG_INFO("  RPG bench: F7 heal | F8 restore health, mana, stamina | F9 drain mana and stamina | N attribute set | M temporary effect");
-    AGI_LOG_INFO("  Elements: I next element (fire, frost, lightning, water, wind) | F cast | H end | K what the emitters fire | 5 Elements yard");
+    AGI_LOG_INFO("  Controls: WASD move | Mouse look | Space jump | Shift sprint | Ctrl/C crouch | V 1st/3rd person | Esc pause");
+    AGI_LOG_INFO("  Sword: LMB light attack | MMB heavy attack | RMB guard | X weapons and artefacts (steel, nullifier, reflector, absorber)");
+    AGI_LOG_INFO("  Arcana: M magic menu | Q favourites | 1-8 shortcuts | F cast | R end | wheel/arrows/E distance, turn, throw the held body");
+    AGI_LOG_INFO("  Laboratory (F10): places, stations, resources, reset, profiles, attributes, effects, emitters, reload, save/load, props, camera, render");
+    AGI_LOG_INFO("  Elements: fire, frost, lightning, water and wind are entries of the magic menu");
     AGI_LOG_INFO("  Elements yard: {} puddles and sheets of ice, {} bodies bound as matter, substances by material (wood, stone, metal, ice, flesh)",
                  m_arcanaGame.elements().patches().size(), m_arcanaGame.elements().objects().size());
-    AGI_LOG_INFO("  Progression: J use the station under the crosshair | U progression bench | O profile (bench, novice, veteran) | , save | . load");
+    AGI_LOG_INFO("  Progression: E uses the station under the crosshair; places, profiles, save and load are in the laboratory");
     AGI_LOG_INFO("  Progression bench: {} stations east of the Runestone Circle; {} skills, {} things to know, {} sources defined",
                  m_arcanaGame.stations().size(), m_arcanaGame.progression().catalog().skills().size(),
                  m_arcanaGame.progression().catalog().knowledge().size(), m_arcanaGame.progression().catalog().sources().size());
-    AGI_LOG_INFO("  Interact: E push | 1 spawn barrel | 2 spawn crate | 3 spawn stool | F5/Backspace hot-reload .scene");
-    AGI_LOG_INFO("  Arcana yard: {} targets, {} emitters, {} levitators, {} props around the Runestone Circle (key 9)",
+    AGI_LOG_INFO("  Interact: E uses a station, throws the held body, pushes otherwise");
+    AGI_LOG_INFO("  Arcana yard: {} targets, {} emitters, {} levitators, {} props around the Runestone Circle",
                  m_arcanaGame.targets().size(), m_arcanaGame.emitters().size(), m_arcanaGame.levitators().size(),
                  m_arcanaGame.propCount());
-    AGI_LOG_INFO("  Debug: F3 collision view (colliders, capsule, aimed and blocking collider) | F2 frustum culling | F6 FPS cap");
-    AGI_LOG_INFO("  Landmarks: 5 Elements Yard | 6 South Gate | 7 Village Square | 8 Longhouse Interior | 9 Arcane Runestone Circle");
+    AGI_LOG_INFO("  Debug: F1 diagnostics | F3 collision view (colliders, capsule, aimed and blocking collider) | F2 frustum culling | F4 VSync | F6 FPS cap");
+    AGI_LOG_INFO("  --arcana-demo keeps the bindings of v0.6.3 (Tab, Z, I, J, digits, F7 to F9) for the scripted scenes: {}",
+                 m_options.arcanaDemo.empty() ? "off" : "on");
     m_frameStart = Clock::now();
     return true;
 }
 
 void VillageApp::onShutdown() {
+    if (m_options.smokeFrames==0 && !m_playerUi.save(m_options.uiConfigPath)) AGI_LOG_WARN("UI preferences could not be saved");
+    m_uiRenderer.shutdown(); // before the device: its resources retire by fence
     m_overlay.destroy();
     m_character.reset();
     m_assetCache.clear();
@@ -818,27 +861,51 @@ void VillageApp::onUpdate(f32 dt) {
     const auto t0 = Clock::now();
 
     const std::vector<GpuFrameProfile> gpuFrames = device().takeCompletedGpuProfiles();
+    for (const auto& frame:gpuFrames) if (frame.valid && frame.pass(GpuPassId::UiPass).active) {
+        m_uiGpuTotal+=frame.pass(GpuPassId::UiPass).gpuDurationUs; ++m_uiGpuSamples;
+    }
     if (!gpuFrames.empty() && gpuFrames.back().valid) {
         m_gpuUs = gpuFrames.back().pass(GpuPassId::TotalFrame).gpuDurationUs;
     }
 
     const bool smoke = m_options.smokeFrames > 0u;
-    if (smoke && !m_options.arcanaDemo.empty()) {
+    if (m_options.uiCheck) {
+        uiCheckScript();
+    } else if (smoke && !m_options.arcanaDemo.empty()) {
         arcanaDemoScript();
+    } else if (smoke && uiCaptureScripted()) {
+        uiCaptureScript();
     } else if (smoke && !m_options.hasPose) {
         smokeScript();
     }
 
-    const GamepadState& pad = m_gamepad.poll(dt, m_deadzones);
-    m_input.update(input(), pad, dt, smoke || window().hasFocus());
-    handleFrameActions(dt);
+    const GamepadState pad = m_options.uiCheck ? GamepadState{} : m_gamepad.poll(dt, m_deadzones);
+
+    const bool legacy=!m_options.arcanaDemo.empty();
+    const bool enabled=(smoke || window().hasFocus()) && !m_checkUnfocused;
+    m_uiConsumed=!legacy && m_playerUi.update(input(),pad,dt,m_arcanaGame,enabled);
+    if (!enabled && !legacy) { m_playerUi.open(sandbox::UiPage::Pause); m_uiConsumed=true; }
+    if (m_uiConsumed) {
+        m_gameplayInput=false; m_crouchToggled=m_sprintToggled=false;
+        m_holdWheel=0; m_accumulator=0; window().setCursorCaptured(false);
+    }
+    const bool blocked=m_uiGate.update(input(),pad,m_uiConsumed,m_playerUi.paused());
+    // Back in the game the cursor is the camera's again. A capture leaves
+    // the person's mouse alone; --ui-check takes it, as the game would.
+    if (!blocked && !legacy && (!smoke || m_options.uiCheck) && !window().isCursorCaptured()) window().setCursorCaptured(true);
+    m_input.update(input(),pad,dt,enabled&&!blocked);
+    if (!blocked) handleFrameActions(dt);
+    else if (input().wasKeyPressed(Key::F1)) {
+        m_overlayMode=(m_overlayMode+1u)%3u; m_overlay.setVisible(m_overlayMode!=2u); resizeOverlay();
+    }
+    handleLaboratory(m_playerUi.takeLabAction());
     if (window().shouldClose()) {
         return;
     }
 
-    simulate(dt);
+    simulate(m_options.uiCheck ? 1.f/60.f : dt);
 
-    const f32 alpha = m_paused ? 1.0f : std::clamp(m_accumulator / kFixedDt, 0.0f, 1.0f);
+    const f32 alpha = (m_paused || m_playerUi.paused() || m_uiConsumed) ? 1.0f : std::clamp(m_accumulator / kFixedDt, 0.0f, 1.0f);
     syncAndInterpolateDynamicVisuals(alpha);
 
     CharacterCameraTarget target{};
@@ -851,13 +918,13 @@ void VillageApp::onUpdate(f32 dt) {
     m_renderFeet        = target.feetPosition;
 
     const CharacterCameraPose& pose =
-        m_camera.update(target, m_physics, m_character->queryFilter(kQueryStatic | kQueryKinematic), dt);
+        m_camera.update(target, m_physics, m_character->queryFilter(kQueryStatic | kQueryKinematic), m_playerUi.paused() ? 0.f : dt);
     m_camera.apply(m_scene.camera());
     updateCharacterVisual(target, pose, dt);
     updateArcanaVisuals(target, pose, dt);
 
     if (Entity* e = m_scene.get(m_reticleEntity)) {
-        e->visible            = window().isCursorCaptured() || m_options.smokeFrames > 0u;
+        e->visible            = false; // screen-space reticle
         e->transform.position = pose.position + m_camera.lookDirection() * 0.5f;
         e->transform.scale    = Vec3{0.0035f};
     }
@@ -876,18 +943,40 @@ void VillageApp::onUpdate(f32 dt) {
     m_statusTimer = std::max(m_statusTimer - dt, 0.0f);
     m_updateUs    = elapsedUs(t0);
     updateOverlay(dt);
+    // A line the application said since the last frame goes to the HUD: with
+    // the panel of F1 closed there is nowhere else to read it.
+    if (m_status != m_statusShown || m_statusTimer > m_statusSeen) {
+        m_statusShown = m_status;
+        if (m_statusTimer > 0.0f) m_playerUi.setStatus(m_status);
+    }
+    m_statusSeen = m_statusTimer;
+    m_playerUi.advance(dt, m_arcanaGame);
+    const auto uiStart=Clock::now();
+    const f32 base=std::min(static_cast<f32>(device().width())/1280.f,static_cast<f32>(device().height())/720.f);
+    const f32 scale=std::min(base*m_playerUi.scale(),static_cast<f32>(device().height())/660.f);
+    m_uiCanvas.begin(static_cast<f32>(device().width()),static_cast<f32>(device().height()),scale);
+    m_playerUi.draw(m_uiCanvas,m_arcanaGame,m_physics);
+    m_uiBuildUs=elapsedUs(uiStart); m_uiBuildTotal+=m_uiBuildUs;
 }
 
 void VillageApp::onRender() {
     const auto t0   = Clock::now();
     const Vec3& fog = m_scene.environment().fogColor;
-    device().beginFrame({fog.x, fog.y, fog.z, 1.0f});
+    if (!device().beginFrame({fog.x, fog.y, fog.z, 1.0f})) { window().requestClose(); return; }
     renderer().renderScene(device(), m_scene, m_renderFeet);
-    device().endFrame();
+    const auto uiStart=Clock::now();
+    if (!m_uiRenderer.render(device(),m_uiCanvas)) { AGI_LOG_ERROR("UI submission failed"); m_checkFailed=true; window().requestClose(); }
+    m_uiSubmitUs=elapsedUs(uiStart); m_uiSubmitTotal+=m_uiSubmitUs;
+    if (!device().endFrame()) { window().requestClose(); return; }
     m_renderUs = elapsedUs(t0);
 
     ++m_frameCounter;
     if (m_options.smokeFrames > 0u && (m_frameCounter >= m_options.smokeFrames || m_demoDone)) {
+        const auto uiStats=m_uiRenderer.stats();
+        m_checkCompleted=true;
+        if (m_options.uiCheck) AGI_LOG_INFO("UI CHECK {}: pause over a sustained telekinesis, resume, new input, menu to menu, focus loss, resize",m_checkFailed?"FAILED":"PASSED");
+        AGI_LOG_INFO("UI GPU: {:.2f} us, {} asynchronous samples",m_uiGpuTotal/static_cast<f64>(std::max<u64>(1,m_uiGpuSamples)),m_uiGpuSamples);
+        AGI_LOG_INFO("UI: build {:.2f} us, submit {:.2f} us, {} draws, {} vertices, {} bytes upload, atlas 4194304 bytes",m_uiBuildTotal/m_frameCounter,m_uiSubmitTotal/m_frameCounter,uiStats.draws,uiStats.vertices,uiStats.uploadBytes);
         const bool shot = m_options.screenshotPath.empty() || writeScreenshot();
         const Vec3 p    = m_character->position();
         const f64 ticks = static_cast<f64>(std::max<u64>(m_totalTicks, 1u));
@@ -1058,9 +1147,310 @@ void VillageApp::handleFrameActions(f32 dt) {
     if (m_input.wasPressed(SpawnStool)) spawnDynamicArchetypeAtAim("stool");
 }
 
+// The adversarial script of --ui-check: the real loop and the real input
+// path, with nobody at the keyboard. A step at frame N is injected before
+// frame N is processed, so what it did is read from frame N + 1 on. The
+// simulation is given 1/60 s a frame, whatever the machine does.
+void VillageApp::uiCheckScript() {
+    using sandbox::UiPage;
+    const u32 f = m_frameCounter;
+    auto key     = [&](Key k, bool down) { input().onKeyStateChanged(static_cast<u16>(k), down); };
+    auto tap     = [&](Key k) { key(k, true); key(k, false); };
+    auto require = [&](bool ok, const char* what) {
+        if (!ok) {
+            m_checkFailed = true;
+            AGI_LOG_ERROR("UI CHECK FAILED at frame {}: {}", f, what);
+        }
+    };
+    auto mana    = [&] { return m_arcanaGame.rpg().resource(m_arcanaGame.player(), rpg::Resource::Mana); };
+    auto fields  = [&] {
+        u32 count = 0;
+        for (const arcana::Manifestation& m : m_arcanaGame.arcana().manifestations()) {
+            count += (m.owner == m_arcanaGame.playerCaster() && m.kind == arcana::ManifestationKind::GravityField) ? 1u : 0u;
+        }
+        return count;
+    };
+    auto strayed = [&] {
+        const Vec3 d = m_character->position() - m_checkPosition;
+        return std::hypot(d.x, d.z);
+    };
+    auto stopClock = [&] {
+        m_checkTicks = m_totalTicks;
+        m_checkTime  = m_simTime;
+    };
+    // Not one tick: physics, the character, Arcana, Elements, the RPG core and
+    // progression all advance in the tick and nowhere else.
+    auto frozen = [&](const char* what) { require(m_totalTicks == m_checkTicks && m_simTime == m_checkTime, what); };
+
+    // 1. A sustained telekinesis, then the magic menu over it with a movement
+    //    key and the attack button held down.
+    if (f == 0) {
+        respawnAt({38.4f, 2.45f, -1.9f}, 90.0f, 26.0f, true);
+        m_arcanaGame.equipAbility(sandbox::Ability::Telekinesis);
+        m_checkWidth  = device().width();
+        m_checkHeight = device().height();
+    }
+    if (f == 20) tap(Key::F);
+    if (f == 60) {
+        require(m_arcanaGame.isHolding(), "fixture: telekinesis holds a body");
+        m_checkMana     = mana();
+        m_checkPosition = m_character->position();
+        m_checkYaw      = m_camera.yaw();
+        const arcana::Manifestation* held = m_arcanaGame.arcana().get(m_arcanaGame.hold());
+        m_checkAge      = held != nullptr ? held->age : 0.0f;
+        m_checkAttack   = m_arcanaGame.fighter().attackSerial();
+        stopClock();
+        tap(Key::M);
+        input().onMouseButtonChanged(MouseButton::Left, true);
+        key(Key::W, true);
+    }
+    if (f > 60 && f <= 100) {
+        frozen("the simulation is stopped while the menu is open");
+        require(mana() == m_checkMana, "the sustained telekinesis spends no mana while paused");
+        require((m_character->position() - m_checkPosition).lengthSquared() == 0.0f, "the character does not move while paused");
+        require(m_camera.yaw() == m_checkYaw, "the camera does not turn while paused");
+        const arcana::Manifestation* held = m_arcanaGame.arcana().get(m_arcanaGame.hold());
+        require(held != nullptr && held->age == m_checkAge, "the manifestation does not age while paused");
+        input().onRawMouseMoved(30.0f, 10.0f);
+    }
+    if (f == 70) tap(Key::Down);
+    if (f == 75) tap(Key::Enter);
+    if (f == 76) {
+        require(m_arcanaGame.ability() == sandbox::Ability::GravityField && m_arcanaGame.fieldVariant() == sandbox::FieldVariant::Light,
+                "Enter equips the entry under the focus");
+        require(fields() == 0u, "equipping casts nothing");
+    }
+    if (f == 80) tap(Key::F);    // F in the menu marks a favourite: it is not a cast
+    if (f == 85) tap(Key::Num1); // and a digit gives it a shortcut
+    if (f == 100) tap(Key::Escape);
+
+    // 2. Back in the game with W and the button still down from the menu.
+    if (f > 60 && f < 130) {
+        require(m_arcanaGame.fighter().attackSerial() == m_checkAttack, "the click used in the menu never becomes an attack");
+    }
+    if (f == 101) require(!m_playerUi.paused(), "Esc closes the menu");
+    if (f > 101 && f <= 112) {
+        require(m_totalTicks <= m_checkTicks + 2u * (f - 100u), "no ticks are owed for the time spent in the menu");
+        require(strayed() < 1.0e-3f, "a movement key held through the menu does not move the character");
+        require(m_camera.yaw() == m_checkYaw, "the mouse moved over the menu does not turn the camera afterwards");
+        require(fields() == 0u, "closing the menu casts nothing");
+    }
+    if (f == 110) {
+        input().onMouseButtonChanged(MouseButton::Left, false);
+        key(Key::W, false);
+        m_arcanaGame.equipAbility(sandbox::Ability::Fire);
+    }
+
+    // 3. New input answers at once: a shortcut, a cast, a click, a step.
+    if (f == 120) tap(Key::Num1);
+    if (f == 121) require(m_arcanaGame.ability() == sandbox::Ability::GravityField, "the shortcut equips its favourite");
+    if (f == 125) {
+        m_checkMana = mana();
+        tap(Key::F);
+    }
+    if (f == 127) {
+        require(fields() == 1u, "a cast pressed after the menu is cast");
+        require(mana() < m_checkMana - 10.0f, "and paid for");
+    }
+    if (f == 130) {
+        m_checkAttack = m_arcanaGame.fighter().attackSerial();
+        input().onMouseButtonChanged(MouseButton::Left, true);
+        input().onMouseButtonChanged(MouseButton::Left, false);
+    }
+    if (f == 132) require(m_arcanaGame.fighter().attackSerial() == m_checkAttack + 1u, "a click after the menu attacks, once");
+    if (f == 135) {
+        m_checkPosition = m_character->position();
+        key(Key::W, true);
+    }
+    if (f == 150) {
+        key(Key::W, false);
+        require(strayed() > 0.15f, "movement answers after the menu");
+    }
+    if (f == 152) tap(Key::R);
+    if (f == 155) require(fields() == 0u, "R ends what the equipped ability has active");
+
+    // 4. From one menu straight to another, the clock stopped throughout.
+    if (f == 170) {
+        stopClock();
+        tap(Key::F10);
+    }
+    if (f > 170 && f <= 191) frozen("going from menu to menu never lets the simulation run");
+    if (f == 171) require(m_playerUi.page() == UiPage::Laboratory, "F10 opens the laboratory");
+    if (f == 174) tap(Key::M);
+    if (f == 175) require(m_playerUi.page() == UiPage::Magic, "M goes from the laboratory to magic");
+    if (f == 177) tap(Key::Q);
+    if (f == 178) require(m_playerUi.page() == UiPage::Favorites, "Q goes from magic to the favourites");
+    if (f == 180) tap(Key::X);
+    if (f == 181) require(m_playerUi.page() == UiPage::Equipment, "X goes from the favourites to the weapons");
+    if (f == 183) tap(Key::Down);
+    if (f == 185) tap(Key::Enter);
+    if (f == 186) require(m_arcanaGame.sword() == sandbox::Sword::Nullifier, "Enter equips the artefact under the focus");
+    if (f == 190) tap(Key::Escape);
+    if (f == 191) require(!m_playerUi.paused(), "Esc closes the weapons menu");
+
+    // 5. The window loses focus with a movement key down: the game pauses and
+    //    stays paused until the player resumes; nothing is held on return.
+    if (f == 198) key(Key::W, true);
+    if (f == 200) {
+        stopClock();
+        m_checkUnfocused = true;
+        input().resetAll(); // what the window does on WM_KILLFOCUS
+    }
+    if (f > 200 && f <= 211) frozen("losing focus stops the simulation");
+    if (f > 200 && f <= 210) require(m_playerUi.page() == UiPage::Pause, "losing focus opens the pause, and getting it back does not close it");
+    if (f == 206) m_checkUnfocused = false;
+    if (f == 210) tap(Key::Escape);
+    if (f == 212) require(!m_playerUi.paused(), "Esc resumes after the focus came back");
+    if (f == 225) m_checkPosition = m_character->position(); // whatever speed it had when paused has run out by now
+    if (f == 235) require(strayed() < 1.0e-3f, "no movement is left held after the focus came back");
+
+    // 6. The window changes size under an open menu, and back.
+    if (f == 240) tap(Key::M);
+    if (f == 244) require(window().setClientSize(m_checkWidth - 160u, m_checkHeight - 90u), "fixture: the window accepts a new size");
+    if (f == 250) {
+        require(device().width() == m_checkWidth - 160u && device().height() == m_checkHeight - 90u, "the device follows the window");
+        require(m_playerUi.page() == UiPage::Magic, "the menu stays open through a resize");
+    }
+    if (f == 252) require(window().setClientSize(m_checkWidth, m_checkHeight), "fixture: the window accepts its old size");
+    if (f == 258) tap(Key::Escape);
+    if (f == 262) {
+        require(device().width() == m_checkWidth && device().height() == m_checkHeight, "the device follows the window back");
+        require(!m_playerUi.paused(), "Esc closes the menu after the resize");
+    }
+}
+
+// Captures that need the game to have done something (--ui-page hud,
+// progress): the laboratory's own commands and the real key, a few frames in.
+void VillageApp::uiCaptureScript() {
+    const u32 f = m_frameCounter;
+    if (m_options.uiPage == "hud") {
+        // Mana and stamina spent as the laboratory spends them; they come back on their own.
+        if (f == 2u) handleLaboratory(sandbox::LabAction::Drain);
+    } else if (m_options.uiPage == "absorber") {
+        // Three presses of the down arrow: the fourth row of the weapons menu.
+        if (f == 2u || f == 4u || f == 6u) {
+            input().onKeyStateChanged(static_cast<u16>(Key::Down), true);
+            input().onKeyStateChanged(static_cast<u16>(Key::Down), false);
+        }
+    } else {
+        if (f == 2u) handleLaboratory(sandbox::LabAction::Teach);
+        if (f == 30u) {
+            input().onKeyStateChanged(static_cast<u16>(Key::E), true);
+            input().onKeyStateChanged(static_cast<u16>(Key::E), false);
+        }
+    }
+}
+
+void VillageApp::handleLaboratory(sandbox::LabAction action) {
+    using L = sandbox::LabAction;
+    // What the laboratory did is said where the game's messages are: the menu
+    // that asked for it has closed, and the panel of F1 is closed by default.
+    auto say = [this](std::string text) {
+        m_status      = std::move(text);
+        m_statusTimer = 3.5f;
+    };
+    auto travel = [&](const Vec3& feet, f32 yawDeg, f32 pitchDeg, std::string_view where) {
+        respawnAt(feet, yawDeg, pitchDeg, true);
+        say(std::format("laboratório: {}", where));
+    };
+    auto onOff = [](bool on) { return on ? "ligado" : "desligado"; };
+    switch (action) {
+    case L::None: return;
+    case L::Gate: travel({0.0f, 0.05f, -24.0f}, 0.0f, 3.0f, "entrada do vilarejo"); break;
+    case L::Square: travel({0.0f, 0.05f, -9.5f}, 0.0f, 2.0f, "praça central"); break;
+    case L::Longhouse: travel({0.0f, 2.25f, 39.2f}, 0.0f, 2.0f, "salão nórdico"); break;
+    case L::Arena: travel({46.0f, 2.45f, 4.55f}, 0.0f, 4.0f, "arena de combate (alvos e emissores)"); break;
+    case L::Circle: travel({36.0f, 2.45f, 0.0f}, 90.0f, 2.0f, "Círculo Rúnico"); break;
+    case L::Elements: travel({41.0f, 2.45f, 29.0f}, 90.0f, 4.0f, "área de Elementos"); break;
+    case L::Progression: travel({57.6f, 2.45f, 0.0f}, 90.0f, 2.0f, "bancada de Progressão (E usa a estação na mira)"); break;
+    case L::Teach: case L::Train: case L::Resonance: case L::Vestige: {
+        const usize index = static_cast<usize>(action) - static_cast<usize>(L::Teach);
+        if (index < m_arcanaGame.stations().size()) {
+            const Vec3 top = m_arcanaGame.stations()[index].top;
+            travel({top.x, 2.45f, top.z - 2.8f}, 0.0f, 12.0f, "diante da estação (E usa a estação na mira)");
+        }
+        break;
+    }
+    // The bench commands are taken by the next tick, and the game says what they did.
+    case L::Heal: m_labCommands.benchHeal = true; break;
+    case L::Restore: m_labCommands.benchRestore = true; break;
+    case L::Drain: m_labCommands.benchDrain = true; break;
+    case L::Reset: m_labCommands.resetExperiment = true; break;
+    case L::Bench: m_arcanaGame.setProfile(sandbox::Profile::Bench); break;
+    case L::Novice: m_arcanaGame.setProfile(sandbox::Profile::Novice); break;
+    case L::Veteran: m_arcanaGame.setProfile(sandbox::Profile::Veteran); break;
+    case L::Build: m_labCommands.benchNextBuild = true; break;
+    case L::Effect: m_labCommands.benchNextEffect = true; break;
+    case L::Emitter: m_labCommands.benchNextEmitterMode = true; break;
+    case L::Reload:
+        if (reloadVillageScene(false)) {
+            say("cenário recarregado do disco");
+        } else {
+            say("ERRO: o cenário não foi recarregado");
+            AGI_LOG_ERROR("Laboratory reload failed");
+        }
+        break;
+    case L::Save: saveProgression(); break;
+    case L::Load: loadProgression(); break;
+    case L::Barrel: spawnDynamicArchetypeAtAim("barrel"); break;
+    case L::Crate: spawnDynamicArchetypeAtAim("crate"); break;
+    case L::Stool: spawnDynamicArchetypeAtAim("stool"); break;
+    case L::Gravity: cycleGravity(); break;
+    case L::Launch:
+        m_character->addImpulse(m_character->up() * (m_character->config().mass * 9.0f));
+        say("impulso externo: 9 m/s para cima");
+        break;
+    case L::Slow:
+        m_timeScale = m_timeScale < 1.0f ? 1.0f : 0.25f;
+        say(m_timeScale < 1.0f ? "câmera lenta (0,25x)" : "tempo normal");
+        break;
+    case L::Fov: {
+        CharacterCameraConfig& cam = m_camera.config();
+        cam.firstPersonFov = math::radians(cam.firstPersonFov > math::radians(95.0f) ? 60.0f : math::degrees(cam.firstPersonFov) + 10.0f);
+        say(std::format("campo de visão em primeira pessoa: {:.0f} graus", math::degrees(cam.firstPersonFov)));
+        break;
+    }
+    case L::Sensitivity:
+        m_look.mouseSensitivity = m_look.mouseSensitivity > 0.002f ? 0.0007f : m_look.mouseSensitivity * 1.3f;
+        say(std::format("sensibilidade do mouse: {:.2f} mrad por contagem", m_look.mouseSensitivity * 1000.0f));
+        break;
+    case L::Invert:
+        m_look.invertMouseY = !m_look.invertMouseY;
+        m_look.invertPadY   = m_look.invertMouseY;
+        say(m_look.invertMouseY ? "câmera Y invertida" : "câmera Y normal");
+        break;
+    case L::Bob:
+        m_camera.config().headBob = !m_camera.config().headBob;
+        say(std::format("oscilação ao caminhar: {}", onOff(m_camera.config().headBob)));
+        break;
+    case L::Shoulder:
+        m_camera.toggleShoulder();
+        say("ombro da câmera trocado (terceira pessoa)");
+        break;
+    case L::FrameCap:
+        m_frameCap = m_frameCap == 0u ? 60u : (m_frameCap == 60u ? 120u : 0u);
+        say(m_frameCap == 0u ? "limite de FPS: livre" : std::format("limite de FPS: {}", m_frameCap));
+        break;
+    case L::Vsync:
+        device().setVSync(!device().isVSyncEnabled());
+        say(std::format("VSync {}", onOff(device().isVSyncEnabled())));
+        break;
+    case L::Culling:
+        renderer().setFrustumCullingEnabled(!renderer().isFrustumCullingEnabled());
+        say(std::format("frustum culling: {}", onOff(renderer().isFrustumCullingEnabled())));
+        break;
+    case L::Colliders:
+        m_collisionView.setEnabled(!m_collisionView.enabled());
+        say(m_collisionView.enabled() ? "colisores físicos: visíveis (F1 nomeia o da mira e o que bloqueou)" : "colisores físicos: ocultos");
+        break;
+    case L::Quit: window().requestClose(); break;
+    }
+}
+
 void VillageApp::simulate(f32 frameDt) {
     m_ticksThisFrame = 0;
-    if (m_paused || !std::isfinite(frameDt)) {
+    if (m_paused || m_playerUi.paused() || m_uiConsumed || !std::isfinite(frameDt)) {
+        m_accumulator=0;
         return;
     }
     m_accumulator += std::clamp(frameDt, 0.0f, 0.1f) * m_timeScale;
@@ -1126,7 +1516,7 @@ void VillageApp::tick(f32 dt) {
 
 CharacterInput VillageApp::gatherCharacterInput() {
     CharacterInput in{};
-    if (m_arcanaGame.isDefeated()) {
+    if (!m_gameplayInput || m_arcanaGame.isDefeated()) {
         // Defeated: no orders reach the character until the experiment is
         // reset. A jump pressed meanwhile is taken, not kept for later.
         (void)m_input.consumePress(Jump, 0.15f);
@@ -1233,7 +1623,8 @@ void VillageApp::updateCharacterVisual(const CharacterCameraTarget& target, cons
 // The commands of one tick. Each press is consumed by exactly one tick,
 // whatever the frame rate; a frame with no tick keeps it for the next one.
 sandbox::PlayerCommands VillageApp::gatherArcanaCommands() {
-    sandbox::PlayerCommands c{};
+    sandbox::PlayerCommands c=m_labCommands;
+    m_labCommands={};
     auto pressed = [this](Action action) { return m_input.consumePress(action, kPressWindow) && m_gameplayInput; };
     c.lightAttack     = pressed(LightAttack);
     c.heavyAttack     = pressed(HeavyAttack);
@@ -1241,16 +1632,20 @@ sandbox::PlayerCommands VillageApp::gatherArcanaCommands() {
     c.endEffect       = pressed(EndArcana);
     c.nextAbility     = pressed(NextAbility);
     c.nextElement     = pressed(NextElement);
-    c.benchNextEmitterMode = pressed(BenchEmitter);
+    c.benchNextEmitterMode |= pressed(BenchEmitter);
     c.nextVariant     = pressed(NextVariant);
     c.nextSword       = pressed(NextSword);
-    c.resetExperiment = pressed(ResetArcana);
-    c.benchHeal       = pressed(BenchHeal);
-    c.benchRestore    = pressed(BenchRestore);
-    c.benchDrain      = pressed(BenchDrain);
-    c.benchNextBuild  = pressed(BenchBuild);
-    c.benchNextEffect = pressed(BenchEffect);
-    c.useStation      = pressed(UseStation);
+    c.resetExperiment |= pressed(ResetArcana);
+    c.benchHeal       |= pressed(BenchHeal);
+    c.benchRestore    |= pressed(BenchRestore);
+    c.benchDrain      |= pressed(BenchDrain);
+    c.benchNextBuild  |= pressed(BenchBuild);
+    c.benchNextEffect |= pressed(BenchEffect);
+    if (pressed(UseStation)) {
+        if (!m_options.arcanaDemo.empty() || m_arcanaGame.aimedStation()) c.useStation=true;
+        else if (m_arcanaGame.isHolding()) c.throwObject=true;
+        else pushAimedBody();
+    }
     c.benchNextProfile = pressed(BenchProfile);
     c.guardHeld       = m_gameplayInput && m_input.isDown(Guard);
     c.rotateYaw       = m_input.axis(RotateYaw);
@@ -1283,6 +1678,7 @@ sandbox::AimFrame VillageApp::aimFrame() const {
 
 void VillageApp::updateArcanaVisuals(const CharacterCameraTarget& target, const CharacterCameraPose& pose, f32 dt) {
     sandbox::ArcanaVisuals::View view{};
+    view.screenHud = true;
     view.eye         = m_scene.camera().position();
     view.up          = target.up;
     view.feet        = target.feetPosition;
@@ -1339,7 +1735,7 @@ void VillageApp::loadProgression() {
     std::vector<u8> bytes;
     std::FILE* file = nullptr;
     if (fopen_s(&file, path.string().c_str(), "rb") != 0 || file == nullptr) {
-        m_status      = std::format("nenhuma progressão salva em {} (a tecla da vírgula salva)", path.string());
+        m_status      = std::format("nenhuma progressão salva em {}", path.string());
         m_statusTimer = 6.0f;
         AGI_LOG_INFO("VILLAGE PROGRESSION LOAD: no file at {}", path.string());
         return;
@@ -1377,7 +1773,7 @@ void VillageApp::pushAimedBody() {
 
 void VillageApp::spawnDynamicArchetypeAtAim(std::string_view archetypeId) {
     if (m_runtimeSpawnCount >= 64u) {
-        m_status      = "limite de objetos dinâmicos extras atingido (Backspace/F5 reinicia)";
+        m_status      = "limite de objetos dinâmicos extras atingido (recarregar o cenário os remove)";
         m_statusTimer = 2.5f;
         return;
     }
@@ -1769,24 +2165,11 @@ void VillageApp::updateOverlay(f32 dt) {
             m_collisionView.blockingLabel().empty() ? std::string("nada") : m_collisionView.blockingLabel());
     }
     if (m_overlayMode == 1u) {
-        text +=
-            "\n\n"
-            "WASD mover · Mouse olhar · Espaço pular · Shift correr (gasta stamina) · Ctrl/C agachar · V 1ª/3ª pessoa · Q ombro\n"
-            "ESPADA  clique esq. ataque leve · botão do meio ou 4 ataque forte · clique dir. defesa · X trocar espada  [stamina]\n"
-            "ARCANA  Tab habilidade · Z tipo de campo · F conjurar (telecinese: pegar/soltar) · H encerrar efeito  [mana]\n"
-            "        segurando: roda do mouse distância · setas girar · E arremessar   |   0 reiniciar experimentação (revive)\n"
-            "ELEMENTOS  I próximo elemento: Fogo · Gelo · Raio · Água · Vento (Tab também passa por eles) · F conjura · H encerra a magia\n"
-            "        o que a magia já fez à matéria continua: fogo comum, água, gelo, calor. As espadas agem só na manifestação\n"
-            "PROGRESSÃO  praticar com resultado desenvolve a perícia usada (custo, sustentação, intensidade ou duração, conforme a perícia)\n"
-            "        U estações (a leste do Círculo) · J usar a estação na mira: ensinamentos · treinamento · ressonância · vestígio\n"
-            "        Tab passa só pelo que se conhece · Singularidade e Zona ancorada (Z: fogo ou frio) precisam ser aprendidas ou adquiridas\n"
-            "BANCADA F7 curar · F8 restaurar vida, mana e stamina · F9 esgotar mana e stamina · N atributos · M efeito temporário · K o que os emissores disparam\n"
-            "        O perfil de progressão: bancada · iniciante · experiente   |   , salvar a progressão em arquivo · . carregar\n"
-            "ALVOS   ao norte do altar: blindado · comum · protegido (anulável) · vulnerável a corte · imune a arcano | emissores ao sul\n"
-            "        área de Elementos (5): comum · resistente a fogo · vulnerável a frio · imune a eletricidade · boneco de madeira\n"
-            "E empurrar · 1 barril · 2 caixa · 3 banqueta · G gravidade do mundo · L impulso · T câmera lenta · P pausa\n"
-            "5 área de Elementos · 6 Portão Sul · 7 Praça · 8 Longhouse · 9 Círculo Rúnico (área de Arcana) · R respawn\n"
-            "F5/Backspace recarregar .scene · F1 painel · F2 culling · F3 colisores · F4 VSync · F6 FPS · Esc sair";
+        text += "\nWASD mover | mouse olhar | Espaço salto | Shift corrida | Ctrl agachar | V câmera"
+                "\nM magia | Q favoritos | X armas | 1-8 atalhos | E interagir / arremessar"
+                "\nF conjurar | R encerrar | roda distância | setas rotação | botões: leve / defesa / forte"
+                "\nEsc pausa | F10 laboratório (teleportes, recursos, perfis, efeitos, save e recarga)"
+                "\nMenus: setas / roda navegar | Enter / clique equipar | F favorito | 1-8 associar | +/- escala";
     }
     m_overlay.update(text);
 }

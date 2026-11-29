@@ -1,0 +1,614 @@
+#include "PlayerUi.hpp"
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+
+namespace agi::sandbox {
+namespace {
+using ui::Rect; using math::Vec4;
+constexpr Vec4 ink{.91f,.9f,.84f,1}, muted{.64f,.69f,.70f,1}, gold{.76f,.64f,.41f,1}, panel{.025f,.039f,.05f,.94f};
+constexpr Vec4 red{.65f,.19f,.18f,1};
+// The three resources, in rpg::Resource order: health, mana, stamina.
+constexpr Vec4 barColors[3]{{.70f,.17f,.16f,1},{.21f,.42f,.72f,1},{.31f,.57f,.31f,1}};
+constexpr f32 kBarHold = 1.6f;   // seconds a full, untouched bar stays before it starts to fade
+constexpr f32 kBarFade = 0.7f;   // seconds the fade takes
+constexpr f32 kBarRate = 14.0f;  // 1/s: how fast the drawn fill follows the resource
+constexpr f32 kStatusSeconds = 4.5f, kMessageSeconds = 5.0f, kNoticeSeconds = 7.0f;
+
+constexpr SelectionId magic(u32 id, u8 variant = 0) { return {SelectionDomain::Magic,id,variant}; }
+constexpr MagicOption options[] = {
+    {magic(100),Ability::Telekinesis,"Telecinese","Segure e mova um objeto com a mente.\nRoda: distância. Setas: rotação. E: arremessar.",1},
+    {magic(101,0),Ability::GravityField,"Gravidade leve","Alivia o peso de tudo dentro do campo.",2},
+    {magic(101,1),Ability::GravityField,"Gravidade intensa","Aumenta o peso de corpos dentro do campo.",2},
+    {magic(101,2),Ability::GravityField,"Ausência de peso","Suspende a gravidade dentro do campo.",2},
+    {magic(101,3),Ability::GravityField,"Gravidade invertida","Ergue os corpos ao inverter a gravidade.",2},
+    {magic(101,4),Ability::GravityField,"Gravidade lateral","Redireciona a queda para o lado.",2},
+    {magic(101,5),Ability::GravityField,"Atração","Puxa os corpos em direção ao centro.",2},
+    {magic(101,6),Ability::GravityField,"Repulsão","Afasta os corpos do centro do campo.",2},
+    {magic(102),Ability::EnergySlash,"Corte de energia","Projeta um corte com a lâmina.\nA manifestação viaja até atingir um obstáculo.",1},
+    {magic(103),Ability::Enhancement,"Aprimoramento","Fortalece temporariamente o corpo.\nMelhora movimento, salto e força.",4},
+    {magic(104),Ability::Fire,"Fogo","Aquece a matéria e pode iniciar uma chama.",3},
+    {magic(105),Ability::Frost,"Gelo","Retira calor e pode congelar a água.",3},
+    {magic(106),Ability::Lightning,"Raio","Descarrega energia em matéria condutora.",3},
+    {magic(107),Ability::Water,"Água","Molha corpos e deixa água sobre o chão.",3},
+    {magic(108),Ability::Wind,"Vento","Empurra os corpos numa coluna de vento.",3},
+    {magic(109),Ability::Singularity,"Singularidade","Uma atração intensa, ampla e breve.\nExige controle e uma grande reserva de mana.",2},
+    {magic(110,0),Ability::AnchoredZone,"Zona ancorada: fogo","Mantém uma fonte de calor no ponto escolhido.",3},
+    {magic(110,1),Ability::AnchoredZone,"Zona ancorada: frio","Mantém uma fonte de frio no ponto escolhido.",3}
+};
+constexpr std::string_view categories[]{"Todas","Manipulação","Gravidade","Elementos","Aprimoramentos","Favoritos"};
+struct LabItem { std::string_view label; LabAction action; };
+constexpr LabItem labs[]{
+    {"Entrada do vilarejo",LabAction::Gate},{"Praça central",LabAction::Square},{"Salão nórdico",LabAction::Longhouse},
+    {"Arena de combate",LabAction::Arena},{"Círculo Rúnico",LabAction::Circle},{"Área de Elementos",LabAction::Elements},{"Bancada de Progressão",LabAction::Progression},
+    {"Estação de ensinamentos",LabAction::Teach},{"Estação de treinamento",LabAction::Train},{"Estação de ressonância",LabAction::Resonance},{"Estação do vestígio",LabAction::Vestige},
+    {"Recuperar vida",LabAction::Heal},{"Restaurar recursos",LabAction::Restore},{"Esvaziar mana e stamina",LabAction::Drain},{"Reiniciar experimentos / reviver",LabAction::Reset},
+    {"Perfil: bancada",LabAction::Bench},{"Perfil: iniciante",LabAction::Novice},{"Perfil: experiente",LabAction::Veteran},
+    {"Próximo conjunto de atributos",LabAction::Build},{"Aplicar efeito temporário",LabAction::Effect},{"Próximo projétil dos emissores",LabAction::Emitter},
+    {"Recarregar cenário",LabAction::Reload},{"Salvar progressão",LabAction::Save},{"Carregar progressão",LabAction::Load},
+    {"Criar barril na mira",LabAction::Barrel},{"Criar caixote na mira",LabAction::Crate},{"Criar banco na mira",LabAction::Stool},
+    {"Alternar gravidade global",LabAction::Gravity},{"Impulso vertical",LabAction::Launch},{"Alternar câmera lenta",LabAction::Slow},
+    {"Campo de visão",LabAction::Fov},{"Sensibilidade do mouse",LabAction::Sensitivity},{"Inverter câmera Y",LabAction::Invert},
+    {"Oscilação ao caminhar",LabAction::Bob},{"Trocar ombro da câmera",LabAction::Shoulder},{"Limite de FPS",LabAction::FrameCap},
+    {"VSync",LabAction::Vsync},{"Frustum culling",LabAction::Culling},{"Colisores físicos",LabAction::Colliders}
+};
+constexpr std::string_view swordInfo[]{"Aço comum, sem propriedade de antimagia.\nAtaques físicos e defesa.","Encerra manifestações elegíveis e dissipa\nproteções mágicas ao tocar com a lâmina.","Devolve manifestações refletíveis.\nA direção da defesa orienta o retorno.","Armazena energia de manifestações absorvíveis.\nAtaque forte descarrega a energia armazenada."};
+
+const MagicOption* equipped(const ArcanaGame& game) {
+    for (const auto& o : options) if (o.ability == game.ability() &&
+        (o.ability != Ability::GravityField || o.id.variant == static_cast<u8>(game.fieldVariant())) &&
+        (o.ability != Ability::AnchoredZone || o.id.variant == (game.zoneElement() == arcana::Element::Fire ? 0 : 1))) return &o;
+    return nullptr;
+}
+constexpr Vec4 fade(Vec4 color, f32 alpha) noexcept { color.w *= alpha; return color; }
+// "1".."8" for the digit row, "N0".."N9" for the numeric keypad.
+const char* keyLabel(Key key, char* out, usize size) {
+    const u32 code = static_cast<u32>(key);
+    if (code >= 96) std::snprintf(out, size, "N%u", code - 96u);
+    else std::snprintf(out, size, "%c", static_cast<char>(code));
+    return out;
+}
+// Text on the world: a dark copy one pixel down and right keeps it legible on
+// snow, sky and night alike without a panel behind it.
+void label(ui::Canvas& c, f32 x, f32 y, std::string_view text, f32 size, Vec4 color) {
+    c.text(x+1, y+1, text, size, {0,0,0,.72f*color.w});
+    c.text(x, y, text, size, color);
+}
+constexpr f32 kChipHeight = 20, kChipText = 13;
+f32 chipWidth(const ui::Canvas& c, std::string_view key) { return std::max(kChipHeight, c.textWidth(key, kChipText) + 12); }
+// A key as the player finds it on the keyboard. Returns the width drawn.
+f32 chip(ui::Canvas& c, f32 x, f32 y, std::string_view key, f32 alpha = 1) {
+    const f32 width = chipWidth(c, key);
+    c.rect({x, y, width, kChipHeight}, {.02f,.03f,.04f,.72f*alpha});
+    c.frame({x, y, width, kChipHeight}, 1, fade(gold, .62f*alpha));
+    c.text(x + (width - c.textWidth(key, kChipText))*.5f, y + 1.2f, key, kChipText, fade(ink, alpha));
+    return width;
+}
+// Key and what it does, centred on cx. Up to three pairs on one line.
+struct Hint { std::string_view key, text; };
+void prompt(ui::Canvas& c, f32 cx, f32 y, std::span<const Hint> hints, f32 size = 16) {
+    constexpr f32 gap = 20, pad = 8;
+    f32 total = -gap;
+    for (const auto& hint : hints) total += chipWidth(c, hint.key) + pad + c.textWidth(hint.text, size) + gap;
+    f32 x = cx - total*.5f;
+    for (const auto& hint : hints) {
+        x += chip(c, x, y, hint.key) + pad;
+        label(c, x, y + kChipHeight*.5f - size*.68f, hint.text, size, ink);
+        x += c.textWidth(hint.text, size) + gap;
+    }
+}
+void centred(ui::Canvas& c, f32 cx, f32 y, std::string_view text, f32 size, Vec4 color) {
+    label(c, cx - c.textWidth(text, size)*.5f, y, text, size, color);
+}
+// One resource: a thin bar on the world, no number and no name. `anchor` says
+// which end the fill keeps: -1 left, 0 both (it shrinks to the middle), 1 right.
+void bar(ui::Canvas& c, Rect r, f32 fill, int anchor, Vec4 color, f32 alpha, f32 refusalAge) {
+    if (!(alpha > 0)) return;
+    c.rect({r.x-2, r.y-2, r.w+4, r.h+4}, {0,0,0,.26f*alpha});       // soft dark halo: legible on a bright ground
+    c.rect(r, {.02f,.026f,.032f,.60f*alpha});                       // the empty track
+    const f32 width = r.w * std::clamp(fill, 0.f, 1.f);
+    const f32 x = anchor < 0 ? r.x : anchor > 0 ? r.x + r.w - width : r.x + (r.w - width)*.5f;
+    c.rect({x, r.y, width, r.h}, fade(color, alpha));
+    c.rect({x, r.y, width, 1}, {1,1,1,.16f*alpha});                 // a light edge on top of the fill
+    const f32 flash = std::clamp(1.f - refusalAge, 0.f, 1.f);       // an action was refused for want of this
+    const Vec4 outline{.86f + (gold.x-.86f)*flash, .84f + (gold.y-.84f)*flash, .78f + (gold.z-.78f)*flash, (.30f + .65f*flash)*alpha};
+    c.frame({r.x-1, r.y-1, r.w+2, r.h+2}, 1, outline);
+}
+// Small original geometric sigils: consistent strokes, no imported assets.
+void icon(ui::Canvas& c, f32 x, f32 y, u32 kind, f32 size, Vec4 color) {
+    c.rect({x+size*.45f,y,size*.1f,size},color);
+    c.rect({x,y+size*.45f,size,size*.1f},color);
+    if (kind%3 != 0) { c.rect({x+size*.15f,y+size*.15f,size*.7f,2},color); c.rect({x+size*.15f,y+size*.8f,size*.7f,2},color); }
+    if (kind%3 != 1) { c.rect({x+size*.15f,y+size*.15f,2,size*.7f},color); c.rect({x+size*.8f,y+size*.15f,2,size*.7f},color); }
+}
+} // namespace
+
+std::span<const MagicOption> magicOptions() noexcept { return options; }
+bool UiInputGate::update(const InputSystem& input,const GamepadState& pad,bool consumed,bool paused) noexcept {
+    if (consumed || paused) { m_waitNeutral=true; return true; }
+    if (!m_waitNeutral) return false;
+    bool held=pad.buttons!=0;
+    for (usize i=0;i<InputSystem::kKeyCount;++i) held |= input.isKeyDown(static_cast<Key>(i));
+    for (usize i=0;i<InputSystem::kButtonCount;++i) held |= input.isMouseButtonDown(static_cast<MouseButton>(i));
+    for (f32 axis:pad.axes) held |= std::abs(axis)>.15f;
+    // The neutral frame is still flushed: a down+up click in this frame is
+    // not a new gameplay click simply because the final device level is up.
+    m_waitNeutral=held;
+    return true;
+}
+const MagicOption* findMagic(SelectionId id) noexcept { for (const auto& o : options) if (o.id == id) return &o; return nullptr; }
+PlayerUi::PlayerUi() { configureInput(); }
+void PlayerUi::configureInput() {
+    m_input = InputMap{Count,0};
+    auto key = [&](Action a, Key k) { m_input.bindAction(a, ButtonBinding::key(k)); };
+    auto pad = [&](Action a, GamepadButton b) { m_input.bindAction(a, ButtonBinding::pad(b)); };
+    key(Magic,Key::M); key(Favorites,Key::Q); key(Equipment,Key::X); key(Laboratory,Key::F10); key(Back,Key::Escape);
+    key(Up,Key::Up); key(Down,Key::Down); key(Left,Key::Left); key(Right,Key::Right); key(Accept,Key::Enter); key(Favorite,Key::F);
+    key(ScaleUp,Key::Equals); key(ScaleDown,Key::Minus); key(Quiet,Key::H);
+    pad(Magic,GamepadButton::Back); pad(Favorites,GamepadButton::LeftShoulder); pad(Back,GamepadButton::Start);
+    pad(Up,GamepadButton::DpadUp); pad(Down,GamepadButton::DpadDown); pad(Left,GamepadButton::DpadLeft); pad(Right,GamepadButton::DpadRight);
+    pad(Accept,GamepadButton::A); pad(Favorite,GamepadButton::X);
+    for (u16 i=0; i<8; ++i) key(static_cast<Action>(Slot0+i),m_keys[i]);
+}
+void PlayerUi::open(UiPage page) noexcept { m_page=page; m_focus=0; m_scroll=0; m_notice={}; }
+void PlayerUi::setScale(f32 s) noexcept { if (std::isfinite(s)) { m_scale=std::clamp(s,.85f,1.25f); m_dirty=true; } }
+bool PlayerUi::favorite(SelectionId id) const noexcept { return id.definition && std::find(m_favorites.begin(),m_favorites.end(),id)!=m_favorites.end(); }
+bool PlayerUi::toggleFavorite(SelectionId id) noexcept {
+    if (!findMagic(id)) return false;
+    for (auto& f : m_favorites) if (f==id) { f={}; for (auto& s : m_slots) if (s==id) s={}; m_dirty=true; return true; }
+    for (auto& f : m_favorites) if (!f.definition) { f=id; m_dirty=true; return true; }
+    return false;
+}
+bool PlayerUi::assign(usize slot,SelectionId id) noexcept {
+    if (slot>=m_slots.size() || !findMagic(id)) return false;
+    if (!favorite(id)) toggleFavorite(id);
+    for (auto& s : m_slots) if (s==id) s={};
+    m_slots[slot]=id; m_dirty=true; return true;
+}
+bool PlayerUi::activate(usize slot, ArcanaGame& game) {
+    if (slot>=m_slots.size()) return false;
+    const auto* option = findMagic(m_slots[slot]);
+    return option && game.equipAbility(option->ability,option->id.variant);
+}
+LabAction PlayerUi::takeLabAction() noexcept { const auto result=m_lab; m_lab=LabAction::None; return result; }
+void PlayerUi::setStatus(std::string_view text) noexcept {
+    usize length = std::min(text.size(), m_status.size());
+    // Never cut a UTF-8 sequence in two.
+    while (length > 0 && length < text.size() && (static_cast<u8>(text[length]) & 0xC0u) == 0x80u) --length;
+    std::memcpy(m_status.data(), text.data(), length);
+    m_statusLength = length;
+    m_statusAge = 0;
+}
+void PlayerUi::rebuild(const ArcanaGame& game) noexcept {
+    m_count=0;
+    if (m_page==UiPage::Equipment) m_count=4;
+    else if (m_page==UiPage::Laboratory) m_count=static_cast<i32>(std::size(labs));
+    else if (m_page==UiPage::Pause) m_count=6;
+    else for (const auto& o : options) {
+        if (!game.abilityEntry(o.ability,o.id.variant).known) continue;
+        if ((m_page==UiPage::Favorites || m_category==5) && !favorite(o.id)) continue;
+        if (m_page!=UiPage::Favorites && m_category>0 && m_category<5 && o.category!=m_category) continue;
+        m_rows[static_cast<usize>(m_count++)]=&o;
+    }
+    m_focus=std::clamp(m_focus,0,std::max(0,m_count-1));
+    m_scroll=std::clamp(m_scroll,0,std::max(0,m_count-m_visible));
+}
+void PlayerUi::select(ArcanaGame& game) {
+    if (!m_count) return;
+    if (m_page==UiPage::Equipment) { m_notice=game.equipSword(static_cast<Sword>(m_focus)) ? "Arma equipada." : "Aguarde o golpe terminar."; return; }
+    if (m_page==UiPage::Laboratory) { m_lab=labs[m_focus].action; open(UiPage::None); return; }
+    if (m_page==UiPage::Pause) {
+        constexpr UiPage pages[]{UiPage::None,UiPage::Magic,UiPage::Favorites,UiPage::Equipment,UiPage::Laboratory,UiPage::None};
+        if (m_focus==5) m_lab=LabAction::Quit;
+        open(pages[m_focus]); return;
+    }
+    const auto& o=*m_rows[m_focus];
+    m_notice=game.equipAbility(o.ability,o.id.variant) ? "Magia equipada. Feche o menu e use F para conjurar." : "Técnica desconhecida.";
+}
+bool PlayerUi::update(const InputSystem& input,const GamepadState& pad,f32 dt,ArcanaGame& game,bool enabled) {
+    const bool was=paused();
+    m_input.update(input,pad,dt,enabled);
+    auto press=[&](Action a) { return m_input.wasPressed(a); };
+    if (enabled && m_rebind>=0) {
+        for (const auto& event:input.frameEvents()) if (!event.mouse && event.down) {
+            if (event.code==static_cast<u16>(Key::Escape)) { m_rebind=-1; m_notice={}; return true; }
+            if (!((event.code>=49 && event.code<=56) || (event.code>=96 && event.code<=105))) continue;
+            const usize slot=static_cast<usize>(m_rebind); const Key replacement=static_cast<Key>(event.code);
+            for (usize i=0;i<8;++i) if (i!=slot && m_keys[i]==replacement) m_keys[i]=m_keys[slot];
+            m_keys[slot]=replacement; m_rebind=-1; m_dirty=true; configureInput(); m_notice="Tecla do atalho atualizada.";
+            return true;
+        }
+        return true;
+    }
+    if (press(Back)) open(was ? UiPage::None : UiPage::Pause);
+    else if (press(Magic)) open(m_page==UiPage::Magic ? UiPage::None : UiPage::Magic);
+    else if (press(Favorites)) open(m_page==UiPage::Favorites ? UiPage::None : UiPage::Favorites);
+    else if (press(Equipment)) open(m_page==UiPage::Equipment ? UiPage::None : UiPage::Equipment);
+    else if (press(Laboratory)) open(m_page==UiPage::Laboratory ? UiPage::None : UiPage::Laboratory);
+    if (!paused()) {
+        if (!was) for (u16 i=0;i<8;++i) if (press(static_cast<Action>(Slot0+i))) activate(i,game);
+        return was;
+    }
+    rebuild(game);
+    if (press(ScaleUp)) setScale(m_scale+.05f);
+    if (press(ScaleDown)) setScale(m_scale-.05f);
+    if (press(Quiet)) { m_quiet=!m_quiet; m_dirty=true; }
+    if (m_page==UiPage::Magic && (press(Left)||press(Right))) { m_category=static_cast<u8>((m_category+(press(Right)?1:5))%6); m_focus=m_scroll=0; rebuild(game); }
+    if (press(Up)) m_focus=std::max(0,m_focus-1);
+    if (press(Down)) m_focus=std::min(std::max(0,m_count-1),m_focus+1);
+    const auto mouse=input.mousePosition(); const f32 mx=mouse.x/m_drawScale,my=mouse.y/m_drawScale;
+    m_mouseX=mx; m_mouseY=my;
+    const bool click=enabled && input.wasMouseButtonPressed(MouseButton::Left);
+    if (enabled && input.wasMouseButtonPressed(MouseButton::Right)) for (usize i=0;i<8;++i) {
+        if (m_slotButtons[i].contains(mx,my)) { m_rebind=static_cast<i32>(i); m_notice="Nova tecla: 1 a 8 ou teclado numérico. Esc cancela."; return true; }
+    }
+    if (enabled && m_page==UiPage::Magic && my>=102 && my<142 && mx>=32 && mx<32+m_tabWidth*6 && click) {
+        m_category=static_cast<u8>((mx-32)/m_tabWidth); m_focus=m_scroll=0; rebuild(game);
+    }
+    if (enabled && m_list.contains(mx,my)) {
+        if (input.scrollDelta()!=0) m_scroll=std::clamp(m_scroll-static_cast<i32>(input.scrollDelta()*3),0,std::max(0,m_count-m_visible));
+        if (input.mouseDelta().lengthSquared()>0 || click) m_focus=std::clamp(m_scroll+static_cast<i32>((my-m_list.y)/m_rowHeight),0,std::max(0,m_count-1));
+        if (click) select(game);
+    }
+    if (press(Up)||press(Down)) m_scroll=std::clamp(m_scroll,std::max(0,m_focus-m_visible+1),m_focus);
+    if (press(Accept)) select(game);
+    if (click && m_equipButton.contains(mx,my)) select(game);
+    if (click && m_backButton.contains(mx,my)) { open(UiPage::None); return true; }
+    if (m_page==UiPage::Magic || m_page==UiPage::Favorites) {
+        if (m_count && (press(Favorite) || (click && m_favoriteButton.contains(mx,my)))) { toggleFavorite(m_rows[m_focus]->id); rebuild(game); }
+        if (m_count) for (u16 i=0;i<8;++i) if (press(static_cast<Action>(Slot0+i))) { assign(i,m_rows[m_focus]->id); m_notice="Favorito associado ao atalho."; }
+        if (m_count && click) for (usize i=0;i<8;++i) if (m_slotButtons[i].contains(mx,my)) { assign(i,m_rows[m_focus]->id); m_notice="Favorito associado ao atalho."; }
+    }
+    return true;
+}
+
+// ---- HUD ------------------------------------------------------------------------------
+Rect PlayerUi::barRect(rpg::Resource resource, f32 width, f32 height) noexcept {
+    // Same size, same line; mana left, health centre, stamina right. Proportional
+    // to the canvas, so the three keep their places at any resolution and aspect.
+    const f32 length = std::clamp(width*.2f, 170.f, 300.f);
+    const f32 side   = std::max(36.f, width*.05f);
+    const f32 x = resource==rpg::Resource::Mana ? side : resource==rpg::Resource::Stamina ? width-side-length : (width-length)*.5f;
+    return {x, height-36, length, 7};
+}
+void PlayerUi::advance(f32 dt, const ArcanaGame& game) noexcept {
+    dt = std::isfinite(dt) ? std::clamp(dt, 0.f, .25f) : 0.f;
+    for (usize i=0; i<3; ++i) {
+        const auto resource = static_cast<rpg::Resource>(i);
+        const f32 current = game.rpg().resource(game.player(),resource), maximum = game.rpg().resourceMax(game.player(),resource);
+        const f32 fill = maximum>0 ? std::clamp(current/maximum,0.f,1.f) : 0.f;
+        if (!m_barInit) { m_barShown[i]=fill; m_barLast[i]=current; }
+        // Spent, hurt, recovering or refused: the bar is there at once, whole.
+        const bool changed = std::abs(current-m_barLast[i]) > 1e-4f*std::max(1.f,maximum);
+        if (fill<.999f || changed || game.refusalAge(resource)<1) { m_barIdle[i]=0; m_barAlpha[i]=1; }
+        else if ((m_barIdle[i]+=dt) > kBarHold) m_barAlpha[i]=std::max(0.f,m_barAlpha[i]-dt/kBarFade);
+        m_barShown[i] += (fill-m_barShown[i])*(1-std::exp(-dt*kBarRate));
+        if (std::abs(fill-m_barShown[i])<.0005f) m_barShown[i]=fill;
+        m_barLast[i]=current;
+    }
+    // What was just equipped is lit for a moment (what the game starts with is not news).
+    const auto* now=equipped(game);
+    m_magicAge = !m_barInit ? 1000 : now==m_lastMagic ? m_magicAge+dt : 0; m_lastMagic=now;
+    m_swordAge = !m_barInit ? 1000 : game.sword()==m_lastSword ? m_swordAge+dt : 0; m_lastSword=game.sword();
+    m_barInit=true;
+    m_statusAge += dt;
+}
+void PlayerUi::drawHud(ui::Canvas& c,const ArcanaGame& game,const PhysicsWorld& world) {
+    const f32 w=c.width(),h=c.height();
+    char buf[320]{};
+    constexpr int anchors[3]{0,-1,1};
+    for (usize i=0;i<3;++i) {
+        const auto resource=static_cast<rpg::Resource>(i);
+        bar(c,barRect(resource,w,h),m_barShown[i],anchors[i],barColors[i],m_barAlpha[i],game.refusalAge(resource));
+    }
+    // What is in the hands, beside the key that changes it.
+    const bool hints=m_keyHints && !m_quiet;
+    const f32 left=28; f32 y=22;
+    auto loadout=[&](std::string_view key,std::string_view name,f32 age) {
+        const f32 x=hints ? left+chip(c,left,y,key)+9 : left;
+        label(c,x,y+kChipHeight*.5f-17*.68f,name,17,age<1.4f ? gold : ink);
+        y+=27;
+    };
+    const auto* eq=equipped(game);
+    loadout("M",eq ? eq->name : std::string_view{"Sem magia"},m_magicAge);
+    const auto sword=swordName(game.sword());
+    if (game.sword()==Sword::Absorber) {
+        std::snprintf(buf,sizeof(buf),"%.*s  ·  energia %.0f / %.0f",static_cast<int>(sword.size()),sword.data(),game.charge(),game.absorberCapacity());
+        loadout("X",buf,m_swordAge);
+    } else loadout("X",sword,m_swordAge);
+    if (hints) {
+        const f32 x=left+chip(c,left,y,"Q")+9;
+        label(c,x,y+kChipHeight*.5f-14*.68f,"Favoritos  ·  1 a 8 equipam",14,muted);
+        y+=27;
+        f32 right=w-28;
+        auto corner=[&](std::string_view key,std::string_view text) {
+            right-=c.textWidth(text,14); label(c,right,22+kChipHeight*.5f-14*.68f,text,14,muted);
+            right-=7+chipWidth(c,key); chip(c,right,22,key); right-=20;
+        };
+        corner("F10","Laboratório"); corner("Esc","Pausa");
+    }
+    // What is being sustained or is running out, under the loadout.
+    y+=6;
+    if (game.isHolding()) {
+        const auto* held=game.arcana().get(game.hold());
+        std::snprintf(buf,sizeof(buf),"Telecinese  ·  %.1f mana/s",game.holdManaPerSecond(held?held->load:0));
+        label(c,left,y,buf,15,gold); y+=23;
+    }
+    for (const auto& effect:game.rpg().effects()) if (effect.desc.target==game.player() && y<h*.45f) {
+        const auto name=rpg::statName(effect.desc.stat);
+        std::snprintf(buf,sizeof(buf),"%.*s  ·  %.1f s",static_cast<int>(name.size()),name.data(),effect.remaining);
+        label(c,left,y,buf,15,gold); y+=23;
+    }
+    for (const auto& manifestation:game.arcana().manifestations()) {
+        if (manifestation.owner!=game.playerCaster() || manifestation.duration<=0 || y>=h*.45f) continue;
+        const char* name=manifestation.kind==arcana::ManifestationKind::GravityField?"Campo gravitacional":
+            manifestation.kind==arcana::ManifestationKind::Enhancement?"Aprimoramento":"Manifestação";
+        std::snprintf(buf,sizeof(buf),"%s  ·  %.1f s",name,std::max(0.f,manifestation.duration-manifestation.age));
+        label(c,left,y,buf,15,gold); y+=23;
+    }
+    // The crosshair, and what the thing under it answers to.
+    const f32 cx=std::floor(w*.5f),cy=std::floor(h*.5f);
+    c.rect({cx-6,cy-1,13,3},{0,0,0,.34f}); c.rect({cx-1,cy-6,3,13},{0,0,0,.34f});
+    c.rect({cx-5,cy,11,1},{1,1,1,.82f}); c.rect({cx,cy-5,1,11},{1,1,1,.82f});
+    const f32 below=cy+34;
+    if (game.isDefeated()) {
+        centred(c,cx,h*.34f,"Derrotado",30,{.87f,.30f,.27f,1});
+        if (m_keyHints) { const Hint revive[]{{"F10","Laboratório: reiniciar experimentos"}}; prompt(c,cx,h*.34f+52,revive); }
+    } else if (game.aimedStation()) {
+        if (m_keyHints) { const Hint use[]{{"E","Usar estação"}}; prompt(c,cx,below,use); }
+    } else if (const auto* target=game.aimedTarget(world)) {
+        const auto* actor=game.rpg().get(target->combatant);
+        if (actor) std::snprintf(buf,sizeof(buf),"%s  ·  %.0f / %.0f",target->label.c_str(),actor->resource(rpg::Resource::Health),actor->resourceMax(rpg::Resource::Health));
+        else std::snprintf(buf,sizeof(buf),"%s",target->label.c_str());
+        centred(c,cx,below,buf,16,ink);
+    } else if (game.isHolding()) {
+        if (m_keyHints) {
+            const Hint held[]{{"E","Arremessar"},{"F","Soltar"}}; prompt(c,cx,below,held);
+            centred(c,cx,below+28,"Roda: distância    Setas: girar",14,muted);
+        }
+    } else if (game.aimedBody()) {
+        if (m_keyHints) { const Hint take[]{{"F","Segurar"}}; prompt(c,cx,below,take); }
+    }
+    // The last thing said, above the bars: the application's line while it is
+    // the newer of the two, else the game's.
+    const bool noticeUp=game.progressNoticeAge()<kNoticeSeconds;
+    std::string_view said; f32 age=0,life=0;
+    if (m_statusLength && m_statusAge<kStatusSeconds && m_statusAge<=game.messageAge()) { said={m_status.data(),m_statusLength}; age=m_statusAge; life=kStatusSeconds; }
+    else if (game.messageAge()<kMessageSeconds) { said=game.message(); age=game.messageAge(); life=kMessageSeconds; }
+    // A gain is told once: while its notice is up, the same words are not repeated below.
+    if (!said.empty() && !(noticeUp && said==std::string_view{game.progressNotice()})) {
+        const f32 alpha=std::clamp((life-age)/.5f,0.f,1.f),size=16;
+        const f32 width=std::min(std::min(w*.56f,760.f),c.textWidth(said,size))+1;
+        const f32 height=c.wrappedHeight(width,said,size,size*1.35f*3+1);
+        const f32 x=(w-width)*.5f,top=h-92-height; // clear of the bars: what is said is not a caption of theirs
+        c.rect({x-14,top-7,width+28,height+11},{.01f,.015f,.02f,.48f*alpha});
+        c.wrappedText({x,top,width,height+1},said,size,fade(ink,alpha));
+    }
+    // Learning and progression: its own place and a longer stay.
+    if (noticeUp) {
+        const std::string_view notice=game.progressNotice();
+        const f32 alpha=std::clamp((kNoticeSeconds-game.progressNoticeAge())/.6f,0.f,1.f),size=17;
+        const f32 room=std::clamp(std::min(w*.6f,w-600),260.f,720.f);
+        const f32 width=std::min(room,c.textWidth(notice,size))+1;
+        const f32 height=c.wrappedHeight(width,notice,size,size*1.35f*3+1);
+        const f32 x=(w-width)*.5f,top=std::max(118.f,h*.165f);
+        c.rect({x-18,top-12,width+36,height+20},{.01f,.015f,.02f,.55f*alpha});
+        c.rect({cx-46,top-12,92,2},fade(gold,alpha));
+        c.wrappedText({x,top,width,height+1},notice,size,fade(gold,alpha));
+    }
+}
+
+// ---- Menus ----------------------------------------------------------------------------
+void PlayerUi::drawButton(ui::Canvas& c,Rect r,std::string_view text) {
+    c.rect(r,r.contains(m_mouseX,m_mouseY)?Vec4{.22f,.27f,.29f,1}:Vec4{.12f,.16f,.18f,1});
+    c.text(r.x+(r.w-c.textWidth(text,16))*.5f,r.y+r.h*.5f-16*.68f,text,16,ink);
+}
+void PlayerUi::drawSlots(ui::Canvas& c,f32 x,f32 y,SelectionId focused) {
+    char key[8]{};
+    for (usize i=0;i<8;++i) {
+        auto& r=m_slotButtons[i]; r={x+static_cast<f32>(i)*40,y,34,30};
+        const bool mine=focused.definition && m_slots[i]==focused, used=m_slots[i].definition!=0;
+        const bool waiting=m_rebind==static_cast<i32>(i);
+        c.rect(r,r.contains(m_mouseX,m_mouseY)?Vec4{.22f,.27f,.29f,1}:Vec4{.12f,.16f,.18f,1});
+        if (mine || waiting) c.frame(r,1,gold);
+        else if (used) c.rect({r.x,r.y+r.h-2,r.w,2},fade(gold,.55f)); // holds another favourite
+        const std::string_view text=waiting ? std::string_view{"?"} : std::string_view{keyLabel(m_keys[i],key,sizeof(key))};
+        c.text(r.x+(r.w-c.textWidth(text,16))*.5f,r.y+r.h*.5f-16*.68f,text,16,mine||waiting?gold:ink);
+    }
+}
+void PlayerUi::drawFavorites(ui::Canvas& c,const ArcanaGame& game) {
+    const f32 w=c.width(),h=c.height();
+    char buf[96]{},key[8]{};
+    const auto* eq=equipped(game);
+    c.rect({0,0,w,h},{.008f,.014f,.02f,.42f});
+    // As tall as what it lists: three rows at least, eight at most.
+    m_visible=std::clamp(m_count,3,std::max(3,std::min(8,static_cast<i32>((h-330)/40))));
+    const f32 width=std::min(780.f,w-40),height=static_cast<f32>(m_visible)*40+272;
+    const f32 x=(w-width)*.5f,y=std::max(20.f,(h-height)*.5f);
+    c.rect({x,y,width,height},panel); c.rect({x,y,width,2},gold);
+    c.text(x+26,y+16,"FAVORITOS",25,ink);
+    c.text(x+width-26-c.textWidth("TEMPO PAUSADO",14),y+26,"TEMPO PAUSADO",14,gold);
+    m_list={x+20,y+64,width-40,static_cast<f32>(m_visible)*40};
+    c.clip(m_list);
+    for (i32 row=m_scroll;row<std::min(m_count,m_scroll+m_visible);++row) {
+        const auto& o=*m_rows[row]; const f32 ry=m_list.y+static_cast<f32>(row-m_scroll)*40;
+        const bool focused=row==m_focus;
+        if (focused) { c.rect({m_list.x,ry,m_list.w,38},{.16f,.20f,.23f,1}); c.rect({m_list.x,ry,3,38},gold); }
+        icon(c,m_list.x+14,ry+12,o.id.definition,15,focused?gold:muted);
+        c.text(m_list.x+44,ry+6,o.name,20,focused?ink:muted);
+        f32 right=m_list.x+m_list.w-16;
+        std::snprintf(buf,sizeof(buf),"%.1f mana",game.abilityEntry(o.ability,o.id.variant).cost);
+        right-=c.textWidth(buf,17); c.text(right,ry+8,buf,17,muted); right-=22;
+        for (usize i=0;i<8;++i) if (m_slots[i]==o.id) { const auto text=keyLabel(m_keys[i],key,sizeof(key)); right-=chipWidth(c,text); chip(c,right,ry+9,text); right-=14; }
+        if (eq && eq->id==o.id) { right-=c.textWidth("EQUIPADA",12); c.text(right,ry+11,"EQUIPADA",12,gold); }
+    }
+    c.resetClip();
+    if (m_count>m_visible) {
+        const f32 track=m_list.h,sx=m_list.x+m_list.w+4;
+        c.rect({sx,m_list.y,2,track},{.2f,.25f,.28f,1});
+        c.rect({sx,m_list.y+track*static_cast<f32>(m_scroll)/static_cast<f32>(m_count),2,track*static_cast<f32>(m_visible)/static_cast<f32>(m_count)},gold);
+    }
+    const f32 by=m_list.y+m_list.h+12;
+    if (m_count) c.wrappedText({x+28,by,width-56,46},m_rows[m_focus]->description,16,muted);
+    else c.text(x+28,m_list.y+14,"Nenhum favorito ainda.\nAbra a Magia (M) e marque uma técnica com F.",17,muted);
+    m_equipButton={x+26,by+56,112,32}; drawButton(c,m_equipButton,"Equipar");
+    m_favoriteButton={x+148,by+56,160,32}; drawButton(c,m_favoriteButton,"Remover favorito");
+    m_backButton={x+width-26-100,by+56,100,32}; drawButton(c,m_backButton,"Fechar");
+    c.text(x+26,by+104,"Atalho",15,muted); drawSlots(c,x+92,by+98,m_count ? m_rows[m_focus]->id : SelectionId{});
+    c.text(x+26,by+138,m_notice,15,gold);
+    c.rect({x+20,by+164,width-40,1},{.24f,.27f,.27f,1});
+    c.text(x+26,by+172,"Setas / roda: navegar    Enter: equipar    F: remover    1 a 8: associar atalho    Q ou Esc: fechar",14,muted);
+}
+void PlayerUi::drawPage(ui::Canvas& c,const ArcanaGame& game) {
+    const f32 w=c.width(),h=c.height();
+    char buf[512]{},key[8]{};
+    const auto* eq=equipped(game);
+    c.rect({0,0,w,h},{.008f,.014f,.02f,.73f});
+    c.rect({20,18,w-40,h-36},panel);
+    c.rect({32,87,w-64,1},gold);
+    constexpr std::string_view titles[]{"","MAGIA","FAVORITOS","ARMAS & ARTEFATOS","LABORATÓRIO","PAUSA"};
+    c.text(40,31,titles[static_cast<u8>(m_page)],30,ink);
+    constexpr std::string_view pausedText="TEMPO PAUSADO  /  Esc voltar";
+    c.text(w-44-c.textWidth(pausedText,15),43,pausedText,15,gold);
+    m_backButton={w-44-c.textWidth(pausedText,15),36,c.textWidth(pausedText,15),30}; // the title line is the way back
+    m_tabWidth=(w-64)/6;
+    if (m_page==UiPage::Magic) for (u8 i=0;i<6;++i) {
+        const f32 x=32+m_tabWidth*i;
+        const bool hover=m_mouseY>=102 && m_mouseY<142 && m_mouseX>=x && m_mouseX<x+m_tabWidth;
+        if (i==m_category) { c.rect({x,102,m_tabWidth-5,37},{.16f,.19f,.20f,1}); c.rect({x,139,m_tabWidth-5,2},gold); }
+        else if (hover) c.rect({x,102,m_tabWidth-5,37},{.10f,.13f,.14f,1});
+        c.text(x+10,108,categories[i],17,i==m_category||hover?ink:muted);
+    }
+    const f32 top=m_page==UiPage::Magic?158.f:114.f;
+    m_visible=std::max(1,static_cast<i32>((h-top-142)/40));
+    const f32 listWidth=std::min(420.f,w*.42f);
+    m_list={32,top,listWidth,static_cast<f32>(m_visible)*40};
+    c.clip(m_list);
+    for (i32 row=m_scroll; row<std::min(m_count,m_scroll+m_visible); ++row) {
+        const f32 y=top+static_cast<f32>(row-m_scroll)*40;
+        const bool focused=row==m_focus;
+        if (focused) { c.rect({32,y,listWidth,38},{.16f,.20f,.23f,1}); c.rect({32,y,3,38},gold); }
+        std::string_view name;
+        bool isEquipped=false, fav=false;
+        SelectionId id{};
+        if (m_page==UiPage::Equipment) { name=swordName(static_cast<Sword>(row)); isEquipped=row==static_cast<i32>(game.sword()); }
+        else if (m_page==UiPage::Laboratory) name=labs[row].label;
+        else if (m_page==UiPage::Pause) { constexpr std::string_view labels[]{"Retomar","Magia","Favoritos","Armas e artefatos","Laboratório","Sair do jogo"}; name=labels[row]; }
+        else { const auto& o=*m_rows[row]; name=o.name; id=o.id; isEquipped=eq && eq->id==o.id; fav=favorite(o.id); }
+        const u32 sigil=(m_page==UiPage::Magic)?m_rows[row]->id.definition:static_cast<u32>(row);
+        icon(c,48,y+12,sigil,15,focused?gold:muted);
+        c.text(78,y+7,name,19,focused?ink:muted);
+        // Right of the name: the shortcut that equips it (or a mark for a favourite without one), then its state.
+        f32 right=32+listWidth-12;
+        if (isEquipped) { right-=c.textWidth("EQUIPADA",12); c.text(right,y+11,"EQUIPADA",12,gold); right-=12; }
+        if (fav) {
+            bool keyed=false;
+            for (usize i=0;i<8;++i) if (m_slots[i]==id) { const auto text=keyLabel(m_keys[i],key,sizeof(key)); right-=chipWidth(c,text); chip(c,right,y+9,text); keyed=true; }
+            if (!keyed) c.rect({right-7,y+16,7,7},gold);
+        }
+    }
+    c.resetClip();
+    if (!m_count) c.text(48,top+20,m_category==5 ? "Nenhum favorito ainda.\nMarque uma técnica com F." : "Nenhuma técnica conhecida\nnesta categoria.",18,muted);
+    if (m_count>m_visible) {
+        c.rect({36+listWidth,top,2,m_list.h},{.2f,.25f,.28f,1});
+        c.rect({36+listWidth,top+m_list.h*static_cast<f32>(m_scroll)/static_cast<f32>(m_count),2,m_list.h*static_cast<f32>(m_visible)/static_cast<f32>(m_count)},gold);
+    }
+    const f32 dx=listWidth+86;
+    // The shortcut row sits beside the buttons where it fits and above them
+    // where it does not (a larger scale, a narrower window).
+    const bool stacked=m_page==UiPage::Magic && dx+366+8*40>w-40;
+    const f32 buttonsY=h-169, slotsY=stacked ? buttonsY-40 : buttonsY+1;
+    const f32 detailBottom=(stacked ? slotsY : buttonsY)-9;
+    const f32 detailStep=std::min(1.f,(detailBottom-top-21)/365);
+    c.clip({dx,top,w-dx-50,detailBottom-top});
+    if (m_count && m_page==UiPage::Magic) {
+        const auto& o=*m_rows[m_focus]; const auto a=game.abilityEntry(o.ability,o.id.variant);
+        icon(c,dx,top+6*detailStep,o.id.definition,42,gold);
+        c.text(dx+62,top+5*detailStep,o.name,26,ink);
+        c.text(dx+62,top+42*detailStep,eq && eq->id==o.id ? "EQUIPADA" : "Enter / clique para equipar",14,gold);
+        c.text(dx,top+77*detailStep,o.description,19,muted);
+        std::snprintf(buf,sizeof(buf),"%.1f MANA",a.cost); c.text(dx,top+154*detailStep,buf,30,gold);
+        std::string_view skillName=""; for (const auto& sk:game.progression().catalog().skills()) if (sk.id==a.skill) skillName=sk.name;
+        std::snprintf(buf,sizeof(buf),"%.*s  /  Grau %u   (requer %u)",static_cast<int>(skillName.size()),skillName.data(),a.level,a.minLevel);
+        c.text(dx,top+202*detailStep,buf,18,ink);
+        std::string_view reason=!a.unlocked?"Requer capacidade: Ancoragem":!a.controlled?"Controle insuficiente: pratique a perícia":!a.withinCapacity?"Capacidade de mana insuficiente":!a.affordable?"Mana atual insuficiente":game.isDefeated()?"Personagem derrotado":"Conhecida e disponível";
+        c.text(dx,top+236*detailStep,reason,18,a.usable()&&a.affordable?muted:red);
+        // One fact per line, in a fixed order; a line that does not apply leaves no gap.
+        f32 fact=274;
+        auto line=[&] { c.text(dx,top+fact*detailStep,buf,18,muted); fact+=30; };
+        const f32 duration=game.abilityDuration(o.ability),reach=game.abilityReach(o.ability);
+        if (o.ability==Ability::Telekinesis) { std::snprintf(buf,sizeof(buf),"Sustentação  %.1f a %.1f mana/s (esforço)",game.holdManaPerSecond(0),game.holdManaPerSecond(1)); line(); }
+        if (duration>0) { std::snprintf(buf,sizeof(buf),"Duração  %.1f s",duration); line(); }
+        if (reach>0) { std::snprintf(buf,sizeof(buf),"Alcance  %.1f m",reach); line(); }
+        std::snprintf(buf,sizeof(buf),"%s",favorite(o.id)?"Favorito":"F  Adicionar aos favoritos");
+        for (usize i=0;i<8;++i) if (m_slots[i]==o.id) std::snprintf(buf,sizeof(buf),"Favorito  ·  atalho %s",keyLabel(m_keys[i],key,sizeof(key)));
+        c.text(dx,top+344*detailStep,buf,18,gold);
+    } else if (m_page==UiPage::Equipment) {
+        icon(c,dx,top+10*detailStep,static_cast<u32>(m_focus),54,gold); c.text(dx+80,top+20*detailStep,swordName(static_cast<Sword>(m_focus)),28,ink);
+        c.text(dx+80,top+60*detailStep,m_focus==static_cast<i32>(game.sword()) ? "EQUIPADA" : "Enter / clique para equipar",14,gold);
+        c.text(dx,top+105*detailStep,swordInfo[m_focus],19,muted);
+        if (m_focus==3) { std::snprintf(buf,sizeof(buf),"Energia armazenada  %.1f / %.1f",game.charge(),game.absorberCapacity()); c.text(dx,top+190*detailStep,buf,22,gold); }
+        c.text(dx,top+250*detailStep,"Botão esquerdo: ataque leve    Meio: ataque forte\nBotão direito: defesa\n\nDurante a fase ativa de um golpe a troca aguarda.",17,muted);
+    } else if (m_page==UiPage::Laboratory) {
+        c.text(dx,top+15*detailStep,"ÁREA EXPERIMENTAL",26,gold);
+        c.text(dx,top+80*detailStep,"Teleportes, recursos, perfis e ajustes de bancada.\nFerramentas de experimentação, não do jogador.\n\nOs perfis substituem a progressão atual.\nSalve antes de trocar de perfil.\n\nEnter / clique executa e retoma o jogo.\nF1 abre o diagnóstico sem pausar.",18,muted);
+    } else if (m_page==UiPage::Pause) {
+        c.text(dx,top+20*detailStep,"THE NORTHERN VALLEY",25,gold);
+        c.text(dx,top+85*detailStep,"WASD  Movimento       Mouse  Câmera\nEspaço  Salto       Shift  Corrida\nCtrl  Agachar       V  Primeira / terceira pessoa\n\nE  Interagir / arremessar objeto seguro\nF  Conjurar       R  Encerrar manifestação\nMouse esquerdo  Ataque       Direito  Defesa\nMouse do meio  Ataque forte\n\nM  Magia       Q  Favoritos       X  Armas\nF10  Laboratório       F1  Diagnóstico",18,muted);
+    }
+    c.resetClip();
+    constexpr std::string_view accept[]{"","Equipar","Equipar","Equipar","Executar","Abrir"};
+    m_equipButton={dx,buttonsY,115,32}; drawButton(c,m_equipButton,accept[static_cast<u8>(m_page)]);
+    if (m_page==UiPage::Magic) {
+        const bool fav=m_count && favorite(m_rows[m_focus]->id);
+        m_favoriteButton={dx+125,buttonsY,170,32}; drawButton(c,m_favoriteButton,fav?"Remover favorito":"Marcar favorito");
+        const f32 slotsX=stacked ? dx : dx+311;
+        c.text(slotsX,slotsY+6,"Atalho",15,muted);
+        drawSlots(c,slotsX+55,slotsY,m_count ? m_rows[m_focus]->id : SelectionId{});
+    }
+    c.rect({32,h-121,w-64,1},{.24f,.27f,.27f,1});
+    c.text(42,h-110,m_notice,17,gold);
+    constexpr std::string_view help[]{"",
+        "Enter / clique: equipar    F: favorito    1 a 8: associar atalho    Clique direito no atalho: trocar a tecla",
+        "",
+        "Enter / clique: equipar    Setas / roda: navegar    X ou Esc: voltar",
+        "Enter / clique: executar e retomar    Setas / roda: navegar    F10 ou Esc: voltar",
+        "Enter / clique: abrir    Setas: navegar    Esc: retomar"};
+    c.text(42,h-79,help[static_cast<u8>(m_page)],16,ink);
+    std::snprintf(buf,sizeof(buf),"+ / -: escala %.0f%%    H: HUD %s    Controle: direcional navega, A seleciona%s",m_scale*100,m_quiet?"discreto":"completo",m_page==UiPage::Magic?", X favorita":"");
+    c.text(42,h-50,buf,15,muted);
+}
+void PlayerUi::draw(ui::Canvas& c,const ArcanaGame& game,const PhysicsWorld& world) {
+    m_drawScale=c.scale();
+    m_equipButton=m_favoriteButton=m_backButton={}; m_slotButtons={};
+    // A menu is the whole screen's business: the HUD is not drawn under it.
+    if (!paused()) { drawHud(c,game,world); return; }
+    rebuild(game);
+    if (m_page==UiPage::Favorites) drawFavorites(c,game);
+    else drawPage(c,game);
+}
+bool PlayerUi::save(const std::filesystem::path& file) const {
+    std::error_code ec; std::filesystem::create_directories(file.parent_path(),ec);
+    std::ofstream out(file); if (!out) return false;
+    out<<"AGI_UI 1\n"<<m_scale<<' '<<m_quiet<<'\n';
+    for (const auto id:m_favorites) out<<id.definition<<' '<<static_cast<u32>(id.variant)<<'\n';
+    for (usize i=0;i<8;++i) out<<m_slots[i].definition<<' '<<static_cast<u32>(m_slots[i].variant)<<' '<<static_cast<u32>(m_keys[i])<<'\n';
+    return static_cast<bool>(out);
+}
+bool PlayerUi::load(const std::filesystem::path& file) {
+    std::ifstream in(file); std::string tag; u32 version{}; f32 scale{}; bool quiet{};
+    if (!(in>>tag>>version>>scale>>quiet) || tag!="AGI_UI" || version!=1 || !std::isfinite(scale)||scale<.85f||scale>1.25f) return false;
+    auto fav=m_favorites; auto slots=m_slots; auto keys=m_keys;
+    auto readId=[&](SelectionId& id) { u32 def{},variant{}; if (!(in>>def>>variant)||variant>255) return false; id=magic(def,static_cast<u8>(variant)); return def==0 || findMagic(id)!=nullptr; };
+    for (auto& id:fav) if (!readId(id)) return false;
+    for (usize i=0;i<8;++i) { u32 key{}; if (!readId(slots[i]) || !(in>>key) || !((key>=49&&key<=56)||(key>=96&&key<=105))) return false; keys[i]=static_cast<Key>(key); }
+    for (usize i=0;i<8;++i) {
+        for (usize j=0;j<i;++j) if (keys[i]==keys[j]) return false;
+        if (slots[i].definition && std::find(fav.begin(),fav.end(),slots[i])==fav.end()) return false;
+    }
+    std::string extra; if (in>>extra) return false;
+    m_favorites=fav; m_slots=slots; m_keys=keys; m_scale=scale; m_quiet=quiet; configureInput(); return true;
+}
+} // namespace agi::sandbox

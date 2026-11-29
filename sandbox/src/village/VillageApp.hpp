@@ -5,6 +5,7 @@
 #include "../common/CollisionDebugView.hpp"
 #include "../physics_demo/DemoOverlay.hpp"
 #include "VillageAssetBuilder.hpp"
+#include "../ui/PlayerUi.hpp"
 #include "agi/Engine.hpp"
 
 #include <chrono>
@@ -16,6 +17,14 @@
 namespace agi::village {
 
 struct VillageOptions {
+    u32 width{1280}, height{720};
+    // Real captures of the executable. A menu opened on the first frame: magic, gravity, favorites,
+    // equipment, lab, pause. A short script through the real input: absorber (the weapons menu, down
+    // to the absorbing sword), hud, progress.
+    std::string uiPage{};
+    std::string uiConfigPath{"build/saves/village_ui.cfg"};
+    f32 uiScale{1};
+    bool uiCheck{false}; // adversarial input/clock smoke in the real loop
     std::filesystem::path scenePath{};
     bool                  vsync{true};
     bool                  thirdPerson{false};
@@ -48,6 +57,8 @@ class VillageApp final : public Application {
 public:
     explicit VillageApp(const VillageOptions& options);
     ~VillageApp() override = default;
+    // True when --ui-check found a fault, or did not reach its last frame.
+    [[nodiscard]] bool uiCheckFailed() const noexcept { return m_checkFailed || (m_options.uiCheck && !m_checkCompleted); }
 
 protected:
     bool onInit() override;
@@ -75,6 +86,10 @@ private:
 
     [[nodiscard]] std::filesystem::path locateVillageAssetsDir() const;
     void setupInput();
+    void handleLaboratory(sandbox::LabAction action);
+    void uiCheckScript();
+    void uiCaptureScript();
+    [[nodiscard]] bool uiCaptureScripted() const noexcept { return m_options.uiPage == "hud" || m_options.uiPage == "progress" || m_options.uiPage == "absorber"; }
     void setupPlayerVisuals();
     bool reloadVillageScene(bool resetLook);
     [[nodiscard]] bool checkReloads(u32 count);
@@ -118,6 +133,24 @@ private:
     std::unique_ptr<CharacterController> m_character;
     CharacterCamera                      m_camera{};
     physics_demo::DemoOverlay            m_overlay{};
+    ui::Canvas                          m_uiCanvas;
+    ui::Renderer                        m_uiRenderer;
+    sandbox::PlayerUi                   m_playerUi;
+    sandbox::PlayerCommands             m_labCommands{};
+    sandbox::UiInputGate                 m_uiGate;
+    bool                                m_uiConsumed{false};
+    f64                                 m_uiBuildUs{}, m_uiSubmitUs{};
+    f64                                 m_uiBuildTotal{}, m_uiSubmitTotal{};
+    f64                                 m_uiGpuTotal{};
+    u64                                 m_uiGpuSamples{};
+    f32                                 m_checkMana{}, m_checkTime{}, m_checkAge{}, m_checkYaw{};
+    math::Vec3                          m_checkPosition{};
+    u32                                 m_checkAttack{};
+    u64                                 m_checkTicks{};
+    u32                                 m_checkWidth{}, m_checkHeight{};
+    bool                                m_checkFailed{}, m_checkCompleted{}, m_checkUnfocused{};
+    std::string                         m_statusShown;      // the status line the HUD was last given
+    f32                                 m_statusSeen{0.0f}; // and what was left of its time then
     std::vector<DynamicVisualLink>       m_dynamicLinks;
     std::vector<SceneBodyInfo>           m_bodyInfos; // what created each body: names for the collision view
     sandbox::CollisionDebugView          m_collisionView{};
@@ -164,7 +197,7 @@ private:
     EntityHandle          m_visorEntity{};
     EntityHandle          m_reticleEntity{};
     f32                   m_visualHeight{1.8f};
-    u32                   m_overlayMode{0};
+    u32                   m_overlayMode{2};
     math::Vec3            m_renderFeet{};
 
     // Metrics
@@ -188,7 +221,7 @@ private:
     f64  m_totalCharacterUs{0.0};
     f64  m_totalArcanaUs{0.0};
     u64  m_totalTicks{0};
-    std::string m_status{"clique na janela para capturar o mouse | WASD caminhar | 9 área de Arcana | 5 área de Elementos | U estações de progressão | F1 controles"};
+    std::string m_status{"WASD caminhar · M magia · X armas · Esc pausa · F10 laboratório"};
     f32  m_statusTimer{7.0f};
 };
 

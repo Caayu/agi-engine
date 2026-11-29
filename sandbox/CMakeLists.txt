@@ -68,6 +68,7 @@ add_executable(agi_village
     src/village/main.cpp
     src/village/VillageApp.hpp
     src/village/VillageApp.cpp
+    src/ui/PlayerUi.cpp
     src/village/VillageAssetBuilder.hpp
     src/village/VillageAssetBuilder.cpp
     src/common/CollisionDebugView.hpp
