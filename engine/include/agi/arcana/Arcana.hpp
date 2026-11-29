@@ -257,16 +257,18 @@ struct ArcanaConfig {
     f32 telekinesisEnergy{15.0f};
     // v0.6.6: whether a body taken by telekinesis is swept from then on
     // (RigidBody::sweptCcd; the flag stays when the hold ends: what was
-    // thrown is still in flight). Off by default. At telekinesis speeds the
-    // substeps already keep a held or thrown body on its side of a wall
-    // (agi_collision_integrity_tests), so what the sweep buys is that its
-    // speed costs the world no substeps; what it changes is how a thrown box
-    // lands its blow: stopped at the first touch (often a corner), it gives
-    // what that touch gives, where the discrete step arrives already
-    // overlapping and strikes with a whole face (the village's thrown crate
-    // moves the top of the stack 1.43 m without the sweep and 0.24 m with
-    // it). Which of the two feels right is for whoever plays it to say.
-    bool sweepHeldBodies{false};
+    // thrown is still in flight). On by default since the closing of v0.6.6,
+    // for the integrity of what is thrown: its centre does not cross what it
+    // collides with at any speed or wall thickness, it is stopped where it
+    // touches within the solver's slop, the impact that is reported is the
+    // speed it arrived with, and its speed costs the world no substeps (a
+    // crate at 17 m/s made the whole world step three times). The blow it
+    // lands is the solver's, as without the sweep: the village's thrown crate
+    // moves the top of the stack 1.41 m (1.43 m without). Off is kept and
+    // tested as it was (agi_telekinesis_throw_tests, agi_arcana_village_tests).
+    // What is not promised is in RigidBody::sweptCcd: the centre, not the
+    // whole body, and nothing for kinematic bodies or teleports.
+    bool sweepHeldBodies{true};
 
     // Gravity fields
     u32 maxFieldsPerCaster{3};

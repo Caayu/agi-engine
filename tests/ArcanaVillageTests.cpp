@@ -49,9 +49,15 @@ void testYardIsFound() {
     AGI_EXPECT(y.game.ability() == Ability::Telekinesis && y.game.fieldVariant() == FieldVariant::Light && y.game.sword() == Sword::Steel);
 }
 
-void testTelekinesisInTheYard() {
-    report("\n== Telekinesis in the yard ==");
+// With and without the sweep of what telekinesis takes (v0.6.6 closing:
+// ArcanaConfig::sweepHeldBodies, on by default since then). Everything a
+// person does with a held body is asserted in both, the blow a thrown crate
+// lands on the stack included: that assertion is the one this test always
+// had. Returns how far the top crate of the stack was moved.
+f32 testTelekinesisInTheYard(bool swept) {
+    report(std::format("\n== Telekinesis in the yard ({}) ==", swept ? "swept, the default" : "substeps, as until v0.6.6"));
     Yard y;
+    y.game.arcana().config().sweepHeldBodies = swept;
     y.run(1.0f);
     const BodyHandle crate = y.find("arcana_light_crate_1");
     const BodyHandle top   = y.find("arcana_stack_a3");
@@ -132,12 +138,57 @@ void testTelekinesisInTheYard() {
     y.run(1.2f);
     y.press(&PlayerCommands::throwObject);
     AGI_EXPECT(!y.game.isHolding());
+    AGI_EXPECT(y.body(crate).sweptCcd == swept);
     const f32 speed = y.body(crate).linearVelocity.length();
     AGI_EXPECT(speed > 15.0f);
-    y.run(1.5f);
+    // The same 1.5 s as ever (y.run), watched tick by tick.
+    const Vec3 along = y.body(crate).linearVelocity.normalized();
+    const BodyHandle stack[6]{y.find("arcana_stack_a1"), y.find("arcana_stack_a2"), y.find("arcana_stack_a3"),
+                              y.find("arcana_stack_b1"), y.find("arcana_stack_b2"), y.find("arcana_stack_b3")};
+    const auto inStack = [&](BodyHandle h) { return std::find(std::begin(stack), std::end(stack), h) != std::end(stack); };
+    const auto stackMomentum = [&] {
+        f32 p = 0.0f;
+        for (const BodyHandle h : stack) p += y.body(h).mass * Vec3::dot(y.body(h).linearVelocity, along);
+        return p;
+    };
+    const f32 thrownMomentum = y.body(crate).mass * speed;
+    f32 deepest = 0.0f, topSpeed = 0.0f, mostStackMomentum = 0.0f;
+    u32 mostSubSteps = 0, touchTicks = 0;
+    for (int i = 0; i < 180; ++i) {
+        y.tick();
+        mostSubSteps = std::max(mostSubSteps, y.world.lastStepStats().ccdSubSteps);
+        bool touching = false;
+        for (const ContactManifold& m : y.world.activeManifolds()) {
+            const bool a = m.bodyA == crate, b = m.bodyB == crate;
+            if ((a && inStack(m.bodyB)) || (b && inStack(m.bodyA))) {
+                touching = true;
+                if (touchTicks < 3u) {
+                    for (u32 p = 0; p < m.pointCount; ++p) deepest = std::max(deepest, m.points[p].penetration);
+                }
+            }
+        }
+        touchTicks += (touching || touchTicks != 0u) ? 1u : 0u;
+        topSpeed          = std::max(topSpeed, y.body(top).linearVelocity.length());
+        mostStackMomentum = std::max(mostStackMomentum, stackMomentum());
+    }
     const f32 pushed = (y.body(top).position - topStart).length();
-    report(std::format("thrown at {:.1f} m/s; the top crate of the stack ended {:.2f} m from where it was", speed, pushed));
+    report(std::format("thrown at {:.1f} m/s ({:.0f} kg m/s); the stack got at most {:.0f} kg m/s along the throw and the struck crate {:.2f} m/s;"
+                       " the top crate of the stack ended {:.2f} m from where it was; {:.1f} mm deep at the touch (0: they met and parted"
+                       " inside one tick); world substeps at most {}",
+                       speed, thrownMomentum, mostStackMomentum, topSpeed, pushed, deepest * 1000.0f, mostSubSteps));
+    // The assertion this test has had since v0.6.0, in both configurations.
     AGI_EXPECT(pushed > 0.3f);
+    if (swept) {
+        // The contract of the swept default (v0.6.6 closing), in the game:
+        // stopped at the touch within the solver's slop, no substeps taken by
+        // the world for its speed, and the stack takes the whole blow (more
+        // momentum than came: the crate bounces back, wood on wood).
+        AGI_EXPECT(deepest <= y.world.config().penetrationSlop);
+        AGI_EXPECT(mostSubSteps == 1u);
+        AGI_EXPECT(mostStackMomentum > thrownMomentum && mostStackMomentum < 1.52f * thrownMomentum);
+    } else {
+        AGI_EXPECT(mostSubSteps >= 2u); // without the sweep the world steps for the crate's speed
+    }
     AGI_EXPECT(y.overrides() == 0u);
 
     // A press with nothing held throws nothing; casting again takes, casting once more lets go.
@@ -151,6 +202,19 @@ void testTelekinesisInTheYard() {
     AGI_EXPECT(y.game.isHolding());
     y.press(&PlayerCommands::endEffect); // "end the effect" lets go too
     AGI_EXPECT(!y.game.isHolding());
+    return pushed;
+}
+
+// The swept default lands the blow the discrete step always landed: the same
+// throw, the two configurations, the top crate of the stack ends within 15% of
+// the same distance (measured: 1.43 m without the sweep, 1.41 m with it).
+// Until the sweep handed the impact to the solver it was 0.24 m.
+void testThrowWithAndWithoutTheSweep() {
+    AGI_EXPECT(arcana::ArcanaConfig{}.sweepHeldBodies); // what the game gets
+    const f32 discrete = testTelekinesisInTheYard(false);
+    const f32 swept    = testTelekinesisInTheYard(true);
+    report(std::format("the same throw at the stack: top crate moved {:.2f} m without the sweep, {:.2f} m with it", discrete, swept));
+    AGI_EXPECT(std::fabs(swept - discrete) < 0.15f * discrete);
 }
 
 void testTooHeavyToLift() {
@@ -825,7 +889,7 @@ int main(int argc, char** argv) {
         }
     }
     testYardIsFound();
-    testTelekinesisInTheYard();
+    testThrowWithAndWithoutTheSweep();
     testTooHeavyToLift();
     testGravityFieldsInTheYard();
     testSwordInTheYard();

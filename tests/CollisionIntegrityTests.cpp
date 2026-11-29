@@ -406,7 +406,8 @@ void testTelekinesisAndWalls() {
     using namespace agi::arcana;
     // A crate held by telekinesis with the hold point on the far side of a
     // thin wall, then flung at the wall: it must stay on its side, with the
-    // substeps (the default) and swept (ArcanaConfig::sweepHeldBodies).
+    // substeps and swept (ArcanaConfig::sweepHeldBodies, the default since
+    // the closing of v0.6.6).
     for (const bool swept : {false, true})
     for (const f32 thickness : {0.10f, 0.03f}) {
         PhysicsWorld world{};

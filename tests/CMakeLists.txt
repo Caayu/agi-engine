@@ -310,6 +310,14 @@ target_link_libraries(agi_collision_integrity_tests PRIVATE agi_engine agi_proje
 agi_apply_optimization_policy(agi_collision_integrity_tests)
 add_test(NAME agi_collision_integrity_tests COMMAND agi_collision_integrity_tests)
 
+# v0.6.6 closing: what a body thrown by telekinesis does to what it hits, with
+# the sweep (ArcanaConfig::sweepHeldBodies) and without: barriers, the impact
+# that is reported, momentum and energy, the stack. `--report` prints them.
+add_executable(agi_telekinesis_throw_tests TelekinesisThrowTests.cpp)
+target_link_libraries(agi_telekinesis_throw_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_telekinesis_throw_tests)
+add_test(NAME agi_telekinesis_throw_tests COMMAND agi_telekinesis_throw_tests)
+
 # v0.6.6F Collision Integrity Lab: the bench the village hosts
 # (sandbox/src/lab/CollisionLab.cpp), every station exercised without a
 # window: rest and idle cost, doors, the mechanism, the zone, connected
@@ -343,7 +351,7 @@ set_property(TEST
     agi_golden_physics_tests agi_spatial_physics_tests agi_kinematic_contact_tests
     agi_sleep_solver_tests agi_contact_impact_tests agi_data_foundation_tests
     agi_gravity_stability_tests agi_joint_tests agi_sensor_tests agi_collider_tests
-    agi_collision_integrity_tests agi_collision_lab_tests
+    agi_collision_integrity_tests agi_collision_lab_tests agi_telekinesis_throw_tests
     APPEND PROPERTY LABELS physics)
 set_property(TEST
     agi_playground_level_tests agi_asset_scene_tests agi_village_level_tests

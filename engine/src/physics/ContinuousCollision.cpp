@@ -13,11 +13,13 @@
 // distance faster than their relative speed plus what their spins can add at
 // their farthest points, so they are safely moved up to that moment, and
 // again, until they touch or the substep is over. Linear and angular motion
-// of both bodies count. At a touch the body gets the impulse of the impact
-// (restitution and friction of the two materials, at the contact the
-// narrowphase finds there). If what it hit is static or kinematic it goes on
-// from there with what is left of the substep, up to kMaxImpactsPerSubstep
-// times; if it is dynamic it stays where they touched until the next substep.
+// of both bodies count. If what it touches is static or kinematic the body
+// gets the impulse of the impact there (restitution and friction of the two
+// materials, at the contact the narrowphase finds) and goes on with what is
+// left of the substep, up to kMaxImpactsPerSubstep times. If it is dynamic
+// the body stays where they touch, with its velocity, and the contact solver
+// answers in the next substep (closing of v0.6.6): only the solver knows what
+// else holds the other body or touches the two.
 //
 // What is promised, and what is not. The whole shape is advanced while it is
 // apart from the other body. Once the two touch, the contact solver has the
@@ -301,10 +303,27 @@ void PhysicsWorld::sweepFastBodies(f32 dt) {
                 stopped = true; // as far as it safely got; nothing touched yet
                 break;
             }
+            // What it hit decides who answers the impact. A dynamic body is
+            // the solver's: the swept body stays where they touch, with the
+            // velocity it came with, and the next substep finds an ordinary
+            // contact there and solves it with everything else that holds or
+            // touches the two (a hinge, a wall behind, the other crates of a
+            // stack). Until the closing of v0.6.6 the sweep answered here, as
+            // if the first body touched were free and the only one: a crate
+            // thrown at a stack met two crates at once, was answered by the
+            // one it touched with a strip of its face, at that strip, and left
+            // tumbling at 13.9 rad/s with the crate it had struck squarely
+            // still at rest (agi_telekinesis_throw_tests).
+            if (bodies[bestOther].type == BodyType::Dynamic) {
+                stopped = true;
+                break;
+            }
 
-            // The impact, with the two bodies where they touch. The contact
-            // itself (normal and where) is the narrowphase's: the sweep aimed
-            // just inside the surface so that there is one.
+            // Static or kinematic: it moves as the sweep knows, so the impact
+            // is answered here, with the two bodies where they touch, and the
+            // rest of the substep can be swept too. The contact itself
+            // (normal and where) is the narrowphase's: the sweep aimed just
+            // inside the surface so that there is one.
             RigidBody& other = bodies[bestOther];
             RigidBody mine   = body;
             mine.position    = position;
@@ -345,11 +364,6 @@ void PhysicsWorld::sweepFastBodies(f32 dt) {
             if (closing > 0.0f && invK > 1.0e-8f) {
                 const f32 restitution = closing > m_config.restitutionVelocityThreshold ? contact->materialProps.restitution : 0.0f;
                 const f32 jn          = (1.0f + restitution) * closing / invK;
-                if (other.type == BodyType::Dynamic && other.isSleeping) {
-                    other.wakeUp();
-                    other.updateWorldInertia();
-                    ++m_wokenPending;
-                }
                 applyImpulseAt(body, n * -jn, rA);
                 applyImpulseAt(other, n * jn, rB);
                 // Friction: what slides along the surface loses up to mu times the blow.
@@ -383,16 +397,8 @@ void PhysicsWorld::sweepFastBodies(f32 dt) {
                     m_ccdTouches.push_back({m_bodies.handleAt(i), m_bodies.handleAt(bestOther), jn});
                 }
             }
-            // What it hit decides whether it goes on. A static or kinematic
-            // body moves as the sweep knows, so the rest of the substep can
-            // be swept too. A dynamic body was answered as if it were free,
-            // and it may not be (a locked door, a crate against a wall): how
-            // it will really move is the solver's to say, in the next
-            // substep, so the swept body waits for it where they touched.
-            // (Measured on the locked door: going on, the crate ends 34 mm
-            // inside the leaf; waiting, 1.2 mm.)
-            if (++impacts >= kMaxImpactsPerSubstep || other.type == BodyType::Dynamic) {
-                stopped = true;
+            if (++impacts >= kMaxImpactsPerSubstep) {
+                stopped = true; // it stays where it touched; time is lost, nothing is passed
             }
         }
         if (!touched) {
