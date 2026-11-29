@@ -840,14 +840,33 @@ bool raycastCapsule(const RigidBody& body, const math::Vec3& origin, const math:
 
 } // namespace
 
-bool collide(
+// A compound through the one-manifold entry: its deepest contact (the step
+// uses collideAll(), which gives them all). Out of line on purpose: its array
+// of manifolds is about 6 KB of stack, and while it lived inside collide()
+// every call, sphere against sphere included, paid for a stack probe (v0.6.6
+// closing: +14% on the sphere x sphere benchmark against v0.6.5).
+__declspec(noinline) static bool collideDeepest(
     const RigidBody& bodyA,
     const RigidBody& bodyB,
+    const math::Vec3& worldGravity,
     ContactManifold& outManifold) noexcept {
-    return collide(bodyA, bodyB, math::Vec3{0.0f, -9.81f, 0.0f}, outManifold);
+    ContactManifold all[kMaxPairManifolds];
+    const u32 count = collideAll(bodyA, bodyB, worldGravity, all, kMaxPairManifolds);
+    f32 deepest     = -1.0f;
+    for (u32 i = 0; i < count; ++i) {
+        for (u32 p = 0; p < all[i].pointCount; ++p) {
+            if (all[i].points[p].penetration > deepest) {
+                deepest     = all[i].points[p].penetration;
+                outManifold = all[i];
+            }
+        }
+    }
+    return count != 0u;
 }
 
-bool collide(
+// The body of both collide() overloads, inlined into each: the one without a
+// gravity is the entry of v0.2 and must not cost a second call.
+__forceinline static bool collidePair(
     const RigidBody& bodyA,
     const RigidBody& bodyB,
     const math::Vec3& worldGravity,
@@ -874,26 +893,29 @@ bool collide(
     } else if (bodyA.collider.isConvex() && bodyB.collider.isConvex()) {
         hit = collideAdvanced(bodyA, bodyB, outManifold); // v0.6.6: a capsule or a hull is involved
     } else {
-        // A compound through this one-manifold entry: its deepest contact.
-        // The step uses collideAll(), which gives them all.
-        ContactManifold all[kMaxPairManifolds];
-        const u32 count = collideAll(bodyA, bodyB, worldGravity, all, kMaxPairManifolds);
-        f32 deepest     = -1.0f;
-        for (u32 i = 0; i < count; ++i) {
-            for (u32 p = 0; p < all[i].pointCount; ++p) {
-                if (all[i].points[p].penetration > deepest) {
-                    deepest     = all[i].points[p].penetration;
-                    outManifold = all[i];
-                }
-            }
-        }
-        return count != 0u;
+        return collideDeepest(bodyA, bodyB, worldGravity, outManifold);
     }
 
     if (hit) {
         buildTangentBasis(outManifold.normal, outManifold.tangent1, outManifold.tangent2);
     }
     return hit;
+}
+
+bool collide(
+    const RigidBody& bodyA,
+    const RigidBody& bodyB,
+    ContactManifold& outManifold) noexcept {
+    static constexpr math::Vec3 kWorldDown{0.0f, -9.81f, 0.0f}; // the gravity every caller had until v0.6.5
+    return collidePair(bodyA, bodyB, kWorldDown, outManifold);
+}
+
+bool collide(
+    const RigidBody& bodyA,
+    const RigidBody& bodyB,
+    const math::Vec3& worldGravity,
+    ContactManifold& outManifold) noexcept {
+    return collidePair(bodyA, bodyB, worldGravity, outManifold);
 }
 
 u32 collideAll(

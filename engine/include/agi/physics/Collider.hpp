@@ -39,9 +39,12 @@ enum class ColliderType : u8 {
 struct Collider;
 
 namespace detail {
-// Hull and Compound colliders refer to a shape of the registry; what they are
-// is answered there (CollisionShapes.cpp). A collider whose shape was
-// destroyed answers like an empty one: no volume, bounds of one point.
+// Everything that is neither a box nor a sphere is answered out of line
+// (CollisionShapes.cpp), so the inline functions below stay the size they
+// had with two types and the hot loops that call them once or twice per body
+// and substep keep inlining them. Hull and Compound colliders refer to a
+// shape of the registry; a collider whose shape was destroyed answers like an
+// empty one: no volume, bounds of one point.
 [[nodiscard]] f32  shapeVolume(const Collider& collider) noexcept;
 [[nodiscard]] f32  shapeInnerRadius(const Collider& collider) noexcept;
 [[nodiscard]] AABB shapeWorldAABB(const Collider& collider, const math::Vec3& pos, const math::Quat& rot) noexcept;
@@ -104,9 +107,6 @@ struct Collider {
             return (4.0f / 3.0f) * math::kPi * radius * radius * radius;
         }
         if (type != ColliderType::Box) {
-            if (type == ColliderType::Capsule) {
-                return math::kPi * radius * radius * (2.0f * capsuleHalfHeight() + (4.0f / 3.0f) * radius);
-            }
             return detail::shapeVolume(*this);
         }
         return 8.0f * halfExtents.x * halfExtents.y * halfExtents.z;
@@ -119,7 +119,7 @@ struct Collider {
             return radius;
         }
         if (type != ColliderType::Box) {
-            return type == ColliderType::Capsule ? radius : detail::shapeInnerRadius(*this);
+            return detail::shapeInnerRadius(*this);
         }
         return std::min({halfExtents.x, halfExtents.y, halfExtents.z});
     }
@@ -130,11 +130,6 @@ struct Collider {
             return {pos - rVec, pos + rVec};
         }
         if (type != ColliderType::Box) {
-            if (type == ColliderType::Capsule) {
-                const math::Vec3 axis = rot.rotate({0.0f, capsuleHalfHeight(), 0.0f});
-                const math::Vec3 half{std::fabs(axis.x) + radius, std::fabs(axis.y) + radius, std::fabs(axis.z) + radius};
-                return {pos - half, pos + half};
-            }
             return detail::shapeWorldAABB(*this, pos, rot);
         }
 

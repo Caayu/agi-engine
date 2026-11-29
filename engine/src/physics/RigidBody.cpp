@@ -67,10 +67,20 @@ void RigidBody::updateWorldInertia() noexcept {
         return;
     }
 
-    // A hull's or a compound's principal axes are not its own axes (v0.6.6).
-    const math::Mat3 rotMat = collider.usesShape()
-        ? math::Mat3::fromQuat(rotation * CollisionShapes::inertiaFrame(collider))
-        : math::Mat3::fromQuat(rotation);
+    // A hull's or a compound's principal axes are not its own axes (v0.6.6);
+    // that product is computed in CollisionShapes.cpp. Keep it out of this
+    // file: this function runs twice per body and substep, and the compiler
+    // inlines Mat3::fromQuat and the two products below only while this is
+    // their one use here. With a second use in this file (the v0.6.6 code as
+    // first written) they became calls that pass matrices through memory, and
+    // the two per-body loops of the step cost 12% to 16% more for every box
+    // and sphere (physics.world_ccd_barrage_48: +3 us a step, measured at the
+    // closing of v0.6.6 and found by comparing the disassembly with v0.6.5).
+    if (collider.usesShape()) {
+        worldInvInertia = CollisionShapes::worldInvInertia(collider, rotation, localInvInertia);
+        return;
+    }
+    const math::Mat3 rotMat = math::Mat3::fromQuat(rotation);
     const math::Mat3 invLocalDiag = math::Mat3::diagonal(localInvInertia);
     worldInvInertia = rotMat * invLocalDiag * rotMat.transpose();
 }

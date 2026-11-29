@@ -123,6 +123,12 @@ bool destroy(ShapeId id) noexcept;
 [[nodiscard]] math::Quat inertiaFrame(const Collider& collider) noexcept;
 // Principal moments of inertia for a density of 1, any collider type.
 [[nodiscard]] math::Vec3 unitInertia(const Collider& collider) noexcept;
+// Inverse inertia in the world of a body whose collider is a Hull or a
+// Compound, from its inverse principal moments: the principal axes are the
+// shape's (inertiaFrame), not the body's own. It lives here and not in
+// RigidBody.cpp on purpose: see RigidBody::updateWorldInertia().
+[[nodiscard]] math::Mat3 worldInvInertia(const Collider& collider, const math::Quat& rotation,
+                                         const math::Vec3& localInvInertia) noexcept;
 
 } // namespace CollisionShapes
 

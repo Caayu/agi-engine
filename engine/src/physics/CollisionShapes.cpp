@@ -379,6 +379,9 @@ ShapeBuild fail(const char* why) noexcept {
 namespace detail {
 
 f32 shapeVolume(const Collider& collider) noexcept {
+    if (collider.type == ColliderType::Capsule) {
+        return math::kPi * collider.radius * collider.radius * (2.0f * collider.capsuleHalfHeight() + (4.0f / 3.0f) * collider.radius);
+    }
     const Record* record = lookup(collider);
     if (record == nullptr) {
         return 0.0f;
@@ -387,6 +390,9 @@ f32 shapeVolume(const Collider& collider) noexcept {
 }
 
 f32 shapeInnerRadius(const Collider& collider) noexcept {
+    if (collider.type == ColliderType::Capsule) {
+        return collider.radius;
+    }
     const Record* record = lookup(collider);
     if (record == nullptr) {
         return 0.0f;
@@ -395,6 +401,11 @@ f32 shapeInnerRadius(const Collider& collider) noexcept {
 }
 
 AABB shapeWorldAABB(const Collider& collider, const math::Vec3& pos, const math::Quat& rot) noexcept {
+    if (collider.type == ColliderType::Capsule) {
+        const Vec3 axis = rot.rotate({0.0f, collider.capsuleHalfHeight(), 0.0f});
+        const Vec3 half{std::fabs(axis.x) + collider.radius, std::fabs(axis.y) + collider.radius, std::fabs(axis.z) + collider.radius};
+        return {pos - half, pos + half};
+    }
     const Record* record = lookup(collider);
     if (record == nullptr) {
         return {pos, pos};
@@ -765,6 +776,11 @@ math::Quat inertiaFrame(const Collider& collider) noexcept {
         return Quat::identity();
     }
     return record->hull ? record->hull->inertiaFrame : record->compound->inertiaFrame;
+}
+
+math::Mat3 worldInvInertia(const Collider& collider, const math::Quat& rotation, const math::Vec3& localInvInertia) noexcept {
+    const Mat3 rotMat = Mat3::fromQuat(rotation * inertiaFrame(collider));
+    return rotMat * Mat3::diagonal(localInvInertia) * rotMat.transpose();
 }
 
 math::Vec3 unitInertia(const Collider& collider) noexcept {
