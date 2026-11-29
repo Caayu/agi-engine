@@ -27,7 +27,7 @@ abra a skill correspondente, mesmo que o seu agente não as descubra sozinho:
 `agi-cpp-engineering`, `agi-physics`, `agi-rendering`, `agi-performance`,
 `agi-responsive-gameplay`, `agi-testing`, `agi-assets`, `agi-arcana`,
 `agi-rpg-core`, `agi-elements`, `agi-progression`, `agi-ui`, `agi-inventory`,
-`agi-delivery`.
+`agi-social`, `agi-delivery`.
 Elas não repetem este arquivo; em conflito, este arquivo vence. Descoberta por
 agente, como adicionar e como atualizar: [.agents/README.md](.agents/README.md).
 
@@ -155,6 +155,17 @@ item no chão: ao editar, rode `agi_village_collision_tests`. `agi_inventory_tes
 e `agi_inventory_village_tests` jogam as regras sem janela; `--ui-page
 inventory|armor|legacy|pickup` captura as telas. Regras e limites:
 [v0.6.4](docs/V0_6_4_INVENTORY_AND_EQUIPMENT.md).
+Identity & Karma (v0.6.5): pátio social a sudeste do santuário (laboratório:
+*Pátio social*); `E` numa pessoa devolve o que é dela, dá algo que cura ou
+conversa; o laboratório tem a página *Estado social* e as ações de bancada
+(conversas, boato falso, Ulf ataca). Identidade é `identity::CharacterId` (a
+mesma da progressão e do inventário). O que aconteceu, quem percebeu, o que
+cada um sabe e pensa e o que a lei sabe ficam em `social::SocialWorld`;
+nenhuma opinião muda sem conhecimento, rumor nunca muda acontecimento, nada
+social roda por tick além de um relógio. O `ArcanaGame` só chama ganchos de
+`sandbox/src/social/VillageSociety`. `agi_social_tests` e
+`agi_social_village_tests` jogam as regras sem janela; `--ui-page social`
+captura a página. Regras e limites: [v0.6.5](docs/V0_6_5_IDENTITY_AND_KARMA.md).
 Sensação de movimentação, câmera e combate só se valida jogando: não declare playtest.
 Os presets antigos (`msvc-x64`, `cmake --build --preset release`, `ctest --preset
 release`) continuam válidos. O build serial de 2026-11-27 vinha de um MSBuild

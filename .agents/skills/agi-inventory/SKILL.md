@@ -21,8 +21,11 @@ governa uma mudança.
 | Telas | `sandbox/src/ui/PlayerUi.cpp` (`drawInventory`) | só consultas |
 
 **Não existem:** economia, crafting, durabilidade, contêineres, inventário de
-NPC, segunda mão, itens em favoritos e atalhos, modelo da arma na mão,
-investigação de Legados (só `reveal` e uma ação de bancada).
+NPC jogável (desde a v0.6.5 as pessoas do pátio social têm portador, só para
+receber o que lhes é devolvido ou dado), segunda mão, itens em favoritos e
+atalhos, modelo da arma na mão, investigação de Legados (só `reveal` e uma
+ação de bancada). Propriedade (de quem é um item) é social, não do inventário:
+ver `agi-social`.
 
 ## Invariantes
 
@@ -47,6 +50,9 @@ investigação de Legados (só `reveal` e uma ação de bancada).
 - **A arma é lida, nunca sincronizada à mão.** Depois de qualquer mudança da
   mão principal, `ArcanaGame::refreshWeapon` relê a definição (tipo de dano,
   frações, artefato). `m_sword` é derivado disso.
+- **Entregar mantém a identidade.** `InventoryWorld::give` passa um indivíduo
+  com o mesmo `ItemId` (tirando-o do corpo, se vestido) e junta pilhas às do
+  receptor; quem entregou a arma da mão precisa de `refreshWeapon`.
 - **Uma coisa fica num lugar só.** Pegar remove o corpo; `restore` devolve os
   corpos do que o save diz que é carregado para quem chamou remover.
 - **Nada varre o mundo.** `update()` compara a Força de cada portador; a busca

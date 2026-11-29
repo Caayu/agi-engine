@@ -135,6 +135,8 @@ Seja $E$ o número de entidades na `Scene`, $B$ o número total de `RigidBody`, 
 > v0.3.0: criação devolve handles geracionais; ponteiros continuam instáveis por contrato ([ADR 0003](adr/0003-generational-slot-storage.md)).
 - `Scene::createEntity` e `PhysicsWorld::createBody` retornam referências diretas a elementos de `std::vector` sujeitas a invalidação em realocações ou remoções.
 
+- **Identity & Karma (`agi::identity`, `agi::social`, `v0.6.5`):** `identity::Registry` (só `core`) guarda quem um personagem é enquanto o jogo existir (`CharacterId`, o mesmo número da progressão e do portador de inventário), seus grupos, estado de vida e o ator que o joga agora. `social::SocialWorld` (`core`, matemática, identidade e as consultas da física) separa o registro objetivo de acontecimentos, a percepção (decidida quando um acontecimento é registrado, por uma `overlapSphere` e raios), o conhecimento por mente com fontes, a crença derivada, a opinião pelos valores de cada mente, a lei por região e os rumores; nada roda por tick além de um relógio. A ligação com combate, inventário e interface fica em `sandbox/src/social/` (`VillageSociety` integra, `SocialText` apresenta, `SocialBench` são as ações do laboratório, `SocialContent` é o conteúdo); o `ArcanaGame` só chama ganchos onde os resultados são decididos ([v0.6.5 — Identity & Karma](V0_6_5_IDENTITY_AND_KARMA.md)).
+
 ---
 
 ## 4. Hipóteses Técnicas (A Validar em Ciclos Futuros)
@@ -145,7 +147,19 @@ Seja $E$ o número de entidades na `Scene`, $B$ o número total de `RigidBody`, 
 
 ---
 
-## 5. Planos Evolutivos Relacionados
+## 5. Oportunidades arquiteturais registradas (não executadas)
+
+Registradas na v0.6.5 a pedido do responsável, depois de uma revisão independente que apontou a concentração de responsabilidades na camada de jogo do sandbox. Não são plano aprovado: entram numa milestone quando um requisito ou uma mudança naquela área o justificar. A v0.6.5 não as executou; só evitou agravá-las (o domínio social ficou em módulos próprios e o `ArcanaGame` ganhou apenas ganchos).
+
+| Id | Onde | O que se observa | Direção possível |
+| --- | --- | --- | --- |
+| A1 | `sandbox/src/arcana/ArcanaGame.cpp` (~3.650 linhas) | um arquivo decide fixtures por prefixo de nome, golpes e corte, Elements, prática de progressão, itens e a arma em mãos | extrair, quando cada área for tocada de novo, o que já tem fronteira clara: ligação das fixtures do `.scene`, ligação do inventário (como foi feito com `VillageSociety`) |
+| A2 | `sandbox/src/village/VillageApp.cpp` (~2.380 linhas) | três pares quase iguais de salvar/carregar arquivo (progressão, inventário, social) e um `switch` de ~50 ações de laboratório | um auxiliar de arquivo de bancada e uma tabela de ações do laboratório |
+| A3 | cabeçalhos do sandbox (`ArcanaGame.hpp`, `InventoryContent.hpp`, `ProgressionContent.hpp`) | incluem `agi/Engine.hpp`: qualquer cabeçalho do motor recompila toda a camada de jogo | includes específicos, aos poucos (os arquivos novos de `sandbox/src/social/` já os usam) |
+| A4 | persistência | três saves independentes do jogador (progressão, inventário, social); o inventário dos NPCs e o que está no chão não são salvos | um save de mundo que componha os três e o estado dos portadores, quando houver simulação persistente |
+| A5 | percepção | a percepção das pessoas é fixada no `bind`; `setPerception` existe para quem se mover, e reindexa os corpos (ordenação) só quando o corpo muda | quando NPCs andarem: atualizar a percepção por movimento, nunca por tick |
+
+## 6. Planos Evolutivos Relacionados
 
 - Curto/médio prazo de performance (`v0.3.0`–`v0.5.0+`): [PERFORMANCE_ROADMAP.md](PERFORMANCE_ROADMAP.md)
 - Visão integrada de 16 fases e RPG sistêmico: [MASTER_ROADMAP.md](MASTER_ROADMAP.md) e [vision/TECHNICAL_VISION.md](vision/TECHNICAL_VISION.md)
