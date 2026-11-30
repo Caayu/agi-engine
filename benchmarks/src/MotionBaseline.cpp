@@ -203,6 +203,10 @@ int main(int argc, char** argv) {
         const int samples = integerArg(argc,argv,"--samples",60);
         const int warmupMs = integerArg(argc,argv,"--warmup-ms",30);
         const int run = integerArg(argc,argv,"--run",1);
+        const int onlyJoints = integerArg(argc,argv,"--only-joints",0);
+        const int onlyCharacters = integerArg(argc,argv,"--only-characters",0);
+        const std::string onlyDensity = stringArg(argc,argv,"--only-density","all");
+        const std::string onlyOperation = stringArg(argc,argv,"--only-operation","all");
         const std::string csvPath = stringArg(argc,argv,"--csv","motion-raw.csv");
         const std::string metaPath = stringArg(argc,argv,"--meta","motion-meta.csv");
         if (samples < 2 || warmupMs < 1 || run < 1) return 2;
@@ -220,6 +224,9 @@ int main(int argc, char** argv) {
                 const int joints = jointSizes[reverse ? 1-ji : ji];
                 const bool dense = reverse ? di == 0 : di == 1;
                 const int characters = characterSizes[reverse ? 3-ci : ci];
+                if ((onlyJoints && joints != onlyJoints) ||
+                    (onlyCharacters && characters != onlyCharacters) ||
+                    (onlyDensity != "all" && onlyDensity != (dense?"dense":"sparse"))) continue;
                 const auto prepStart = Clock::now();
                 Scenario scenario(joints,characters,dense);
                 const auto prepEnd = Clock::now();
@@ -231,6 +238,7 @@ int main(int argc, char** argv) {
                 for (int oi = 0; oi < 5; ++oi) {
                     const int opIndex = reverse ? 4-oi : oi;
                     const auto op = static_cast<Operation>(opIndex);
+                    if (onlyOperation != "all" && onlyOperation != kNames[static_cast<usize>(opIndex)]) continue;
                     const auto warmupStart = Clock::now();
                     do { runBatch(scenario,op,step++,repetitions); }
                     while (std::chrono::duration<double,std::milli>(Clock::now()-warmupStart).count() < warmupMs);
