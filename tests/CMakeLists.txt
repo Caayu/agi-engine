@@ -52,6 +52,12 @@ target_include_directories(agi_motion_mask_tests PRIVATE ${PROJECT_SOURCE_DIR}/e
 agi_apply_optimization_policy(agi_motion_mask_tests)
 add_test(NAME agi_motion_mask_tests COMMAND agi_motion_mask_tests)
 
+add_executable(agi_motion_additive_tests MotionAdditiveTests.cpp)
+target_link_libraries(agi_motion_additive_tests PRIVATE agi_project_warnings)
+target_include_directories(agi_motion_additive_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/include)
+agi_apply_optimization_policy(agi_motion_additive_tests)
+add_test(NAME agi_motion_additive_tests COMMAND agi_motion_additive_tests)
+
 add_executable(agi_tests_dist_strip DistStripTests.cpp)
 
 target_link_libraries(agi_tests_dist_strip
