@@ -45,6 +45,14 @@ struct LabItem { std::string_view label; LabAction action; };
 // try goes at the top, where opening the page shows it. (v0.6.6 first put the
 // collision bench last, five screens down, and the owner could not find it.)
 constexpr LabItem labs[]{
+    {"Bancada de gravidade (v0.6.7B): ir até lá",LabAction::GravityBench},
+    {"Gravidade: próxima estação (sete)",LabAction::GravityStation},
+    {"Gravidade: para a superfície na mira (G)",LabAction::GravityAim},
+    {"Gravidade: voltar à do mundo (H)",LabAction::GravityRelease},
+    {"Gravidade: próxima intensidade (N)",LabAction::GravityStrength},
+    {"Gravidade: seguir o chão liga/desliga (J)",LabAction::GravitySurface},
+    {"Gravidade: mudar sozinha a cada 2,5 s",LabAction::GravitySequence},
+    {"Gravidade: repor alvos e caixotes",LabAction::GravityReset},
     {"Bancada da lâmina (v0.6.7A): ir até lá",LabAction::BladeBench},
     {"Lâmina: próxima estação (sete)",LabAction::BladeStation},
     {"Lâmina: repor portas, alvos e objetos",LabAction::BladeReset},
@@ -209,6 +217,12 @@ void PlayerUi::setStatus(std::string_view text) noexcept {
     std::memcpy(m_status.data(), text.data(), length);
     m_statusLength = length;
     m_statusAge = 0;
+}
+void PlayerUi::setContext(std::string_view text) noexcept {
+    usize length = std::min(text.size(), m_context.size());
+    while (length > 0 && length < text.size() && (static_cast<u8>(text[length]) & 0xC0u) == 0x80u) --length;
+    std::memcpy(m_context.data(), text.data(), length);
+    m_contextLength = length;
 }
 void PlayerUi::rebuild(const ArcanaGame& game) noexcept {
     m_count=0;
@@ -401,6 +415,7 @@ void PlayerUi::drawHud(ui::Canvas& c,const ArcanaGame& game,const PhysicsWorld& 
     }
     // What is being sustained or is running out, under the loadout.
     y+=6;
+    if (m_contextLength) { label(c,left,y,std::string_view{m_context.data(),m_contextLength},15,gold); y+=23; }
     if (game.isHolding()) {
         const auto* held=game.arcana().get(game.hold());
         std::snprintf(buf,sizeof(buf),"Telecinese  ·  %.1f mana/s",game.holdManaPerSecond(held?held->load:0));

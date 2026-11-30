@@ -174,6 +174,14 @@ struct AimFrame {
     math::Vec3 direction{0.0f, 0.0f, 1.0f};
     math::Vec3 up{0.0f, 1.0f, 0.0f};
     f32        yaw{0.0f}; // of the view; a held body keeps its facing relative to it
+    // The frame the yaw is an angle of (v0.6.7B): its Y axis is `up`. The
+    // identity while the player stands upright in the world; on a wall or a
+    // ceiling it is the view's own frame (CharacterCamera::frame).
+    math::Quat frame{math::Quat::identity()};
+    // Where the view points on the ground plane of the player, and the
+    // orientation of something upright there that faces it.
+    [[nodiscard]] math::Vec3 facing() const noexcept { return frame.rotate({std::sin(yaw), 0.0f, std::cos(yaw)}); }
+    [[nodiscard]] math::Quat heading() const noexcept { return frame * math::Quat::fromAxisAngle(math::Vec3::unitY(), yaw); }
 };
 
 // What actions cost and what hits do (v0.6.1). Points of stamina, mana and

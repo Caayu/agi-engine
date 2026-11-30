@@ -2,6 +2,7 @@
 #include <Windows.h>
 #include <psapi.h>
 #include <algorithm>
+#include <cmath>
 #include <fstream>
 #include <iomanip>
 #include <numeric>
@@ -68,6 +69,22 @@ void VillageApp::perfCollect() {
 
 void VillageApp::perfScript(f32 dt) {
     if (m_options.perfScenario=="magic" || m_options.perfScenario=="physics") { arcanaDemoScript(); return; }
+    if (m_options.perfScenario=="gravity") {
+        // v0.6.7B: the hall of the gravity bench with gravity changing by
+        // itself every 2.5 s, running, looking about and striking all the
+        // while, through the laboratory's own commands and the real keys.
+        if (m_perfMenuStep<0) {
+            m_perfMenuStep=0;
+            handleLaboratory(sandbox::LabAction::GravityBench);
+            handleLaboratory(sandbox::LabAction::GravitySequence);
+        }
+        const f64 t=m_perfElapsed;
+        input().onKeyStateChanged(static_cast<u16>(Key::W),true);
+        input().onKeyStateChanged(static_cast<u16>(Key::Shift),std::fmod(t,4.0)<2.0);
+        input().onMouseButtonChanged(MouseButton::Left,std::fmod(t,1.5)<0.05);
+        m_camera.addLook(0.5f*dt*static_cast<f32>(std::sin(t*0.7)),0.f);
+        return;
+    }
     if (m_options.perfScenario=="walk") {
         const f64 phase=m_perfElapsed/static_cast<f64>(m_options.perfSeconds);
         input().onKeyStateChanged(static_cast<u16>(Key::W),phase>=0.05 && phase<0.92);

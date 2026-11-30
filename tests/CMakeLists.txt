@@ -373,6 +373,16 @@ add_executable(agi_character_bench CharacterBench.cpp)
 target_link_libraries(agi_character_bench PRIVATE agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_character_bench)
 
+# v0.6.7B: the gravity bench the village hosts (sandbox/src/lab/GravityLab.cpp),
+# every station played without a window: the hall's six surfaces, the ring
+# walked all the way round, the five zones, changes of gravity while running
+# and striking, combat on a wall and on the ceiling with the gate of v0.6.7A
+# measured in every frame. `--report` prints the measurements, `--bench` times it.
+add_executable(agi_gravity_lab_tests GravityLabTests.cpp)
+target_link_libraries(agi_gravity_lab_tests PRIVATE agi_gravity_lab agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_gravity_lab_tests)
+add_test(NAME agi_gravity_lab_tests COMMAND agi_gravity_lab_tests)
+
 add_executable(agi_ui_tests UiTests.cpp)
 target_link_libraries(agi_ui_tests PRIVATE agi_player_ui agi_arcana_game agi_playground_level agi_village_assets agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_ui_tests)
@@ -404,6 +414,7 @@ set_property(TEST
     agi_village_collision_tests agi_arcana_village_tests agi_rpg_village_tests
     agi_elements_village_tests agi_progression_village_tests
     agi_inventory_village_tests agi_social_village_tests agi_ui_tests agi_village_ui_check
+    agi_gravity_lab_tests
     APPEND PROPERTY LABELS village)
 set_property(TEST agi_ui_tests agi_village_ui_check agi_input_tap_tests APPEND PROPERTY LABELS ui)
 # Under one second in Release: the quick loop while editing rules.

@@ -31,6 +31,10 @@ enum class LabAction : u8 {
     SocialYard, SocialPage, Gossip, FalseRumour, OutlawHilda, OutlawYou, ClearSocial, // v0.6.5: the social yard and its bench
     CollisionBench, BenchShotSwept, BenchShotSubsteps, BenchLock, BenchLever, // v0.6.6: the Collision Integrity Lab and what a visitor does there
     BladeBench, BladeStation, BladeReset, BladeSolid, // v0.6.7A: the blade bench, its next station, its things put back, the solid sword on or off
+    // v0.6.7B: the gravity bench and the visitor's own gravity: go there, the
+    // next station, towards the surface aimed at, the world's back, the next
+    // strength, following the ground, changing by itself, things put back.
+    GravityBench, GravityStation, GravityAim, GravityRelease, GravityStrength, GravitySurface, GravitySequence, GravityReset,
     Quit
 };
 // Shared by the executable and adversarial tests. Flush gameplay on every UI
@@ -74,6 +78,9 @@ public:
     // One line from the application (a laboratory command, a save): shown where
     // the game's own messages are, for a few seconds. Copied, never allocated.
     void setStatus(std::string_view text) noexcept;
+    // One line the application keeps on the HUD for as long as it lasts
+    // (v0.6.7B: whose gravity the player has). Empty: nothing. Copied.
+    void setContext(std::string_view text) noexcept;
     // False where the keys on screen would be wrong (the historical --arcana-demo bindings).
     void setKeyHints(bool shown) noexcept { m_keyHints = shown; }
 
@@ -129,6 +136,8 @@ private:
     inventory::ItemId m_lastWeapon{inventory::kNoItem};
     f32 m_magicAge{1000}, m_swordAge{1000};
     std::array<char,220> m_status{};
+    std::array<char,160> m_context{};
+    usize m_contextLength{};
     usize m_statusLength{};
     f32 m_statusAge{1000};
 };

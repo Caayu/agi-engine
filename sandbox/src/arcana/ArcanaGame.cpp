@@ -478,7 +478,7 @@ combat::SwordFrame ArcanaGame::swordFrame(const AimFrame& aim) noexcept {
     Vec3 level = aim.direction - aim.up * Vec3::dot(aim.direction, aim.up);
     if (level.lengthSquared() < 1.0e-4f) {
         // Looking straight along up: the way the body faces is the camera's yaw.
-        const Vec3 facing{std::sin(aim.yaw), 0.0f, std::cos(aim.yaw)};
+        const Vec3 facing = aim.facing();
         level = facing - aim.up * Vec3::dot(facing, aim.up);
     }
     level            = level.lengthSquared() > 1.0e-8f ? level.normalized() : Vec3::unitZ();
@@ -1416,7 +1416,7 @@ void ArcanaGame::castSelected(const AimFrame& aim, CharacterController& characte
             m_rpg.spend(m_player, Resource::Mana, rules.telekinesisMana);
             m_hold         = link;
             m_holdDistance = distance;
-            m_holdLocal    = (Quat::fromAxisAngle(aim.up, aim.yaw).conjugate() * body->rotation).normalized();
+            m_holdLocal    = (aim.heading().conjugate() * body->rotation).normalized();
             m_holdManual   = Quat::identity();
             const f32 liftable = m_arcana.config().telekinesisMaxForce * desc.intensity / std::max(m_world->config().gravity.length(), 0.1f);
             say(body->mass > liftable
@@ -1633,7 +1633,7 @@ void ArcanaGame::updateHold(const PlayerCommands& commands, const AimFrame& aim,
     }
     // The body keeps the facing it had towards the player when taken, plus
     // what the player turned it by; the hold point is the aim at the distance.
-    const Quat view = Quat::fromAxisAngle(aim.up, aim.yaw);
+    const Quat view = aim.heading(); // the body turns with the view's frame too: on a wall it is held as on a floor
     m_arcana.setTelekinesisHold(m_hold, aim.eye, aim.eye + aim.direction * m_holdDistance, view * m_holdManual * m_holdLocal,
                                 character.velocity());
 }
@@ -3119,13 +3119,13 @@ ItemOutcome ArcanaGame::dropItem(inventory::ItemId id, u32 count) {
     // In front of the player, at the height of the hands; each further thing
     // dropped before time moves again a little above the last.
     Vec3 forward = m_aim.direction - m_aim.up * Vec3::dot(m_aim.direction, m_aim.up);
-    forward      = forward.lengthSquared() > 1.0e-4f ? forward.normalized() : Vec3{std::sin(m_aim.yaw), 0.0f, std::cos(m_aim.yaw)};
+    forward      = forward.lengthSquared() > 1.0e-4f ? forward.normalized() : m_aim.facing();
     ItemDrop drop{};
     drop.item     = dropped.loose;
     drop.def      = dropped.def;
     drop.count    = dropped.count;
     drop.position = m_aim.eye + forward * 0.95f - m_aim.up * 0.55f + m_aim.up * (0.24f * static_cast<f32>(m_dropsSinceTick));
-    drop.rotation = Quat::fromAxisAngle(m_aim.up, m_aim.yaw);
+    drop.rotation = m_aim.heading();
     const BodyHandle body = spawnItemBody(drop);
     if (body.isNull()) {
         m_inventory.take(kPlayerHolder, dropped.loose); // nowhere to put it: it never left the hands
