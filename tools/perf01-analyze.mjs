@@ -12,7 +12,11 @@ const csv=file=>{
 const median=a=>quantile(a,.5);
 function quantile(a,p){const b=[...a].sort((x,y)=>x-y),t=(b.length-1)*p,l=Math.floor(t);return b.length?b[l]+(b[Math.min(l+1,b.length-1)]-b[l])*(t-l):null;}
 const mean=a=>a.reduce((s,v)=>s+v,0)/a.length;
-const stats=a=>({mean:mean(a),p50:median(a),p95:quantile(a,.95),p99:quantile(a,.99),p999:quantile(a,.999),max:Math.max(...a)});
+const stats=a=>{
+  const b=[...a].sort((x,y)=>x-y);
+  const q=p=>{const t=(b.length-1)*p,l=Math.floor(t);return b[l]+(b[Math.min(l+1,b.length-1)]-b[l])*(t-l);};
+  return {mean:mean(a),p50:q(.5),p95:q(.95),p99:q(.99),p999:q(.999),max:b.at(-1)};
+};
 const results=[];
 for(const file of fs.readdirSync(dir).filter(n=>n.endsWith('.frames.csv'))){
   const name=file.replace('.frames.csv',''),[scenario,width,variant,round]=name.split('-');
@@ -36,6 +40,7 @@ for(const file of fs.readdirSync(dir).filter(n=>n.endsWith('.frames.csv'))){
   if(byId.size!==gpu.length)errors.push('duplicate GPU ID');
   if(!memory.every(m=>m.ram_valid&&m.vram_budget>0))errors.push('memory query unavailable');
   if(scenario==='magic'&&Math.max(...all.map(r=>r.casts))<5)errors.push('insufficient magic casts');
+  if(scenario==='physics'&&Math.max(...rows.map(r=>r.field_bodies))<5)errors.push('insufficient bodies under gravity');
   if(scenario==='walk'&&Math.hypot(all.at(-1).x-all[0].x,all.at(-1).z-all[0].z)<5)errors.push('walk did not traverse village');
   if(scenario==='menus'&&mean(rows.map(r=>r.paused))<.9)errors.push('menu replay did not stay open');
   const series={};
@@ -53,10 +58,13 @@ for(const file of fs.readdirSync(dir).filter(n=>n.endsWith('.frames.csv'))){
     seconds:rows.reduce((s,r)=>s+r.wall_us,0)/1e6,fps:1e6/series.wall_us.mean,
     over16ms:rows.filter(r=>r.wall_us>1000000/60).length,over33ms:rows.filter(r=>r.wall_us>1000000/30).length,
     cold:stats(all.filter(r=>r.seconds<2).map(r=>r.wall_us)),series,gpu:gpuSeries,memory:memorySeries,bins,
-    routeEnd:{x:all.at(-1).x,y:all.at(-1).y,z:all.at(-1).z,sim:all.at(-1).sim_seconds,casts:all.at(-1).casts},errors:[...new Set(errors)]});
+    routeEnd:{x:all.at(-1).x,y:all.at(-1).y,z:all.at(-1).z,sim:all.at(-1).sim_seconds,casts:all.at(-1).casts},
+    slowest:[...rows].sort((a,b)=>b.wall_us-a.wall_us).slice(0,10).map(r=>({frame:r,gpu:byId.get(r.submission),
+      precedingGpu:[byId.get(r.submission-2),byId.get(r.submission-1)]})),
+    errors:[...new Set(errors)]});
 }
 const cells=[];
-for(const scenario of ['walk','magic','menus'])for(const width of [1920,2560,3840]){
+for(const scenario of ['walk','magic','physics','menus'])for(const width of [1920,2560,3840]){
   const cell=results.filter(r=>r.scenario===scenario&&r.width===width);if(!cell.length)continue;
   const a=cell.filter(r=>r.variant!=='AA'),aa=cell.filter(r=>r.variant==='AA');
   const summary={scenario,width,processes:cell.length,minSamples:Math.min(...cell.map(r=>r.samples)),fps:median(a.map(r=>r.fps)),fpsRange:[Math.min(...a.map(r=>r.fps)),Math.max(...a.map(r=>r.fps))],metrics:{},control:{}};

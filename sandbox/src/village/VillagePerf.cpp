@@ -67,7 +67,7 @@ void VillageApp::perfCollect() {
 }
 
 void VillageApp::perfScript(f32 dt) {
-    if (m_options.perfScenario=="magic") { arcanaDemoScript(); return; }
+    if (m_options.perfScenario=="magic" || m_options.perfScenario=="physics") { arcanaDemoScript(); return; }
     if (m_options.perfScenario=="walk") {
         const f64 phase=m_perfElapsed/static_cast<f64>(m_options.perfSeconds);
         input().onKeyStateChanged(static_cast<u16>(Key::W),phase>=0.05 && phase<0.92);

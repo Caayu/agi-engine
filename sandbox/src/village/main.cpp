@@ -18,7 +18,7 @@ void printUsage() {
     std::puts(
         "agi_village [opcoes]\n"
         "  --perf-csv PREFIX    exportar instrumentos existentes em PREFIX.{frames,gpu,memory}.csv\n"
-        "  --perf-scenario NOME walk, magic (elements-e), menus; tempo real, sem dt sintetico\n"
+        "  --perf-scenario NOME walk, magic (elements-e), physics (gravity), menus; tempo real\n"
         "  --perf-seconds N     duracao do roteiro (3 a 60, padrao 8); warmup separado na analise\n"
         "  --scene ARQ          carregar arquivo de cenario .scene customizado\n"
         "  --third-person       comecar em terceira pessoa (padrao: primeira pessoa)\n"
@@ -121,10 +121,10 @@ int main(int argc, char** argv) {
     if (!options.perfCsv.empty()) {
         if (options.perfSeconds<3 || options.perfSeconds>60 || options.uiCheck || options.hasPose ||
             !options.uiPage.empty() || !options.arcanaDemo.empty() ||
-            (options.perfScenario!="walk" && options.perfScenario!="magic" && options.perfScenario!="menus")) return 2;
+            (options.perfScenario!="walk" && options.perfScenario!="magic" && options.perfScenario!="physics" && options.perfScenario!="menus")) return 2;
         options.smokeFrames=1000000; // safety ceiling; elapsed wall time normally stops capture
-        if (options.perfScenario=="magic") {
-            options.arcanaDemo="elements-e";
+        if (options.perfScenario=="magic" || options.perfScenario=="physics") {
+            options.arcanaDemo=options.perfScenario=="physics" ? "gravity" : "elements-e";
             options.demoEndTime=static_cast<float>(options.perfSeconds)+10.f;
         }
     }
