@@ -237,7 +237,7 @@ espada usa tem os olhos e o `up` do instante em que o personagem está
 junto. `agi_village --script ARQ --probe-log SAIDA.csv` reproduz uma cena pelas
 teclas reais e mede espada e olhos contra o sólido e o desenhado. Causas,
 medidas e limites: [v0.6.7C-R1](docs/V0_6_7C_R1_WORLD_COLLISION.md).
-Gravity Continuity (v0.6.7C-R2, correção sobre a v0.6.7; só em branch; gravidade
+Gravity Continuity (v0.6.7C-R2, correção sobre a v0.6.7; na main desde 2026-11-30; gravidade
 lateral reprovada, ver *Aprovação de gameplay*):
 gravidade sentida, orientação do corpo, orientação da vista e comandos do
 jogador são quatro coisas. A gravidade muda na hora; o corpo gira para ela com
@@ -250,7 +250,7 @@ exata, com os olhos e o `up` do corpo. `agi_gravity_continuity_tests` mede a
 troca como o executável a roda; `agi_village --script ARQ --tick-log T.csv`
 grava cada tick. Causa, medidas e limites:
 [v0.6.7C-R2](docs/V0_6_7C_R2_GRAVITY_CONTINUITY.md).
-Dodge & Camera (v0.6.7D, em branch sobre a R2; aguarda playtest): `Alt` esquiva
+Dodge & Camera (v0.6.7D, na main com R1 e R2 desde 2026-11-30; aguarda playtest): `Alt` esquiva
 na direção de `WASD` (sem direção, para trás). O movimento é do controlador
 (`CharacterController::dodge`: pico no tick do comando, distância igual a
 qualquer taxa de ticks, colide como andar); custo, buffer, quebra da espada

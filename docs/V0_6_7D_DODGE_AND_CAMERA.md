@@ -4,7 +4,8 @@
 está aprovado por ter passado nos testes** ([princípio](ENGINE_PRINCIPLES.md#aprovação-de-gameplay--princípio-obrigatório)).
 Branch `feat/v0.6.7d-dodge-camera`, criada da ponta de
 `fix/v0.6.7c-r2-gravity-continuity` (que contém a R1, cujos colisores e beiral
-o responsável mandou preservar). A gravidade lateral continua reprovada e
+o responsável mandou preservar); integrada à `main` com R1 e R2 por
+fast-forward a pedido dele (2026-11-30). A gravidade lateral continua reprovada e
 congelada ([status](GRAVITY_LATERAL_STATUS.md)): esta entrega não a toca.
 Handoff: [v0.6.7D](handoffs/v0.6.7D.md).
 

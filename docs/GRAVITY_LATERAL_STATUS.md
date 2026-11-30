@@ -11,7 +11,7 @@ históricos não foram apagados.
 
 | Estado | Situação |
 | --- | --- |
-| Implementação existente | Sim: `v0.6.7B` e `v0.6.7C` na `main`; correções `v0.6.7C-R1` e `R2` só em branches |
+| Implementação existente | Sim: `v0.6.7B` e `v0.6.7C` na `main`; correções `v0.6.7C-R1` e `R2` na `main` desde 2026-11-30 (fast-forward com a `v0.6.7D`, a pedido do responsável; integrar não as aprova nem reabre a funcionalidade) |
 | Validação técnica automatizada | Passou conforme os handoffs; não cobre a coerência do que se desenha |
 | Validação humana de gameplay | **Reprovada** |
 | Aprovação final do responsável | **Não concedida** |
