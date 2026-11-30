@@ -18,6 +18,18 @@ namespace {
     return t * t * (3.0f - 2.0f * t);
 }
 
+// One frame of a critically damped approach of x (with speed v) to 0, exact
+// for any dt: from rest it leaves smoothly and it never overshoots.
+template <typename T>
+void dampToZero(T& x, T& v, f32 omega, f32 dt) noexcept {
+    const f32 e = std::exp(-std::max(omega, 0.0f) * dt);
+    const T x0  = x;
+    const T v0  = v;
+    const T k   = v0 + x0 * omega;
+    x           = (x0 + k * dt) * e;
+    v           = (v0 - k * (omega * dt)) * e;
+}
+
 [[nodiscard]] f32 wrapAngle(f32 a) noexcept {
     a = std::fmod(a + math::kPi, math::kTwoPi);
     if (a < 0.0f) {
@@ -210,6 +222,11 @@ const CharacterCameraPose& CharacterCamera::update(const CharacterCameraTarget& 
         m_bobWeight     = 0.0f;
         m_fovKick       = 0.0f;
         m_bodyYaw       = m_yaw;
+        m_boomSpeed     = 0.0f;
+        m_occluded      = 0.0f;
+        m_trail         = Vec3::zero();
+        m_trailSpeed    = Vec3::zero();
+        m_hasLastFeet   = false;
         m_snap          = false;
     } else {
         m_eyeHeight += (eyeTarget - m_eyeHeight) * approach(m_config.eyeHeightRate, dt);
@@ -221,10 +238,31 @@ const CharacterCameraPose& CharacterCamera::update(const CharacterCameraTarget& 
     }
     const f32 blend = smoothstep(m_blend);
 
-    // Body facing: with the view in first person, towards its motion in third.
+    // v0.6.7D: a dodge, as the sine of how far into it (0 at both ends).
+    const f32 dodgeWave = (target.dodging && std::isfinite(target.dodge)) ? std::sin(math::kPi * std::clamp(target.dodge, 0.0f, 1.0f)) : 0.0f;
+    // The third-person rig trails a dodge by a share of each frame's motion
+    // and catches up, critically damped. Out of a dodge it is not touched.
+    {
+        const Vec3 moved = (m_hasLastFeet && !snapping) ? target.feetPosition - m_lastFeet : Vec3::zero();
+        m_lastFeet       = target.feetPosition;
+        m_hasLastFeet    = true;
+        if (target.dodging && blend > 0.0f && moved.lengthSquared() < 1.0f && std::isfinite(moved.x) && std::isfinite(moved.y) &&
+            std::isfinite(moved.z)) {
+            m_trail -= moved * std::clamp(m_config.dodgeTrail, 0.0f, 1.0f);
+        }
+        if (dt > 0.0f && (m_trail.lengthSquared() > 1.0e-12f || m_trailSpeed.lengthSquared() > 1.0e-12f)) {
+            dampToZero(m_trail, m_trailSpeed, m_config.dodgeTrailRate, dt);
+        } else if (m_trail.lengthSquared() <= 1.0e-12f) {
+            m_trail      = Vec3::zero();
+            m_trailSpeed = Vec3::zero();
+        }
+    }
+
+    // Body facing: with the view in first person, towards its motion in third
+    // (not in a dodge: a step aside or back is not a turn to run, v0.6.7D).
     if (blend < 0.5f) {
         m_bodyYaw = m_yaw;
-    } else if (planarSpeed > 0.3f) {
+    } else if (planarSpeed > 0.3f && !target.dodging) {
         const Vec3 local = m_upright ? planarVel : m_frame.conjugate().rotate(planarVel); // bodyYaw is an angle of the frame
         const f32 wanted = std::atan2(local.x, local.z);
         const f32 diff   = wrapAngle(wanted - m_bodyYaw);
@@ -241,12 +279,15 @@ const CharacterCameraPose& CharacterCamera::update(const CharacterCameraTarget& 
         m_bobPhase = std::fmod(m_bobPhase + planarSpeed * dt / m_config.headBobStride * math::kTwoPi, math::kTwoPi);
     }
     const f32 bobScale = m_bobWeight * (1.0f - blend);
-    Vec3 eye           = target.feetPosition + target.up * (m_eyeHeight + std::sin(2.0f * m_bobPhase) * m_config.headBobVertical * bobScale) +
+    const f32 dip      = std::max(m_config.dodgeEyeDip, 0.0f) * dodgeWave * (1.0f - blend); // v0.6.7D
+    Vec3 eye           = target.feetPosition +
+                         target.up * (m_eyeHeight - dip + std::sin(2.0f * m_bobPhase) * m_config.headBobVertical * bobScale) +
                          right * (std::sin(m_bobPhase) * m_config.headBobLateral * bobScale);
+    const f32 dodgeFov = m_config.dodgeFovKick * dodgeWave;
 
     // Third-person rig, scaled by the blend so the path between the views is
     // continuous: pivot above the head, shoulder offset, then the boom.
-    Vec3 pivot       = target.feetPosition + target.up * (m_eyeHeight + m_config.pivotAboveEyes * blend);
+    Vec3 pivot       = target.feetPosition + m_trail * blend + target.up * (m_eyeHeight + m_config.pivotAboveEyes * blend);
     bool obstructed  = false;
     const f32 radius = std::max(m_config.collisionRadius, 0.01f);
     const f32 margin = std::max(m_config.collisionMargin, 0.0f);
@@ -260,7 +301,7 @@ const CharacterCameraPose& CharacterCamera::update(const CharacterCameraTarget& 
     // stops where that sphere would touch something. In the open nothing is
     // touched and both are, bit for bit, where they were wanted.
     if (m_config.viewGuard && target.radius > 0.05f && target.height >= 2.0f * target.radius) {
-        const f32 fov     = m_config.firstPersonFov + (m_config.thirdPersonFov - m_config.firstPersonFov) * blend + m_fovKick;
+        const f32 fov     = m_config.firstPersonFov + (m_config.thirdPersonFov - m_config.firstPersonFov) * blend + m_fovKick + dodgeFov;
         const f32 tangent = std::tan(std::clamp(0.5f * fov, 0.01f, 1.5f));
         const f32 aspect  = std::max(m_config.aspectRatio, 0.1f);
         const f32 corner  = std::max(m_config.nearPlane, 0.0f) * std::sqrt(1.0f + tangent * tangent * (1.0f + aspect * aspect));
@@ -333,20 +374,54 @@ const CharacterCameraPose& CharacterCamera::update(const CharacterCameraTarget& 
     }
     const f32 wanted = m_distance * blend;
     f32 clear        = 1.0f; // fraction of the wanted boom that is free
+    f32 firstHit     = wanted;
     if (wanted > 1.0e-4f) {
         const ShapeCastHit hit = world.sphereCast(pivot, radius, forward * -1.0f, wanted, filter);
         if (hit.hit) {
             clear      = std::clamp((hit.distance - margin) / wanted, 0.0f, 1.0f);
+            firstHit   = hit.distance;
             obstructed = true;
         }
     }
-    // In at once when something comes between (never look through a wall),
-    // back out smoothly when it clears. Kept as a fraction so the view blend
-    // and distance changes are not slowed by the recovery.
+    // In at once when something comes between (never look through a wall,
+    // never from inside one), back out smoothly when it clears. Kept as a
+    // fraction so the view blend and distance changes are not slowed by the
+    // recovery. v0.6.7D: a thin thing crossing the line to a camera that is
+    // itself in the open may stand there a moment (occlusionTolerance); the
+    // way back out is critically damped (distanceRecoveryRate).
     if (clear < m_boom) {
-        m_boom = clear;
+        bool letStand       = false;
+        const f32 tolerance = std::max(m_config.occlusionTolerance, 0.0f);
+        if (tolerance > 0.0f && m_occluded < tolerance && !snapping && wanted > 1.0e-4f && dt > 0.0f) {
+            const f32 now  = wanted * m_boom; // where the camera is along the line
+            const f32 back = now - firstHit;  // from it back to what the pivot's cast met
+            if (back > 1.0e-3f) {
+                // From the camera towards the pivot: the far side of what is in
+                // the way. Touching anything where it is: not in the open.
+                const ShapeCastHit from = world.sphereCast(pivot - forward * now, radius + margin, forward, back, filter);
+                // Its depth along the line: from its near face (the pivot's
+                // sphere touched it) to its far face (the camera's touched it).
+                const f32 depth = (now - from.distance - radius - margin) - (firstHit + radius);
+                letStand = from.hit && !from.startPenetrating && from.distance > 1.0e-3f && depth <= std::max(m_config.thinOccluder, 0.0f);
+            }
+        }
+        if (letStand) {
+            m_occluded += dt;
+        } else {
+            m_boom      = clear;
+            m_boomSpeed = 0.0f;
+            m_occluded  = 0.0f;
+        }
     } else {
-        m_boom += (clear - m_boom) * approach(m_config.distanceRecoveryRate, dt);
+        m_occluded = 0.0f;
+        if (dt > 0.0f) {
+            f32 gap = m_boom - clear; // at most 0: the boom is in front of where it may be
+            dampToZero(gap, m_boomSpeed, m_config.distanceRecoveryRate, dt);
+            m_boom = std::min(clear + gap, clear);
+            if (m_boom >= clear) {
+                m_boomSpeed = 0.0f;
+            }
+        }
     }
     const f32 boom = wanted * m_boom;
 
@@ -355,7 +430,7 @@ const CharacterCameraPose& CharacterCamera::update(const CharacterCameraTarget& 
     m_pose.position  = base - forward * boom;
     m_pose.yaw       = m_yaw;
     m_pose.pitch     = m_pitch;
-    m_pose.fovY      = m_config.firstPersonFov + (m_config.thirdPersonFov - m_config.firstPersonFov) * t + m_fovKick;
+    m_pose.fovY      = m_config.firstPersonFov + (m_config.thirdPersonFov - m_config.firstPersonFov) * t + m_fovKick + dodgeFov;
     m_pose.bodyYaw   = m_bodyYaw;
     m_pose.boomDistance     = boom;
     m_pose.viewBlend        = t;

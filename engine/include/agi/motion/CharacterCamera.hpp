@@ -35,7 +35,21 @@ struct CharacterCameraConfig {
     f32 shoulderOffset{0.55f};                 // to the side of the pivot
     f32 collisionRadius{0.18f};
     f32 collisionMargin{0.04f};
-    f32 distanceRecoveryRate{5.0f};            // 1/s: easing back out after an obstruction
+    // Back out after an obstruction (v0.6.7D): critically damped, rad/s.
+    // It leaves from rest and arrives without overshoot (about 0.6 s at 8),
+    // so a boom that has just come in does not spring straight back out and
+    // a corner swept past does not pump the camera in and out. It was an
+    // exponential at 5/s until v0.6.7C-R2: fastest in its first frame.
+    f32 distanceRecoveryRate{8.0f};
+    // Something thin crossing the line from the pivot to a camera that is
+    // itself in the open (a post, a lantern, a beam swept past) is let be for
+    // up to occlusionTolerance seconds before the boom comes in, so the view
+    // does not jump in and out for it (v0.6.7D). Only when what is in the way
+    // is at most thinOccluder deep along the line and the camera's own sphere
+    // touches nothing: a wall, or a camera swung into anything, comes in at
+    // once, in the same frame, as always. 0: everything at once.
+    f32 occlusionTolerance{0.12f};
+    f32 thinOccluder{0.45f};
     f32 hideCharacterDistance{0.75f};          // closer than this the body would fill the view
     f32 bodyTurnRate{11.0f};                   // rad/s: the body turns towards its motion
 
@@ -78,6 +92,19 @@ struct CharacterCameraConfig {
     // frame it is asked in. A rate of 0: bolted, as until v0.6.7C-R1.
     f32  viewTurnMaxRate{math::radians(360.0f)};        // rad/s
     f32  viewTurnAcceleration{math::radians(2400.0f)};  // rad/s^2
+
+    // A dodge seen from the eyes (v0.6.7D): in first person they dip by up
+    // to dodgeEyeDip and the view widens by up to dodgeFovKick, both as the
+    // sine of how far into the dodge (nothing steps in or out). Neither
+    // touches the aim: it is taken from the body, not from the camera. In
+    // third person the body keeps facing where it faced (a step aside or
+    // back, not a turn to run), and the rig trails the dash by dodgeTrail of
+    // each frame's motion, caught up within a few tenths of a second (about
+    // 0.3 m at the peak of the default dodge). 0 turns each one off.
+    f32  dodgeEyeDip{0.06f};
+    f32  dodgeFovKick{math::radians(2.0f)};
+    f32  dodgeTrail{0.20f};
+    f32  dodgeTrailRate{16.0f}; // rad/s, critically damped catch-up
 };
 
 // The character as it should be drawn in this frame. The caller interpolates
@@ -93,6 +120,9 @@ struct CharacterCameraTarget {
     // the view's guard starts from. The defaults are the standing character's.
     f32        height{1.80f};
     f32        radius{0.35f};
+    // v0.6.7D: in a dodge, and how far through it (0..1, interpolated).
+    bool       dodging{false};
+    f32        dodge{0.0f};
 };
 
 struct CharacterCameraPose {
@@ -197,6 +227,12 @@ private:
     math::Vec3            m_bodyUp{0.0f, 1.0f, 0.0f};
     f32                   m_distance{3.6f};     // wanted boom length
     f32                   m_boom{1.0f};         // fraction of the wanted boom in use (obstruction, recovery)
+    f32                   m_boomSpeed{0.0f};    // v0.6.7D: of the fraction, while it eases back out (1/s)
+    f32                   m_occluded{0.0f};     // v0.6.7D: s a thin thing has been let stand in the line
+    math::Vec3            m_trail{};            // v0.6.7D: how far the third-person rig trails a dodge
+    math::Vec3            m_trailSpeed{};
+    math::Vec3            m_lastFeet{};
+    bool                  m_hasLastFeet{false};
     f32                   m_shoulderSide{1.0f};
     f32                   m_shoulderBlend{1.0f};
     f32                   m_blend{0.0f};
