@@ -210,6 +210,13 @@ public:
 
     // Back to Idle with nothing remembered (respawn, scene reload).
     void reset() noexcept;
+    // v0.6.7D: the wielder broke off what the sword was doing (a dodge). An
+    // attack in its windup or its active window gives way to its recovery,
+    // from the pose the clock had it at (as a cut stopped by something solid
+    // does: the solid sword is carried from where it is, never placed); the
+    // guard drops; a recovery goes on. Nothing remembered is kept. True if an
+    // attack or the guard was broken off. Call it before update().
+    bool interrupt() noexcept;
 
     [[nodiscard]] SwordPhase phase() const noexcept { return m_phase; }
     [[nodiscard]] AttackKind attack() const noexcept { return m_attack; }

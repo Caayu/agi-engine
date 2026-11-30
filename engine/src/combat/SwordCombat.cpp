@@ -70,6 +70,27 @@ void SwordFighter::reset() noexcept {
     m_settled      = true;
 }
 
+bool SwordFighter::interrupt() noexcept {
+    m_buffered  = AttackKind::None;
+    m_bufferAge = 0.0f;
+    switch (m_phase) {
+        case SwordPhase::Guard:
+            enter(SwordPhase::Idle);
+            return true;
+        case SwordPhase::Windup:
+        case SwordPhase::Active:
+            m_recoverFrom = pose();
+            m_stopPending = false;
+            m_phase       = SwordPhase::Recovery; // the attack's own recovery, from here
+            m_time        = 0.0f;
+            return true;
+        case SwordPhase::Idle:
+        case SwordPhase::Recovery:
+            break;
+    }
+    return false;
+}
+
 const AttackConfig& SwordFighter::attackConfig(AttackKind kind) const noexcept {
     switch (kind) {
         case AttackKind::Heavy:  return m_config.heavy;
