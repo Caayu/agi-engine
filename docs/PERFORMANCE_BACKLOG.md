@@ -25,8 +25,17 @@ frustums de câmera e luz e compartilha constantes por objeto entre passes.
 Ordenação/instancing continuam candidatos, sem ganho presumido. Resultados
 históricos da tabela não são medições desta campanha.
 
+**v0.6.7A (2026-11-30), a espada sólida:** custo médio por lutador por tick de
++0,21 µs (aberto, em repouso) a +0,78 µs (cortes contra uma parede), dentro da
+meta de 5 µs; o **tick mais lento** de contato chega a 6,5 e 8,6 µs no total
+(golpe mais resolvedor). Tabela e método:
+[a lâmina e o que é sólido](V0_6_7_BLADE_COLLISION.md#performance). Entradas
+P27 e P28 abaixo.
+
 | # | Área | Observação (medida) | Hipótese / oportunidade | Para decidir |
 | ---: | --- | --- | --- | --- |
+| P27 | Espada sólida, tick de contato | `agi_blade_clearance_tests --bench`: tick mais lento 6,5 µs (parede) e 8,6 µs (corredor) por lutador, total; até 150 distâncias exatas num tick dos casos do gate (4 tentativas × corpos × avanços) | Cada seção (lâmina e punho) mede a distância por conta própria desde `t = 0`: uma medida da haste inteira bastaria quando ela está longe; a sonda do corte e o `settle` do mesmo tick refazem a mesma busca na broadphase; ao ceder, a primeira varredura (até a pose pedida, que se sabe bloqueada) poderia ser pulada com os planos do tick anterior | Quantos lutadores em contato ao mesmo tempo o jogo terá; medir com NPCs armados |
+| P28 | Consultas de haste em casco | `castRodMotion` coloca o poliedro de um casco uma vez por varredura (1,3 KB, até 32 vértices); com vários cascos perto da espada isso domina | Guardar o poliedro colocado por corpo estático entre ticks, ou medir a distância no espaço do casco | Cenário com props de casco junto ao jogador (hoje os colisores do vilarejo são caixas) |
 | P2 | Streaming de células | `physics.broadphase_stream_cells_8192_v1`: mediana 151 µs, mas P95 1,79 ms: reconstrução SAH da árvore estática (7,3 mil folhas ≈ 1,7 ms) a cada ~4 lotes de 256 | Reconstruir só a subárvore afetada, fatiar a reconstrução em vários frames, ou elevar o limiar para streaming; construção ~230 ns/folha também pode cair (ordenação por Morton, bins incrementais) | Orçamento de hitch do streaming do jogo; medir com o tamanho real de célula |
 | P4 | Consultas | Raycast 1,0 µs, sobreposição de esfera (r = 5 m) 1,6 µs, cast de cápsula (10 m) 1,4 µs por consulta em 8.192 corpos (campanha) | Ordenar lotes de consultas por Morton, nós de 32 B ou layout em largura após reconstrução (menos misses de cache) | Contadores de hardware (L2/L3 misses) e um perfil real de consultas do jogo |
 | P5 | Mundos pequenos | Abaixo de 256 corpos o laço empacotado O(N²) ainda vence (128 corpos: 8,3 × 12 µs); `BroadphaseMode::Auto` usa-o | Limiar fixo (256) medido em uma máquina; poderia ser calibrado | Medir em outra CPU |

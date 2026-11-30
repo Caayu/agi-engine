@@ -104,14 +104,22 @@ quando candidatos de release, exigem nova matriz de validação própria.
   de bindings, imagem independente da ordem de desenho, reenvio após `Reset`,
   recurso recriado entre frames, e pelo menos um mutante registrado que os
   testes e o Debug Layer detectem.
-- **Lâmina e obstáculos (gate obrigatório da `v0.6.7`, registrado em
-  2026-11-29):** a lâmina **desenhada** não fica mais de 1,5 cm dentro ou além
-  de geometria estática e de barreiras, em repouso e em toda pose do golpe:
-  parede fina, porta trancada, canto, golpe rápido (30 Hz e 54 rad/s), ataque
-  começado a 55 e a 30 cm do obstáculo, personagem andando e correndo contra a
-  parede; o corte para numa pose de contato; nada atrás é atingido.
-  `agi_blade_clearance_tests --gate` (hoje falha: é o esperado até a `v0.6.7`).
-  Requisito, tolerâncias e limites: [a lâmina e o que é sólido](V0_6_7_BLADE_COLLISION.md).
+- **Lâmina e obstáculos (gate obrigatório da `v0.6.7`, cumprido desde a
+  `v0.6.7A` e parte do CTest em todo preset):** a espada **desenhada** não
+  fica mais de 1,5 cm dentro ou além de nada sólido (geometria estática e
+  corpos que se movem), nos ticks **e nas poses desenhadas entre eles**, em
+  repouso e em toda pose do golpe: parede de 6 cm e de 1 cm, porta trancada,
+  destrancada e cinemática, corpo dinâmico, canto, corredor, teto baixo, golpe
+  rápido (30 Hz e 54 rad/s), ataque começado a 55 e a 30 cm do obstáculo,
+  personagem andando, correndo e girando, 30 a 240 Hz e três referenciais de
+  gravidade; o aço mantém o comprimento (± 0,1 mm); o corte termina numa pose
+  de contato e nenhuma posterior chega mais perto; nada atrás é atingido; em
+  campo aberto os golpes são os mesmos, nos mesmos ticks; o resolvedor só diz
+  "sem espaço" no caso que pede isso. `agi_blade_clearance_tests --gate`.
+  Uma mudança em `engine/src/combat`, nas consultas de
+  `RodMotionCast.cpp` ou em `ArcanaGame::swordFrame` roda também
+  `agi_rod_motion_tests`, `agi_blade_lab_tests` e `agi_village --ui-check`.
+  Método, provas, tolerâncias e limites: [a lâmina e o que é sólido](V0_6_7_BLADE_COLLISION.md).
 
 ## Performance e decisão de aprovação
 

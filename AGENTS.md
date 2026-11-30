@@ -108,7 +108,8 @@ Arcana e combate (v0.6): área de experimentação no Círculo Rúnico (tecla `9
 roda o roteiro de uma mecânica pelo caminho real de input e sai;
 `agi_arcana_village_tests` joga o mesmo `ArcanaGame` sem janela. Com Arcana, a
 ordem por tick é: plataformas cinemáticas, `ArcanaGame::tick`,
-`CharacterController::update`, `PhysicsWorld::stepFixed`.
+`CharacterController::update`, `PhysicsWorld::stepFixed` e, desde a v0.6.7A,
+`ArcanaGame::lateTick`.
 RPG Core (v0.6.1): o jogador, cinco alvos e os emissores são combatentes de
 `rpg::RpgWorld` (vida, mana, stamina, atributos, efeitos); todo dano passa por
 `RpgWorld::applyDamage`. `F7`/`F8`/`F9`, `N` e `M` são a bancada; `0` reinicia
@@ -181,9 +182,20 @@ sensores, contatos e a trajetória do último disparo) fica em
 pelo menu real e o rótulo `physics` do CTest roda a física inteira. O que uma
 entrega acrescenta ao laboratório vai no topo da lista. Matriz de colisores,
 limites e tolerâncias: [v0.6.6](docs/V0_6_6_PHYSICS_ADVANCED.md).
-**Gate obrigatório da v0.6.7:** a espada não atravessa visualmente obstáculos
-sólidos (`agi_blade_clearance_tests --gate`, que falha até lá; requisito e
-proposta em [a lâmina e o que é sólido](docs/V0_6_7_BLADE_COLLISION.md)).
+Blade Collision (v0.6.7A, primeira unidade da *Motion Advanced*): a espada é
+sólida. O relógio do golpe dá a pose pedida; `combat::BladeResolver` dá a
+mantida, varrendo o caminho de uma à outra (`SpatialQuery::castRodMotion`). O
+corte termina no primeiro sólido, de qualquer tipo de corpo
+(`SwordEvents::bladeStopped`); fora dele a espada cede (recolhe a guarda, gira
+a lâmina) e nunca encolhe nem empurra. `ArcanaGame::lateTick` fecha o tick
+depois de `PhysicsWorld::stepFixed` (`SwordFighter::settle`) e o desenho usa
+`SwordFighter::renderPose`: o que se desenha é o que colide. A *Bancada da
+lâmina* (as quatro primeiras linhas do `F10`; `F3` mostra pose pedida,
+volume, contato e caminho) fica em `sandbox/src/lab/BladeLab`;
+`agi_blade_lab_tests` a joga sem janela, `agi_village --ui-check` ataca a
+parede pelo botão real. **Gate da v0.6.7, cumprido e no CTest:**
+`agi_blade_clearance_tests --gate`. Método, provas, tolerâncias, limites e o
+que está em aberto: [a lâmina e o que é sólido](docs/V0_6_7_BLADE_COLLISION.md).
 Sensação de movimentação, câmera e combate só se valida jogando: não declare playtest.
 Os presets antigos (`msvc-x64`, `cmake --build --preset release`, `ctest --preset
 release`) continuam válidos. O build serial de 2026-11-27 vinha de um MSBuild

@@ -120,6 +120,18 @@ Padrões em `PhysicsConfig`: 120 Hz, 16 iterações de velocidade, 5 de posiçã
   impactos). Contra **dinâmico** ela só para o corpo no toque, com a velocidade
   que trazia: quem responde é o solver, no subpasso seguinte, com tudo o mais
   que segura ou toca os dois (fechamento da v0.6.6).
+- **Consultas de haste (v0.6.7A):** `SpatialQuery::castRodMotion` e
+  `PhysicsWorld::castRodMotion` (`RodMotionCast.cpp`) varrem seções de uma
+  haste rígida de uma pose a outra, com translação, giro e deslize, contra
+  corpos parados ou em movimento. O avanço conservativo só é seguro porque a
+  distância de `closestSegmentBody` é exata (limite inferior) e cada parte é
+  convexa: ao criar um tipo de colisor, a distância segmento × forma dele tem
+  de valer as duas coisas, ou a espada atravessa (`agi_rod_motion_tests`
+  confere testemunhas e planos por tipo). `separationSegmentBody` dá
+  separação com sinal e saída também dentro de caixa e casco.
+  `QueryFilter::movingCategoryBits` e `ignoreMore` valem para todas as
+  consultas. Nada disso roda no passo. Provas e limites:
+  `docs/V0_6_7_BLADE_COLLISION.md`.
 - Reprodutibilidade vale para o mesmo build; não entre toolchains.
 
 ## Golden hashes
@@ -211,8 +223,9 @@ e os da v0.6.6 conforme a área: `agi_gravity_stability_tests`,
 `agi_joint_tests`, `agi_sensor_tests`, `agi_collider_tests`,
 `agi_collision_integrity_tests`, `agi_telekinesis_throw_tests` e
 `agi_collision_lab_tests` (a bancada inteira sem janela; `--report` imprime as
-medições). O rótulo `physics` do CTest roda
-todos. Se contato ou movimento
+medições). Consultas espaciais e filtros: também `agi_rod_motion_tests` e
+`agi_blade_clearance_tests` (a espada depende delas). O rótulo `physics` do
+CTest roda todos. Se contato ou movimento
 mudou, também `agi_character_tests`, `agi_playground_level_tests` e os dois
 testes do vilarejo: o personagem e os níveis dependem do comportamento exato.
 Casos adversariais exigidos (NaN, dt inválido, suporte retirado, gravidade

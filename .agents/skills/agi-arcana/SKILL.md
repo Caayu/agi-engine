@@ -79,10 +79,23 @@ Ordem por tick fixo, em `VillageApp::tick` e nos testes:
   porta): `SwordFighter::blockedFrom` testa do ombro e da base da lâmina até o
   ponto, e conta em `SwordEvents::hitsBlocked`. Um caixote no caminho não é
   barreira: é golpeado. Quem cria uma porta ou parede móvel marca a categoria.
-  **A lâmina ainda atravessa obstáculos visualmente** (o arco é percorrido
-  inteiro e o desenho usa a mesma pose): é gate obrigatório da v0.6.7. Antes
-  de mexer na espada leia `docs/V0_6_7_BLADE_COLLISION.md` e rode
-  `agi_blade_clearance_tests --report`.
+  Isso vale para o **volume de acerto** (11 cm), que é mais grosso que o aço.
+- **A espada é sólida (v0.6.7A).** O relógio do golpe dá a pose *pedida*
+  (`SwordFighter::pose`); a pose *mantida* é a que o mundo permite
+  (`combat::BladeResolver`, `SwordFighter::solidPose`). O corte termina no
+  primeiro sólido, de qualquer tipo de corpo (`SwordEvents::bladeStopped`,
+  `bladeContact`) e a recuperação parte dali; fora do corte a espada cede
+  (recolhe a guarda, gira a lâmina) e nunca encolhe. Dois momentos por tick:
+  `SwordFighter::update` sonda e golpeia antes de o personagem andar;
+  `SwordFighter::settle` (`ArcanaGame::lateTick`) fixa a pose depois de
+  `PhysicsWorld::stepFixed`. O desenho usa `SwordFighter::renderPose`: o
+  caminho que foi varrido, não outra interpolação. Dimensões: uma fonte só,
+  `SwordConfig::bladeShape`. Antes de mexer na espada leia
+  `docs/V0_6_7_BLADE_COLLISION.md` e rode `agi_blade_clearance_tests --report`.
+- **Não "conserte" clipping com escala, ocultação ou tolerância.** Se a espada
+  não cabe, o resolvedor diz (`BladeStatus::Obstructed`, `penetration()`).
+  `SwordConfig::solidBlade = false` existe para medir e para os contratos
+  antigos dos testes; o jogo só o desliga pela bancada, e avisa.
 - **A telecinese varre o que segura** (`ArcanaConfig::sweepHeldBodies`, ligado
   desde o fechamento da v0.6.6; a flag `RigidBody::sweptCcd` fica no corpo
   depois de solto). Contrato das duas configurações:
@@ -149,9 +162,20 @@ Ordem por tick fixo, em `VillageApp::tick` e nos testes:
   configurações se mede antes de virar "decisão de quem joga".
 - **Posição medida logo após teleporte** inclui os 5 cm de assentamento no
   chão: num teste, espere o personagem assentar antes de medir empurrão.
-- **Pose de repouso e de defesa são só desenho** (`SwordFighter::pose`); o que
-  acerta é o arco de `AttackConfig`. Em primeira pessoa a origem do desenho
-  fica à frente e abaixo do olho, senão o punho enche a tela.
+- **Pose de repouso e de defesa não acertam nada** (o que acerta é o arco de
+  `AttackConfig`), mas desde a v0.6.7A são sólidas como as outras. A espada
+  é desenhada onde está: o pivô do braço é `ArcanaGame::swordFrame` (22 cm
+  sob o olho, 20 cm à direita, 15 cm à frente, 10 cm para dentro da cápsula do
+  personagem). Movê-lo muda o enquadramento da primeira pessoa **e** o alcance
+  dos golpes: mais para fora da cápsula e o punho fica sem espaço junto a uma
+  parede; mais para baixo e o corte a um banco no chão para antes, no chão.
+- **Um corte que "não acerta" junto a parede** quase sempre terminou nela: o
+  arco tem 1,8 m e pega a parede ao lado do alvo antes. `F3` mostra a pose
+  pedida (laranja), o volume sólido, o contato e o caminho da ponta.
+- **Espada retida não é corte parado.** Se a preparação termina com a espada
+  contida, não há `bladeStopped`: a espada pressionada golpeia o que a
+  contém e entra no arco quando o caminho fica livre. Teste que conta paradas
+  deve aceitar as duas respostas onde a geometria permite as duas (30 e 60 Hz).
 
 ## Performance
 
@@ -164,8 +188,9 @@ regressão, não como orçamento.
 ## Validação
 
 `agi_telekinesis_throw_tests` (o arremesso com e sem varredura: barreiras,
-impacto, momento, energia, a pilha), `agi_blade_clearance_tests` (a lâmina e o
-que é sólido; `--gate` é o contrato da v0.6.7),
+impacto, momento, energia, a pilha), `agi_blade_clearance_tests` (o gate da
+espada sólida: 68 casos, ticks e poses intermediárias; `--bench` mede o
+custo), `agi_blade_lab_tests` (a bancada da lâmina sem janela),
 `agi_arcana_tests` (regras sobre o mundo e o personagem reais, e os resultados
 de `update` com a fila de eventos cheia), `agi_sword_combat_tests` (tempos de
 30 a 240 Hz, varredura, comandos, golpe recusado), `agi_arcana_village_tests`

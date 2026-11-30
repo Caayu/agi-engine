@@ -38,7 +38,10 @@ o personagem usa são de `agi-physics`.
 - acumulador com `frameDt` limitado a 0,1 s; ticks de `1/120 s`; teto de ticks
   por frame, e o resto é descartado em vez de acumular (sem espiral);
 - **por tick:** plataformas cinemáticas recebem a velocidade do passo →
-  `CharacterController::update(input, dt)` → `PhysicsWorld::stepFixed(dt)`;
+  `CharacterController::update(input, dt)` → `PhysicsWorld::stepFixed(dt)`
+  (no vilarejo, `ArcanaGame::tick` antes dos dois e, desde a v0.6.7A,
+  `ArcanaGame::lateTick` depois: a espada sólida é fixada para o mundo que
+  será desenhado);
 - **por frame:** `alpha = acumulador / dt`; personagem e corpos dinâmicos são
   desenhados interpolados entre os dois últimos ticks; a câmera roda sobre o
   personagem interpolado;
