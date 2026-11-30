@@ -15,10 +15,19 @@
 //               sloping ceiling, a wall met from every angle, the third
 //               person under a low ceiling, the capsule turning beside walls;
 //               and that the guard neither delays the look nor makes it jump
+//   edges       standing in and crossing the fading edge of a gravity field
+//   village     the whole sword (blade, guard, grip, pommel) at rest and in
+//               light and heavy attacks at forty places of the real village:
+//               against the walls, corners, door and eaves of house_sw, on its
+//               roof, under the forge's roof, inside the longhouse, by the
+//               well and the tower. Against what is solid and against the
+//               triangles that are drawn
 //
 // `--report` prints the measurements.
 
 #include "VillageYardHarness.hpp"
+
+#include "../sandbox/src/village/VisualWorld.hpp"
 
 namespace {
 
@@ -549,6 +558,181 @@ void testCrossingTheEdgeOfAField() {
     report("== Crossing the edge of a sideways field ==" + line);
 }
 
+// ---------------------------------------------------------------------------
+// 4. The village: the whole sword against what is solid and what is drawn
+// ---------------------------------------------------------------------------
+struct Place {
+    const char* object; // of the scene
+    Vec3        local;  // in the object's own frame, y above its base
+    const char* what;
+    bool        drop;   // let fall from there first (a roof)
+};
+
+const Place kPlaces[] = {
+    // house_sw: the cottage of the recording. Half-extents 3.2 x 2.6 m, eaves 0.45 m out, ridge at 5.2 m.
+    {"house_sw", {3.75f, 0.05f, 0.0f}, "house_sw: east wall, under the eaves", false},
+    {"house_sw", {-3.75f, 0.05f, 1.0f}, "house_sw: west wall, under the eaves", false},
+    {"house_sw", {0.0f, 0.05f, 3.15f}, "house_sw: gable wall", false},
+    {"house_sw", {1.6f, 0.4f, -3.55f}, "house_sw: front, by the shutter", false},
+    {"house_sw", {0.0f, 0.4f, -3.9f}, "house_sw: on the porch step, at the door", false},
+    {"house_sw", {3.75f, 0.05f, 3.15f}, "house_sw: outer corner, at the post", false},
+    {"house_sw", {-3.75f, 0.05f, -3.15f}, "house_sw: outer corner, at the post", false},
+    {"house_sw", {1.5f, 6.5f, 0.0f}, "house_sw: on the roof, half way up a slope", true},
+    {"house_sw", {-1.5f, 6.5f, 1.5f}, "house_sw: on the roof, the other slope", true},
+    {"house_sw", {0.2f, 6.5f, 0.0f}, "house_sw: on the ridge", true},
+    {"house_sw", {3.2f, 6.5f, -1.0f}, "house_sw: on the roof, at the eaves", true},
+    {"house_sw", {0.6f, 6.5f, 2.8f}, "house_sw: on the roof, over the gable", true},
+    // A cottage with a chimney.
+    {"house_nw", {4.15f, 0.05f, 1.4f}, "house_nw: between the chimney and the wall", false},
+    {"house_nw", {1.0f, 7.0f, 0.0f}, "house_nw: on the roof", true},
+    // The forge: an open shelter, posts, a back wall, the hearth and its chimney.
+    {"village_blacksmith", {0.0f, 0.3f, 0.0f}, "forge: under the roof", false},
+    {"village_blacksmith", {-0.4f, 0.3f, 1.2f}, "forge: by the hearth", false},
+    {"village_blacksmith", {2.8f, 0.3f, 1.55f}, "forge: back corner, behind a post", false},
+    {"village_blacksmith", {2.85f, 0.3f, -1.75f}, "forge: by a front post", false},
+    {"village_blacksmith", {1.0f, 6.0f, 0.5f}, "forge: on its roof", true},
+    // The longhouse: a doorway 2 m wide, pillars, tie beams at 4 m, the roof over them.
+    {"jarl_longhouse", {0.0f, 0.3f, -4.3f}, "longhouse: in the doorway", false},
+    {"jarl_longhouse", {3.3f, 0.3f, 1.8f}, "longhouse: by a pillar", false},
+    {"jarl_longhouse", {-6.25f, 0.3f, 3.75f}, "longhouse: inside, a back corner", false},
+    {"jarl_longhouse", {0.0f, 0.3f, 2.2f}, "longhouse: by the hearth", false},
+    {"jarl_longhouse", {2.0f, 8.5f, 0.0f}, "longhouse: on its roof", true},
+    {"jarl_longhouse", {7.5f, 0.05f, 4.9f}, "longhouse: outer corner, at the post", false},
+    // Round and pointed things.
+    {"village_well", {1.5f, 0.05f, 0.0f}, "well: by its wall, under its roof", false},
+    {"village_well", {0.0f, 4.5f, 0.6f}, "well: on its little roof", true},
+    {"west_mill_tower", {2.75f, 0.05f, 0.0f}, "mill: by the tower's wall", false},
+    {"south_watchtower", {2.6f, 0.05f, 0.0f}, "watchtower: by the stone base", false},
+    {"south_watchtower", {0.6f, 3.2f, 0.4f}, "watchtower: on the base, among the columns", true},
+    {"south_watchtower", {0.5f, 7.6f, 0.5f}, "watchtower: on the deck, inside the parapet", true},
+    {"arcane_altar", {2.6f, 0.6f, 0.0f}, "altar: on the upper step, by the block", true},
+    {"arcana_target_1", {0.0f, 0.05f, -1.0f}, "a standing stone: in front of it", false},
+};
+
+struct SwordSurvey {
+    u32 poses{0};
+    u32 status[6]{};
+    f32 nearestSolid{1000.0f}; // m between the sword and the nearest body (negative: inside it)
+    f32 nearestDrawn{1000.0f}; // m between the sword and the nearest triangle drawn
+    const char* whereSolid{""};
+    const char* whereDrawn{""};
+    u32 attacks{0};
+    u32 refused{0};
+};
+
+void testTheSwordInTheVillage() {
+    Yard y;
+    AGI_EXPECT(y.ok);
+    village::VisualWorld drawn;
+    village::VisualWorld::Selection selection{};
+    selection.decor          = false; // banners and the mill's sails are drawn and not solid, on purpose
+    selection.skipArchetypes = {"mountains"};
+    std::string err;
+    AGI_EXPECT(drawn.addManifest(y.manifest, selection, &err));
+    drawn.finish();
+
+    SwordSurvey rest{}, attack{};
+    std::string held; // where, at rest, the sword was stowed or withdrawn
+    std::vector<BodyHandle> near;
+    const auto look = [&](SwordSurvey& into, const char* where, const combat::BladePose& pose) {
+        ++into.poses;
+        for (const Capsule& solid : y.game.fighter().solid().solids(pose)) {
+            AABB box = solid.bounds();
+            box.min -= Vec3{0.3f};
+            box.max += Vec3{0.3f};
+            y.world.overlapAabb(box, near, y.character->queryFilter());
+            for (const BodyHandle h : near) {
+                const RigidBody* body = y.world.getBody(h);
+                const SegmentSeparation sep = body != nullptr ? SpatialQuery::separationSegmentBody(*body, solid.pointA, solid.pointB, solid.radius)
+                                                              : SegmentSeparation{};
+                if (sep.valid && sep.separation < into.nearestSolid) {
+                    into.nearestSolid = sep.separation;
+                    into.whereSolid   = where;
+                }
+            }
+            const village::VisualNearest seen = drawn.nearest(solid.pointA, solid.pointB, 0.5f);
+            if (seen.found && seen.distance - solid.radius < into.nearestDrawn) {
+                into.nearestDrawn = seen.distance - solid.radius;
+                into.whereDrawn   = where;
+            }
+        }
+    };
+
+    u32 found = 0;
+    for (const Place& place : kPlaces) {
+        const SceneObjectDesc* object = nullptr;
+        for (const SceneObjectDesc& o : y.manifest.objects()) {
+            if (o.name == place.object) {
+                object = &o;
+            }
+        }
+        AGI_EXPECT(object != nullptr);
+        if (object == nullptr) {
+            continue;
+        }
+        ++found;
+        const Vec3 feet = object->position + object->rotation.rotate(place.local);
+        y.stand(feet);
+        if (place.drop) {
+            y.run(0.8f);
+        }
+        const Vec3 home = y.character->position();
+        // At rest, looking all the way round at three heights.
+        for (const f32 pitch : {-60.0f, 0.0f, 60.0f}) {
+            for (int k = 0; k < 8; ++k) {
+                const f32 yaw = math::kTwoPi * static_cast<f32>(k) / 8.0f;
+                const f32 c   = std::cos(math::radians(pitch));
+                y.look({std::sin(yaw) * c, -std::sin(math::radians(pitch)), std::cos(yaw) * c});
+                y.run(0.3f);
+                const combat::SwordFighter& sword = y.game.fighter();
+                rest.status[static_cast<usize>(sword.solid().status())] += 1u;
+                look(rest, place.what, sword.solidPose());
+                if (!combat::bladeInHand(sword.solid().status()) || sword.solid().status() == combat::BladeStatus::Stowed) {
+                    const Vec3 at = y.character->position();
+                    held += std::format("\n    {} at {} ({:.2f} {:.2f} {:.2f}), looking yaw {:.0f} pitch {:.0f}", combat::bladeStatusName(sword.solid().status()),
+                                        place.what, at.x, at.y, at.z, math::degrees(yaw), pitch);
+                }
+            }
+        }
+        // A light and a heavy attack towards the thing and away from it, every pose that is drawn on the way.
+        for (const bool heavy : {false, true}) {
+            for (const f32 turn : {0.0f, math::kPi}) {
+                const Vec3 to = object->position - y.character->position();
+                const f32 yaw = std::atan2(to.x, to.z) + turn;
+                y.look({std::sin(yaw), -0.2f, std::cos(yaw)});
+                y.run(0.3f);
+                y.rest(); // stamina for it
+                y.press(heavy ? &PlayerCommands::heavyAttack : &PlayerCommands::lightAttack);
+                ++attack.attacks;
+                attack.refused += y.game.fighter().events().commandRefused ? 1u : 0u;
+                for (int i = 0; i < 150; ++i) {
+                    y.tick();
+                    const combat::SwordFighter& sword = y.game.fighter();
+                    attack.status[static_cast<usize>(sword.solid().status())] += 1u;
+                    for (const f32 alpha : {0.0f, 0.5f, 1.0f}) {
+                        look(attack, place.what, sword.renderPose(alpha));
+                    }
+                }
+            }
+        }
+        AGI_EXPECT((y.character->position() - home).length() < 0.6f); // it stood there: the place is where it says
+    }
+    const auto line = [](const char* name, const SwordSurvey& sv) {
+        return std::format("\n  {}: {} poses; nearest solid {:+.1f} mm ({}); nearest triangle drawn {:+.1f} mm ({});\n    free {}, stopped {}, given way {}, stowed {}, withdrawn {}, nowhere {}",
+                           name, sv.poses, sv.nearestSolid * 1000.0f, sv.whereSolid, sv.nearestDrawn * 1000.0f, sv.whereDrawn, sv.status[0], sv.status[1],
+                           sv.status[2], sv.status[3], sv.status[4], sv.status[5]);
+    };
+    report(std::format("== The whole sword at {} places of the village =={}{}\n  attacks asked for: {}, refused: {}\n  at rest, not at arm's length:{}", found,
+                       line("at rest", rest), line("in light and heavy attacks", attack), attack.attacks, attack.refused, held.empty() ? " nowhere" : held));
+    // Never with nowhere to be, and never in anything solid: the resolver's skin is 4 mm, less what a pose may creep.
+    AGI_EXPECT(rest.status[5] == 0u && attack.status[5] == 0u);
+    AGI_EXPECT(rest.nearestSolid >= 0.0025f && attack.nearestSolid >= 0.0025f);
+    // Nor in what is drawn. The buildings are solid where they are drawn
+    // (agi_village_surface_tests); the ground is solid within 2 cm of its mesh.
+    AGI_EXPECT(rest.nearestDrawn >= -0.02f && attack.nearestDrawn >= -0.02f);
+    AGI_EXPECT(attack.refused == 0u);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -564,6 +748,7 @@ int main(int argc, char** argv) {
     testTheGuardCostsNothingWhereNothingIsNear();
     testStandingInTheEdgeOfAField();
     testCrossingTheEdgeOfAField();
+    testTheSwordInTheVillage();
     if (g_failures != 0) {
         std::cerr << g_failures << " failure(s)\n";
         return 1;
