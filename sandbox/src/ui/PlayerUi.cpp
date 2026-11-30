@@ -407,7 +407,7 @@ void PlayerUi::drawHud(ui::Canvas& c,const ArcanaGame& game,const PhysicsWorld& 
             right-=c.textWidth(text,14); label(c,right,22+kChipHeight*.5f-14*.68f,text,14,muted);
             right-=7+chipWidth(c,key); chip(c,right,22,key); right-=20;
         };
-        corner("F10","Laboratório"); corner("Esc","Pausa"); corner("I","Inventário");
+        corner("F10","Laboratório"); corner("Esc","Pausa"); corner("I","Inventário"); corner("Alt","Esquiva"); // v0.6.7D
     }
     // Carrying more than the body takes: said for as long as it lasts.
     if (game.inventory().burdened(kPlayerHolder)) {
@@ -661,7 +661,7 @@ void PlayerUi::drawPage(ui::Canvas& c,const ArcanaGame& game) {
         c.text(dx,top+80*detailStep,"Teleportes, recursos, perfis e ajustes de bancada.\nFerramentas de experimentação, não do jogador.\n\nOs perfis substituem a progressão atual.\nSalve antes de trocar de perfil.\n\nO estado social mostra o que cada pessoa sabe:\nisso é bancada, o jogador não saberia.\n\nEnter / clique executa e retoma o jogo.\nF1 abre o diagnóstico sem pausar.",18,muted);
     } else if (m_page==UiPage::Pause) {
         c.text(dx,top+20*detailStep,"THE NORTHERN VALLEY",25,gold);
-        c.text(dx,top+85*detailStep,"WASD  Movimento       Mouse  Câmera\nEspaço  Salto       Shift  Corrida\nCtrl  Agachar       V  Primeira / terceira pessoa\n\nE  Interagir, conversar / arremessar objeto seguro\nF  Conjurar       R  Encerrar manifestação\nMouse esquerdo  Ataque       Direito  Defesa\nMouse do meio  Ataque forte\n\nM  Magia       Q  Favoritos       X  Armas\nI  Inventário       E  Pegar item na mira\nF10  Laboratório       F1  Diagnóstico",18,muted);
+        c.text(dx,top+85*detailStep,"WASD  Movimento       Mouse  Câmera\nEspaço  Salto       Shift  Corrida       Alt  Esquiva\nCtrl  Agachar       V  Primeira / terceira pessoa\n\nE  Interagir, conversar / arremessar objeto seguro\nF  Conjurar       R  Encerrar manifestação\nMouse esquerdo  Ataque       Direito  Defesa\nMouse do meio  Ataque forte\n\nM  Magia       Q  Favoritos       X  Armas\nI  Inventário       E  Pegar item na mira\nF10  Laboratório       F1  Diagnóstico",18,muted);
     }
     c.resetClip();
     constexpr std::string_view accept[]{"","Equipar","Equipar","Equipar","Executar","Abrir"};

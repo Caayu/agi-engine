@@ -607,6 +607,8 @@ void ArcanaGame::bind(std::span<const SceneBodyInfo> bodies, std::span<const Sce
     m_arcana.clear();
     m_elements.clear(); // the world it described was cleared: every binding, state and puddle goes
     m_fighter.reset();
+    m_dodgeWait  = 0.0f; // v0.6.7D: no dodge waiting, no attack held for the end of one
+    m_heldAttack = combat::AttackKind::None;
     m_rpg.clear();
     m_names.clear();
     m_stations.clear();
@@ -828,6 +830,8 @@ void ArcanaGame::resetExperiment() {
     m_arcana.clear();
     m_elements.reset(); // fires out, the burnt and the melted whole again, the ground as the scene had it
     m_fighter.reset();
+    m_dodgeWait  = 0.0f; // v0.6.7D: no dodge waiting, no attack held for the end of one
+    m_heldAttack = combat::AttackKind::None;
     m_feedback.clear();
     m_hold         = {};
     m_aimed        = {};
@@ -1292,6 +1296,8 @@ void ArcanaGame::readElementEvents() {
 // cast and a cut already in flight go on without their caster.
 void ArcanaGame::onPlayerDefeated() {
     m_fighter.reset();
+    m_dodgeWait  = 0.0f; // v0.6.7D: no dodge waiting, no attack held for the end of one
+    m_heldAttack = combat::AttackKind::None;
     m_arcana.end(m_hold, EndReason::Released, m_playerCaster);
     m_hold = {};
     m_arcana.endAll(m_playerCaster, ManifestationKind::Enhancement, EndReason::Released);
@@ -2137,6 +2143,74 @@ void ArcanaGame::updateSprint(const CharacterController& character, f32 dt) {
 }
 
 // ---------------------------------------------------------------------------
+// Dodge (v0.6.7D)
+// ---------------------------------------------------------------------------
+// The movement is the controller's (CharacterController::dodge); what it
+// costs, when a press may begin one and what it does to the sword are the
+// game's. Nothing here moves the character: a dodge accepted in this tick
+// begins in the character's update of this same tick.
+PlayerCommands ArcanaGame::updateDodge(const PlayerCommands& commands, const AimFrame& aim, CharacterController& character,
+                                       bool& castSlash, f32 dt) {
+    const CombatRules& rules = m_config.rules;
+    PlayerCommands sword     = commands;
+    if (isDefeated()) {
+        m_dodgeWait  = 0.0f;
+        m_heldAttack = combat::AttackKind::None;
+        return sword;
+    }
+    if (commands.dodge) {
+        m_dodgeWait = std::max(rules.dodgeBuffer, dt); // this tick at least
+        m_dodgeAsk  = commands.dodgeDirection;
+    }
+    bool began = false;
+    if (m_dodgeWait > 0.0f && character.canDodge()) {
+        const f32 cost = std::max(rules.dodgeStamina, 0.0f) * factor(skill::Athletics, Aspect::Cost);
+        if (!canPay(Resource::Stamina, cost)) {
+            refuse(Resource::Stamina, std::format("stamina insuficiente para esquivar ({:.0f} de {:.0f})",
+                                                  m_rpg.resource(m_player, Resource::Stamina), cost));
+            m_dodgeWait = 0.0f; // one answer to one press
+        } else {
+            // No direction held: a step back from where the view faces.
+            const Vec3 across = m_dodgeAsk - character.up() * Vec3::dot(m_dodgeAsk, character.up());
+            const Vec3 way    = (isFinite(across) && across.lengthSquared() > 0.04f) ? across : aim.facing() * -1.0f;
+            if (character.dodge(way)) {
+                m_rpg.spend(m_player, Resource::Stamina, cost);
+                m_fighter.interrupt(); // a windup, a cut or the guard is broken off; a recovery goes on
+                m_dodgeWait = 0.0f;
+                ++m_dodges;
+                began = true;
+            }
+        }
+    }
+    m_dodgeWait = std::max(m_dodgeWait - dt, 0.0f);
+
+    // While a dodge is under way the sword is not raised and does not strike.
+    // An attack asked for meanwhile is held (the newest press wins, as in the
+    // sword's own slot) and given to the sword at the dodge's last stride.
+    const bool dodging = began || character.isDodging();
+    const bool late    = !began && character.isDodging() && character.dodgeTime() >= rules.dodgeAttackAfter;
+    if (dodging && !late) {
+        if (commands.heavyAttack) {
+            m_heldAttack = combat::AttackKind::Heavy;
+        } else if (castSlash) {
+            m_heldAttack = combat::AttackKind::Arcane;
+        } else if (commands.lightAttack) {
+            m_heldAttack = combat::AttackKind::Light;
+        }
+        sword.lightAttack = false;
+        sword.heavyAttack = false;
+        sword.guardHeld   = false;
+        castSlash         = false;
+    } else if (m_heldAttack != combat::AttackKind::None) {
+        sword.heavyAttack |= m_heldAttack == combat::AttackKind::Heavy;
+        sword.lightAttack |= m_heldAttack == combat::AttackKind::Light;
+        castSlash |= m_heldAttack == combat::AttackKind::Arcane;
+        m_heldAttack = combat::AttackKind::None;
+    }
+    return sword;
+}
+
+// ---------------------------------------------------------------------------
 // Presentation events
 // ---------------------------------------------------------------------------
 // Messages and bursts only. Nothing here changes health, a resource, the
@@ -2399,7 +2473,8 @@ void ArcanaGame::tick(const PlayerCommands& commandsIn, const AimFrame& aimIn, C
                    : m_ability == Ability::Singularity ? zoneCenter(aim) + aim.up * 1.6f
                    : m_ability == Ability::AnchoredZone ? zoneCenter(aim) : Vec3::zero();
 
-    updateSword(commands, aim, character, castSlash, dt);
+    const PlayerCommands swordCommands = updateDodge(commands, aim, character, castSlash, dt);
+    updateSword(swordCommands, aim, character, castSlash, dt);
     updateEmitters(character, dt);
     updateLevitators(dt);
 

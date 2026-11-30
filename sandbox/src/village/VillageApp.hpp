@@ -125,6 +125,8 @@ private:
         bool       crouching{false};
         bool       grounded{false};
         bool       sprinting{false};
+        bool       dodging{false}; // v0.6.7D
+        f32        dodge{0.0f};    // 0..1 through the dodge
     };
 
     struct PreviousBodyPose {

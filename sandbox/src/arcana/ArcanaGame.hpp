@@ -152,6 +152,10 @@ struct PlayerCommands {
     // v0.6.5. E on the person the crosshair is on: give back what was taken
     // from them, give something that heals to one who is hurt, or talk.
     bool interact{false};
+    // v0.6.7D. Dodge along dodgeDirection (below). The press is kept for
+    // CombatRules::dodgeBuffer until a dodge can begin (in the air it waits
+    // for the ground, inside a dodge for its chain point).
+    bool dodge{false};
     // Select an ability directly, by its number (the path a menu, a favourite
     // or a shortcut would take). -1: none. One the player does not know is
     // refused, and says so.
@@ -170,6 +174,9 @@ struct PlayerCommands {
     f32  rotateYaw{0.0f};        // -1..1: turn the held body about the vertical
     f32  rotatePitch{0.0f};      // -1..1: tip it towards or away
     f32  distanceDelta{0.0f};    // metres to push the held body away (negative: closer)
+    // v0.6.7D: where the movement keys point now, in the world (the
+    // character's move input). Zero: no direction held, the dodge steps back.
+    math::Vec3 dodgeDirection{};
 };
 
 // Where the player is and aims in this tick. `direction` goes from the eye to
@@ -204,6 +211,14 @@ struct CombatRules {
     f32  sprintStaminaPerSecond{6.0f};
     f32  sprintResumeStamina{15.0f};
     bool sprintCostsStamina{true};
+    // v0.6.7D. A dodge is paid when it begins, once; one that cannot be paid
+    // for does not begin (refused: the bar flashes). It breaks off a windup,
+    // a cut or the guard. An attack asked for during a dodge begins once the
+    // dodge is dodgeAttackAfter old (or over): the blow leaves from its last
+    // stride, it is not lost. Provisional numbers.
+    f32  dodgeStamina{15.0f};
+    f32  dodgeBuffer{0.20f};     // s a press waits for the moment a dodge can begin
+    f32  dodgeAttackAfter{0.20f};
 
     // Mana. Paid when the manifestation exists, once; nothing is cast that
     // cannot be paid for, and a refused cast costs nothing.
@@ -571,6 +586,10 @@ public:
     // False while the player is out of stamina to run (or defeated): the
     // application masks the sprint input with it.
     [[nodiscard]] bool canSprint() const noexcept { return !m_sprintSpent && !isDefeated() && !m_inventory.burdened(kPlayerHolder); }
+    // v0.6.7D: dodges paid for since the game began, and the attack waiting
+    // for the end of the one under way (None if nothing waits).
+    [[nodiscard]] u32 dodges() const noexcept { return m_dodges; }
+    [[nodiscard]] combat::AttackKind heldAttack() const noexcept { return m_heldAttack; }
     [[nodiscard]] Build build() const noexcept { return m_build; }
     [[nodiscard]] const HitReport& lastDealt() const noexcept { return m_lastDealt; }
     [[nodiscard]] const HitReport& lastTaken() const noexcept { return m_lastTaken; }
@@ -837,6 +856,11 @@ private:
     void updateEmitters(const CharacterController& character, f32 dt);
     void updateLevitators(f32 dt);
     void updateSprint(const CharacterController& character, f32 dt);
+    // v0.6.7D: begins the dodge a press asked for when it can, and keeps the
+    // attacks and the guard of the commands off the sword while one is under
+    // way. Returns what the sword is given in this tick.
+    PlayerCommands updateDodge(const PlayerCommands& commands, const AimFrame& aim, CharacterController& character, bool& castSlash,
+                               f32 dt);
     void readEvents();
 
     struct NamedBody {
@@ -871,6 +895,13 @@ private:
     u32                  m_benchEffect{0};        // next test effect to apply
     bool                 m_wasAlive{true};
     bool                 m_sprintSpent{false};
+    // v0.6.7D: a dodge press waiting (seconds left), where it pointed, the
+    // attack asked for during a dodge (it begins at its last stride), and
+    // how many dodges were paid for.
+    f32                  m_dodgeWait{0.0f};
+    math::Vec3           m_dodgeAsk{};
+    combat::AttackKind   m_heldAttack{combat::AttackKind::None};
+    u32                  m_dodges{0};
     bool                 m_enhanced{false};       // the enhancement's effects are on the player
     u32                  m_shiftSerial{0};        // v0.6.7C: the reorientation being sustained
     bool                 m_shiftSeen{false};      // one was alive at the last tick (its end is said once)

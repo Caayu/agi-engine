@@ -40,6 +40,8 @@ enum Action : u16 {
     UseStation, TeleportProgress, BenchProfile, SaveProgress, LoadProgress,
     // v0.6.7B the player's own gravity (bench): towards the aimed surface, the world's back, strength, follow the ground
     GravityAim, GravityRelease, GravityStrength, GravitySurface,
+    // v0.6.7D the dodge
+    Dodge,
     ActionCount
 };
 
@@ -485,6 +487,7 @@ void VillageApp::setupInput() {
     key(CrouchToggle, Key::C);        pad(CrouchToggle, GamepadButton::B);
     key(ToggleView, Key::V);          pad(ToggleView, GamepadButton::Y);
     key(SwapShoulder, Key::Q);        pad(SwapShoulder, GamepadButton::RightThumb);
+    key(Dodge, Key::Alt);             // v0.6.7D: under the thumb, beside the jump (the window keeps Alt from the system menu)
 
     // v0.6: the mouse buttons are the sword. Pushing stays on E (and throws a
     // body held by telekinesis), spawning a barrel on 1.
@@ -999,6 +1002,11 @@ void VillageApp::onUpdate(f32 dt) {
     target.crouching    = m_current.crouching;
     target.grounded     = m_current.grounded;
     target.sprinting    = m_current.sprinting;
+    // v0.6.7D: how far into a dodge, interpolated like the position.
+    target.dodging      = m_current.dodging;
+    target.dodge        = !m_current.dodging ? 0.0f
+                        : m_current.dodge >= m_previous.dodge ? m_previous.dodge + (m_current.dodge - m_previous.dodge) * alpha
+                        : m_current.dodge; // a new dodge chained to the last: from its own start
     // v0.6.7C-R1: the capsule as it is, and the near plane as it is drawn, for the view's guard.
     target.height       = m_current.height;
     target.radius       = m_character->radius();
@@ -1096,6 +1104,9 @@ void VillageApp::onRender() {
                      rs.drawCalls, rs.culledDraws, m_physics.bodyCount());
         AGI_LOG_INFO("VILLAGE SMOKE timings: physics {:.1f} us, character {:.1f} us, arcana and combat {:.1f} us (mean of {} ticks)",
                      m_totalPhysicsUs / ticks, m_totalCharacterUs / ticks, m_totalArcanaUs / ticks, m_totalTicks);
+        AGI_LOG_INFO("VILLAGE DODGE: {} dodge(s) paid for, stamina {:.0f} (last refused for want of it {:.2f} s ago), sword {}",
+                     m_arcanaGame.dodges(), m_arcanaGame.rpg().resource(m_arcanaGame.player(), rpg::Resource::Stamina),
+                     m_arcanaGame.refusalAge(rpg::Resource::Stamina), combat::swordPhaseName(m_arcanaGame.fighter().phase())); // v0.6.7D
         if (!m_options.arcanaDemo.empty()) {
             logArcanaDemo();
         }
@@ -2251,6 +2262,8 @@ VillageApp::CharacterSnapshot VillageApp::snapshot() const {
     s.crouching   = m_character->isCrouching();
     s.grounded    = m_character->isGrounded();
     s.sprinting   = m_character->moveState() == CharacterMoveState::Sprinting;
+    s.dodging     = m_character->isDodging();
+    s.dodge       = m_character->dodgeProgress();
     return s;
 }
 
@@ -2523,6 +2536,12 @@ sandbox::PlayerCommands VillageApp::gatherArcanaCommands() {
         else pushAimedBody();
     }
     c.benchNextProfile = pressed(BenchProfile);
+    // v0.6.7D: the dodge goes where the movement keys point now (none: a step back).
+    c.dodge = pressed(Dodge);
+    if (c.dodge) {
+        const Vec3 wish = m_camera.moveRight() * m_input.axis(MoveX) + m_camera.moveForward() * m_input.axis(MoveY);
+        c.dodgeDirection = wish.lengthSquared() > 0.04f ? wish : Vec3::zero();
+    }
     c.guardHeld       = m_gameplayInput && m_input.isDown(Guard);
     c.rotateYaw       = m_input.axis(RotateYaw);
     c.rotatePitch     = m_input.axis(RotatePitch);

@@ -27,6 +27,7 @@ constexpr f32 kGapCap = 2.0f; // m: farther than this is "far"
     if (name == "Space") return static_cast<u16>(Key::Space);
     if (name == "Shift") return static_cast<u16>(Key::Shift);
     if (name == "Control") return static_cast<u16>(Key::Control);
+    if (name == "Alt") return static_cast<u16>(Key::Alt); // v0.6.7D: the dodge
     if (name == "Tab") return static_cast<u16>(Key::Tab);
     if (name == "Escape") return static_cast<u16>(Key::Escape);
     if (name == "Enter") return static_cast<u16>(Key::Enter);
