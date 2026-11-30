@@ -18,6 +18,7 @@ class AnimationTransition;
 class AdditiveDelta;
 class AdditiveBlender;
 class ReferenceCompressedClip;
+class AdaptiveQuantizedClip;
 
 inline constexpr u32 kNoParent = std::numeric_limits<u32>::max();
 
@@ -226,6 +227,7 @@ private:
     friend class AdditiveDelta;
     friend class AdditiveBlender;
     friend class ReferenceCompressedClip;
+    friend class AdaptiveQuantizedClip;
     u64 m_skeletonId{0};
     bool m_modelsValid{false};
     bool m_localsValidated{true};

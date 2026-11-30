@@ -19,6 +19,7 @@ struct ClipErrorReport {
     ErrorStats translation,rotationRadians,rotationDegrees,scaleAbsolute,
                scaleRelative,modelDisplacement,chainEndDisplacement,probeDisplacement;
     usize timeSamples{};
+    std::vector<double> maximumModelPerJoint,maximumProbePerJoint;
 };
 
 // Offline independent oracle. It samples both scalar implementations and
@@ -60,6 +61,9 @@ public:
         times.erase(std::unique(times.begin(),times.end()),times.end());
         Pose a(skeleton),b(skeleton);
         std::array<std::vector<double>,8> values;
+        ClipErrorReport result;
+        result.maximumModelPerJoint.assign(skeleton.size(),0);
+        if (!options.jointLocalProbes.empty()) result.maximumProbePerJoint.assign(skeleton.size(),0);
         const auto parents=skeleton.parents();
         for (f32 time:times) {
             if (original.sample(skeleton,a,time,mode)!=SampleError::None ||
@@ -86,16 +90,21 @@ public:
                 const double dz=static_cast<double>(am.m[2][3])-bm.m[2][3];
                 const double displacement=std::sqrt(dx*dx+dy*dy+dz*dz);
                 values[5].push_back(displacement);
-                if (!options.jointLocalProbes.empty())
-                    values[7].push_back(distance(am.transformPoint(options.jointLocalProbes[joint]),
-                        bm.transformPoint(options.jointLocalProbes[joint])));
+                result.maximumModelPerJoint[joint]=
+                    std::max(result.maximumModelPerJoint[joint],displacement);
+                if (!options.jointLocalProbes.empty()) {
+                    const double probe=distance(am.transformPoint(options.jointLocalProbes[joint]),
+                        bm.transformPoint(options.jointLocalProbes[joint]));
+                    values[7].push_back(probe);
+                    result.maximumProbePerJoint[joint]=
+                        std::max(result.maximumProbePerJoint[joint],probe);
+                }
                 bool leaf=true;
                 for (usize child=joint+1;child<parents.size();++child)
                     if (parents[child]==joint) { leaf=false; break; }
                 if (leaf) values[6].push_back(displacement);
             }
         }
-        ClipErrorReport result;
         result.timeSamples=times.size();
         result.translation=summarize(values[0]);
         result.rotationRadians=summarize(values[1]);

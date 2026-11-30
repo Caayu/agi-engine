@@ -33,6 +33,7 @@ enum class SampleError { None, IncompatibleRig, InvalidTime, InvalidResult };
 class AnimationClip {
     friend class ReferenceCompressedClip;
     friend class AnimationErrorOracle;
+    friend class AdaptiveQuantizedClip;
 public:
     AnimationClip(const AnimationClip&) = default;
     AnimationClip(AnimationClip&&) noexcept = default;
