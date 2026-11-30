@@ -48,3 +48,8 @@ add_executable(agi_motion_additive_bench src/MotionAdditiveBench.cpp)
 target_link_libraries(agi_motion_additive_bench PRIVATE agi_project_warnings)
 target_include_directories(agi_motion_additive_bench PRIVATE ${PROJECT_SOURCE_DIR}/engine/include)
 agi_apply_optimization_policy(agi_motion_additive_bench)
+
+add_executable(agi_motion_compression_bench src/MotionCompressionBench.cpp)
+target_link_libraries(agi_motion_compression_bench PRIVATE agi_project_warnings)
+target_include_directories(agi_motion_compression_bench PRIVATE ${PROJECT_SOURCE_DIR}/engine/include)
+agi_apply_optimization_policy(agi_motion_compression_bench)
