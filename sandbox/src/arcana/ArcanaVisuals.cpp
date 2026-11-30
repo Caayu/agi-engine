@@ -195,6 +195,7 @@ void ArcanaVisuals::drawBladeDebug(Scene& scene, const ArcanaGame& game, const c
         case combat::BladeStatus::Free:       break;
         case combat::BladeStatus::Yielded:    state = {1.00f, 0.90f, 0.20f, 1.0f}; break;
         case combat::BladeStatus::Stowed:     state = {1.00f, 0.40f, 0.90f, 1.0f}; break;
+        case combat::BladeStatus::Withdrawn:  state = {0.35f, 0.75f, 1.00f, 1.0f}; break; // against the body: clear, not a weapon
         case combat::BladeStatus::Stopped:
         case combat::BladeStatus::Obstructed: state = {1.00f, 0.22f, 0.18f, 1.0f}; break;
     }

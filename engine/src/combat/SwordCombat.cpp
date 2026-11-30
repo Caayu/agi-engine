@@ -115,10 +115,14 @@ void SwordFighter::startAttack() {
 bool SwordFighter::startOrRefuse(const SwordInput& input) {
     const bool allowed = m_buffered == AttackKind::Heavy ? input.heavyAllowed
                        : m_buffered == AttackKind::Arcane ? input.arcaneAllowed : input.lightAllowed;
-    if (allowed) {
+    // No room for the sword: nothing to attack with. Refused like an attack
+    // that cannot be paid for, at once and at no cost (v0.6.7C-R1).
+    const bool room = canStrike();
+    if (allowed && room) {
         startAttack();
         return true;
     }
+    m_events.noRoom         = !room;
     m_events.commandRefused = true;
     m_events.refused        = m_buffered;
     m_buffered              = AttackKind::None;
@@ -251,6 +255,9 @@ void SwordFighter::settle(const SwordFrame& frame, const PhysicsWorld& world, co
     request.up      = frame.up;
     request.forward = frame.forward;
     request.dt      = dt;
+    request.bodyFeet   = frame.feet;
+    request.bodyHeight = frame.bodyHeight;
+    request.bodyRadius = frame.bodyRadius;
     const bool wasOnPath = m_onPath;
     m_onPath             = m_resolver.resolve(request, world, filter) == BladeStatus::Free;
     if (m_phase == SwordPhase::Active && wasOnPath && !m_onPath) {
@@ -483,6 +490,17 @@ void SwordFighter::update(const SwordInput& input, const SwordFrame& frame, Phys
             continue;
         }
         if (m_phase == SwordPhase::Active) {
+            if (!canStrike()) {
+                // The sword left the hand in the middle of a cut (the wielder
+                // was pressed into a place with no room for it): the cut ends
+                // here, strikes nothing and reports no contact (v0.6.7C-R1).
+                m_events.bladeWithdrawn = true;
+                m_events.attack         = m_attack;
+                m_recoverFrom           = kRestPose;
+                m_stopPending           = false;
+                enter(SwordPhase::Recovery);
+                continue;
+            }
             if (m_stopPending && hasSolidPose()) {
                 // The cut met something after the last update() (the wielder
                 // walked the blade into it, or it came to the blade): it ends

@@ -66,13 +66,30 @@ enum class BladeIntent : u8 {
     Cut    // a blow: stops at the first thing it meets
 };
 
+// Where the sword is, from the pose asked for to none at all. Three things
+// are told apart (v0.6.7C-R1), and the functions below name them:
+//   - a pose that is clear of everything and in the hand: a weapon
+//     (Free, Stopped, Yielded, Stowed);
+//   - a pose that is clear but is not a weapon: the sword drawn back against
+//     the wielder's own body, the only room there is (Withdrawn). It strikes
+//     nothing and meets nothing until there is room for it again;
+//   - no clear pose at all (Obstructed): the wielder's own room has something
+//     in it. What is kept is where the sword would be withdrawn to; it is not
+//     a free pose, is never called one (isClear()), and says how deep it is.
+// Until v0.6.7C-R1 the last two were one: "the least bad pose", inside
+// something, kept, drawn and able to strike like any other.
 enum class BladeStatus : u8 {
     Free,      // the pose asked for
     Stopped,   // on the way to it, where something was met
     Yielded,   // another pose near it that is clear: the arm drew back, the blade turned
-    Stowed,    // none near it: one of a few poses close to the body, jumped to (drawn without interpolation)
-    Obstructed // nowhere at all: the least bad pose, overlapping. Reported (penetration()), never hidden
+    Stowed,    // none near it: held close, in one of a few directions, the hand drawn back as far as it must (jumped to)
+    Withdrawn, // none in the hand: flat against the wielder's body, inside the room the body itself has (jumped to)
+    Obstructed // nowhere: something is in the wielder's own room. Not a free pose; penetration() says by how much
 };
+// The sword can strike and be struck: it is held as a weapon.
+[[nodiscard]] constexpr bool bladeInHand(BladeStatus status) noexcept {
+    return status == BladeStatus::Free || status == BladeStatus::Stopped || status == BladeStatus::Yielded || status == BladeStatus::Stowed;
+}
 [[nodiscard]] const char* bladeStatusName(BladeStatus status) noexcept;
 
 // What the sword met. Enough for a kinetic response to be built on later
@@ -98,6 +115,13 @@ struct BladeTuning {
     f32 maxTravel{1.0f};          // m: a pivot that moves further than this in one tick was teleported
     f32 maxLag{0.25f};            // m: how far the pose kept may trail the pivot before the sword is placed anew
     u32 attempts{4};              // poses tried per tick when the first is not free
+    // Stowed (v0.6.7C-R1): how far behind the shoulder the guard may be drawn
+    // when the sword does not fit at arm's length (the hand goes back, or up
+    // over the shoulder for a blade that points down beside the body).
+    f32 maxDrawBack{0.30f};       // m
+    // Withdrawn: how far behind the body's axis the sword lies (less if it
+    // would not fit inside the body's room there).
+    f32 bodyOffset{0.12f};        // m
 };
 
 struct BladeRequest {
@@ -108,6 +132,13 @@ struct BladeRequest {
     math::Vec3  up{0.0f, 1.0f, 0.0f};
     math::Vec3  forward{0.0f, 0.0f, 1.0f};
     f32         dt{1.0f / 120.0f};
+    // The wielder's own room (v0.6.7C-R1): a capsule from `bodyFeet` along
+    // `up`, which whoever moves the wielder keeps clear of everything. Where
+    // the sword is withdrawn to when no pose in the hand is clear. A height
+    // of 0: the wielder has none to offer (a fixture, a test).
+    math::Vec3  bodyFeet{};
+    f32         bodyHeight{0.0f};
+    f32         bodyRadius{0.0f};
 };
 
 // Work of the last resolve() (and of the probes since the tick began).
@@ -152,8 +183,12 @@ public:
     // True if the last resolve() placed the sword instead of moving it: there
     // is no path to draw between the two poses.
     [[nodiscard]] bool snapped() const noexcept { return m_snapped; }
-    // How deep the sword is in something, m (0 unless Obstructed).
+    // How deep the pose kept is in something, m: 0 unless Obstructed.
     [[nodiscard]] f32 penetration() const noexcept { return m_penetration; }
+    // The pose kept is clear of everything: a free pose. False only when Obstructed.
+    [[nodiscard]] bool isClear() const noexcept { return m_status != BladeStatus::Obstructed; }
+    // The sword is a weapon now: it can strike and what it meets is a contact.
+    [[nodiscard]] bool inHand() const noexcept { return bladeInHand(m_status); }
     [[nodiscard]] const BladeStats& stats() const noexcept { return m_stats; }
 
     // The pose to draw a fraction `alpha` of the way through the last tick:
@@ -194,6 +229,8 @@ private:
     // else the plane of the body that faces the shoulder.
     [[nodiscard]] Plane planeOf(const RodCastHit& hit, const math::Vec3& shoulder, const PhysicsWorld& world) const noexcept;
     [[nodiscard]] bool project(const BladePose& wanted, std::span<const Plane> planes, const math::Vec3& up, BladePose& out) const noexcept;
+    // The pose flat against the wielder's body, inside its own room; false if the sword does not fit there.
+    [[nodiscard]] bool bodyPose(const BladeRequest& request, BladePose& out) const noexcept;
     void place(const BladeRequest& request, const PhysicsWorld& world, const QueryFilter& filter);
     void finish(const PhysicsWorld& world);
 

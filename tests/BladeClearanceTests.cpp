@@ -180,6 +180,9 @@ struct Script {
     f32         restAfter{0.2f};
     u32         attacks{1};          // 0: only stands (and walks, and turns) for restBefore
     bool        deferred{true};      // the engine's tick; false: update() settles by itself
+    // v0.6.7C-R1: the sword has nowhere to be where this is run, so an attack
+    // asked for is refused (SwordEvents::noRoom) instead of begun.
+    bool        refusedForWantOfRoom{false};
     // Moves what the scenario moves by hand (a kinematic door), once per tick before the step.
     std::function<void(Yard&, f32 time, f32 dt)> drive{};
 };
@@ -317,6 +320,11 @@ Run run(Yard& yard, const Script& script) {
         attacking          = true;
         const f32 began    = time;
         tick(press);
+        if (script.refusedForWantOfRoom) {
+            AGI_EXPECT(fighter.phase() == SwordPhase::Idle && fighter.events().commandRefused && fighter.events().noRoom);
+            attacking = false;
+            continue;
+        }
         AGI_EXPECT(fighter.phase() != SwordPhase::Idle);
         for (int i = 0; i < static_cast<int>(3.0f * script.hz) && fighter.phase() != SwordPhase::Idle; ++i) {
             tick({});
@@ -736,8 +744,11 @@ void testFallbacks() {
                            r.obstructed, r.penetration * 100.0f, r.lengthError));
         AGI_EXPECT(r.obstructed > 0u && r.penetration > 0.0f); // said, not hidden
         AGI_EXPECT(r.lengthError < 1.0e-4f);                   // and not solved by shrinking
-        // A blow from in there is refused nothing by the clock, and strikes only what the sword rests against.
+        // A blow from in there is refused: a sword with nowhere to be is not a
+        // weapon (v0.6.7C-R1; until then the blow was made from the pose it
+        // was kept in, 12 cm inside the wall, and struck what that pose rested against).
         Script attack{};
+        attack.refusedForWantOfRoom = true;
         Yard again{};
         shaft(again);
         again.dummy({0.0f, 0.86f, 1.0f});

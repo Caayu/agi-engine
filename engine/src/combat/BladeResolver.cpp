@@ -78,6 +78,7 @@ const char* bladeStatusName(BladeStatus status) noexcept {
         case BladeStatus::Stopped:    return "parada no contato";
         case BladeStatus::Yielded:    return "recolhida";
         case BladeStatus::Stowed:     return "guardada junto ao corpo";
+        case BladeStatus::Withdrawn:  return "colada ao corpo";
         case BladeStatus::Obstructed: return "sem espaço";
     }
     return "?";
@@ -413,11 +414,54 @@ bool BladeResolver::project(const BladePose& wanted, std::span<const Plane> plan
     return true;
 }
 
+// The sword flat against the wielder: point down, a little behind the body's
+// axis, inside the capsule the wielder itself occupies (which whoever moves
+// the wielder keeps clear). The only room that is certain. False when the
+// sword is longer than that room (a wielder crouching).
+bool BladeResolver::bodyPose(const BladeRequest& request, BladePose& out) const noexcept {
+    const f32 height = request.bodyHeight;
+    const f32 radius = request.bodyRadius;
+    if (!(height > 0.0f) || !(radius > 0.0f) || !finite(request.bodyFeet)) {
+        return false;
+    }
+    const Vec3 up      = unitOr(request.up, Vec3::unitY());
+    const Vec3 forward = unitOr(request.forward - up * Vec3::dot(request.forward, up), across(up, Vec3::unitZ()));
+    const f32 margin   = m_tuning.skin + m_tuning.clearance;
+    const f32 rod      = m_shape.hiltLength + m_shape.length;
+    const f32 roomHilt = radius - m_shape.hiltRadius() - margin;  // how far from a cap's centre the pommel's end may be
+    const f32 roomTip  = radius - m_shape.bladeRadius() - margin; // and the tip
+    if (!(roomHilt > 0.0f) || !(roomTip > 0.0f) || height < 2.0f * radius) {
+        return false;
+    }
+    // As far behind the axis as it still fits: the further, the less of it is in the wielder's eyes.
+    for (const f32 share : {1.0f, 0.75f, 0.5f, 0.25f, 0.0f}) {
+        const f32 offset = std::min(std::max(m_tuning.bodyOffset, 0.0f) * share, std::min(roomHilt, roomTip));
+        const f32 top    = (height - radius) + std::sqrt(std::max(roomHilt * roomHilt - offset * offset, 0.0f)); // of the pommel's end
+        const f32 bottom = radius - std::sqrt(std::max(roomTip * roomTip - offset * offset, 0.0f));               // of the tip
+        if (top - bottom < rod) {
+            continue;
+        }
+        const f32 pommel = bottom + rod + 0.5f * (top - bottom - rod);
+        out.origin       = request.bodyFeet + up * pommel - forward * offset;
+        out.direction    = up * -1.0f;
+        out.grip         = m_shape.hiltLength; // the pommel's end is at the origin
+        return true;
+    }
+    return false;
+}
+
 // No path from where the sword was (first use, a teleport, something came
 // into it unseen, the pose kept trails too far): find a pose that is clear and
-// put the sword there. Explicit, in order: the pose wanted; poses that give way
-// to what it overlaps; a few stowed poses close to the body; and if none is
-// clear, the least bad of all of them, reported as Obstructed.
+// put the sword there. Explicit, in order:
+//   1. the pose wanted, then poses that give way to what it overlaps;
+//   2. the pose it was stowed in a tick ago, carried with the shoulder (so a
+//      sword that is stowed stays as it is while that is clear);
+//   3. stowed poses: a few directions close to the body, each with the hand
+//      where it normally is and then drawn back, a step at a time;
+//   4. withdrawn: flat against the wielder's body, inside its own room;
+//   5. none of them clear: Obstructed. The pose kept is where it would be
+//      withdrawn to (or, for a wielder with no room of its own, the least bad
+//      of those tried), it is not a free pose and penetration() says so.
 void BladeResolver::place(const BladeRequest& request, const PhysicsWorld& world, const QueryFilter& filter) {
     m_snapped = true;
     const BladePose& wanted = request.wanted;
@@ -472,8 +516,21 @@ void BladeResolver::place(const BladeRequest& request, const PhysicsWorld& world
         }
     }
 
-    // Stowed: the arm drawn back, the blade up, back over the shoulder, out
-    // to the side, down ahead, down, level.
+    // As it was stowed a tick ago, carried with the shoulder: a sword that is
+    // stowed does not change hands while the place it has is still clear.
+    if (m_valid && m_status == BladeStatus::Stowed) {
+        const BladePose same{wanted.origin, m_start.direction, m_start.grip};
+        if (clear(same)) {
+            m_pose = same;
+            return;
+        }
+    }
+
+    // Stowed: the blade up, back over the shoulder, out to the side, down
+    // ahead, down, level. First with the hand where it is normally held, then
+    // drawn back: the sword slides back along its own line (the elbow goes
+    // back; for a blade that points down, the hand goes up over the
+    // shoulder), which is how 1.6 m of sword is held in a place 1.9 m high.
     const Vec3 up      = unitOr(request.up, Vec3::unitY());
     const Vec3 forward = unitOr(request.forward - up * Vec3::dot(request.forward, up), across(up, Vec3::unitZ()));
     const Vec3 right   = Vec3::cross(up, forward);
@@ -487,17 +544,42 @@ void BladeResolver::place(const BladeRequest& request, const PhysicsWorld& world
                            forward,
                            right,
                            -forward};
-    for (const Vec3& direction : stowed) {
-        const BladePose candidate{wanted.origin, direction.normalized(), std::min(m_tuning.minGrip, wanted.grip)};
-        if (clear(candidate)) {
-            m_pose   = candidate;
-            m_status = BladeStatus::Stowed;
-            return;
+    const f32 held     = std::min(m_tuning.minGrip, wanted.grip);
+    const f32 drawBack = std::max(m_tuning.maxDrawBack, 0.0f);
+    const f32 grips[]  = {held, 0.0f, -0.5f * drawBack, -drawBack};
+    for (usize g = 0; g < std::size(grips); ++g) {
+        if (g > 0 && !(grips[g] < grips[g - 1])) {
+            continue; // not further back than the one before
+        }
+        for (const Vec3& direction : stowed) {
+            const BladePose candidate{wanted.origin, direction.normalized(), grips[g]};
+            if (clear(candidate)) {
+                m_pose   = candidate;
+                m_status = BladeStatus::Stowed;
+                return;
+            }
         }
     }
-    m_pose        = leastBad;
-    m_status      = BladeStatus::Obstructed;
-    m_penetration = std::max(m_tuning.skin - leastGap, 0.0f);
+
+    // Not in the hand. Flat against the body, in the body's own room.
+    BladePose body{};
+    const bool hasBody = bodyPose(request, body);
+    if (hasBody && clear(body)) {
+        m_pose    = body;
+        m_status  = BladeStatus::Withdrawn;
+        m_contact = BladeContact{}; // nothing is met by a sword that is not held out
+        return;
+    }
+    // Nowhere. Not a pose: where the sword would be, and how deep that is.
+    m_pose   = hasBody ? body : leastBad;
+    m_status = BladeStatus::Obstructed;
+    if (hasBody) {
+        const RodCastHit in = overlapAt(body, world);
+        m_penetration       = in.hit ? std::max(m_tuning.skin - in.gap, 0.0f) : 0.0f;
+    } else {
+        m_penetration = std::max(m_tuning.skin - leastGap, 0.0f);
+    }
+    m_penetration = std::max(m_penetration, 1.0e-6f); // never zero: an obstructed pose is not a clear one
 }
 
 void BladeResolver::finish(const PhysicsWorld& world) {
