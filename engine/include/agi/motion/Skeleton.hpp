@@ -17,6 +17,7 @@ class PoseBlender;
 class AnimationTransition;
 class AdditiveDelta;
 class AdditiveBlender;
+class ReferenceCompressedClip;
 
 inline constexpr u32 kNoParent = std::numeric_limits<u32>::max();
 
@@ -224,6 +225,7 @@ private:
     friend class AnimationTransition;
     friend class AdditiveDelta;
     friend class AdditiveBlender;
+    friend class ReferenceCompressedClip;
     u64 m_skeletonId{0};
     bool m_modelsValid{false};
     bool m_localsValidated{true};

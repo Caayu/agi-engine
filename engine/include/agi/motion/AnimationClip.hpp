@@ -31,6 +31,8 @@ enum class SampleError { None, IncompatibleRig, InvalidTime, InvalidResult };
 // Immutable after build. All keys are packed by channel in contiguous arrays;
 // per-joint ranges avoid per-track heap allocations and pointer chasing.
 class AnimationClip {
+    friend class ReferenceCompressedClip;
+    friend class AnimationErrorOracle;
 public:
     AnimationClip(const AnimationClip&) = default;
     AnimationClip(AnimationClip&&) noexcept = default;
