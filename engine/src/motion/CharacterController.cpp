@@ -528,12 +528,31 @@ bool CharacterController::reorient(const CharacterInput& input, f32 dt) {
         m_aligned = false; // no direction to be aligned with: the frame is kept
         return false;
     }
-    m_down            = g / weight;
+    // Is the direction of gravity itself changing (v0.6.7C-R1)? In the fading
+    // edge of a field it depends on where the capsule's middle is, and the
+    // turn below moves the middle.
+    // For a quarter of a second after it last did, it is taken as answering.
+    const Vec3 down = g / weight;
+    if (m_hasDown && Vec3::cross(m_down, down).lengthSquared() > 1.0e-12f) {
+        m_gravityStill = 0.0f;
+    } else {
+        m_gravityStill = std::min(m_gravityStill + dt, 10.0f);
+    }
+    const bool moving = m_gravityStill < 0.25f;
+    m_down            = down;
+    m_hasDown         = true;
     const Vec3 target = m_down * -1.0f;
     const Vec3 across = Vec3::cross(m_up, target);
     const f32 sine    = across.length();
     const f32 cosine  = Vec3::dot(m_up, target);
     if (sine < 1.0e-6f && cosine > 0.0f) {
+        if (moving && (m_up.x != target.x || m_up.y != target.y || m_up.z != target.z)) {
+            // Closed in on it by halves (below): the last millionth of a radian, so that up is the opposite of gravity to the bit.
+            const f32 height = m_grounded ? m_config.radius : 0.5f * m_height;
+            const Vec3 about = m_position + m_up * height;
+            m_up             = target;
+            m_position       = about - m_up * height;
+        }
         m_aligned = true;
         return false;
     }
@@ -544,7 +563,20 @@ bool CharacterController::reorient(const CharacterInput& input, f32 dt) {
     const f32 angle   = std::atan2(sine, cosine);
     const f32 maxStep = std::max(m_config.reorientMaxRate, 0.0f) * dt;
     const f32 minStep = std::min(std::max(m_config.reorientMinRate, 0.0f) * dt, maxStep);
-    const f32 step    = std::clamp(angle * (1.0f - std::exp(-std::max(m_config.reorientGain, 0.0f) * dt)), minStep, maxStep);
+    f32 step          = std::clamp(angle * (1.0f - std::exp(-std::max(m_config.reorientGain, 0.0f) * dt)), minStep, maxStep);
+    // The least rate is there to finish a turn towards a direction that
+    // stands still: the last half degree is made in one tick. Towards one
+    // that answers to the turn it is too much: standing in the edge of a
+    // field, the gravity read at the capsule's middle changed by more than
+    // the step that moved it, the other way, and the up went back and forth
+    // every tick for as long as the character stood there (measured: 470
+    // reversals in 4 s, never at rest). While gravity is changing direction
+    // (and for a quarter of a second after) no step is more than half of
+    // what is left: the turn closes in on it and comes to rest. Towards a
+    // gravity that stands still nothing changes.
+    if (moving) {
+        step = std::min(step, 0.5f * angle);
+    }
     if (!(step > 0.0f) || !std::isfinite(step)) {
         return false;
     }

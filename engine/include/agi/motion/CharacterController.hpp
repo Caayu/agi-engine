@@ -429,6 +429,8 @@ private:
     math::Vec3 m_personalGravity{};
     bool       m_weightless{false};
     bool       m_aligned{true};
+    bool       m_hasDown{false}; // m_down is of an update that had weight (v0.6.7C-R1)
+    f32        m_gravityStill{10.0f}; // s since the direction of gravity last changed (v0.6.7C-R1)
     math::Vec3 m_down{0.0f, -1.0f, 0.0f}; // unit, of the gravity felt in this update (kept while weightless)
     bool       m_touchingBelow{false};    // something within reach under the feet (push-off without weight)
     f32        m_recentImpact{0.0f};      // closing speed on something that is ground for gravity, met before the capsule had turned to it

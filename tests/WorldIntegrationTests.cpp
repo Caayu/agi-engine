@@ -402,6 +402,153 @@ void testTheGuardCostsNothingWhereNothingIsNear() {
     report(std::format("== In the open: the guarded camera is the unguarded one, bit for bit, over 480 frames of both views: {} ==", same ? "yes" : "NO"));
 }
 
+// ---------------------------------------------------------------------------
+// 3. The edge of a gravity field
+// ---------------------------------------------------------------------------
+// A field of ArcanaWorld counts whole up to its radius less an edge (15 % of
+// it, 0.6 m for the game's 4 m) and fades over that edge: there the gravity a
+// character feels is a mix of the field's and the world's, and its up turns
+// with where it stands. Measured, before anything is changed: does the
+// character come to rest there, does its up go back and forth, does it lose
+// the ground again and again.
+struct EdgeRun {
+    u32 gravityChanges{0}; // ticks in which the direction of gravity changed by more than 0.2 degrees
+    u32 reversals{0};      // times the tilt of up went from growing to shrinking or back
+    u32 groundLost{0};     // times the ground was lost
+    f32 fastest{0.0f};     // rad/s, of up
+    f32 settledAt{-1.0f};  // s after which neither up nor the feet moved again (-1: never in the run)
+    f32 tilt{0.0f};        // radians between up and the world's, at the end
+    f32 moved{0.0f};       // m the feet ended from where they began
+    bool finite{true};
+};
+
+struct EdgeYard {
+    Field f;
+    Vec3 center{};
+    f32  radius{4.0f};
+    explicit EdgeYard(const Vec3& direction = {1.0f, 0.0f, 0.0f}) {
+        GravityFieldDesc field{};
+        center          = kCourt + Vec3{0.0f, 0.9f, 0.0f}; // at the height of a standing character's middle
+        field.center    = center;
+        field.radius    = radius;
+        field.direction = direction;
+        field.duration  = 0.0f; // until it is ended
+        const ManifestationHandle made = f.y.game.arcana().castGravityField(77u, field);
+        AGI_EXPECT(!made.isNull());
+    }
+    [[nodiscard]] f32 edge() const { return f.y.game.arcana().fieldEdgeWidth(radius); }
+    // Runs for `seconds` with the input given each tick, and says what the character did.
+    template <typename Input>
+    EdgeRun run(f32 seconds, Input&& input) {
+        Yard& y = f.y;
+        EdgeRun out{};
+        const Vec3 began = y.character->position();
+        Vec3 gravity     = y.character->gravity();
+        Vec3 up          = y.character->up();
+        f32 tilt         = std::acos(std::clamp(up.y, -1.0f, 1.0f));
+        int trend        = 0;
+        bool grounded    = y.character->isGrounded();
+        const int ticks  = static_cast<int>(std::lround(seconds / y.dt));
+        int lastMotion   = 0;
+        for (int i = 0; i < ticks; ++i) {
+            const Vec3 feet = y.character->position();
+            y.tick({}, input(i));
+            const Vec3 g = y.character->gravity();
+            if (g.lengthSquared() > 0.1f && gravity.lengthSquared() > 0.1f &&
+                Vec3::dot(g.normalized(), gravity.normalized()) < std::cos(math::radians(0.2f))) {
+                ++out.gravityChanges;
+            }
+            gravity          = g;
+            const Vec3 upNow = y.character->up();
+            const f32 turned = std::acos(std::clamp(Vec3::dot(up, upNow), -1.0f, 1.0f));
+            out.fastest      = std::max(out.fastest, turned / y.dt);
+            const f32 tiltNow = std::acos(std::clamp(upNow.y, -1.0f, 1.0f));
+            const f32 change  = tiltNow - tilt;
+            if (std::fabs(change) > math::radians(0.05f)) {
+                const int now = change > 0.0f ? 1 : -1;
+                out.reversals += trend != 0 && now != trend ? 1u : 0u;
+                trend = now;
+            }
+            if (turned > math::radians(0.01f) || (y.character->position() - feet).length() > 0.0002f) {
+                lastMotion = i + 1;
+            }
+            tilt = tiltNow;
+            up   = upNow;
+            out.groundLost += grounded && !y.character->isGrounded() ? 1u : 0u;
+            grounded = y.character->isGrounded();
+            out.finite = out.finite && std::isfinite(upNow.x) && std::isfinite(g.x) && std::isfinite(y.character->position().x);
+        }
+        out.settledAt = lastMotion < ticks ? static_cast<f32>(lastMotion) * y.dt : -1.0f;
+        out.tilt      = tilt;
+        out.moved     = (y.character->position() - began).length();
+        return out;
+    }
+};
+
+// Standing still at every 5 cm across the edge where the field's gravity
+// pushes inwards and across the one where it pushes outwards.
+void testStandingInTheEdgeOfAField() {
+    std::string line;
+    u32 worstReversals = 0, worstLost = 0, never = 0;
+    f32 largestStep = 0.0f; // the largest difference of final tilt between two places 5 cm apart
+    for (const f32 side : {-1.0f, 1.0f}) {
+        line += side < 0.0f ? "\n  where the field pushes inwards (metres inside the radius: final tilt, s to rest, ground lost, reversals, m moved):"
+                            : "\n  where it pushes outwards:";
+        f32 before = -1.0f;
+        for (int k = -2; k <= 14; ++k) {
+            EdgeYard e;
+            const f32 inside = 0.05f * static_cast<f32>(k); // of the radius, at the height of the character's middle
+            e.f.y.character->teleport(kCourt + Vec3{side * (e.radius - inside), 0.02f, 0.0f});
+            const EdgeRun r = e.run(4.0f, [](int) { return CharacterInput{}; });
+            line += std::format("\n    {:+.2f}: {:5.1f} deg, {:5.2f} s, {} lost, {} rev, {:.2f} m", inside, math::degrees(r.tilt), r.settledAt, r.groundLost,
+                                r.reversals, r.moved);
+            worstReversals = std::max(worstReversals, r.reversals);
+            worstLost      = std::max(worstLost, r.groundLost);
+            never         += r.settledAt < 0.0f ? 1u : 0u;
+            if (before >= 0.0f) {
+                largestStep = std::max(largestStep, std::fabs(r.tilt - before));
+            }
+            before = r.tilt;
+            AGI_EXPECT(r.finite);
+        }
+    }
+    report(std::format("== Standing in the edge of a sideways field (radius 4 m, edge {:.2f} m) =={}\n  worst: {} reversals of the turn, ground lost {} times, {} places "
+                       "never at rest; largest difference of final tilt between places 5 cm apart {:.1f} deg",
+                       EdgeYard{}.edge(), line, worstReversals, worstLost, never, math::degrees(largestStep)));
+    // Before v0.6.7C-R1: about 470 reversals in 4 s at five of the places where the field pushes inwards, none of them ever at rest.
+    AGI_EXPECT(worstReversals <= 1u); // it turns one way, and at most settles back once
+    AGI_EXPECT(worstLost <= 1u);      // where the tilt is past what is ground, it slides in or out, once
+    AGI_EXPECT(never == 0u);          // and everywhere it comes to rest
+}
+
+// Crossing the edge: slowly and at a walk, inwards and outwards, and along it.
+void testCrossingTheEdgeOfAField() {
+    std::string line;
+    struct Case { const char* name; Vec3 from; Vec3 move; f32 speed; f32 seconds; };
+    const Case cases[] = {
+        {"inwards, slowly (1.4 m/s)", {-5.2f, 0.02f, 0.0f}, {1.0f, 0.0f, 0.0f}, 0.3f, 2.5f},
+        {"inwards, at a walk", {-5.2f, 0.02f, 0.0f}, {1.0f, 0.0f, 0.0f}, 1.0f, 2.0f},
+        {"outwards against it, at a walk", {3.0f, 0.02f, 0.0f}, {1.0f, 0.0f, 0.0f}, 1.0f, 2.5f},
+        {"along the edge, at a walk", {-3.75f, 0.02f, -1.0f}, {0.0f, 0.0f, 1.0f}, 1.0f, 2.0f},
+        {"across a corner of it, at a walk", {-4.6f, 0.02f, -2.6f}, {0.7f, 0.0f, 0.7f}, 1.0f, 2.5f},
+    };
+    for (const Case& c : cases) {
+        EdgeYard e;
+        e.f.y.character->teleport(kCourt + c.from);
+        const EdgeRun r = e.run(c.seconds, [&](int) {
+            CharacterInput in{};
+            in.move = c.move * c.speed;
+            return in;
+        });
+        line += std::format("\n  {:<32} gravity turned on {:>3} ticks, up as fast as {:>3.0f} deg/s, {} reversals of the turn, ground lost {} times", c.name,
+                            r.gravityChanges, math::degrees(r.fastest), r.reversals, r.groundLost);
+        AGI_EXPECT(r.finite);
+        // (Along the edge at a walk the turn reversed 17 times before v0.6.7C-R1.)
+        AGI_EXPECT(r.reversals <= 1u && r.groundLost <= 2u);
+    }
+    report("== Crossing the edge of a sideways field ==" + line);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -415,6 +562,8 @@ int main(int argc, char** argv) {
     testTheViewWhileTheCapsuleTurns();
     testTheEyesDoNotDipAtAWall();
     testTheGuardCostsNothingWhereNothingIsNear();
+    testStandingInTheEdgeOfAField();
+    testCrossingTheEdgeOfAField();
     if (g_failures != 0) {
         std::cerr << g_failures << " failure(s)\n";
         return 1;
