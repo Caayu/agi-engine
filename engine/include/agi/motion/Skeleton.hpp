@@ -14,6 +14,7 @@ namespace agi::motion {
 
 class AnimationClip;
 class PoseBlender;
+class AnimationTransition;
 
 inline constexpr u32 kNoParent = std::numeric_limits<u32>::max();
 
@@ -218,6 +219,7 @@ public:
 private:
     friend class AnimationClip;
     friend class PoseBlender;
+    friend class AnimationTransition;
     u64 m_skeletonId{0};
     bool m_modelsValid{false};
     bool m_localsValidated{true};

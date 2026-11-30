@@ -33,3 +33,8 @@ add_executable(agi_motion_baseline src/MotionBaseline.cpp)
 target_link_libraries(agi_motion_baseline PRIVATE agi_project_warnings)
 target_include_directories(agi_motion_baseline PRIVATE ${PROJECT_SOURCE_DIR}/engine/include)
 agi_apply_optimization_policy(agi_motion_baseline)
+
+add_executable(agi_motion_transition_bench src/MotionTransitionBench.cpp)
+target_link_libraries(agi_motion_transition_bench PRIVATE agi_project_warnings)
+target_include_directories(agi_motion_transition_bench PRIVATE ${PROJECT_SOURCE_DIR}/engine/include)
+agi_apply_optimization_policy(agi_motion_transition_bench)

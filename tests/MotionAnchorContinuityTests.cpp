@@ -25,18 +25,40 @@ int main() {
     const auto q = right.locals()[0].rotation.rotate(math::Vec3::unitY());
     const float delta = (p-q).length();
     if (!std::isfinite(delta) || delta >= 0.01f) return 1;
+    const auto angularDistance = [](math::Quat lhs, math::Quat rhs) {
+        const double a[4]{lhs.x,lhs.y,lhs.z,lhs.w}, b[4]{rhs.x,rhs.y,rhs.z,rhs.w};
+        double dot = 0, crossSquared = 0;
+        for (int i=0; i<4; ++i) dot += a[i]*b[i];
+        // ||a∧b||² = Σ(i<j)(a_i*b_j-a_j*b_i)², stable for nearby quaternions.
+        for (int i=0; i<4; ++i)
+            for (int j=i+1; j<4; ++j) {
+                const double minor = a[i]*b[j]-a[j]*b[i];
+                crossSquared += minor*minor;
+            }
+        return 2.0*std::atan2(std::sqrt(crossSquared),std::fabs(dot));
+    };
+    const double angle = angularDistance(left.locals()[0].rotation,right.locals()[0].rotation);
+    if (!std::isfinite(angle) || angle >= 0.01) return 1;
 
     float maximumStep = 0.0f;
+    double maximumAngularStep = 0.0;
     auto previous = p;
+    auto previousRotation = left.locals()[0].rotation;
     for (int step = 0; step <= 120; ++step) {
         const float wa = 0.42f + static_cast<float>(step)*0.0005f;
         const std::array<WeightedPose,3> weights{{{&a,wa},{&b,0.9f-wa},{&identity,0.1f}}};
         if (PoseBlender::weighted(*skeleton,weights,left) != BlendError::None) return 1;
         const auto current = left.locals()[0].rotation.rotate(math::Vec3::unitY());
-        if (step > 0) maximumStep = std::max(maximumStep,(current-previous).length());
+        if (step > 0) {
+            maximumStep = std::max(maximumStep,(current-previous).length());
+            maximumAngularStep = std::max(maximumAngularStep,
+                angularDistance(previousRotation,left.locals()[0].rotation));
+        }
         previous = current;
+        previousRotation = left.locals()[0].rotation;
     }
-    if (!std::isfinite(maximumStep) || maximumStep >= 0.01f) return 1;
+    if (!std::isfinite(maximumStep) || maximumStep >= 0.01f ||
+        !std::isfinite(maximumAngularStep) || maximumAngularStep >= 0.01) return 1;
 
     // q and -q must produce the same orientation for every tested weight.
     x.rotation = {-b.locals()[0].rotation.x,-b.locals()[0].rotation.y,
@@ -88,6 +110,8 @@ int main() {
         if ((base-permuted.locals()[0].rotation.rotate(math::Vec3::unitY())).length() > 1.0e-4f)
             return 1;
     }
-    std::cout << "anchor_regression_delta=" << delta << " max_sweep_step=" << maximumStep << '\n';
+    std::cout << "chord_delta=" << delta << " chord_max_step=" << maximumStep
+              << " orientation_angle_rad=" << angle
+              << " max_orientation_step_rad=" << maximumAngularStep << '\n';
     return 0;
 }
