@@ -144,7 +144,7 @@ struct BodyStart {
 
 struct RodCastParams {
     f32 skin{0.004f};        // the rod stops when a section would come closer than this to a body
-    f32 creep{0.0005f};      // a section that starts closer than skin may come this much closer still, no more
+    f32 creep{0.0005f};      // a section that starts within this of the skin is stopped where it is if it would come this much closer
     f32 overlap{0.001f};     // a section that starts closer than this is reported as startOverlap
     f32 tolerance{0.00025f}; // a stop is found within this much of its limit
     f32 maxTime{1.0f};       // the motion is looked at up to here

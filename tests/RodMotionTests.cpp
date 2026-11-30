@@ -385,8 +385,9 @@ void testCastAgainstSamples(const Shapes& shapes) {
                                std::max(tally.worstPast, 0.0f) * 1000.0f, tally.worstEarly * 1000.0f));
             // Never past a body: no sampled moment before the stop (or of the whole motion, if clear) is under the limit.
             AGI_EXPECT(tally.worstPast < 1.5e-4f);
-            // Never stopped where there is nothing: a stop is within the tolerance of the skin.
-            AGI_EXPECT(tally.worstEarly < params.tolerance + 1.5e-4f);
+            // Never stopped where there is nothing: a stop is within the tolerance of the skin (or, for a rod that
+            // began pressing in from just outside it, within the creep it is allowed).
+            AGI_EXPECT(tally.worstEarly < std::max(params.tolerance, params.creep) + 1.5e-4f);
             AGI_EXPECT(tally.stops > 60u && tally.clear > 60u);
             // Running out of steps is allowed (it is safe), and rare.
             AGI_EXPECT(tally.exhausted * 20u <= tally.casts);
@@ -477,8 +478,8 @@ void testSlideAndStart() {
     close.origin1 = close.origin0 + Vec3{0.0f, 0.0f, 0.05f};
     AGI_EXPECT(SpatialQuery::castRodMotion(wall, nullptr, close, blade, params, hit));  // in
     AGI_EXPECT(!hit.startOverlap && !hit.exhausted);
-    AGI_EXPECT(hit.time < 0.02f);                                // it came no more than `creep` closer
-    AGI_EXPECT(hit.gap >= 0.002f - params.creep - 1.0e-5f && hit.gap <= 0.002f);
+    AGI_EXPECT(hit.time == 0.0f);                                // it stays exactly where it began: pressing does not wear the gap down
+    AGI_EXPECT(std::fabs(hit.gap - 0.002f) < 1.0e-5f);
     AGI_EXPECT(hit.normal.z < -0.99f);                           // from the wall towards the rod
     AGI_EXPECT(std::fabs(hit.point.z - 1.0f) < 1.0e-4f);         // on the wall's face
 

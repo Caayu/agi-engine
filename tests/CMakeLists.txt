@@ -318,15 +318,17 @@ target_link_libraries(agi_telekinesis_throw_tests PRIVATE agi_engine agi_project
 agi_apply_optimization_policy(agi_telekinesis_throw_tests)
 add_test(NAME agi_telekinesis_throw_tests COMMAND agi_telekinesis_throw_tests)
 
-# Gate of v0.6.7, registered at the closing of v0.6.6: the blade and what is
-# solid (docs/V0_6_7_BLADE_COLLISION.md). The default run asserts what holds
-# today and reports how much of the drawn blade passes through walls, doors
-# and corners; `--gate` asserts the contract of v0.6.7 and fails until the
-# engine keeps it. `--report` prints the measurements.
+# Gate of v0.6.7A: the blade and what is solid (docs/V0_6_7_BLADE_COLLISION.md).
+# Registered at the closing of v0.6.6 as a measurement that failed under
+# `--gate`; since v0.6.7A the engine keeps a solid sword and the gate is what
+# this test runs, here, on every preset: nothing drawn more than 1.5 cm in or
+# past something solid at the ticks and between them, the steel its length,
+# nothing struck behind an obstacle, blows in the open unchanged. `--report`
+# prints every measurement, `--bench` times the solid sword.
 add_executable(agi_blade_clearance_tests BladeClearanceTests.cpp)
 target_link_libraries(agi_blade_clearance_tests PRIVATE agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_blade_clearance_tests)
-add_test(NAME agi_blade_clearance_tests COMMAND agi_blade_clearance_tests)
+add_test(NAME agi_blade_clearance_tests COMMAND agi_blade_clearance_tests --gate)
 
 # v0.6.7A: the physical queries a blade needs (a rod in general motion by
 # conservative advancement, distance with a sign, the filters), against the

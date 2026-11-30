@@ -575,8 +575,14 @@ struct Duel {
     BodyHandle           target{};
     u32                  struck{0};
     u32                  blocked{0};
+    u32                  stops{0};     // cuts that ended against something (v0.6.7A)
+    BodyHandle           stoppedBy{};  // the last body one ended against
+    u32                  strikes{0};   // bodies struck, the target or not
 
-    Duel() {
+    // solid == false: the volume that strikes alone, as until v0.6.6
+    // (SwordConfig::solidBlade off), whose cases are kept as they were.
+    explicit Duel(bool solid = true) {
+        fighter.config().solidBlade = solid;
         addFloor(world);
         frame.origin  = {0.0f, 1.4f, 0.0f};
         frame.forward = {1.0f, 0.0f, 0.0f};
@@ -585,21 +591,117 @@ struct Duel {
     }
     // One whole attack of the given kind.
     void attack(bool heavy) {
-        struck = blocked = 0;
+        struck = blocked = stops = strikes = 0;
+        stoppedBy = {};
         combat::SwordInput input{};
         (heavy ? input.heavyPressed : input.lightPressed) = true;
         for (int i = 0; i < 150; ++i) {
             fighter.update(input, frame, world, QueryFilter{}, 1.0f, kDt);
             input = {};
             for (const combat::MeleeHit& hit : fighter.hits()) struck += hit.body == target ? 1u : 0u;
+            strikes += static_cast<u32>(fighter.hits().size());
             blocked += fighter.events().hitsBlocked;
+            if (fighter.events().bladeStopped) {
+                ++stops;
+                stoppedBy = fighter.events().bladeContact.body;
+            }
             world.stepFixed(kDt);
         }
     }
 };
 
+// The same yard as testBladeAndObstacles() with the solid sword (v0.6.7A, the
+// default): the cut ends at the first solid thing its steel meets, whatever
+// kind of body that is, and only what the sword travelled to is struck.
+void testSolidBladeAndObstacles() {
+    std::string lines = "\n== The solid sword and what is in its way (light / heavy attack: times the target was struck; cuts stopped) ==";
+    bool lightThere = false, heavyThere = false;
+    const auto tell = [&](const char* what, Duel& duel, BodyHandle obstacle) {
+        duel.attack(false);
+        const u32 light = duel.struck, lightStops = duel.stops;
+        lightThere      = duel.stops == 1u && duel.stoppedBy == obstacle;
+        duel.attack(true);
+        heavyThere      = duel.stops == 1u && duel.stoppedBy == obstacle;
+        lines += std::format("\n  {:<44} {} / {}   stopped {} / {}{}", what, light, duel.struck, lightStops, duel.stops,
+                             !obstacle.isNull() && lightThere && heavyThere ? " (both by what is named)" : "");
+        return std::pair<u32, u32>{light, duel.struck};
+    };
+    {
+        // Nothing but the target: struck once per attack, and the sword stops on it.
+        Duel open;
+        const auto hits = tell("nothing in the way", open, open.target);
+        AGI_EXPECT(hits.first == 1u && hits.second == 1u);
+        AGI_EXPECT(lightThere && heavyThere); // steel does not pass through flesh either
+    }
+    {
+        // A thin wall between the two: the cut ends at the wall. Nothing behind
+        // is struck, and this time because the sword was never there.
+        Duel walled;
+        const BodyHandle wall = addBox(walled.world, {0.03f, 1.5f, 2.0f}, {0.8f, 1.5f, 0.0f}, BodyType::Static, PhysicsMaterial::stone());
+        const auto hits = tell("a wall of 6 cm between them", walled, wall);
+        AGI_EXPECT(hits.first == 0u && hits.second == 0u);
+        AGI_EXPECT(walled.strikes >= 1u); // the wall is struck: a blow that had no room
+    }
+    {
+        // A locked door (dynamic, on a hinge, a barrier): it stops the sword and holds.
+        Duel door;
+        const BodyHandle post = addBox(door.world, {0.1f, 1.1f, 0.1f}, {0.8f, 1.1f, -0.6f}, BodyType::Static, PhysicsMaterial::stone());
+        const BodyHandle leaf = addBox(door.world, {0.04f, 1.0f, 0.49f}, {0.8f, 1.02f, -0.01f});
+        door.world.setCollisionFilter(leaf, CollisionFilter{kBarrierCollisionCategory | 1u, 0xFFFFFFFFu});
+        const JointHandle hinge = door.world.createHingeJoint(post, leaf, {0.8f, 1.02f, -0.5f}, {0.0f, 1.0f, 0.0f});
+        door.world.getJointMut(hinge)->enableLimit = true; // locked
+        const auto hits = tell("a locked door (dynamic, barrier) between them", door, leaf);
+        AGI_EXPECT(hits.first == 0u && hits.second == 0u);
+        AGI_EXPECT(std::fabs(door.world.jointPosition(hinge)) < math::radians(1.0f));
+    }
+    {
+        // The same leaf loose, with no category: until v0.6.6 the blade went
+        // through it and struck what was behind. A dynamic body is solid too:
+        // the cut ends on the plank, the plank takes the blow and the target
+        // behind it is not struck by that cut.
+        Duel plank;
+        const BodyHandle loose = addBox(plank.world, {0.04f, 1.0f, 0.49f}, {0.8f, 1.02f, 0.0f});
+        plank.attack(false);
+        lines += std::format("\n  {:<44} {}       stopped {} (by the plank: {}), the plank left at {:.2f} m/s", "a loose plank (dynamic, no barrier category)",
+                             plank.struck, plank.stops, plank.stoppedBy == loose ? "yes" : "no",
+                             plank.world.getBody(loose)->linearVelocity.length());
+        AGI_EXPECT(plank.struck == 0u);
+        AGI_EXPECT(plank.stops == 1u && plank.stoppedBy == loose);
+        AGI_EXPECT(plank.strikes >= 1u);
+    }
+    {
+        // A pillar beside the line to the target: never through it.
+        Duel pillar;
+        addBox(pillar.world, {0.15f, 1.5f, 0.15f}, {0.9f, 1.5f, -0.45f}, BodyType::Static, PhysicsMaterial::stone());
+        const auto hits = tell("a pillar beside the line to the target", pillar, {});
+        AGI_EXPECT(hits.first <= 1u && hits.second <= 1u);
+    }
+    {
+        // The target against a wall, struck from where the wall is beyond the
+        // sword's reach (the tip gets to 1.8 m; the wall is 1.86 m away): the
+        // cut ends on the target. From closer the arc meets the wall beside
+        // the target first and ends there: a sword that cannot pass through a
+        // wall needs room to swing. That case is measured, not asserted: how
+        // a cut answers a wall it only grazes is a decision of combat that
+        // is still open (docs/V0_6_7_BLADE_COLLISION.md).
+        Duel backed;
+        backed.frame.origin.x = -0.35f;
+        addBox(backed.world, {0.05f, 1.5f, 2.0f}, {1.56f, 1.5f, 0.0f}, BodyType::Static, PhysicsMaterial::stone());
+        const auto hits = tell("a wall behind the target, out of reach", backed, backed.target);
+        AGI_EXPECT(hits.first == 1u && hits.second == 1u);
+        Duel close;
+        addBox(close.world, {0.05f, 1.5f, 2.0f}, {1.56f, 1.5f, 0.0f}, BodyType::Static, PhysicsMaterial::stone());
+        const auto near = tell("a wall behind the target, within reach", close, {});
+        AGI_EXPECT(near.first <= 1u && near.second <= 1u);
+    }
+    report(lines);
+}
+
+// The cases of v0.6.6, as they were, on the volume that strikes alone
+// (SwordConfig::solidBlade off): what keeps a blow from what is behind
+// something there is the blade's line of sight (SwordFighter::blockedFrom).
 void testBladeAndObstacles() {
-    std::string lines = "\n== The blade and what is in its way (light / heavy attack: times the target was struck, poses blocked) ==";
+    std::string lines = "\n== The blade and what is in its way, the striking volume alone (light / heavy attack: times the target was struck, poses blocked) ==";
     const auto tell = [&](const char* what, Duel& duel) {
         duel.attack(false);
         const u32 light = duel.struck, lightBlocked = duel.blocked;
@@ -608,14 +710,14 @@ void testBladeAndObstacles() {
         return std::pair<u32, u32>{light, duel.struck};
     };
     {
-        Duel open;
+        Duel open{false};
         const auto hits = tell("nothing in the way", open);
         AGI_EXPECT(hits.first == 1u && hits.second == 1u); // once per attack, as always
     }
     {
         // A thin wall between the two: the blade's arc passes through where
         // the wall is, and the target is not struck.
-        Duel walled;
+        Duel walled{false};
         addBox(walled.world, {0.03f, 1.5f, 2.0f}, {0.8f, 1.5f, 0.0f}, BodyType::Static, PhysicsMaterial::stone());
         const auto hits = tell("a wall of 6 cm between them", walled);
         AGI_EXPECT(hits.first == 0u && hits.second == 0u);
@@ -623,7 +725,7 @@ void testBladeAndObstacles() {
     }
     {
         // A closed door: a dynamic body, held by a hinge, with the barrier category.
-        Duel door;
+        Duel door{false};
         const BodyHandle post = addBox(door.world, {0.1f, 1.1f, 0.1f}, {0.8f, 1.1f, -0.6f}, BodyType::Static, PhysicsMaterial::stone());
         const BodyHandle leaf = addBox(door.world, {0.04f, 1.0f, 0.49f}, {0.8f, 1.02f, -0.01f});
         door.world.setCollisionFilter(leaf, CollisionFilter{kBarrierCollisionCategory | 1u, 0xFFFFFFFFu});
@@ -637,7 +739,7 @@ void testBladeAndObstacles() {
     {
         // The same leaf without the category is an ordinary object: the
         // blade strikes it and what is behind it, as until v0.6.5.
-        Duel plank;
+        Duel plank{false};
         addBox(plank.world, {0.04f, 1.0f, 0.49f}, {0.8f, 1.02f, 0.0f});
         const auto hits = tell("a loose plank (dynamic, no barrier category)", plank);
         AGI_EXPECT(hits.first == 1u);
@@ -649,7 +751,7 @@ void testBladeAndObstacles() {
         // light cut (it comes from the right) and reaches the target once
         // past it, or not at all. Either way never through the pillar: the
         // contact is refused while the line along the blade crosses it.
-        Duel pillar;
+        Duel pillar{false};
         addBox(pillar.world, {0.15f, 1.5f, 0.15f}, {0.9f, 1.5f, -0.45f}, BodyType::Static, PhysicsMaterial::stone());
         const auto hits = tell("a pillar beside the line to the target", pillar);
         AGI_EXPECT(hits.first <= 1u && hits.second <= 1u);
@@ -657,7 +759,7 @@ void testBladeAndObstacles() {
     {
         // The target right against a wall behind it is still struck (the
         // last 5 cm of the line are not looked at).
-        Duel backed;
+        Duel backed{false};
         addBox(backed.world, {0.05f, 1.5f, 2.0f}, {1.56f, 1.5f, 0.0f}, BodyType::Static, PhysicsMaterial::stone());
         const auto hits = tell("a wall right behind the target", backed);
         AGI_EXPECT(hits.first == 1u && hits.second == 1u);
@@ -714,6 +816,7 @@ int main(int argc, char** argv) {
     testTelekinesisAndWalls();
     testCharacterAgainstWalls();
     testBladeAndObstacles();
+    testSolidBladeAndObstacles();
     testKinematicBlocks();
 
     if (g_failures != 0) {

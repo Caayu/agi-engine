@@ -304,31 +304,49 @@ void testCharacterInTheCorridor() {
 void testBlade() {
     Bench bench;
     bench.run(1.0f);
-    const auto attack = [&](const Vec3& shoulder, BodyHandle target, u32& blocked) {
+    // solid == false: the volume that strikes alone, as until v0.6.6 (what
+    // spares the dummy behind the wall is the blade's line of sight); true:
+    // the solid sword of v0.6.7A, whose cut ends at the wall.
+    u32 stops = 0;
+    const auto attack = [&stops](Bench& yard, const Vec3& shoulder, BodyHandle target, u32& blocked, bool solid) {
         combat::SwordFighter fighter{};
+        fighter.config().solidBlade = solid;
+        stops                       = 0;
         combat::SwordFrame frame{};
-        frame.origin  = bench.lab.local(shoulder);
+        frame.origin  = yard.lab.local(shoulder);
         frame.forward = {0.0f, 0.0f, 1.0f};
         u32 struck = 0;
         blocked    = 0;
         combat::SwordInput input{};
         input.lightPressed = true;
         for (int i = 0; i < 90; ++i) {
-            fighter.update(input, frame, bench.world, QueryFilter{}, 1.0f, kDt);
+            fighter.update(input, frame, yard.world, QueryFilter{}, 1.0f, kDt);
             input = {};
             for (const combat::MeleeHit& hit : fighter.hits()) struck += hit.body == target ? 1u : 0u;
             blocked += fighter.events().hitsBlocked;
-            bench.tick();
+            stops   += fighter.events().bladeStopped ? 1u : 0u;
+            yard.tick();
         }
         return struck;
     };
     u32 blockedOpen = 0, blockedHidden = 0;
-    const u32 open   = attack({-1.0f, 1.4f, 0.7f}, bench.lab.openDummy(), blockedOpen);
-    const u32 hidden = attack({1.2f, 1.4f, 0.6f}, bench.lab.hiddenDummy(), blockedHidden);
+    const u32 open   = attack(bench, {-1.0f, 1.4f, 0.7f}, bench.lab.openDummy(), blockedOpen, false);
+    const u32 hidden = attack(bench, {1.2f, 1.4f, 0.6f}, bench.lab.hiddenDummy(), blockedHidden, false);
     report(std::format("\n== Blade: the dummy in the open is struck {} time(s); the one behind the 6 cm wall {} time(s), {} poses of the cut blocked ==",
                        open, hidden, blockedHidden));
     AGI_EXPECT(open == 1u && blockedOpen == 0u);
     AGI_EXPECT(hidden == 0u && blockedHidden > 0u);
+    // The solid sword (v0.6.7A), on a bench of its own: the dummies are where they were put.
+    Bench again;
+    again.run(1.0f);
+    u32 unused            = 0;
+    const u32 solidOpen   = attack(again, {-1.0f, 1.4f, 0.7f}, again.lab.openDummy(), unused, true);
+    const u32 openStops   = stops;
+    const u32 solidHidden = attack(again, {1.2f, 1.4f, 0.6f}, again.lab.hiddenDummy(), unused, true);
+    report(std::format("== Solid sword: the dummy in the open is struck {} time(s) (cuts that ended on something: {}); the one behind the wall {} time(s),"
+                       " cuts that ended at the wall: {} ==", solidOpen, openStops, solidHidden, stops));
+    AGI_EXPECT(solidOpen == 1u && openStops == 1u);
+    AGI_EXPECT(solidHidden == 0u && stops == 1u);
 }
 
 void testLifetime() {

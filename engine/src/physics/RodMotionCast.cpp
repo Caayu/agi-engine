@@ -37,9 +37,10 @@
 // (clear) or maxSteps evaluations were spent (reported stopped where the last
 // safe advance left it: time is lost, nothing is passed through).
 //
-// A section that starts closer than `skin` may not come closer than it is by
-// more than `creep`: moving away or along is free, pressing in is a stop at
-// once. One that starts closer than `overlap` is not swept at all: the cast
+// A section that starts closer than `skin` may move away or along, and is
+// stopped where it is (time 0) if the motion would bring it more than `creep`
+// closer: pressing against something, tick after tick, does not wear the gap
+// down. One that starts closer than `overlap` is not swept at all: the cast
 // reports the overlap and the way out.
 
 #include "ConvexPolytope.hpp"
@@ -280,9 +281,11 @@ void advance(Cast& c, const Part& part, u32 sectionIndex, const RodSection& sect
     const RodMotion& m       = *c.motion;
     const RodCastParams& prm = *c.params;
     RodCastHit& out          = *c.out;
-    f32 t     = 0.0f;
-    f32 limit = prm.skin;
-    f32 gap   = 0.0f;
+    f32 t       = 0.0f;
+    f32 limit   = prm.skin;
+    f32 gap     = 0.0f;
+    f32 gapAt0  = 0.0f;
+    bool inside = false; // began inside the skin
     ClosestPoints cp{};
     Vec3 a{}, b{};
     Quat carried = Quat::identity();
@@ -312,11 +315,12 @@ void advance(Cast& c, const Part& part, u32 sectionIndex, const RodSection& sect
         out.startOverlap = false;
         out.exhausted    = exhausted;
         out.section      = sectionIndex;
-        out.time         = t;
-        out.gap          = gap;
+        // Begun inside the skin and pressing in: it stays exactly where it began.
+        out.time         = inside ? 0.0f : t;
+        out.gap          = inside ? gapAt0 : gap;
         out.point        = cp.onBody;
         out.normal       = cp.normalValid ? cp.normal : -m.axisAt(t);
-        c.best           = t;
+        c.best           = out.time;
     };
 
     for (u32 step = 0; step < prm.maxSteps; ++step) {
@@ -352,7 +356,9 @@ void advance(Cast& c, const Part& part, u32 sectionIndex, const RodSection& sect
                 }
                 return;
             }
-            limit = std::min(prm.skin, gap - prm.creep);
+            gapAt0 = gap;
+            inside = gap < prm.skin + prm.creep;
+            limit  = std::min(prm.skin, gap - prm.creep);
         }
         if (gap - limit <= prm.tolerance) {
             if (!out.startOverlap) {

@@ -198,9 +198,118 @@ void testHitsOnlyInTheActiveWindow() {
     AGI_EXPECT(early.world.getBody(waiting)->linearVelocity.length() == 0.0f);
 }
 
+// v0.6.7A: the sword is solid. A cut ends at the first thing its steel meets,
+// says so, and the recovery starts from there.
+void testCutEndsAtWhatItMeets() {
+    report("\n== The solid sword: a cut ends at what it meets ==");
+    const SwordConfig cfg{};
+    for (const BodyType type : {BodyType::Dynamic, BodyType::Static}) {
+        // Three crates across the arc. The light cut comes from the right.
+        Duel duel;
+        const BodyHandle left   = duel.floating(kCrateHalf, {-1.0f, 1.4f, 1.0f});
+        const BodyHandle middle = duel.floating(kCrateHalf, {0.0f, 1.4f, 1.3f});
+        const BodyHandle right  = duel.floating(kCrateHalf, {1.0f, 1.4f, 1.0f}, type);
+        u32 stops = 0;
+        f32 stoppedAt = -1.0f, yawAfter = 0.0f;
+        BladeContact contact{};
+        duel.press(AttackKind::Light);
+        for (int i = 0; i < 150; ++i) {
+            duel.tick();
+            if (duel.fighter.events().bladeStopped) {
+                ++stops;
+                contact   = duel.fighter.events().bladeContact;
+                stoppedAt = duel.time;
+                yawAfter  = duel.fighter.pose().yaw;
+                AGI_EXPECT(duel.fighter.phase() == SwordPhase::Recovery && duel.fighter.attack() == AttackKind::Light);
+            }
+        }
+        report(std::format("  the first crate is {}: struck {} / {} / {} (right, middle, left), cut ended {:.3f} s after the command at {:.2f} m along"
+                           " the blade, closing at {:.1f} m/s; the recovery starts at yaw {:.0f} deg (the arc ends at {:.0f})",
+                           type == BodyType::Static ? "static " : "dynamic", duel.hitsOn(right), duel.hitsOn(middle), duel.hitsOn(left), stoppedAt,
+                           contact.along, -Vec3::dot(contact.closing, contact.normal), math::degrees(yawAfter), math::degrees(cfg.light.yawEnd)));
+        // Ended once, on the right-hand crate, which is struck once; the others were never reached.
+        AGI_EXPECT(stops == 1u);
+        AGI_EXPECT(duel.hitsOn(right) == 1u && duel.hitsOn(middle) == 0u && duel.hitsOn(left) == 0u && duel.hits.size() == 1u);
+        AGI_EXPECT(contact.touching && contact.body == right && contact.bodyType == type && contact.section == 0u);
+        AGI_EXPECT(contact.along > 0.0f && contact.along <= cfg.reach - cfg.gripDistance + 1.0e-3f);
+        AGI_EXPECT(near(contact.normal.length(), 1.0f, 1.0e-3f));
+        AGI_EXPECT(Vec3::dot(contact.closing, contact.normal) < -1.0f); // it was coming at the crate, and fast
+        // Inside the active window, and the recovery starts from the pose of
+        // contact: well to the right still, not at the end of the arc.
+        AGI_EXPECT(stoppedAt > cfg.light.windup && stoppedAt < cfg.light.windup + cfg.light.active);
+        AGI_EXPECT(yawAfter > math::radians(20.0f));
+        // The attack is over a recovery later, sooner than a whole one would be.
+        AGI_EXPECT(duel.attacksEnded == 1u && near(duel.lastEnded, stoppedAt + cfg.light.recovery, 2.0f * duel.dt));
+        AGI_EXPECT(duel.lastEnded < cfg.light.windup + cfg.light.active + cfg.light.recovery - 0.02f);
+        AGI_EXPECT(duel.fighter.phase() == SwordPhase::Idle);
+        // What it struck: the dynamic crate took the blow, the static one reports it and takes nothing.
+        AGI_EXPECT(near(duel.hits[0].impulse, type == BodyType::Dynamic ? cfg.light.impulse : 0.0f, 1.0e-3f));
+        // The sword kept its length through all of it.
+        const Capsule blade = duel.fighter.blade(duel.frame);
+        AGI_EXPECT(near((blade.pointB - blade.pointA).length(), cfg.reach - cfg.gripDistance, 1.0e-4f));
+    }
+
+    // A pebble alone in the arc: the cut ends on it too, and it is pushed at most at maxHitSpeed.
+    {
+        Duel duel;
+        const BodyHandle pebble = duel.floating({0.08f, 0.08f, 0.08f}, {0.0f, 1.4f, 1.3f});
+        u32 stops = 0;
+        duel.press(AttackKind::Light);
+        for (int i = 0; i < 144; ++i) {
+            duel.tick();
+            stops += duel.fighter.events().bladeStopped ? 1u : 0u;
+        }
+        AGI_EXPECT(stops == 1u && duel.hitsOn(pebble) == 1u && duel.hits.size() == 1u);
+        AGI_EXPECT(!duel.hits.empty() && near(duel.hits[0].impulse, duel.world.getBody(pebble)->mass * cfg.maxHitSpeed, 1.0e-3f));
+        AGI_EXPECT(duel.world.getBody(pebble)->linearVelocity.length() <= cfg.maxHitSpeed + 0.01f);
+    }
+
+    // A wall so close that the cut has no room at all (0.8 m ahead: the blade
+    // is 1.35 m long): the sword is held back from before the cut begins, the
+    // wall is struck once per attack by the sword pressed against it, and no
+    // cut "ends" because none was under way.
+    Duel cramped;
+    const BodyHandle wall = cramped.floating({1.5f, 1.0f, 0.03f}, {0.0f, 1.4f, 0.8f}, BodyType::Static);
+    u32 stops = 0;
+    f32 nearest = 1.0f;
+    cramped.press(AttackKind::Light);
+    for (int i = 0; i < 150; ++i) {
+        cramped.tick();
+        stops += cramped.fighter.events().bladeStopped ? 1u : 0u;
+        // The steel is never nearer the wall than the skin, anywhere along it.
+        const Capsule blade = cramped.fighter.blade(cramped.frame);
+        nearest = std::min(nearest, SpatialQuery::closestSegmentBody(*cramped.world.getBody(wall), blade.pointA, blade.pointB).distance -
+                                        cfg.bladeShape().bladeRadius());
+        AGI_EXPECT(near((blade.pointB - blade.pointA).length(), cfg.reach - cfg.gripDistance, 1.0e-4f));
+    }
+    report(std::format("  a wall 0.8 m ahead: struck {} time(s), {} cut(s) ended; the steel never nearer the wall than {:.1f} mm",
+                       cramped.hitsOn(wall), stops, nearest * 1000.0f));
+    AGI_EXPECT(cramped.hitsOn(wall) == 1u && stops == 0u);
+    AGI_EXPECT(nearest > cfg.solid.skin - 1.0e-3f);
+    AGI_EXPECT(cramped.attacksEnded == 1u && cramped.fighter.phase() == SwordPhase::Idle);
+
+    // Nothing near: the sword is where the clock says, exactly, in every phase.
+    Duel open;
+    for (int i = 0; i < 260; ++i) {
+        SwordInput in{};
+        in.lightPressed = (i == 3);
+        in.heavyPressed = (i == 90);
+        in.guardHeld    = (i > 230);
+        open.tick(in);
+        const SwordPose asked = open.fighter.pose();
+        const Capsule wanted  = open.fighter.bladeAt(open.frame, asked.yaw, asked.pitch, asked.extend);
+        const Capsule kept    = open.fighter.blade(open.frame);
+        AGI_EXPECT((wanted.pointA - kept.pointA).length() < 1.0e-5f && (wanted.pointB - kept.pointB).length() < 1.0e-5f);
+        AGI_EXPECT(open.fighter.solid().status() == BladeStatus::Free && !open.fighter.events().bladeStopped);
+    }
+}
+
 void testOneHitPerBodyPerAttack() {
-    // Three bodies across the arc and one out of reach.
+    // Three bodies across the arc and one out of reach. On the volume that
+    // strikes alone (SwordConfig::solidBlade off): with the solid sword of
+    // v0.6.7A the cut ends on the first of them (testCutEndsAtWhatItMeets).
     Duel duel;
+    duel.fighter.config().solidBlade = false;
     const BodyHandle left   = duel.floating(kCrateHalf, {-1.0f, 1.4f, 1.0f});
     const BodyHandle middle = duel.floating(kCrateHalf, {0.0f, 1.4f, 1.3f});
     const BodyHandle right  = duel.floating(kCrateHalf, {1.0f, 1.4f, 1.0f});
@@ -261,8 +370,11 @@ void testImpact() {
         AGI_EXPECT(!duel.hits.empty() && near(duel.hits[0].direction.length(), 1.0f, 1.0e-4f));
     }
     // A light body is pushed at most at maxHitSpeed; a static one reports the
-    // hit and takes nothing.
+    // hit and takes nothing. Both in one cut: the volume that strikes alone
+    // (with the solid sword of v0.6.7A the cut ends on the post, which comes
+    // first; testCutEndsAtWhatItMeets has each of the two on its own).
     Duel duel;
+    duel.fighter.config().solidBlade = false;
     const BodyHandle pebble = duel.floating({0.08f, 0.08f, 0.08f}, {0.0f, 1.4f, 1.3f});
     const BodyHandle post   = duel.floating({0.1f, 0.7f, 0.1f}, {0.7f, 1.4f, 1.1f}, BodyType::Static);
     duel.press(AttackKind::Light);
@@ -620,6 +732,7 @@ int main(int argc, char** argv) {
     testAttackTiming();
     testHitsOnlyInTheActiveWindow();
     testOneHitPerBodyPerAttack();
+    testCutEndsAtWhatItMeets();
     testImpact();
     testNothingThroughWalls();
     testSweepCoversTheArc();

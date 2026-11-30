@@ -63,6 +63,11 @@ void SwordFighter::reset() noexcept {
     m_events       = SwordEvents{};
     m_hits.clear();
     m_sweeps.clear();
+    m_resolver.invalidate(); // wherever the wielder is now, the sword is placed there, not swept there
+    m_recoverFrom  = SwordPose{};
+    m_onPath       = true;
+    m_stopPending  = false;
+    m_settled      = true;
 }
 
 const AttackConfig& SwordFighter::attackConfig(AttackKind kind) const noexcept {
@@ -131,20 +136,53 @@ void SwordFighter::arcAngles(f32 u, f32& yaw, f32& pitch) const noexcept {
     }
 }
 
-Capsule SwordFighter::bladeAt(const SwordFrame& frame, f32 yaw, f32 pitch, f32 extend) const noexcept {
-    const Vec3 forward = frame.forward.normalized();
-    Vec3 right         = Vec3::cross(frame.up, forward);
+namespace {
+
+// The wielder's axes: aim, right of it, and above it.
+struct Axes {
+    Vec3 forward{};
+    Vec3 right{};
+    Vec3 above{};
+};
+
+[[nodiscard]] Axes axesOf(const SwordFrame& frame) noexcept {
+    Axes axes{};
+    axes.forward = frame.forward.normalized();
+    Vec3 right   = Vec3::cross(frame.up, axes.forward);
     if (right.lengthSquared() < 1.0e-6f) {
-        right = Vec3::cross(Vec3::unitZ(), forward); // aiming along up: any level axis
+        right = Vec3::cross(Vec3::unitZ(), axes.forward); // aiming along up: any level axis
         if (right.lengthSquared() < 1.0e-6f) {
             right = Vec3::unitX();
         }
     }
-    right             = right.normalized();
-    const Vec3 above  = Vec3::cross(forward, right);
-    const Vec3 dir    = (forward * std::cos(yaw) + right * std::sin(yaw)) * std::cos(pitch) + above * std::sin(pitch);
-    return {frame.origin + dir * (m_config.gripDistance * extend), frame.origin + dir * (m_config.reach * extend),
-            m_config.bladeRadius};
+    axes.right = right.normalized();
+    axes.above = Vec3::cross(axes.forward, axes.right);
+    return axes;
+}
+
+} // namespace
+
+BladePose SwordFighter::worldPose(const SwordFrame& frame, const SwordPose& pose) const noexcept {
+    const Axes axes = axesOf(frame);
+    const Vec3 dir  = (axes.forward * std::cos(pose.yaw) + axes.right * std::sin(pose.yaw)) * std::cos(pose.pitch) + axes.above * std::sin(pose.pitch);
+    return {frame.origin, dir, m_config.gripDistance * pose.extend};
+}
+
+SwordPose SwordFighter::relativePose(const SwordFrame& frame, const BladePose& pose) const noexcept {
+    const Axes axes = axesOf(frame);
+    SwordPose out{};
+    out.yaw    = std::atan2(Vec3::dot(pose.direction, axes.right), Vec3::dot(pose.direction, axes.forward));
+    out.pitch  = std::asin(std::clamp(Vec3::dot(pose.direction, axes.above), -1.0f, 1.0f));
+    out.extend = m_config.gripDistance > 1.0e-4f ? pose.grip / m_config.gripDistance : 1.0f;
+    return out;
+}
+
+// The blade is rigid: reach - gripDistance long whatever the arm does. Held
+// closer (extend below 1), the guard comes back along the blade and the tip
+// with it.
+Capsule SwordFighter::bladeAt(const SwordFrame& frame, f32 yaw, f32 pitch, f32 extend) const noexcept {
+    const BladePose pose = worldPose(frame, {yaw, pitch, extend});
+    return {pose.guard(), pose.guard() + pose.direction * (m_config.reach - m_config.gripDistance), m_config.bladeRadius};
 }
 
 SwordPose SwordFighter::pose() const noexcept {
@@ -164,18 +202,57 @@ SwordPose SwordFighter::pose() const noexcept {
             arcAngles(m_time / std::max(atk.active, 1.0e-4f), now.yaw, now.pitch);
             return now;
         }
-        case SwordPhase::Recovery: {
-            SwordPose finish{};
-            arcAngles(1.0f, finish.yaw, finish.pitch);
-            return mix(finish, kRestPose, smooth(m_time / std::max(atk.recovery, 1.0e-4f)));
-        }
+        case SwordPhase::Recovery:
+            // From where the cut ended: the end of its arc, or where it met something.
+            return mix(m_recoverFrom, kRestPose, smooth(m_time / std::max(atk.recovery, 1.0e-4f)));
     }
     return kRestPose;
 }
 
 Capsule SwordFighter::blade(const SwordFrame& frame) const noexcept {
+    if (hasSolidPose()) {
+        const BladePose& kept = m_resolver.pose();
+        return {kept.guard(), kept.tip(m_resolver.shape()), m_config.bladeRadius};
+    }
     const SwordPose now = pose();
     return bladeAt(frame, now.yaw, now.pitch, now.extend);
+}
+
+void SwordFighter::syncResolver() noexcept {
+    m_resolver.shape()  = m_config.bladeShape();
+    m_resolver.tuning() = m_config.solid;
+}
+
+// The cut ends where the sword met something: the active window gives way to
+// a recovery that starts from that pose, not from the end of the arc.
+void SwordFighter::stopCut(const SwordPose& at, const BladeContact& contact) noexcept {
+    m_events.bladeStopped = true;
+    m_events.bladeContact = contact;
+    m_events.attack       = m_attack;
+    m_recoverFrom         = at;
+    m_stopPending         = false;
+    m_phase               = SwordPhase::Recovery;
+    m_time                = 0.0f;
+}
+
+void SwordFighter::settle(const SwordFrame& frame, const PhysicsWorld& world, const QueryFilter& filter, f32 dt) {
+    m_settled = true;
+    if (!m_config.solidBlade || !std::isfinite(dt) || dt <= 0.0f) {
+        return;
+    }
+    syncResolver();
+    BladeRequest request{};
+    request.wanted  = worldPose(frame, pose());
+    // A cut that is on its arc stops at what it meets; everything else gives way.
+    request.intent  = (m_phase == SwordPhase::Active && m_onPath) ? BladeIntent::Cut : BladeIntent::Carry;
+    request.up      = frame.up;
+    request.forward = frame.forward;
+    request.dt      = dt;
+    const bool wasOnPath = m_onPath;
+    m_onPath             = m_resolver.resolve(request, world, filter) == BladeStatus::Free;
+    if (m_phase == SwordPhase::Active && wasOnPath && !m_onPath) {
+        m_stopPending = true; // met while the wielder or the world moved: the next update() ends the cut there
+    }
 }
 
 // Is something solid on the straight line from `from` to a point on the
@@ -190,23 +267,13 @@ bool SwordFighter::blockedFrom(const Vec3& from, const Vec3& point, BodyHandle t
         return false;
     }
     const Vec3 dir    = to / distance;
-    QueryFilter sight = filter;
-    sight.bodyTypes   = kQueryStatic;
-    sight.ignoreBody  = target;
-    const RaycastHit wall = world.raycast(from, dir, distance, sight);
-    if (wall.hit && wall.distance < distance - 0.05f) {
-        return true;
-    }
-    if (m_config.blockerCategories != 0u) {
-        sight.bodyTypes    = static_cast<u8>(kQueryKinematic | kQueryDynamic);
-        sight.categoryBits = 0xFFFFFFFFu;
-        sight.maskBits     = m_config.blockerCategories;
-        const RaycastHit barrier = world.raycast(from, dir, distance, sight);
-        if (barrier.hit && barrier.distance < distance - 0.05f) {
-            return true;
-        }
-    }
-    return false;
+    // Static geometry, or what moves and is a barrier: one query (v0.6.7A).
+    QueryFilter sight        = filter;
+    sight.bodyTypes          = kQueryAllBodies;
+    sight.movingCategoryBits = m_config.blockerCategories;
+    sight.ignoreBody         = target;
+    const RaycastHit solid   = world.raycast(from, dir, distance, sight);
+    return solid.hit && solid.distance < distance - 0.05f;
 }
 
 void SwordFighter::strike(const Capsule& blade, const Vec3& direction, const SwordFrame& frame, PhysicsWorld& world,
@@ -253,32 +320,28 @@ void SwordFighter::strike(const Capsule& blade, const Vec3& direction, const Swo
     }
 }
 
-void SwordFighter::sweep(f32 fromTime, f32 toTime, const SwordFrame& frame, PhysicsWorld& world, const QueryFilter& filter,
-                         f32 strength) {
+// Sweeps the arc from fromTime to toTime and strikes what the blade reaches.
+// Returns the seconds of the window that were travelled: all of them, unless
+// the solid sword met something on the way. Then the cut ends there (stopCut):
+// only the part of the arc the sword did travel strikes, the pose of contact
+// included.
+f32 SwordFighter::sweep(f32 fromTime, f32 toTime, const SwordFrame& frame, PhysicsWorld& world, const QueryFilter& filter,
+                        f32 strength, f32 dt) {
     const AttackConfig& atk = attackConfig(m_attack);
     const f32 duration      = std::max(atk.active, 1.0e-4f);
     const f32 u0            = std::clamp(fromTime / duration, 0.0f, 1.0f);
     const f32 u1            = std::clamp(toTime / duration, 0.0f, 1.0f);
     const bool first        = fromTime <= 0.0f; // the pose the window opens with is sampled once
     if (!first && !(u1 > u0)) {
-        return;
+        return toTime - fromTime;
     }
     f32 yaw0 = 0.0f, pitch0 = 0.0f, yaw1 = 0.0f, pitch1 = 0.0f;
     arcAngles(u0, yaw0, pitch0);
     arcAngles(u1, yaw1, pitch1);
-    // Between two samples the tip moves no more than the blade is thick, so
-    // nothing wider than the blade passes between them however long the tick
-    // is: the arc is covered, not the instants.
-    const f32 travel = std::hypot(yaw1 - yaw0, pitch1 - pitch0) * m_config.reach;
-    const u32 steps  = (u1 > u0)
-        ? static_cast<u32>(std::clamp(std::ceil(travel / std::max(m_config.bladeRadius, 0.01f)), 1.0f, 48.0f))
-        : 0u; // the window opened at the very end of the tick: only its first pose
-    for (u32 k = first ? 0u : 1u; k <= steps; ++k) {
-        const f32 u = steps == 0u ? u0 : u0 + (u1 - u0) * (static_cast<f32>(k) / static_cast<f32>(steps));
-        f32 yaw = 0.0f, pitch = 0.0f;
-        arcAngles(u, yaw, pitch);
-        const Capsule blade = bladeAt(frame, yaw, pitch);
-        // The blow goes where the tip is moving, carried forward a little.
+
+    // What a pose of the blade strikes. The blow goes where the tip of the
+    // arc is moving at u, carried forward a little.
+    const auto strikeWith = [&](const Capsule& blade, f32 u) {
         f32 yawA = 0.0f, pitchA = 0.0f, yawB = 0.0f, pitchB = 0.0f;
         arcAngles(u - 0.02f, yawA, pitchA);
         arcAngles(u + 0.02f, yawB, pitchB);
@@ -288,7 +351,65 @@ void SwordFighter::sweep(f32 fromTime, f32 toTime, const SwordFrame& frame, Phys
             m_sweeps.push_back(blade);
         }
         strike(blade, blow, frame, world, filter, strength);
+    };
+
+    // The solid sword: is the way to the end of this stretch of the arc free?
+    f32 uEnd      = u1;
+    bool stopped  = false;
+    bool onlyLast = false;
+    BladeContact contact{};
+    if (hasSolidPose()) {
+        contact = m_resolver.probe(worldPose(frame, {yaw1, pitch1, 1.0f}), world, filter, dt);
+        if (!m_onPath) {
+            // The sword was held back before the cut reached it (the windup
+            // ended against a wall, a ceiling, somebody standing close): it
+            // is not on the arc. While the way to the arc is not free, what
+            // strikes is the sword where it is, pressed against what holds
+            // it: the wall is struck, and so is an enemy too close for a full
+            // cut. When the way is free the sword joins the arc at the end of
+            // this stretch, and from there on the cut is an ordinary one.
+            if (contact.touching) {
+                strikeWith(blade(frame), u1);
+                return toTime - fromTime;
+            }
+            onlyLast = true;
+        } else if (contact.touching) {
+            stopped = true;
+            uEnd    = u0 + (u1 - u0) * std::clamp(contact.time, 0.0f, 1.0f);
+        }
     }
+
+    // Between two samples the tip moves no more than the blade is thick, so
+    // nothing wider than the blade passes between them however long the tick
+    // is: the arc is covered, not the instants.
+    const f32 travel = std::hypot(yaw1 - yaw0, pitch1 - pitch0) * m_config.reach;
+    const u32 steps  = (u1 > u0)
+        ? static_cast<u32>(std::clamp(std::ceil(travel / std::max(m_config.bladeRadius, 0.01f)), 1.0f, 48.0f))
+        : 0u; // the window opened at the very end of the tick: only its first pose
+    const auto sample = [&](f32 u) {
+        f32 yaw = 0.0f, pitch = 0.0f;
+        arcAngles(u, yaw, pitch);
+        strikeWith(bladeAt(frame, yaw, pitch), u);
+    };
+    if (onlyLast) {
+        sample(u1);
+        return toTime - fromTime;
+    }
+    for (u32 k = first ? 0u : 1u; k <= steps; ++k) {
+        const f32 u = steps == 0u ? u0 : u0 + (u1 - u0) * (static_cast<f32>(k) / static_cast<f32>(steps));
+        if (stopped && u > uEnd) {
+            break; // the sword never got there
+        }
+        sample(u);
+    }
+    if (!stopped) {
+        return toTime - fromTime;
+    }
+    sample(uEnd); // the pose of contact: what stopped the sword is within the blade's reach there
+    f32 yawEnd = 0.0f, pitchEnd = 0.0f;
+    arcAngles(uEnd, yawEnd, pitchEnd);
+    stopCut({yawEnd, pitchEnd, 1.0f}, contact);
+    return std::max((uEnd - u0) * duration, 0.0f);
 }
 
 void SwordFighter::update(const SwordInput& input, const SwordFrame& frame, PhysicsWorld& world, const QueryFilter& filter,
@@ -302,6 +423,14 @@ void SwordFighter::update(const SwordInput& input, const SwordFrame& frame, Phys
     if (!std::isfinite(strength) || strength < 0.0f) {
         strength = 1.0f;
     }
+    if (m_config.solidBlade) {
+        syncResolver();
+        if (m_deferred && !m_settled) {
+            settle(frame, world, filter, dt); // the late half of the last tick was never run: now, before anything else
+        }
+        m_resolver.beginTick();
+    }
+    m_settled = false;
 
     // The command slot: the newest press replaces what was remembered.
     const AttackKind pressed = input.heavyPressed ? AttackKind::Heavy
@@ -351,11 +480,29 @@ void SwordFighter::update(const SwordInput& input, const SwordFrame& frame, Phys
             continue;
         }
         if (m_phase == SwordPhase::Active) {
+            if (m_stopPending && hasSolidPose()) {
+                // The cut met something after the last update() (the wielder
+                // walked the blade into it, or it came to the blade): it ends
+                // where the sword is, and what the sword rests against is struck.
+                const Capsule kept = blade(frame);
+                if (m_sweeps.size() < m_sweeps.capacity()) {
+                    m_sweeps.push_back(kept);
+                }
+                strike(kept, frame.forward.normalized(), frame, world, filter, strength);
+                stopCut(relativePose(frame, m_resolver.pose()), m_resolver.contact());
+                continue;
+            }
+            m_stopPending  = false;
             const f32 step = std::min(remaining, std::max(atk.active - m_time, 0.0f));
-            sweep(m_time, m_time + step, frame, world, filter, strength);
-            m_time    += step;
-            remaining -= step;
+            const f32 used = sweep(m_time, m_time + step, frame, world, filter, strength, dt);
+            remaining     -= used;
+            if (m_phase != SwordPhase::Active) {
+                continue; // stopped by what it met: the recovery has begun, from there
+            }
+            m_time += used;
             if (m_time >= atk.active - 1.0e-6f) {
+                arcAngles(1.0f, m_recoverFrom.yaw, m_recoverFrom.pitch);
+                m_recoverFrom.extend = 1.0f;
                 enter(SwordPhase::Recovery);
                 continue;
             }
@@ -392,6 +539,9 @@ void SwordFighter::update(const SwordInput& input, const SwordFrame& frame, Phys
             m_events.attackEnded = true;
             enter(SwordPhase::Idle);
         }
+    }
+    if (m_config.solidBlade && !m_deferred) {
+        settle(frame, world, filter, dt);
     }
 }
 

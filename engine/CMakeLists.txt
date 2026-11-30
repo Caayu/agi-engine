@@ -27,6 +27,7 @@ add_library(agi_engine STATIC
     src/arcana/Arcana.cpp
     src/assets/GltfAsset.cpp
     src/assets/SceneManifest.cpp
+    src/combat/BladeResolver.cpp
     src/combat/SwordCombat.cpp
     src/core/Application.cpp
     src/core/Log.cpp

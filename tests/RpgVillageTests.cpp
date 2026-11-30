@@ -213,8 +213,14 @@ void testMeleeDamageAndStamina() {
 // ---------------------------------------------------------------------------
 // A combatant made of two bodies: the blade touches both in one blow (the
 // sword counts hits per body), and the combatant is hurt once.
-void testOneBlowOnACombatantOfTwoBodies() {
+//
+// Twice. With the volume that strikes alone (SwordConfig::solidBlade off, as
+// until v0.6.6) the blade passes through both stones: two bodies, one blow.
+// With the solid sword of v0.6.7A the cut ends on the first stone it meets:
+// one body, one blow. Either way the combatant is hurt once per blow.
+void oneBlowOnACombatantOfTwoBodies(bool solid) {
     Yard y;
+    y.game.fighter().config().solidBlade = solid;
     y.run(1.0f);
     const CombatRules& rules = y.game.config().rules;
     const Vec3 stone         = y.body("arcana_target_2").position;
@@ -225,15 +231,20 @@ void testOneBlowOnACombatantOfTwoBodies() {
     standBefore(y, "arcana_target_2");
     y.lookAt(stone + Vec3{0.25f, 0.4f, 0.0f});
 
-    u32 bodiesStruck = 0;
+    u32 bodiesStruck = 0, stops = 0;
     y.press(&PlayerCommands::lightAttack);
     for (int i = 0; i < 84; ++i) {
         y.tick();
         bodiesStruck = std::max(bodiesStruck, y.game.fighter().struckCount());
+        stops       += y.game.fighter().events().bladeStopped ? 1u : 0u;
     }
-    report(std::format("\n== One blow, a combatant of two bodies: {} bodies struck, {:.0f} of damage ==", bodiesStruck,
-                       100.0f - healthOf(y, "arcana_target_2")));
-    AGI_EXPECT(bodiesStruck == 2u);                                                       // the blade did touch both
+    report(std::format("\n== One blow, a combatant of two bodies, {}: {} bodies struck, {} cut(s) ended on something, {:.0f} of damage ==",
+                       solid ? "the solid sword" : "the striking volume alone", bodiesStruck, stops, 100.0f - healthOf(y, "arcana_target_2")));
+    if (solid) {
+        AGI_EXPECT(bodiesStruck == 1u && stops == 1u);                                    // the cut ended on the first of the two
+    } else {
+        AGI_EXPECT(bodiesStruck == 2u);                                                   // the blade did touch both
+    }
     AGI_EXPECT(healthOf(y, "arcana_target_2") == 100.0f - rules.lightDamage);             // and the combatant took one blow
     AGI_EXPECT(player(y).damageDealt == rules.lightDamage && fixture(y, "arcana_target_2").damageTaken == rules.lightDamage);
     // The next blow is another blow.
@@ -244,6 +255,11 @@ void testOneBlowOnACombatantOfTwoBodies() {
     // Unlinked, the second stone is a stone again: it takes the blow and nobody is hurt for it.
     y.game.rpg().unlinkBody(limb);
     AGI_EXPECT(y.game.rpg().combatantOfBody(limb).isNull());
+}
+
+void testOneBlowOnACombatantOfTwoBodies() {
+    oneBlowOnACombatantOfTwoBodies(false);
+    oneBlowOnACombatantOfTwoBodies(true);
 }
 
 // ---------------------------------------------------------------------------
