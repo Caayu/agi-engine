@@ -1,0 +1,16 @@
+# M4B.3 — decoder escalar, ensaio curto
+
+AMD Ryzen 7 5800X, Windows x64, MSVC 19.44.35228, `dev` Release (`/O2 /Ob2 /DNDEBUG`, C++20, `/MD`, `/Gy /Gw`). O preset `bench` não configurou por C1902; este binário foi gerado no preset Release `dev`. `agi_motion_decoder_bench`: 8 personagens com contextos independentes, fases defasadas, 96 poses por personagem e variante, 3 repetições de warmup e mediana de 11 repetições; a ordem das seis variantes gira em cada repetição. Variante A/A repete `ReferenceCompressedClip`. Checksums por pose e avaliação opcional impedem eliminação do trabalho. Tempos sequenciais, reversos e seeks pseudoaleatórios com seed 1337; rigs determinísticos de 77/128 joints, canais densos (30 keys), esparsos (1/4 dos joints, 30 keys) e constantes (1/4, uma key). `decoder.csv` contém os 36 casos em µs/pose; `assets.csv` contém memória, construção, inicialização do contexto e erros.
+
+| Joints, denso | Operação | Original | Referência | Quant M4B.2 | Quant sem contexto | Quant com contexto | A/A |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 77 | sequencial sampling | 6,613 | 6,425 | 10,847 | 10,674 | 7,529 | 6,587 |
+| 128 | sequencial sampling | 16,706 | 15,245 | 26,080 | 25,668 | 16,948 | 15,368 |
+| 77 | sequencial + hierarquia | 10,767 | 10,837 | 15,035 | 14,894 | 11,741 | 10,906 |
+| 128 | sequencial + hierarquia | 26,871 | 25,314 | 35,974 | 35,464 | 26,554 | 25,401 |
+
+O cache sequencial medido custa **1,17×/1,11×** a referência sem perdas para 77/128 joints, abaixo da meta de 1,25× nesta medição. Reverso denso: **1,11×/1,12×**. Seeks aleatórios densos: **1,92×/1,81×**; o contexto não é vantajoso nesse padrão. O contexto troca para o decoder M4B.2 ao detectar salto temporal acima de 1/8 da duração, sem mudar o resultado matemático; o cache de intervalos pode ainda falhar em saltos menores. A/A e execuções anteriores variaram em alguns por cento, portanto diferenças pequenas são inconclusivas. Uma campanha maior e controle térmico são necessários antes de alegar ganho fino. Os números de M4B.2 publicados usavam outro loop de medição; a coluna `Quant M4B.2` aqui é a comparação direta com a mesma carga.
+
+Pacotes densos: **77.186/128.288 B** quantizados contra **122.008/202.792 B** de referência, redução de **36,7%**. Memória alocada do asset: **77.346/128.448 B**. O contexto ocupa **12.084/20.040 B por personagem**, incluindo sua capacidade e objeto; não está embutido no tamanho do asset. A `Pose` também é estado por personagem, fora destas contagens. Construção quantizada offline: **24,6/61,7 ms** nesta execução, incluindo oráculo; inicialização do contexto: **0,331/0,833 ms por personagem** na medição em lote. Estes números de setup são uma execução, sensíveis a ruído.
+
+Máximos amostrados em denso: **0,001107°** de rotação e **0,000121 unidade** de deslocamento em modelo; não são limites para todo o tempo contínuo nem para assets reais. O teste mede zero alocações em 100 avaliações repetidas, inclusive alternando dois assets de mesmo rig. `agi_motion_decoder_probe` fornece diagnóstico isolado dos componentes, não uma decomposição aditiva do custo de pose: descritor ~1,3 ns, busca binária ~8,0 ns, vetor ~2,7–3,2 ns, Smallest Three ~5,4 ns, SLERP ~19,7 ns, validação/escrita ~14,8 ns (100 mil iterações por componente, um joint). Os resultados do microprobe são apenas orientação para implementação.
