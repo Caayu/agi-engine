@@ -424,6 +424,15 @@ add_test(NAME agi_reorientation_village_tests COMMAND agi_reorientation_village_
 # v0.6.7C-R1: gravity, the sword, the view and the village together, as the
 # executable ticks them (the frame the sword is asked for in, the eyes, the
 # edges of gravity fields, the roofs and walls of the real houses).
+# v0.6.7C-R2: gravity that changes under the player (a field ending, its edge,
+# a ceiling, quarter and half turns, overlapping fields, falls, little room, the
+# view turned meanwhile, both views, every frame rate): how the body comes back
+# into line and lands, and how fast and how smoothly the view's frame turns.
+add_executable(agi_gravity_continuity_tests GravityContinuityTests.cpp)
+target_link_libraries(agi_gravity_continuity_tests PRIVATE agi_arcana_game agi_playground_level agi_village_assets agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_gravity_continuity_tests)
+add_test(NAME agi_gravity_continuity_tests COMMAND agi_gravity_continuity_tests WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+
 add_executable(agi_world_integration_tests WorldIntegrationTests.cpp)
 target_link_libraries(agi_world_integration_tests PRIVATE agi_arcana_game agi_visual_world agi_playground_level agi_village_assets agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_world_integration_tests)
