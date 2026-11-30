@@ -132,6 +132,7 @@ const CharacterCameraPose& CharacterCamera::update(const CharacterCameraTarget& 
     const f32 planarSpeed = planarVel.length();
     const f32 bobTarget   = (m_config.headBob && target.grounded && planarSpeed > 0.4f) ? std::min(planarSpeed / 4.6f, 1.5f) : 0.0f;
     const f32 kickTarget  = (target.sprinting && planarSpeed > 5.0f) ? m_config.sprintFovKick : 0.0f;
+    const bool snapping = m_snap;
     if (m_snap) {
         m_eyeHeight     = eyeTarget;
         m_blend         = thirdPerson ? 1.0f : 0.0f;
@@ -171,7 +172,7 @@ const CharacterCameraPose& CharacterCamera::update(const CharacterCameraTarget& 
         m_bobPhase = std::fmod(m_bobPhase + planarSpeed * dt / m_config.headBobStride * math::kTwoPi, math::kTwoPi);
     }
     const f32 bobScale = m_bobWeight * (1.0f - blend);
-    const Vec3 eye     = target.feetPosition + target.up * (m_eyeHeight + std::sin(2.0f * m_bobPhase) * m_config.headBobVertical * bobScale) +
+    Vec3 eye           = target.feetPosition + target.up * (m_eyeHeight + std::sin(2.0f * m_bobPhase) * m_config.headBobVertical * bobScale) +
                          right * (std::sin(m_bobPhase) * m_config.headBobLateral * bobScale);
 
     // Third-person rig, scaled by the blend so the path between the views is
@@ -180,6 +181,78 @@ const CharacterCameraPose& CharacterCamera::update(const CharacterCameraTarget& 
     bool obstructed  = false;
     const f32 radius = std::max(m_config.collisionRadius, 0.01f);
     const f32 margin = std::max(m_config.collisionMargin, 0.0f);
+
+    // The view's guard (v0.6.7C-R1; CharacterCameraConfig::viewGuard). The eye
+    // and the rig's pivot are wanted at heights the capsule may not reach:
+    // the eyes of a character that has just crouched are still coming down
+    // from standing, the pivot is over the head. Each is reached from a point
+    // of the capsule's own axis (inside its cylinder: nothing solid is within
+    // the capsule's radius of it) by a sphere that holds the near plane, and
+    // stops where that sphere would touch something. In the open nothing is
+    // touched and both are, bit for bit, where they were wanted.
+    if (m_config.viewGuard && target.radius > 0.05f && target.height >= 2.0f * target.radius) {
+        const f32 fov     = m_config.firstPersonFov + (m_config.thirdPersonFov - m_config.firstPersonFov) * blend + m_fovKick;
+        const f32 tangent = std::tan(std::clamp(0.5f * fov, 0.01f, 1.5f));
+        const f32 aspect  = std::max(m_config.aspectRatio, 0.1f);
+        const f32 corner  = std::max(m_config.nearPlane, 0.0f) * std::sqrt(1.0f + tangent * tangent * (1.0f + aspect * aspect));
+        const f32 limit   = std::max(target.radius - 0.02f, 0.01f);
+        const f32 held    = std::min(corner + std::max(m_config.viewGuardMargin, 0.0f), limit);
+        const Vec3 anchor = target.feetPosition +
+                            target.up * std::clamp(m_eyeHeight, target.radius, std::max(target.height - target.radius, target.radius));
+        // How far short of `wanted` the sphere stops, from an anchor moved by `shift`.
+        const auto shortBy = [&](const Vec3& wanted, f32 sphere, const Vec3& shift) {
+            const Vec3 to    = wanted - anchor;
+            const f32 length = to.length();
+            if (!(length > 1.0e-5f)) {
+                return 0.0f;
+            }
+            const ShapeCastHit hit = world.sphereCast(anchor + shift, sphere, to / length, length, filter);
+            return hit.hit ? length - std::clamp(hit.distance, 0.0f, length) : 0.0f;
+        };
+        // Where the character will be a moment from now, as far as its body can
+        // get there: a wall it runs at stops it, and the eyes do not dip for a
+        // place it will not reach.
+        Vec3 ahead        = target.velocity * std::max(m_config.viewGuardLookAhead, 0.0f);
+        const f32 stride  = ahead.length();
+        const bool moving = stride > 0.01f;
+        if (moving) {
+            const ShapeCastHit way = world.sphereCast(anchor, limit, ahead / stride, stride, filter);
+            if (way.hit) {
+                ahead = ahead * (std::clamp(way.distance, 0.0f, stride) / stride);
+            }
+        }
+        const auto reach = [&](const Vec3& wanted, f32 sphere, f32& drop) {
+            const f32 now  = shortBy(wanted, sphere, Vec3::zero());
+            const f32 soon = moving ? shortBy(wanted, sphere, ahead) : 0.0f;
+            if (drop < now || snapping) {
+                drop = now; // what must be, at once: the near plane is never in something
+            } else if (drop < soon) {
+                drop = std::min(soon, drop + std::max(m_config.viewGuardLowerSpeed, 0.0f) * dt); // on the way to where it will have to be
+            } else {
+                drop = std::max(std::max(now, soon), drop - std::max(m_config.viewGuardRaiseSpeed, 0.0f) * dt);
+            }
+            if (!(drop > 0.0f)) {
+                return wanted; // in the open: where it was wanted, to the last bit
+            }
+            obstructed       = true;
+            const Vec3 to    = wanted - anchor;
+            const f32 length = to.length();
+            return length > 1.0e-5f ? anchor + to * (std::max(length - drop, 0.0f) / length) : wanted;
+        };
+        if (blend < 1.0f) {
+            eye = reach(eye, held, m_eyeDrop);
+        } else {
+            m_eyeDrop = 0.0f;
+        }
+        if (blend > 0.0f) {
+            pivot = reach(pivot, std::min(std::max(radius, held), limit), m_pivotDrop);
+        } else {
+            m_pivotDrop = 0.0f;
+        }
+    } else {
+        m_eyeDrop   = 0.0f;
+        m_pivotDrop = 0.0f;
+    }
     const f32 side   = m_config.shoulderOffset * m_shoulderBlend * blend;
     if (std::fabs(side) > 1.0e-4f) {
         // The shoulder point must not be pushed through a wall beside the character.

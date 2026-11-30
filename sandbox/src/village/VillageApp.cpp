@@ -996,6 +996,11 @@ void VillageApp::onUpdate(f32 dt) {
     target.crouching    = m_current.crouching;
     target.grounded     = m_current.grounded;
     target.sprinting    = m_current.sprinting;
+    // v0.6.7C-R1: the capsule as it is, and the near plane as it is drawn, for the view's guard.
+    target.height       = m_current.height;
+    target.radius       = m_character->radius();
+    m_camera.config().nearPlane   = m_scene.camera().nearPlane();
+    m_camera.config().aspectRatio = m_scene.camera().aspectRatio();
     m_renderFeet        = target.feetPosition;
 
     const CharacterCameraPose& pose =

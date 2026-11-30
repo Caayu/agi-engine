@@ -9,6 +9,12 @@
 //               late half of the tick used the eye offset and the aim of
 //               before the character turned; the error is measured while
 //               gravity changes fast, at 60, 120 and 240 ticks per second
+//   view        the WHOLE near plane of the view, not only the eye, against
+//               what is solid: running under a beam while the eyes are still
+//               coming down from standing, a wide field of view under a
+//               sloping ceiling, a wall met from every angle, the third
+//               person under a low ceiling, the capsule turning beside walls;
+//               and that the guard neither delays the look nor makes it jump
 //
 // `--report` prints the measurements.
 
@@ -113,6 +119,289 @@ void testTheSwordIsAskedForWhereTheCharacterIs() {
     report("== The frame the sword is asked for in, while gravity is thrown about ==" + line);
 }
 
+// ---------------------------------------------------------------------------
+// 2. The view: all of its near plane, not only the eye
+// ---------------------------------------------------------------------------
+constexpr f32 kNear   = 0.1f;
+constexpr f32 kAspect = 16.0f / 9.0f;
+
+// A character and its camera in a room of the test's own, a frame per tick.
+struct Room {
+    PhysicsWorld                         world{};
+    std::unique_ptr<CharacterController> character;
+    CharacterCamera                      camera{};
+    f32                                  dt{kDt};
+    Vec3                                 feetBefore{};
+    Vec3                                 upBefore{0.0f, 1.0f, 0.0f};
+    Vec3                                 eyeBefore{};
+    bool                                 hasEye{false};
+    // What was found, over every frame so far.
+    f32 worstIntrusion{0.0f}; // m of the near plane (or of the eye) inside something solid
+    u32 framesIntruding{0};
+    f32 worstJump{0.0f};      // m the eye moved in one frame beyond what the character did
+    f32 leastEyeGap{1000.0f}; // m from the eye to the nearest solid
+
+    Room() {
+        world.config().fixedDeltaTime = kDt;
+        box({30.0f, 0.5f, 30.0f}, {0.0f, -0.5f, 0.0f});
+    }
+    BodyHandle box(const Vec3& half, const Vec3& at, const Quat& rotation = Quat::identity()) {
+        return world.createBody(BodyType::Static, Collider::makeBox(half), PhysicsMaterial::stone(), at, rotation);
+    }
+    void start(const Vec3& feet, f32 yaw = 0.0f, f32 pitch = 0.0f) {
+        world.updateBroadphase();
+        character = std::make_unique<CharacterController>(world);
+        character->teleport(feet);
+        camera.config().nearPlane   = kNear;
+        camera.config().aspectRatio = kAspect;
+        camera.setLook(yaw, pitch);
+        camera.snap();
+        for (int i = 0; i < 30; ++i) {
+            frame({});
+        }
+        worstIntrusion = 0.0f;
+        framesIntruding = 0;
+        worstJump = 0.0f;
+        leastEyeGap = 1000.0f;
+    }
+    [[nodiscard]] CharacterInput walking(bool sprint = false, bool crouch = false) const {
+        CharacterInput in{};
+        in.move   = camera.moveForward();
+        in.sprint = sprint;
+        in.crouch = crouch;
+        in.facing = camera.moveForward();
+        return in;
+    }
+    // One tick and the frame drawn after it, a fraction `alpha` of the way from the tick before.
+    void frame(const CharacterInput& input, f32 alpha = 1.0f) {
+        feetBefore = character->position();
+        upBefore   = character->up();
+        character->update(input, dt);
+        world.stepFixed(dt);
+        CharacterCameraTarget target{};
+        target.feetPosition = feetBefore + (character->position() - feetBefore) * alpha;
+        target.up           = (upBefore + (character->up() - upBefore) * alpha).normalized();
+        target.velocity     = character->relativeVelocity();
+        target.crouching    = character->isCrouching();
+        target.grounded     = character->isGrounded();
+        target.sprinting    = input.sprint;
+        target.height       = character->height();
+        target.radius       = character->radius();
+        const CharacterCameraPose& pose = camera.update(target, world, character->queryFilter(kQueryStatic | kQueryKinematic), dt);
+        measure(pose, target);
+    }
+    void measure(const CharacterCameraPose& pose, const CharacterCameraTarget& target) {
+        const Vec3 forward = camera.lookDirection();
+        const Vec3 right   = camera.moveRight();
+        const Vec3 above   = Vec3::cross(forward, right);
+        const f32 halfV    = kNear * std::tan(0.5f * pose.fovY);
+        const f32 halfH    = halfV * kAspect;
+        f32 depth          = 0.0f;
+        const auto inside  = [&](const Vec3& p) {
+            for (const RigidBody& body : world.bodies()) {
+                if (body.type != BodyType::Static) {
+                    continue;
+                }
+                const SegmentSeparation sep = SpatialQuery::separationSegmentBody(body, p, p, 0.0f);
+                if (sep.valid) {
+                    depth = std::max(depth, -sep.separation);
+                }
+                leastEyeGap = &p == &pose.position ? std::min(leastEyeGap, sep.separation) : leastEyeGap;
+            }
+        };
+        inside(pose.position);
+        for (int i = -2; i <= 2; ++i) {
+            for (int j = -2; j <= 2; ++j) {
+                inside(pose.position + forward * kNear + right * (halfH * 0.5f * static_cast<f32>(i)) + above * (halfV * 0.5f * static_cast<f32>(j)));
+            }
+        }
+        if (depth > 0.0005f) {
+            ++framesIntruding;
+        }
+        worstIntrusion = std::max(worstIntrusion, depth);
+        // How far the eye went in this frame beyond what the character's own motion and turning account for.
+        if (hasEye) {
+            const f32 moved   = (pose.position - eyeBefore).length();
+            const f32 allowed = (character->position() - feetBefore).length() + 2.0f * std::acos(std::clamp(Vec3::dot(upBefore, character->up()), -1.0f, 1.0f)) +
+                                camera.config().eyeHeightRate * 0.7f * dt + camera.config().viewGuardLowerSpeed * dt + 0.004f;
+            worstJump = std::max(worstJump, moved - allowed);
+        }
+        eyeBefore = pose.position;
+        hasEye    = true;
+        (void)target;
+    }
+};
+
+// (a) Sprinting, then crouching before a beam 1.2 m over the floor: the
+// capsule is 1.1 m tall at once, the eyes take a quarter of a second to come
+// down from 1.64 m, and they are carried under the beam meanwhile. Crouching
+// 70 cm before the beam (a tenth of a second at a run) and 45 cm before it
+// (the last moment the body still fits: three frames).
+void testTheEyesComeDownBeforeTheBeam() {
+    std::string line;
+    for (const f32 crouchAt : {0.80f, 1.05f}) {
+        for (const f32 fov : {66.0f, 100.0f}) {
+            Room r;
+            r.camera.config().firstPersonFov = math::radians(fov);
+            r.box({3.0f, 0.2f, 1.5f}, {0.0f, 1.40f, 3.0f}); // from 1.2 to 1.6 m up, 1.5 m into +Z onwards
+            r.start({0.0f, 0.02f, -3.0f});
+            bool under = false;
+            for (int i = 0; i < 360; ++i) {
+                const bool crouch = r.character->position().z > crouchAt;
+                r.camera.setLook(0.0f, math::radians(-25.0f)); // looking up a little, at the beam
+                r.frame(r.walking(!crouch, crouch));
+                under = under || (r.character->position().z > 2.0f && r.character->isCrouching());
+            }
+            line += std::format("\n  crouching {:.0f} cm before it, field of view {:>3.0f}: near plane up to {:.1f} cm inside the beam on {} frames; largest jump of the eye {:.1f} cm",
+                                (1.5f - crouchAt) * 100.0f, fov, r.worstIntrusion * 100.0f, r.framesIntruding, std::max(r.worstJump, 0.0f) * 100.0f);
+            AGI_EXPECT(under); // it did go under the beam, crouching
+            // Never, however late the crouch and however wide the view:
+            AGI_EXPECT(r.worstIntrusion <= 0.0005f && r.framesIntruding == 0u);
+            // With a tenth of a second to do it in,
+            // the eyes dip: they are never moved faster than the guard lowers
+            // them. At the last moment there is no time: the eye is taken down at
+            // once, once, which is what is chosen over seeing through the beam.
+            if (crouchAt < 1.0f) {
+                AGI_EXPECT(r.worstJump <= 0.02f);
+            }
+        }
+    }
+    report("== The view under a beam, crouching at a run ==" + line);
+}
+
+// (b) Under a ceiling that slopes (the underside of a roof) and against a
+// wall, looking every way: the eye is inside the capsule, the corners of the
+// near plane need not be.
+void testTheNearPlaneUnderASlopeAndAtAWall() {
+    std::string line;
+    for (const f32 fov : {66.0f, 100.0f}) {
+        Room r;
+        r.camera.config().firstPersonFov = math::radians(fov);
+        // A slab whose underside slopes down towards +Z at 35 degrees, 2.25 m over the floor at z = 0, and a wall at x = 1.
+        const f32 slope   = math::radians(35.0f);
+        const Vec3 normal{0.0f, std::cos(slope), std::sin(slope)}; // of the slab's upper face
+        r.box({4.0f, 0.1f, 4.0f}, Vec3{0.0f, 2.25f, 0.0f} + normal * 0.1f, carry(Vec3::unitY(), normal, Vec3::unitX()));
+        r.box({0.1f, 3.0f, 6.0f}, {1.1f, 3.0f, 0.0f});
+        r.start({0.0f, 0.02f, -1.5f});
+        // Up the room until the head meets the slope, then along the wall, the view going round all the while.
+        for (int i = 0; i < 600; ++i) {
+            r.camera.setLook(0.0f, 0.0f);
+            CharacterInput in = r.walking();
+            if (i > 240) {
+                in.move = Vec3{0.7f, 0.0f, 0.7f};
+            }
+            r.camera.setLook(static_cast<f32>(i) * 0.11f, math::radians(80.0f) * std::sin(static_cast<f32>(i) * 0.037f));
+            r.frame(in);
+        }
+        line += std::format("\n  field of view {:>3.0f}: near plane up to {:.1f} cm inside something on {} frames; the eye {:.1f} cm from the nearest solid", fov,
+                            r.worstIntrusion * 100.0f, r.framesIntruding, r.leastEyeGap * 100.0f);
+        AGI_EXPECT(r.worstIntrusion <= 0.0005f && r.framesIntruding == 0u);
+        AGI_EXPECT(r.worstJump <= 0.02f);
+    }
+    report("== The view under a sloping ceiling and against a wall, looking every way ==" + line);
+}
+
+// (c) The third person under a ceiling 5 cm over the head: the rig's pivot is
+// over the eyes, where the ceiling is.
+void testTheThirdPersonUnderALowCeiling() {
+    Room r;
+    r.box({6.0f, 0.1f, 6.0f}, {0.0f, 1.95f, 0.0f}); // underside at 1.85 m
+    r.camera.setView(CameraView::ThirdPerson);
+    r.start({0.0f, 0.02f, 0.0f});
+    for (int i = 0; i < 480; ++i) {
+        r.camera.setLook(static_cast<f32>(i) * 0.05f, math::radians(75.0f) * std::sin(static_cast<f32>(i) * 0.02f));
+        if (i == 240) {
+            r.camera.setView(CameraView::FirstPerson); // and through the blend back to the eyes
+        }
+        if (i == 330) {
+            r.camera.setView(CameraView::ThirdPerson);
+        }
+        r.frame(r.walking());
+    }
+    report(std::format("== The third person under a ceiling at 1.85 m ==\n  near plane up to {:.1f} cm inside the ceiling on {} frames; the camera {:.1f} cm from the nearest solid",
+                       r.worstIntrusion * 100.0f, r.framesIntruding, r.leastEyeGap * 100.0f));
+    AGI_EXPECT(r.worstIntrusion <= 0.0005f && r.framesIntruding == 0u);
+}
+
+// (d) The capsule turning to a wall beside another wall and a floor (a corner
+// of three), drawn half way between two ticks, in both views.
+void testTheViewWhileTheCapsuleTurns() {
+    std::string line;
+    for (const bool third : {false, true}) {
+        Room r;
+        r.box({0.1f, 4.0f, 6.0f}, {2.1f, 4.0f, 0.0f});  // a wall at x = 2
+        r.box({6.0f, 4.0f, 0.1f}, {0.0f, 4.0f, 1.1f});  // another at z = 1
+        r.camera.setView(third ? CameraView::ThirdPerson : CameraView::FirstPerson);
+        r.start({1.4f, 0.02f, 0.4f});
+        const f32 g = r.world.config().gravity.length() * r.character->config().gravityScale;
+        const Vec3 gravities[] = {{g, 0.0f, 0.0f}, {0.0f, 0.0f, g}, {0.0f, -g, 0.0f}, {0.7f * g, 0.0f, 0.7f * g}, {0.0f, -g, 0.0f}};
+        u32 turning = 0;
+        for (const Vec3& gravity : gravities) {
+            r.character->setPersonalGravity(gravity);
+            for (int i = 0; i < 150; ++i) {
+                r.camera.addLook(0.03f, 0.011f * std::sin(static_cast<f32>(i) * 0.05f));
+                r.frame(r.walking(), 0.5f);
+                turning += r.character->isAlignedToGravity() ? 0u : 1u;
+            }
+        }
+        line += std::format("\n  {} person: near plane up to {:.1f} cm inside something on {} frames ({} frames of turning); nearest solid {:.1f} cm",
+                            third ? "third" : "first", r.worstIntrusion * 100.0f, r.framesIntruding, turning, r.leastEyeGap * 100.0f);
+        AGI_EXPECT(turning > 60u);
+        AGI_EXPECT(r.worstIntrusion <= 0.0005f && r.framesIntruding == 0u);
+    }
+    report("== The view while the capsule turns in a corner of two walls and a floor ==" + line);
+}
+
+// (f) Running at a wall, standing: the body is stopped by it and the eyes stay
+// where they are (the guard looks ahead only as far as the body can go).
+void testTheEyesDoNotDipAtAWall() {
+    Room r;
+    r.box({6.0f, 3.0f, 0.1f}, {0.0f, 3.0f, 3.1f});
+    r.box({3.0f, 0.2f, 0.1f}, {0.0f, 1.40f, 2.9f}); // and a ledge on it at the height of the head
+    r.start({0.0f, 0.02f, -3.0f});
+    f32 lowest = 10.0f;
+    for (int i = 0; i < 300; ++i) {
+        r.frame(r.walking(true));
+        lowest = std::min(lowest, Vec3::dot(r.camera.pose().position - r.character->position(), r.character->up()));
+    }
+    report(std::format("== Running at a wall with a ledge at head height ==\n  the eyes were never lower than {:.3f} m over the feet (standing: {:.2f} m, less the sway of walking)",
+                       lowest, r.camera.config().standingEyeHeight));
+    AGI_EXPECT(r.character->position().z > 2.2f); // it did reach the wall
+    AGI_EXPECT(lowest > r.camera.config().standingEyeHeight - 0.03f);
+    AGI_EXPECT(r.worstIntrusion <= 0.0005f);
+}
+
+// (e) In the open the guard is not there: the camera is, value for value, the
+// one without it; and where it acts, the look is still applied in the frame it is given.
+void testTheGuardCostsNothingWhereNothingIsNear() {
+    Room guarded;
+    Room plain;
+    plain.camera.config().viewGuard = false;
+    guarded.start({0.0f, 0.02f, 0.0f});
+    plain.start({0.0f, 0.02f, 0.0f});
+    bool same = true;
+    for (int i = 0; i < 480; ++i) {
+        for (Room* r : {&guarded, &plain}) {
+            r->camera.addLook(0.021f, 0.004f * std::sin(static_cast<f32>(i) * 0.05f));
+            if (i == 200) r->camera.setView(CameraView::ThirdPerson);
+            if (i == 330) r->camera.setView(CameraView::FirstPerson);
+            r->frame(r->walking(i > 100, i > 380));
+        }
+        const Vec3 a = guarded.camera.pose().position, b = plain.camera.pose().position;
+        same = same && a.x == b.x && a.y == b.y && a.z == b.z;
+    }
+    AGI_EXPECT(same);
+    // The look: asked for and had in the same frame, beam or no beam.
+    Room r;
+    r.box({3.0f, 0.2f, 1.5f}, {0.0f, 1.40f, 3.0f});
+    r.start({0.0f, 0.02f, 0.9f});
+    r.frame(r.walking(false, true));
+    r.camera.setLook(1.234f, -0.321f);
+    r.frame(r.walking(false, true));
+    AGI_EXPECT(r.camera.pose().yaw == r.camera.yaw() && near(r.camera.pose().yaw, 1.234f, 1.0e-6f) && near(r.camera.pose().pitch, -0.321f, 1.0e-6f));
+    report(std::format("== In the open: the guarded camera is the unguarded one, bit for bit, over 480 frames of both views: {} ==", same ? "yes" : "NO"));
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -120,6 +409,12 @@ int main(int argc, char** argv) {
         g_report = g_report || std::strcmp(argv[i], "--report") == 0;
     }
     testTheSwordIsAskedForWhereTheCharacterIs();
+    testTheEyesComeDownBeforeTheBeam();
+    testTheNearPlaneUnderASlopeAndAtAWall();
+    testTheThirdPersonUnderALowCeiling();
+    testTheViewWhileTheCapsuleTurns();
+    testTheEyesDoNotDipAtAWall();
+    testTheGuardCostsNothingWhereNothingIsNear();
     if (g_failures != 0) {
         std::cerr << g_failures << " failure(s)\n";
         return 1;

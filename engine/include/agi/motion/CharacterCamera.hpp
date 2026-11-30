@@ -43,6 +43,31 @@ struct CharacterCameraConfig {
     f32 viewBlendTime{0.28f};                  // seconds to move between the two views
     f32 sprintFovKick{math::radians(3.0f)};    // widening while sprinting; 0 disables
     f32 fovRate{7.0f};
+
+    // The view's guard (v0.6.7C-R1). The near plane of the view is a
+    // rectangle `nearPlane` ahead of the eye; its corners are further from
+    // the eye than that (0.17 m at 66 degrees and 16:9, 0.26 m at 100). A
+    // sphere about the eye that holds the whole rectangle is kept clear of
+    // what is solid: the eye is never taken further from the character's own
+    // room (a point on the capsule's axis, where nothing solid can be) than
+    // that sphere can go. So no wall is cut by the near plane wherever the
+    // player looks, in a frame, without easing: the eye is where it can be.
+    // The application sets nearPlane and aspectRatio to those of the camera
+    // it draws with. The sphere is never larger than the capsule allows
+    // (radius - 2 cm): past about 110 degrees at 16:9 the corners are outside it.
+    //
+    // What the guard takes from the eye it takes at once, when it must; but
+    // it looks where the character will be `viewGuardLookAhead` from now, and
+    // if the eye will have to be lower there it starts down now, at
+    // `viewGuardLowerSpeed`: running under a beam the eyes dip, they do not
+    // jump. They come back up at `viewGuardRaiseSpeed`.
+    bool viewGuard{true};
+    f32  nearPlane{0.1f};
+    f32  aspectRatio{16.0f / 9.0f};
+    f32  viewGuardMargin{0.01f};                // m added to the sphere
+    f32  viewGuardLookAhead{0.12f};             // s
+    f32  viewGuardLowerSpeed{4.0f};             // m/s
+    f32  viewGuardRaiseSpeed{1.5f};             // m/s
 };
 
 // The character as it should be drawn in this frame. The caller interpolates
@@ -54,6 +79,10 @@ struct CharacterCameraTarget {
     bool       crouching{false};
     bool       grounded{true};
     bool       sprinting{false};
+    // The capsule the character is now (v0.6.7C-R1): the room it has, which
+    // the view's guard starts from. The defaults are the standing character's.
+    f32        height{1.80f};
+    f32        radius{0.35f};
 };
 
 struct CharacterCameraPose {
@@ -155,6 +184,8 @@ private:
     f32                   m_shoulderBlend{1.0f};
     f32                   m_blend{0.0f};
     f32                   m_eyeHeight{1.64f};
+    f32        m_eyeDrop{0.0f};   // m the view's guard holds the eye below where it is wanted (v0.6.7C-R1)
+    f32        m_pivotDrop{0.0f}; // and the third-person pivot
     f32                   m_bobPhase{0.0f};
     f32                   m_bobWeight{0.0f};
     f32                   m_fovKick{0.0f};
