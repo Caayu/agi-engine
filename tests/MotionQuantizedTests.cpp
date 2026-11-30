@@ -15,6 +15,15 @@ void operator delete(void* p) noexcept { std::free(p); }
 void operator delete[](void* p) noexcept { std::free(p); }
 void operator delete(void* p,std::size_t) noexcept { std::free(p); }
 void operator delete[](void* p,std::size_t) noexcept { std::free(p); }
+struct CachedView {
+    const agi::motion::AdaptiveQuantizedClip& clip;
+    agi::motion::AdaptiveQuantizedClip::SamplingContext& context;
+    [[nodiscard]] agi::u64 skeletonId() const noexcept { return clip.skeletonId(); }
+    [[nodiscard]] agi::motion::SampleError sample(const agi::motion::Skeleton& rig,
+        agi::motion::Pose& pose,agi::f32 time,agi::motion::TimeMode mode) const noexcept {
+        return clip.sample(rig,pose,time,mode,context);
+    }
+};
 int main() {
     using namespace agi; using namespace agi::motion;
     for (usize count:{usize{77},usize{128}}) {
@@ -44,17 +53,51 @@ int main() {
         const auto original=AnimationClip::build(*skeleton,1,tracks); if (!original) return 1;
         QuantizedError error=QuantizedError::None;
         auto quant=AdaptiveQuantizedClip::build(*skeleton,*original,{},&error);
-        if (!quant) { std::cerr << "build failed " << static_cast<int>(error) << '\n'; return 1; }
+        if (!quant || quant->fallbackUsed()) {
+            std::cerr << "quantized build failed or fell back " << static_cast<int>(error) << '\n'; return 1;
+        }
         Pose a(*skeleton),b(*skeleton),candidate(*skeleton),visual(*skeleton);
         if (!visual.evaluate(*skeleton)) return 1;
+        AdaptiveQuantizedClip::SamplingContext context,otherContext;
+        if (!context.prepare(*quant) || !otherContext.prepare(*quant)) return 1;
+        Pose cached(*skeleton),independent(*skeleton),legacy(*skeleton);
         for (TimeMode mode:{TimeMode::Clamp,TimeMode::Loop})
-            for (f32 t:{-0.3f,0.0f,0.011f,0.5f,0.9f,1.0f,1.7f}) {
+            for (f32 t:{-0.3f,0.0f,0.011f,0.5f,0.9f,1.0f,1.7f,
+                        0.8f,0.4f,0.2f,0.98f,-3.4f,3.8f}) {
                 if (original->sample(*skeleton,a,t,mode)!=SampleError::None ||
-                    quant->sample(*skeleton,b,t,mode)!=SampleError::None) return 1;
+                    quant->sample(*skeleton,b,t,mode)!=SampleError::None ||
+                    quant->sample(*skeleton,cached,t,mode,context)!=SampleError::None ||
+                    quant->sample(*skeleton,independent,t+0.125f,mode,otherContext)!=SampleError::None ||
+                    quant->sampleReference(*skeleton,legacy,t,mode)!=SampleError::None) return 1;
+                for (usize joint=0;joint<count;++joint) {
+                    const auto& x=b.locals()[joint];
+                    for (const auto* y:{&cached.locals()[joint],&legacy.locals()[joint]}) {
+                        if (std::fabs(x.translation.x-y->translation.x)>2e-5f ||
+                            std::fabs(x.scale.x-y->scale.x)>2e-5f ||
+                            std::fabs(x.rotation.w-y->rotation.w)>2e-5f) return 1;
+                    }
+                }
             }
         const auto report=AnimationErrorOracle::measure(*skeleton,*original,*quant,TimeMode::Clamp);
-        if (!report || report->rotationDegrees.maximum>0.1 ||
-            report->modelDisplacement.maximum>0.005) return 1;
+        const auto cachedReport=AnimationErrorOracle::measure(*skeleton,*original,
+            CachedView{*quant,context},TimeMode::Loop);
+        if (!report || !cachedReport || report->rotationDegrees.maximum>0.1 ||
+            report->modelDisplacement.maximum>0.005 ||
+            cachedReport->rotationDegrees.maximum>0.1 ||
+            cachedReport->modelDisplacement.maximum>0.005) return 1;
+        // A context must rebind without allocation when an asset with the same rig replaces it.
+        translations[1][0].value.x+=0.02f;
+        const auto replacementSource=AnimationClip::build(*skeleton,1,tracks);
+        if (!replacementSource) return 1;
+        const auto replacement=AdaptiveQuantizedClip::build(*skeleton,*replacementSource);
+        if (!replacement || replacement->fallbackUsed() ||
+            replacement->sample(*skeleton,b,0.23f,TimeMode::Loop)!=SampleError::None ||
+            replacement->sample(*skeleton,cached,0.23f,TimeMode::Loop,context)!=SampleError::None ||
+            std::fabs(b.locals()[1].translation.x-cached.locals()[1].translation.x)>1e-6f ||
+            quant->sample(*skeleton,b,0.77f,TimeMode::Loop)!=SampleError::None ||
+            quant->sample(*skeleton,cached,0.77f,TimeMode::Loop,context)!=SampleError::None ||
+            std::fabs(b.locals()[1].translation.x-cached.locals()[1].translation.x)>1e-6f)
+            return 1;
         QuantizationBudget strict; strict.translation=0; strict.rotationDegrees=0;
         strict.scaleRelative=0; strict.model=0; strict.probe=0; strict.criticalModel=0; strict.criticalProbe=0;
         const auto fallback=AdaptiveQuantizedClip::build(*skeleton,*original,strict,&error);
@@ -105,17 +148,23 @@ int main() {
                 error!=QuantizedError::InvalidValue) return 1;
         }
         const unsigned before=allocations.load();
-        for (int i=0;i<100;++i)
-            if (quant->sample(*skeleton,b,0.37f,TimeMode::Loop)!=SampleError::None ||
-                !b.evaluate(*skeleton)) return 1;
+        for (int i=0;i<100;++i) {
+            const auto& chosen=i%2?*quant:*replacement;
+            if (chosen.sample(*skeleton,b,static_cast<f32>((i*37)%101)/100,TimeMode::Loop)!=SampleError::None ||
+                chosen.sample(*skeleton,cached,static_cast<f32>((i*37)%101)/100,
+                              TimeMode::Loop,context)!=SampleError::None ||
+                !b.evaluate(*skeleton) || !cached.evaluate(*skeleton)) return 1;
+        }
         if (before!=allocations.load()) return 1;
         if (!quant->fallbackUsed()) {
             auto owner=std::move(*quant);
             if (quant->sample(*skeleton,b,0.3f,TimeMode::Clamp)==SampleError::None ||
-                owner.sample(*skeleton,b,0.3f,TimeMode::Clamp)!=SampleError::None) return 1;
+                owner.sample(*skeleton,b,0.3f,TimeMode::Clamp)!=SampleError::None ||
+                owner.sample(*skeleton,cached,0.3f,TimeMode::Clamp,context)!=SampleError::None)
+                return 1;
         }
-        std::cout << count << " fallback=" << quant->fallbackUsed() << " bytes="
-                  << quant->encodedBytes() << " reference=" << original->memoryBytes() << '\n';
+        std::cout << count << " quantized bytes=" << replacement->encodedBytes() <<
+            " context=" << context.allocatedBytes() << '\n';
     }
     const auto one=Skeleton::build(std::array<JointInput,1>{{{kNoParent,{}}}});
     if (!one) return 1;
@@ -133,7 +182,7 @@ int main() {
     if (!clipA || !clipB) return 1;
     const auto codecA=AdaptiveQuantizedClip::build(*one,*clipA);
     const auto codecB=AdaptiveQuantizedClip::build(*one,*clipB);
-    if (!codecA || !codecB) return 1;
+    if (!codecA || !codecB || codecA->fallbackUsed() || codecB->fallbackUsed()) return 1;
     Pose qa(*one),qb(*one);
     for (f32 t:{0.0f,0.05f,0.1f,0.55f,1.0f}) {
         if (codecA->sample(*one,qa,t,TimeMode::Clamp)!=SampleError::None ||
@@ -154,4 +203,73 @@ int main() {
     for (f32 t:{0.0f,0.01f,0.5f,0.99f,1.0f})
         if (extremeQuant->sample(*one,extremePose,t,TimeMode::Clamp)!=SampleError::None ||
             !extremePose.evaluate(*one) || extremePose.locals()[0].scale.x>=0) return 1;
+    // Relative 180-degree interpolation with a changing omitted component.
+    const std::array<QuatKey,2> halfTurn{{
+        {0,math::Quat{}},
+        {1,math::Quat::fromAxisAngle({1,0,0},math::radians(179.99f))}}};
+    const std::array<JointTrackInput,1> halfTurnTrack{{{0,{},halfTurn,{}}}};
+    const auto halfTurnSource=AnimationClip::build(*one,1,halfTurnTrack);
+    if (!halfTurnSource) return 1;
+    const auto halfTurnCodec=AdaptiveQuantizedClip::build(*one,*halfTurnSource);
+    if (!halfTurnCodec || halfTurnCodec->fallbackUsed()) {
+        std::cerr << "half turn fallback " << (halfTurnCodec?static_cast<int>(halfTurnCodec->fallbackCause()):-1) << '\n';
+        return 1;
+    }
+    AdaptiveQuantizedClip::SamplingContext halfTurnContext;
+    if (!halfTurnContext.prepare(*halfTurnCodec)) return 1;
+    Pose halfTurnPose(*one),halfTurnCached(*one);
+    for (f32 time:{0.0f,0.1f,0.5f,0.9f,1.0f,0.4f,-0.2f,1.2f})
+        if (halfTurnCodec->sample(*one,halfTurnPose,time,TimeMode::Loop)!=SampleError::None ||
+            halfTurnCodec->sample(*one,halfTurnCached,time,TimeMode::Loop,
+                                  halfTurnContext)!=SampleError::None ||
+            std::fabs(halfTurnPose.locals()[0].rotation.w-
+                      halfTurnCached.locals()[0].rotation.w)>1e-6f) {
+            std::cerr << "half turn sample " << time << '\n'; return 1;
+        }
+    const std::array<math::Vec3,1> hugeProbe{{{3e38f,3e38f,3e38f}}};
+    const std::array<f32,1> overflowTime{{0.25f}};
+    OracleOptions oracleOptions; oracleOptions.jointLocalProbes=hugeProbe;
+    oracleOptions.extraTimes=overflowTime;
+    if (AnimationErrorOracle::measure(*one,*halfTurnSource,*halfTurnCodec,
+                                     TimeMode::Clamp,oracleOptions)) {
+        std::cerr << "oracle accepted overflow" << '\n'; return 1;
+    }
+    // A one-joint context cannot silently grow or serve another rig.
+    const std::array<JointInput,2> twoRoots{{{kNoParent,{}},{kNoParent,{}}}};
+    const auto two=Skeleton::build(twoRoots);
+    if (!two) return 1;
+    const auto twoSource=AnimationClip::build(*two,1,{});
+    if (!twoSource) return 1;
+    const auto twoCodec=AdaptiveQuantizedClip::build(*two,*twoSource);
+    if (!twoCodec) return 1;
+    Pose twoPose(*two);
+    if (halfTurnCodec->sample(*two,twoPose,0.5f,TimeMode::Clamp,halfTurnContext)!=
+            SampleError::IncompatibleRig ||
+        twoCodec->sample(*two,twoPose,0.5f,TimeMode::Clamp,halfTurnContext)!=
+            SampleError::IncompatibleRig ||
+        !halfTurnContext.prepare(*twoCodec) ||
+        twoCodec->sample(*two,twoPose,0.5f,TimeMode::Clamp,halfTurnContext)!=
+            SampleError::None ||
+        halfTurnCodec->sample(*one,halfTurnPose,0.5f,TimeMode::Clamp,halfTurnContext)!=
+            SampleError::IncompatibleRig) return 1;
+
+    // Root angular quantization error is amplified at the end of a long chain.
+    std::vector<JointInput> chain(32);
+    for (usize i=0;i<chain.size();++i) {
+        chain[i].parent=i?static_cast<u32>(i-1):kNoParent;
+        chain[i].bindLocal.translation={10,0,0};
+    }
+    const auto longRig=Skeleton::build(chain);
+    if (!longRig) return 1;
+    const std::array<QuatKey,2> tinyTurn{{
+        {0,math::Quat{}},
+        {1,math::Quat::fromAxisAngle({0,0,1},0.0001f)}}};
+    const std::array<JointTrackInput,1> chainTrack{{{0,{},tinyTurn,{}}}};
+    const auto chainSource=AnimationClip::build(*longRig,1,chainTrack);
+    if (!chainSource) return 1;
+    QuantizationBudget chainBudget; chainBudget.rotationDegrees=1;
+    chainBudget.model=1e-5; chainBudget.criticalModel=1e-5;
+    const auto chainCodec=AdaptiveQuantizedClip::build(*longRig,*chainSource,chainBudget);
+    if (!chainCodec || !chainCodec->fallbackUsed() ||
+        chainCodec->fallbackCause()!=QuantizedFallbackCause::ErrorBudget) return 1;
 }

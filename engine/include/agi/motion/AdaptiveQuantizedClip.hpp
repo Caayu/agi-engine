@@ -2,6 +2,7 @@
 
 #include "agi/motion/AnimationErrorOracle.hpp"
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <cmath>
 #include <cstring>
@@ -34,6 +35,44 @@ public:
     struct Header { u32 magic{},version{},joints{},payloadBytes{}; f32 duration{};
                     u32 reserved{}; u64 rig{}; };
     static_assert(sizeof(Channel)==8 && sizeof(Channels)==24 && sizeof(Header)==32);
+
+    // Per playback instance. prepare() may allocate; sample() never does.
+    class SamplingContext {
+    public:
+        struct Entry {
+            f32 firstTime{},secondTime{};
+            bool ready{};
+            // XYZ for vectors, XYZW for quaternions; one storage shape per channel.
+            math::Quat firstValue{},secondValue{};
+        };
+        [[nodiscard]] bool prepare(const AdaptiveQuantizedClip& clip) {
+            if (!clip.intact() && !clip.m_reference) return false;
+            m_channels.resize(clip.m_header.joints);
+            m_entries.resize(static_cast<usize>(clip.m_header.joints)*3);
+            return rebind(clip);
+        }
+        [[nodiscard]] usize allocatedBytes() const noexcept {
+            return sizeof(*this)+m_channels.capacity()*sizeof(Channels)+
+                m_entries.capacity()*sizeof(Entry);
+        }
+    private:
+        friend class AdaptiveQuantizedClip;
+        [[nodiscard]] bool rebind(const AdaptiveQuantizedClip& clip) noexcept {
+            if (m_channels.size()!=clip.m_header.joints ||
+                m_entries.size()!=static_cast<usize>(clip.m_header.joints)*3) return false;
+            if (!clip.m_reference) for (usize i=0;i<m_channels.size();++i)
+                m_channels[i]=get<Channels>(clip.m_packet,sizeof(Header)+i*sizeof(Channels));
+            for (auto& entry:m_entries) entry.ready=false;
+            m_asset=clip.m_assetId; m_rig=clip.m_header.rig;
+            m_hasLastTime=false;
+            return true;
+        }
+        u64 m_asset{},m_rig{};
+        f32 m_lastTime{};
+        bool m_hasLastTime{};
+        std::vector<Channels> m_channels;
+        std::vector<Entry> m_entries;
+    };
 
     [[nodiscard]] static std::optional<AdaptiveQuantizedClip> build(const Skeleton& skeleton,
         const AnimationClip& source,const QuantizationBudget& budget={},
@@ -166,8 +205,9 @@ public:
     }
     [[nodiscard]] usize samplingTemporaryBytes() const noexcept { return 0; }
     [[nodiscard]] std::span<const std::byte> bytes() const noexcept { return m_packet; }
-    [[nodiscard]] SampleError sample(const Skeleton& skeleton,Pose& pose,f32 time,
-                                     TimeMode mode) const noexcept {
+    // M4B.2 decoder retained for numerical and performance comparison.
+    [[nodiscard]] SampleError sampleReference(const Skeleton& skeleton,Pose& pose,f32 time,
+                                              TimeMode mode) const noexcept {
         if (m_reference) return m_reference->sample(skeleton,pose,time,mode);
         pose.m_modelsValid=false; pose.m_localsValidated=false; pose.m_localsFailed=true;
         if (!intact() || skeleton.id()!=m_header.rig || pose.m_skeletonId!=m_header.rig ||
@@ -187,6 +227,14 @@ public:
         pose.m_localsValidated=true; pose.m_localsFailed=false;
         return SampleError::None;
     }
+    [[nodiscard]] SampleError sample(const Skeleton& skeleton,Pose& pose,f32 time,
+                                     TimeMode mode) const noexcept {
+        return sampleReference(skeleton,pose,time,mode);
+    }
+    [[nodiscard]] SampleError sample(const Skeleton& skeleton,Pose& pose,f32 time,
+                                     TimeMode mode,SamplingContext& context) const noexcept {
+        return sampleFast(skeleton,pose,time,mode,&context);
+    }
     [[nodiscard]] SampleError publish(const Skeleton& skeleton,Pose& candidate,Pose& visual,
                                       f32 time,TimeMode mode) const noexcept {
         if (m_reference) return m_reference->publish(skeleton,candidate,visual,time,mode);
@@ -205,6 +253,8 @@ public:
 private:
     static constexpr u32 kMagic=0x32514d41; // AMQ2
     AdaptiveQuantizedClip()=default;
+    inline static std::atomic<u64> s_nextAssetId{1};
+    u64 m_assetId{s_nextAssetId.fetch_add(1,std::memory_order_relaxed)};
     Header m_header{};
     std::vector<std::byte> m_packet;
     std::optional<ReferenceCompressedClip> m_reference;
@@ -329,6 +379,101 @@ private:
         if (lo==c.count) return valueQuat(c,c.count-1);
         const f32 a=get<f32>(m_packet,at+(lo-1)*11),b=get<f32>(m_packet,at+lo*11);
         return math::Quat::slerp(valueQuat(c,lo-1),valueQuat(c,lo),(time-a)/(b-a));
+    }
+    [[nodiscard]] usize upperKey(Channel c,f32 time,bool rotation) const noexcept {
+        const usize at=metadataBytes()+c.offset+(rotation?0:24);
+        const usize width=rotation?11:10;
+        usize lo=0,hi=c.count;
+        while (lo<hi) { const usize mid=lo+(hi-lo)/2;
+            if (get<f32>(m_packet,at+mid*width)<=time) lo=mid+1; else hi=mid; }
+        return lo;
+    }
+    [[nodiscard]] f32 keyTime(Channel c,usize key,bool rotation) const noexcept {
+        return get<f32>(m_packet,metadataBytes()+c.offset+(rotation?0:24)+
+                         key*(rotation?11:10));
+    }
+    [[nodiscard]] math::Vec3 sampleVecFast(Channel c,f32 time,
+                                            SamplingContext::Entry* cache) const noexcept {
+        const usize at=metadataBytes()+c.offset;
+        if (c.mode==1) return get<math::Vec3>(m_packet,at);
+        if (!cache || !cache->ready || time<cache->firstTime || time>=cache->secondTime) {
+            const usize upper=upperKey(c,time,false);
+            const usize first=upper?std::min(upper-1,static_cast<usize>(c.count-1)):0;
+            const usize second=std::min(first+1,static_cast<usize>(c.count-1));
+            const auto v0=valueVec(c,first);
+            const auto v1=second==first?v0:valueVec(c,second);
+            const f32 t0=keyTime(c,first,false);
+            const f32 t1=second==first?std::numeric_limits<f32>::infinity():
+                keyTime(c,second,false);
+            if (cache) { cache->firstValue={v0.x,v0.y,v0.z,0};
+                cache->secondValue={v1.x,v1.y,v1.z,0};
+                cache->firstTime=t0; cache->secondTime=t1;
+                cache->ready=true; }
+            if (!upper) return v0;
+            if (second==first) return v0;
+            return v0*(1-(time-t0)/(t1-t0))+v1*((time-t0)/(t1-t0));
+        }
+        const f32 alpha=(time-cache->firstTime)/(cache->secondTime-cache->firstTime);
+        return {cache->firstValue.x*(1-alpha)+cache->secondValue.x*alpha,
+                cache->firstValue.y*(1-alpha)+cache->secondValue.y*alpha,
+                cache->firstValue.z*(1-alpha)+cache->secondValue.z*alpha};
+    }
+    [[nodiscard]] math::Quat sampleQuatFast(Channel c,f32 time,
+                                             SamplingContext::Entry* cache) const noexcept {
+        if (c.mode==1) return get<math::Quat>(m_packet,metadataBytes()+c.offset);
+        if (!cache || !cache->ready || time<cache->firstTime || time>=cache->secondTime) {
+            const usize upper=upperKey(c,time,true);
+            const usize first=upper?std::min(upper-1,static_cast<usize>(c.count-1)):0;
+            const usize second=std::min(first+1,static_cast<usize>(c.count-1));
+            const auto q0=valueQuat(c,first);
+            const auto q1=second==first?q0:valueQuat(c,second);
+            const f32 t0=keyTime(c,first,true);
+            const f32 t1=second==first?std::numeric_limits<f32>::infinity():
+                keyTime(c,second,true);
+            if (cache) { cache->firstValue=q0; cache->secondValue=q1;
+                cache->firstTime=t0; cache->secondTime=t1;
+                cache->ready=true; }
+            if (!upper || second==first) return q0;
+            return math::Quat::slerp(q0,q1,(time-t0)/(t1-t0));
+        }
+        return math::Quat::slerp(cache->firstValue,cache->secondValue,
+            (time-cache->firstTime)/(cache->secondTime-cache->firstTime));
+    }
+    [[nodiscard]] SampleError sampleFast(const Skeleton& skeleton,Pose& pose,f32 time,
+                                         TimeMode mode,SamplingContext* context) const noexcept {
+        if (m_reference) return m_reference->sample(skeleton,pose,time,mode);
+        if (!context) return sampleReference(skeleton,pose,time,mode);
+        pose.m_modelsValid=false; pose.m_localsValidated=false; pose.m_localsFailed=true;
+        if (!intact() || skeleton.id()!=m_header.rig || pose.m_skeletonId!=m_header.rig ||
+            pose.m_local.size()!=skeleton.size()) return SampleError::IncompatibleRig;
+        if (!std::isfinite(time)) return SampleError::InvalidTime;
+        if ((context->m_asset!=m_assetId || context->m_rig!=m_header.rig) &&
+            !context->rebind(*this))
+            return SampleError::IncompatibleRig;
+        const f32 t=mode==TimeMode::Clamp?std::clamp(time,0.0f,m_header.duration):
+            loopTime(time,m_header.duration);
+        const bool seek=context->m_hasLastTime &&
+            std::fabs(t-context->m_lastTime)>m_header.duration*0.125f;
+        context->m_lastTime=t; context->m_hasLastTime=true;
+        // Widely separated seeks cannot reuse adjacent keys. Use the same scalar
+        // decoder as the context-free path for this evaluation.
+        if (seek) return sampleReference(skeleton,pose,time,mode);
+        for (usize joint=0;joint<skeleton.size();++joint) {
+            const Channels c=context->m_channels[joint];
+            auto* cache=context->m_entries.data()+joint*3;
+            LocalTransform local=skeleton.bindLocals()[joint];
+            if (c.translation.count) local.translation=sampleVecFast(c.translation,t,cache);
+            if (c.rotation.count) local.rotation=sampleQuatFast(c.rotation,t,cache+1);
+            if (c.scale.count) local.scale=sampleVecFast(c.scale,t,cache+2);
+            if (!Skeleton::valid(local)) {
+                context->m_hasLastTime=false;
+                for (auto& entry:context->m_entries) entry.ready=false;
+                return SampleError::InvalidResult;
+            }
+            pose.m_local[joint]=local;
+        }
+        pose.m_localsValidated=true; pose.m_localsFailed=false;
+        return SampleError::None;
     }
     [[nodiscard]] bool validateValues(const Skeleton& skeleton) const {
         std::vector<f32> times{0,m_header.duration};

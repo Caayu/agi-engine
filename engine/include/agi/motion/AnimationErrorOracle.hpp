@@ -71,10 +71,8 @@ public:
                 !a.evaluate(skeleton) || !b.evaluate(skeleton)) return std::nullopt;
             for (usize joint=0;joint<skeleton.size();++joint) {
                 const auto& x=a.locals()[joint]; const auto& y=b.locals()[joint];
-                values[0].push_back(distance(x.translation,y.translation));
+                const double translationError=distance(x.translation,y.translation);
                 const double radians=orientation(x.rotation,y.rotation);
-                values[1].push_back(radians);
-                values[2].push_back(radians*180.0/3.14159265358979323846);
                 double absolute=0,relative=0;
                 const f32 xs[3]{x.scale.x,x.scale.y,x.scale.z};
                 const f32 ys[3]{y.scale.x,y.scale.y,y.scale.z};
@@ -83,18 +81,25 @@ public:
                     absolute=std::max(absolute,difference);
                     relative=std::max(relative,difference/std::fabs(static_cast<double>(xs[k])));
                 }
-                values[3].push_back(absolute); values[4].push_back(relative);
                 const auto& am=a.models()[joint]; const auto& bm=b.models()[joint];
                 const double dx=static_cast<double>(am.m[0][3])-bm.m[0][3];
                 const double dy=static_cast<double>(am.m[1][3])-bm.m[1][3];
                 const double dz=static_cast<double>(am.m[2][3])-bm.m[2][3];
                 const double displacement=std::sqrt(dx*dx+dy*dy+dz*dz);
+                if (!std::isfinite(translationError) || !std::isfinite(radians) ||
+                    !std::isfinite(absolute) || !std::isfinite(relative) ||
+                    !std::isfinite(displacement)) return std::nullopt;
+                values[0].push_back(translationError);
+                values[1].push_back(radians);
+                values[2].push_back(radians*180.0/3.14159265358979323846);
+                values[3].push_back(absolute); values[4].push_back(relative);
                 values[5].push_back(displacement);
                 result.maximumModelPerJoint[joint]=
                     std::max(result.maximumModelPerJoint[joint],displacement);
                 if (!options.jointLocalProbes.empty()) {
                     const double probe=distance(am.transformPoint(options.jointLocalProbes[joint]),
                         bm.transformPoint(options.jointLocalProbes[joint]));
+                    if (!std::isfinite(probe)) return std::nullopt;
                     values[7].push_back(probe);
                     result.maximumProbePerJoint[joint]=
                         std::max(result.maximumProbePerJoint[joint],probe);
