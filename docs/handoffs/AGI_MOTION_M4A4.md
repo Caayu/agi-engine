@@ -1,0 +1,26 @@
+# AGI Motion — M4A.4 Additive Animation
+
+Base publicada: M4A.3 `b62a85d30c5c5de04279aae256f538843c0cc123`. Implementação/testes: `d61c3c4f2c18f5067c69dde8de3ff0ff2bffcaa8`. Branch/worktree isolada `codex/agi-motion-m0`.
+
+## Contratos matemáticos
+
+`AdditiveDelta::build(skeleton, reference, source)` produz um asset imutável e reutilizável de **40 bytes/joint**, na ordem runtime e ligado ao ID do rig. Para cada joint, em espaço local joint→pai:
+
+- Translação: `Δt = t_source − t_reference` nas coordenadas do pai. Aplicação em `base`: `t_out = t_base + w Δt`.
+- Rotação: `Δq = canonical(normalize(q_source × inverse(q_reference)))`. Aplicação: `q_out = normalize(SLERP(identity, Δq, w) × normalize(q_base))`. A multiplicação do delta é **à esquerda**; com `base = reference` e `w = 1`, reconstrói a rotação da fonte até a precisão de ponto flutuante. O sinal canônico torna a interpolação invariável a `q/−q`, inclusive escolhendo deterministicamente o hemisfério em 180°. Quatérnions não são somados/subtraídos.
+- Escala: `r = s_source / s_reference` por componente, armazenada como razão positiva finita. Referência e fonte precisam ter o mesmo sinal não nulo por componente; sinal oposto força cruzamento singular e rejeita a construção. Aplicação: `s_out = s_base × r^w`, por componente. A base pode ter escala negativa: o fator positivo preserva seu sinal. O endpoint completo `s_base × r` deve ser válido pelo limiar existente `|det| > 1e-8`; caso contrário a aplicação rejeita **todo peso positivo**, independentemente do timestep. Em aritmética exata, a concavidade de `log|det|` garante que extremos válidos com razões positivas não atravessem a região singular. Razão não finita, nula por underflow ou não representável em `float` é rejeitada.
+
+`w = peso_global × mask[joint]`, ambos em `[0,1]`; máscara ausente equivale a um. Peso efetivo zero copia o local da base **exatamente**. Máscaras seguem o contrato M4A.3 e não propagam pesos a descendentes. Múltiplos deltas são aplicados sequencialmente na ordem do `span`: para rotações à esquerda, a última camada fica à esquerda das anteriores e, em geral, trocar a ordem muda o resultado. Não há normalização entre camadas aditivas, extrapolação ou média Markley implícita. `PoseBlender::two`, `weighted`, `maskedTwo` e `maskedWeighted` permanecem inalterados.
+
+`AdditiveBlender::apply` é a operação de baixo nível: permite `output == base`, mas falha invalida `output` e, se aliasado, também a fonte. `publish`/`publishLayers` exigem pose visual avaliada e candidato **distinto e prealocado**; só copiam locais e modelos depois de aplicar e avaliar com sucesso. Falha preserva a última pose visual válida. `publishLayers` começa nessa pose e aplica deltas em ordem. Assets e máscaras podem ser compartilhados entre instâncias; candidato/visual pertencem à instância. Fontes externas precisam permanecer vivas e imutáveis durante a chamada.
+
+## Evidência, limites e próxima etapa
+
+- Release: testes dirigidos de math, skeleton, sampling, blending, continuidade, transição, máscaras e aditivos: **8/8**. Os testes aditivos cobrem identidade, extremos, reconstrução com rotações não triviais, eixos não comutativos, `q/−q`, continuidade angular, máscaras, múltiplas raízes, hierarquia, escalas negativas/inválidas, rig, aliasing, falha de avaliação, recuperação visual e zero alocações em repetição. Tolerâncias analíticas: `2e-4` em componentes e `1e-4 rad` em rotações testadas.
+- A descontinuidade intencional de `maskedWeighted` foi testada: uma única camada com peso `1e-6` ainda fornece integralmente sua pose após normalização, mas peso zero copia o fallback. É **composição normalizada**, não fade ao fallback. Nenhuma semântica de M4A.3 foi alterada.
+- Benchmark curto separa construção, aplicação densa/esparsa e avaliação hierárquica em 77/128 joints. Medianas das cinco execuções: construir delta **5,2/9,0 µs por asset**; aplicar densa **8,601/14,431 µs por personagem**, esparsa **3,022/4,925 µs**; avaliar hierarquia **3,808–4,031/6,302–6,570 µs**. Construção alocou uma vez; hot path zero. Asset medido: **3.112/5.152 bytes** = objeto + 40 bytes/joint. Método, faixas e dados: `benchmarks/baselines/agi-motion-m4a4/ryzen-5800x-msvc-19.44/README.md`. Sem gate global, ASan, caudas ou playtest.
+- Limites: `std::pow` por componente ativo privilegia a semântica multiplicativa e tem custo relevante. O limiar absoluto de determinante `1e-8` e extremos de escala representáveis continuam restrições numéricas. O sinal canônico de um delta exatamente em 180° escolhe uma trajetória, mas não elimina ambiguidades globais de orientação. A publicação transacional requer dois buffers de pose por instância; não resolve lifetime de fontes além do contrato do chamador.
+
+## Handoff M4B
+
+Aguardar revisão independente antes de compressão. Preservar o delta escalar como oráculo e os contratos de ordem, escala, identidade do rig, peso zero e publicação. Medir erro de reconstrução, memória, custo de decodificação e casos de sinal/180° antes de escolher codificação. Pendências futuras já registradas: inertialização, transições entre clipes em reprodução, segurança de lifetime e redução de buffers. Não antecipar graphs, SIMD, paralelismo, IK, skinning ou integração com a engine.
