@@ -1,5 +1,17 @@
 # Evidências — v0.6.7C-R2 (continuidade gravitacional, aterrissagem, câmera)
 
+> **Errata de 2026-11-30 (decisão posterior, prevalece):** a gravidade lateral
+> está **REPROVADA NA VALIDAÇÃO HUMANA — INVESTIGAÇÃO ADIADA** e congelada. Os
+> playtests, próximos passos e planos de integração abaixo que dependam dela
+> estão suspensos; nada aqui está aprovado por causa dos testes. O texto fica
+> como história. [Status](../../../GRAVITY_LATERAL_STATUS.md).
+>
+> **Rastreabilidade:** o `build\dev\sandbox\agi_village.exe` indicado para o
+> playtest, escrito às 15:11 (anterior ao código da R2) e não religado por estar
+> aberto, não contém a R2. Há indício, não prova, de que a gravação da
+> reprovação o mostra: a R2 pode nunca ter sido vista por uma pessoa. Isso não
+> altera a reprovação.
+
 O que foi medido e por quê: [v0.6.7C-R2](../../../V0_6_7C_R2_GRAVITY_CONTINUITY.md).
 Estado e validação: [handoff](../../../handoffs/v0.6.7C-R2.md).
 

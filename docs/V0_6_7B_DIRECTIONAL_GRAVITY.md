@@ -1,5 +1,10 @@
 # v0.6.7B — gravidade direcional e locomoção em qualquer referencial
 
+> **Errata de 2026-11-30 (decisão posterior, prevalece):** a gravidade lateral
+> está **REPROVADA NA VALIDAÇÃO HUMANA — INVESTIGAÇÃO ADIADA** e congelada.
+> Qualquer aprovação dela citada abaixo está invalidada. O texto fica como
+> história. [Status](GRAVITY_LATERAL_STATUS.md).
+
 Segunda unidade da `v0.6.7` (*Motion Advanced*), depois da
 [espada sólida](V0_6_7_BLADE_COLLISION.md). **Implementada e validada por
 testes; playtest humano não feito.** A versão declarada no código continua

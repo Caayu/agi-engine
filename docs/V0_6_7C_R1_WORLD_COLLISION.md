@@ -1,5 +1,11 @@
 # v0.6.7C-R1 — World Collision & Gravity Integration Hardening
 
+> **Errata de 2026-11-30 (decisão posterior, prevalece):** a gravidade lateral
+> está **REPROVADA NA VALIDAÇÃO HUMANA — INVESTIGAÇÃO ADIADA** e congelada. Os
+> playtests, próximos passos e planos de integração abaixo que dependam dela
+> estão suspensos; nada aqui está aprovado por causa dos testes. O texto fica
+> como história. [Status](GRAVITY_LATERAL_STATUS.md).
+
 Correção sobre a `v0.6.7`, aberta pelo playtest humano de 2026-11-30 (gravação
 `Gravando 2026-11-30 124729.mp4`): com a gravidade direcional o jogador passou
 a alcançar telhados e paredes, e ali a espada atravessava o que se via, a

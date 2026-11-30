@@ -112,6 +112,8 @@ Na dúvida suba um degrau, e diga no relato o que rodou e o que ficou de fora.
 
 ## Invariantes
 
+- **Passar não é aprovar gameplay.** O gate humano é do responsável
+  (`docs/QUALITY_GATES.md`, "Gate humano de gameplay").
 - **Pulado não é aprovado.** `agi_gpu_diagnostics` e `agi_gpu_validation`
   devolvem 77 quando falta a Debug Layer: gate aberto, e o relato diz isso.
 - **Nenhum teste é desligado, afrouxado ou apagado para a suíte passar** sem

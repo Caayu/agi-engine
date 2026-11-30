@@ -237,7 +237,8 @@ espada usa tem os olhos e o `up` do instante em que o personagem está
 junto. `agi_village --script ARQ --probe-log SAIDA.csv` reproduz uma cena pelas
 teclas reais e mede espada e olhos contra o sólido e o desenhado. Causas,
 medidas e limites: [v0.6.7C-R1](docs/V0_6_7C_R1_WORLD_COLLISION.md).
-Gravity Continuity (v0.6.7C-R2, correção sobre a v0.6.7; aguarda playtest):
+Gravity Continuity (v0.6.7C-R2, correção sobre a v0.6.7; só em branch; gravidade
+lateral reprovada, ver *Aprovação de gameplay*):
 gravidade sentida, orientação do corpo, orientação da vista e comandos do
 jogador são quatro coisas. A gravidade muda na hora; o corpo gira para ela com
 aceleração e velocidade limitadas e chega em repouso
@@ -294,6 +295,24 @@ O objetivo é cortar trabalho repetido, não qualidade.
   Zero em Distribution significa contador desativado, não zero alocações.
   Separe medição, extrapolação, hipótese e proposta. Não atribua causalidade a
   uma única execução; siga [metodologia](docs/BENCHMARK_METHODOLOGY.md).
+
+## Aprovação de gameplay (obrigatória)
+
+**Testes automatizados aprovados são necessários, mas não suficientes para
+aprovar funcionalidades de gameplay.** Toda funcionalidade de gameplay passa pela
+validação manual do responsável pelo projeto no executável real, e a IA não tem
+autoridade para substituí-la. Compilar, passar em todos os testes, não ter erros
+de GPU, ter bons benchmarks, estar na `main` ou ter capturas automáticas que
+parecem corretas não aprova nada. Uma reprovação humana explícita prevalece. Ver
+[o princípio](docs/ENGINE_PRINCIPLES.md#aprovação-de-gameplay--princípio-obrigatório).
+
+**Gravidade lateral: REPROVADA em 2026-11-30, congelada por tempo
+indeterminado.** Não corrigir, remover, reverter nem avançar sem que o
+responsável reabra: [status](docs/GRAVITY_LATERAL_STATUS.md). Magias elementais,
+interações entre elementos, arco e flechas, projéteis, armas corpo a corpo,
+armas com magia e fluidez e impacto do combate são áreas de interesse em
+planejamento conduzido pelo responsável: não defina escopo, arquitetura,
+prioridade, release ou mecânica, nem implemente, sem pedido.
 
 ## Entrega e commits
 
