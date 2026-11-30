@@ -1,0 +1,7 @@
+# M4A.1 — custo da continuidade de rotação
+
+Comparação direcionada com P0 `7bb5455903e5db89d68af232ba21b59b5a195f8f`, apenas `blend four` em 1000 personagens, rigs determinísticos de 77/128 joints, tracks densas/esparsas. Mesmo kernel, workloads e flags; o P0 recebeu somente os filtros CLI para reduzir a campanha. A única diferença algorítmica medida é a média de rotação ponderada. Resultados: `comparison.csv`; 10 CSVs brutos e 10 CSVs de preparação/metadados. `sha256.txt` identifica os arquivos e os binários usados.
+
+Hardware: AMD Ryzen 7 5800X, Windows x64. Compilador: MSVC 19.44.35228, Release, `/O2 /Ob2 /DNDEBUG`. Script `benchmarks/run_motion_rotation_compare.ps1`: 5 pares de processos, ordem A/B alternada, prioridade alta, CPU lógico 2, 25 ms de warmup e 120 amostras por caso/processo. `benchmarks/summarize_motion_rotation_compare.ps1` agrega mediana e P95 como medianas dos cinco processos. Alocações monitoradas no hot path; preparação e footprint registrados separadamente nos `*-meta.csv`. Checksums de resultados são consumidos pelo benchmark para impedir eliminação de trabalho.
+
+P95 de 120 amostras é apenas indicativo. A separação dos intervalos das medianas por execução é grande em relação à dispersão A/A interna, mas esta campanha curta não estima caudas longas nem todas as plataformas. Não repetir os 80 casos P0 nem as 24.000 amostras. Decisão, testes e limites: `docs/handoffs/AGI_MOTION_M4A1.md`.

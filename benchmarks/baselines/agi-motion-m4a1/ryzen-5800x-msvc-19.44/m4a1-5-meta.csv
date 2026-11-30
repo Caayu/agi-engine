@@ -1,0 +1,5 @@
+run,joints,characters,density,preparation_ms,shared_bytes,per_instance_bytes,total_bytes
+5,77,1000,sparse,16.4727,12308,34200,34212308
+5,77,1000,dense,28.5009,25948,34200,34225948
+5,128,1000,sparse,31.4262,20444,56640,56660444
+5,128,1000,dense,52.0318,52608,56640,56692608
