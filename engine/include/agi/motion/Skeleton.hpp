@@ -2,6 +2,7 @@
 
 #include "agi/math/Affine3x4.hpp"
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -10,6 +11,8 @@
 #include <vector>
 
 namespace agi::motion {
+
+class AnimationClip;
 
 inline constexpr u32 kNoParent = std::numeric_limits<u32>::max();
 
@@ -35,6 +38,11 @@ enum class SkeletonError {
 // Multiple roots are allowed; each has model space equal to its local space.
 class Skeleton {
 public:
+    Skeleton(const Skeleton&) = default;
+    Skeleton(Skeleton&&) noexcept = default;
+    Skeleton& operator=(const Skeleton&) = default;
+    Skeleton& operator=(Skeleton&&) noexcept = default;
+
     [[nodiscard]] static std::optional<Skeleton> build(std::span<const JointInput> input,
                                                        SkeletonError* error = nullptr) {
         auto fail = [error](SkeletonError reason) -> std::optional<Skeleton> {
@@ -98,11 +106,13 @@ public:
             bindModel.push_back(model);
             result.m_inverseBind.push_back(inverse);
         }
+        result.m_id = s_nextId.fetch_add(1, std::memory_order_relaxed);
         if (error) *error = SkeletonError::None;
         return result;
     }
 
     [[nodiscard]] usize size() const noexcept { return m_parents.size(); }
+    [[nodiscard]] u64 id() const noexcept { return m_id; }
     [[nodiscard]] std::span<const u32> parents() const noexcept { return m_parents; }
     [[nodiscard]] std::span<const LocalTransform> bindLocals() const noexcept { return m_bindLocal; }
     [[nodiscard]] std::span<const math::Affine3x4> inverseBind() const noexcept { return m_inverseBind; }
@@ -122,6 +132,9 @@ public:
     }
 
 private:
+    Skeleton() = default;
+    inline static std::atomic<u64> s_nextId{1};
+    u64 m_id{0};
     std::vector<u32> m_parents;
     std::vector<u32> m_sourceIndices;
     std::vector<u32> m_levelOffsets;
@@ -133,16 +146,31 @@ private:
 class Pose {
 public:
     explicit Pose(const Skeleton& skeleton)
-        : m_local(skeleton.bindLocals().begin(), skeleton.bindLocals().end()),
+        : m_skeletonId(skeleton.id()),
+          m_local(skeleton.bindLocals().begin(), skeleton.bindLocals().end()),
           m_model(skeleton.size()) {}
 
-    [[nodiscard]] std::span<LocalTransform> locals() noexcept { return m_local; }
+    [[nodiscard]] u64 skeletonId() const noexcept { return m_skeletonId; }
+    [[nodiscard]] bool setLocal(usize index, const LocalTransform& local) noexcept {
+        if (index >= m_local.size()) return false;
+        m_modelsValid = false;
+        m_localsValidated = false;
+        m_local[index] = local;
+        return true;
+    }
     [[nodiscard]] std::span<const LocalTransform> locals() const noexcept { return m_local; }
-    [[nodiscard]] std::span<const math::Affine3x4> models() const noexcept { return m_model; }
+    [[nodiscard]] bool modelsValid() const noexcept { return m_modelsValid; }
+    void invalidateModels() noexcept { m_modelsValid = false; }
+    [[nodiscard]] std::span<const math::Affine3x4> models() const noexcept {
+        return m_modelsValid ? std::span<const math::Affine3x4>(m_model) : std::span<const math::Affine3x4>{};
+    }
 
-    void resetToBind(const Skeleton& skeleton) {
-        if (skeleton.size() == m_local.size())
-            std::copy(skeleton.bindLocals().begin(), skeleton.bindLocals().end(), m_local.begin());
+    [[nodiscard]] bool resetToBind(const Skeleton& skeleton) noexcept {
+        if (skeleton.id() != m_skeletonId) return false;
+        m_modelsValid = false;
+        m_localsValidated = true; // bind locals were validated when built
+        std::copy(skeleton.bindLocals().begin(), skeleton.bindLocals().end(), m_local.begin());
+        return true;
     }
 
     // Scalar reference path. Local is joint->parent; model is joint->skeleton.
@@ -150,10 +178,14 @@ public:
     // returns false; model outputs are then unusable until a successful call.
     // Pose must match this skeleton's order.
     [[nodiscard]] bool evaluate(const Skeleton& skeleton) noexcept {
+        m_modelsValid = false;
         const usize count = skeleton.size();
-        if (m_local.size() != count || m_model.size() != count) return false;
-        for (const LocalTransform& local : m_local)
-            if (!Skeleton::valid(local)) return false;
+        if (skeleton.id() != m_skeletonId || m_local.size() != count || m_model.size() != count) return false;
+        if (!m_localsValidated) {
+            for (const LocalTransform& local : m_local)
+                if (!Skeleton::valid(local)) return false;
+            m_localsValidated = true;
+        }
         const auto parents = skeleton.parents();
         for (usize i = 0; i < count; ++i) {
             const LocalTransform& local = m_local[i];
@@ -164,10 +196,15 @@ public:
                 for (usize col = 0; col < 4; ++col)
                     if (!std::isfinite(m_model[i].m[row][col])) return false;
         }
+        m_modelsValid = true;
         return true;
     }
 
 private:
+    friend class AnimationClip;
+    u64 m_skeletonId{0};
+    bool m_modelsValid{false};
+    bool m_localsValidated{true};
     std::vector<LocalTransform> m_local;
     std::vector<math::Affine3x4> m_model;
 };

@@ -8,6 +8,9 @@
 #include <iostream>
 #include <limits>
 #include <new>
+#include <type_traits>
+
+static_assert(!std::is_default_constructible_v<agi::motion::Skeleton>);
 
 std::atomic<unsigned> g_allocations{0};
 void* operator new(std::size_t size) {
@@ -75,10 +78,13 @@ void testAnalyticHierarchy() {
         const auto bindPoint = model[i].transformPoint({2,-1,3});
         AGI_EXPECT(near(skeleton->inverseBind()[i].transformPoint(bindPoint), {2,-1,3}));
     }
-    pose.locals()[2].translation = {0, 5, 0};
+    auto moved = pose.locals()[2];
+    moved.translation = {0, 5, 0};
+    AGI_EXPECT(pose.setLocal(2, moved));
+    AGI_EXPECT(!pose.modelsValid() && pose.models().empty());
     AGI_EXPECT(pose.evaluate(*skeleton));
     AGI_EXPECT(near(pose.models()[3].transformPoint({0,0,0}), {1,5,4}));
-    pose.resetToBind(*skeleton);
+    AGI_EXPECT(pose.resetToBind(*skeleton));
     AGI_EXPECT(pose.evaluate(*skeleton));
     AGI_EXPECT(near(pose.models()[3].transformPoint({0,0,0}), {1,3,4}));
 }
@@ -144,9 +150,11 @@ void testInvalid() {
     if (!skeleton) return;
     Pose pose(*skeleton);
     AGI_EXPECT(pose.evaluate(*skeleton));
-    pose.locals()[0].scale.y = 0;
+    auto singular = pose.locals()[0];
+    singular.scale.y = 0;
+    AGI_EXPECT(pose.setLocal(0, singular));
     AGI_EXPECT(!pose.evaluate(*skeleton));
-    AGI_EXPECT(near(pose.models()[0].transformPoint({0,0,0}), {0,0,0}));
+    AGI_EXPECT(!pose.modelsValid() && pose.models().empty());
 
     const std::array<JointInput,4> chain{{
         {kNoParent, tr({0,0,0})}, {0, tr({0,0,0})},
@@ -156,8 +164,13 @@ void testInvalid() {
     AGI_EXPECT(longSkeleton.has_value());
     if (longSkeleton) {
         Pose longPose(*longSkeleton);
-        for (auto& local : longPose.locals()) local.scale = {1e10f, 1e10f, 1e10f};
+        for (agi::usize i = 0; i < longSkeleton->size(); ++i) {
+            auto scaled = longPose.locals()[i];
+            scaled.scale = {1e10f, 1e10f, 1e10f};
+            AGI_EXPECT(longPose.setLocal(i, scaled));
+        }
         AGI_EXPECT(!longPose.evaluate(*longSkeleton)); // composed matrix overflows float
+        AGI_EXPECT(longPose.models().empty());
     }
 }
 }
