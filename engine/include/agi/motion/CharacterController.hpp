@@ -249,6 +249,8 @@ public:
     void setPersonalGravity(const math::Vec3& gravity) noexcept;
     void clearPersonalGravity() noexcept { m_hasPersonalGravity = false; }
     [[nodiscard]] bool hasPersonalGravity() const noexcept { return m_hasPersonalGravity; }
+    // What was last given as the character's own gravity (meaningful while hasPersonalGravity()).
+    [[nodiscard]] const math::Vec3& personalGravity() const noexcept { return m_personalGravity; }
     // What acts on the character now (scaled by config().gravityScale), and
     // what would without a gravity of its own.
     [[nodiscard]] math::Vec3 gravity() const noexcept;

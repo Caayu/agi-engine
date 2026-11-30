@@ -58,9 +58,10 @@ enum class ManifestationKind : u8 {
     Enhancement  = 3, // temporary scaling of what a character can do
     ElementBolt  = 4, // v0.6.2: a travelling charge of fire, frost, lightning or water
     ElementZone  = 5, // v0.6.2: a place kept hot or cold for a while
-    WindGust     = 6  // v0.6.2: a column of moving air
+    WindGust     = 6, // v0.6.2: a column of moving air
+    GravityShift = 7  // v0.6.7C: its caster's own gravity, turned towards a surface
 };
-inline constexpr usize kManifestationKindCount = 7;
+inline constexpr usize kManifestationKindCount = 8;
 
 // What an elemental bolt carries, and a zone is made of (fire and frost only).
 enum class Element : u8 { Fire, Frost, Lightning, Water };
@@ -237,6 +238,25 @@ struct EnhancementDesc {
     u8  eligibility{kNullifiable | kAbsorbable};
 };
 
+// The caster's own gravity turned to a direction (v0.6.7C): a sustained
+// manifestation carried by the character, as an enhancement is. While it
+// lives ArcanaWorld writes the character's personal gravity
+// (CharacterController::setPersonalGravity), which takes the place of the
+// world's and of every field's for that character alone; when it ends, for
+// whatever reason, the personal gravity is cleared and the character has the
+// gravity that is left, from where it is and with the velocity it has. One
+// per caster: casting again replaces it (EndReason::Replaced).
+struct GravityShiftDesc {
+    math::Vec3 direction{0.0f, -1.0f, 0.0f}; // where "down" goes; any length but zero
+    f32        scale{1.0f};                   // times the world's gravity (ArcanaConfig::maxShiftScale at most)
+    f32        duration{0.0f};                // seconds; <= 0: until something ends it
+    math::Vec3 anchor{};                      // the point of the surface it was aimed at (presentation)
+    f32        intensity{1.0f};
+    // Nullified or absorbed by an antimagic blade its own wielder raises in
+    // guard, like an enhancement. Never reflected: it travels nowhere.
+    u8         eligibility{kNullifiable | kAbsorbable};
+};
+
 // Experimental defaults: enough to try the mechanics, not a balance.
 struct ArcanaConfig {
     // Telekinesis: a critically damped spring between the body and the hold
@@ -303,6 +323,11 @@ struct ArcanaConfig {
     u8  maxReflections{3};             // after these a slash can no longer be reflected
     f32 reflectRetention{0.9f};        // intensity kept at each reflection
     f32 slashEnergy{25.0f};
+
+    // Gravity shift (v0.6.7C)
+    f32 shiftEnergy{30.0f};            // what an absorbing artifact takes from one
+    f32 maxShiftScale{4.0f};           // times the world's gravity
+    f32 shiftReferenceGravity{9.81f};  // m/s^2, used where the world itself has no gravity
 
     // Enhancement
     f32 enhancementEnergy{30.0f};
@@ -490,6 +515,9 @@ struct ArcanaStats {
 //
 // Arcana owns RigidBody::gravityOverride of the bodies inside its fields, and
 // the gravity override and CharacterModifiers of the character it is given.
+// v0.6.7C: while that character's caster has a gravity shift, Arcana also
+// writes its personal gravity, and clears it when the shift is gone (unless
+// somebody else has written another one since: the value is compared).
 // The PhysicsWorld must outlive this object. Main thread only.
 class ArcanaWorld final : public NonCopyable {
 public:
@@ -511,6 +539,9 @@ public:
     ManifestationHandle castGravityField(CasterId caster, const GravityFieldDesc& desc);
     ManifestationHandle castEnergySlash(CasterId caster, const EnergySlashDesc& desc);
     ManifestationHandle castEnhancement(CasterId caster, const EnhancementDesc& desc);
+    // v0.6.7C. Refused for no caster, a direction that is zero or not finite,
+    // a scale that is negative, not finite or above maxShiftScale.
+    ManifestationHandle castGravityShift(CasterId caster, const GravityShiftDesc& desc);
     // v0.6.2. A bolt travels until it reaches a body, a character or its
     // range; then fire and frost give their heat to what they struck and
     // leave a zone there, lightning releases its pulse into it, water bursts
@@ -636,6 +667,7 @@ private:
     void applyFieldsToBodies();
     void applyFieldsToCharacter(const CharacterLink& character);
     void applyEnhancement(const CharacterLink& character);
+    void applyShift(const CharacterLink& character);
     void applyGuardToWielder(const CharacterLink& character, f32& absorbRoom);
     void pushContact(SlashContactKind kind, const Manifestation& m, CasterId character, BodyHandle body,
                      const math::Vec3& point, f32 impulse) noexcept;
@@ -668,6 +700,8 @@ private:
     bool                                     m_fieldsDirty{false};
     f32                                      m_fieldDt{0.0f}; // tick the field edges brake over; 0 outside update()
     bool                                     m_characterGravity{false}; // we set the character's gravity override
+    bool                                     m_characterShift{false};   // we set the character's personal gravity
+    math::Vec3                               m_shiftWritten{};          // and this is what we wrote
 
     // Scratch and bookkeeping, reused: no allocation per tick in steady state.
     std::vector<FieldRef>   m_fieldOrder;     // gravity fields by casting order

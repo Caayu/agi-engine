@@ -383,6 +383,17 @@ target_link_libraries(agi_gravity_lab_tests PRIVATE agi_gravity_lab agi_engine a
 agi_apply_optimization_policy(agi_gravity_lab_tests)
 add_test(NAME agi_gravity_lab_tests COMMAND agi_gravity_lab_tests)
 
+# v0.6.7C Gravity shift: the caster's own gravity as a manifestation of
+# ArcanaWorld (casting and refusals, one per caster, every way it ends and
+# what the character keeps, the antimagic guard, regional fields, ownership,
+# tick rates), and the reorientation as the game plays it in the village
+# (price, sustain, refusals, antimagic, fields, combat during the turn).
+# `--report` prints the measurements of both.
+add_executable(agi_gravity_shift_tests GravityShiftTests.cpp)
+target_link_libraries(agi_gravity_shift_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_gravity_shift_tests)
+add_test(NAME agi_gravity_shift_tests COMMAND agi_gravity_shift_tests)
+
 add_executable(agi_ui_tests UiTests.cpp)
 target_link_libraries(agi_ui_tests PRIVATE agi_player_ui agi_arcana_game agi_playground_level agi_village_assets agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_ui_tests)

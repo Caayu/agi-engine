@@ -117,6 +117,7 @@ std::string_view manifestationKindName(ManifestationKind kind) noexcept {
         case ManifestationKind::ElementBolt:  return "projétil elemental";
         case ManifestationKind::ElementZone:  return "zona elemental";
         case ManifestationKind::WindGust:     return "rajada de vento";
+        case ManifestationKind::GravityShift: return "reorientação gravitacional";
     }
     return "?";
 }
@@ -177,6 +178,7 @@ Vec3 ArcanaWorld::positionOf(const Manifestation& m) const noexcept {
         case ManifestationKind::ElementBolt:  return m.position;
         case ManifestationKind::ElementZone:  return m.center;
         case ManifestationKind::WindGust:     return m.origin;
+        case ManifestationKind::GravityShift: return m.origin;
     }
     return m.origin;
 }
@@ -485,6 +487,31 @@ ManifestationHandle ArcanaWorld::castEnhancement(CasterId caster, const Enhancem
     m.speedScale    = desc.speedScale;
     m.jumpScale     = desc.jumpScale;
     m.strengthScale = desc.strengthScale;
+    return add(m);
+}
+
+ManifestationHandle ArcanaWorld::castGravityShift(CasterId caster, const GravityShiftDesc& desc) {
+    const Vec3 down = desc.direction.normalized();
+    if (caster == kNoCaster || !isFinite(desc.direction) || !isFinite(down) || down.lengthSquared() < 0.5f || !isFinite(desc.scale) ||
+        desc.scale < 0.0f || desc.scale > m_config.maxShiftScale || !isFinite(desc.duration) || !isFinite(desc.intensity) ||
+        desc.intensity <= 0.0f) {
+        return {};
+    }
+    // Casting again replaces the running one: a character has one "down" of its own.
+    enforceLimit(caster, ManifestationKind::GravityShift, 1u);
+
+    Manifestation m{};
+    m.kind          = ManifestationKind::GravityShift;
+    m.eligibility   = desc.eligibility;
+    m.source        = caster;
+    m.owner         = caster;
+    m.intensity     = desc.intensity;
+    m.castIntensity = desc.intensity;
+    m.energy        = m_config.shiftEnergy * desc.intensity;
+    m.duration      = desc.duration;
+    m.origin        = isFinite(desc.anchor) ? desc.anchor : Vec3::zero();
+    m.direction     = down;
+    m.scale         = desc.scale;
     return add(m);
 }
 
@@ -965,6 +992,30 @@ void ArcanaWorld::applyEnhancement(const CharacterLink& character) {
     character.controller->setModifiers(modifiers);
 }
 
+// The gravity shift of the character's caster, derived every tick like the
+// rest: while one lives the character's personal gravity is its direction at
+// its share of the world's gravity; when none does, what this wrote is taken
+// back and nothing else is touched. Position and velocity are whatever they
+// are: the controller turns and falls by its own rules.
+void ArcanaWorld::applyShift(const CharacterLink& character) {
+    if (character.controller == nullptr) {
+        return;
+    }
+    if (const Manifestation* m = m_items.get(find(character.caster, ManifestationKind::GravityShift))) {
+        const f32 world = m_world->config().gravity.length();
+        const Vec3 own  = m->direction * ((world > 0.1f ? world : m_config.shiftReferenceGravity) * m->scale);
+        character.controller->setPersonalGravity(own);
+        m_shiftWritten   = own;
+        m_characterShift = true;
+    } else if (m_characterShift) {
+        // Only what is ours: somebody who has written another gravity since keeps it.
+        if (character.controller->hasPersonalGravity() && sameVec(character.controller->personalGravity(), m_shiftWritten)) {
+            character.controller->clearPersonalGravity();
+        }
+        m_characterShift = false;
+    }
+}
+
 // One artifact on one manifestation. True when it ended or redirected it;
 // false when the manifestation goes on as it was (not eligible, or no room).
 bool ArcanaWorld::applyArtifact(ManifestationHandle handle, ArtifactKind artifact, CasterId wielder, const Vec3& redirect,
@@ -989,8 +1040,8 @@ bool ArcanaWorld::applyArtifact(ManifestationHandle handle, ArtifactKind artifac
             outcome.foreign += foreign;
             return true;
         case ArtifactKind::Reflector:
-            // What travels can be sent back. A zone, a gust, a field, a hold and
-            // an enhancement cannot, whatever their eligibility says.
+            // What travels can be sent back. A zone, a gust, a field, a hold, an
+            // enhancement and a gravity shift cannot, whatever their eligibility says.
             if ((m->kind != ManifestationKind::EnergySlash && m->kind != ManifestationKind::ElementBolt) ||
                 (m->eligibility & kReflectable) == 0u) {
                 return false;
@@ -1031,6 +1082,9 @@ void ArcanaWorld::applyGuardToWielder(const CharacterLink& character, f32& absor
     }
     // Raising an antimagic blade in guard strips what is cast on its wielder.
     applyArtifact(find(character.caster, ManifestationKind::Enhancement), guard.artifact, character.caster, guard.direction,
+                  absorbRoom, m_guardOutcome);
+    // v0.6.7C: and its gravity shift, by the same rule.
+    applyArtifact(find(character.caster, ManifestationKind::GravityShift), guard.artifact, character.caster, guard.direction,
                   absorbRoom, m_guardOutcome);
 }
 
@@ -1313,6 +1367,7 @@ ArtifactOutcome ArcanaWorld::sweepArtifact(const ArtifactSweep& sweep) {
                 }
                 break;
             case ManifestationKind::Enhancement:
+            case ManifestationKind::GravityShift:
                 break; // carried by a character, not somewhere a blade can reach
             case ManifestationKind::ElementBolt:
                 if (m.owner != sweep.wielder) {
@@ -1380,6 +1435,7 @@ void ArcanaWorld::update(f32 dt, const CharacterLink& character) {
         ? std::max(character.guard.absorbRoom, 0.0f) : 0.0f;
     applyGuardToWielder(character, absorbRoom);
     applyEnhancement(character);
+    applyShift(character); // after the guard: a shift stripped in this tick is not felt in it
 
     // 4. Forces of the holds, then the travelling cuts. A manifestation that
     // ends itself is replaced in its place by the last one, not yet stepped.
