@@ -68,7 +68,8 @@ recuperável no caminho crítico e qualidade perceptível por milissegundo.
   0,5 s. Inclui buffers do observatório, cuja reserva é registrada no log;
   crescimento ao preencher esses buffers não demonstra vazamento do jogo.
 - Hooks C++ contam `new/delete`, não malloc/Win32/driver/DLLs. Coletor reserva
-  capacidade antes da medição; overflow falha. CSV só é escrito ao encerrar.
+  capacidade antes da medição (32.768 frames); overflow falha. CSV só é escrito
+  ao encerrar. Janelas longas a FPS livre podem exceder essa capacidade.
   `collector_next_us` pertence ao intervalo **seguinte**; inclui consulta de
   memória quando ocorre. Esse custo permanece no frametime, sem subtração.
   O último frame CPU é omitido para excluir logs/captura/IO de encerramento;

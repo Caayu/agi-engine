@@ -149,7 +149,9 @@ de P8. P99.9 descritivo não certifica um SLA. Gravidade teve A/A P95/P99
 de −0,1/+0,4% (1080p) e +0,9/+2,1% (1440p), mas só **três** processos por
 variante: requisito de cinco não cumprido.
 
-Para a PERF-02: (1) timeline calibrada de CPU/GPU/Present nos piores frames,
+Para a PERF-02, primeiro repetir a baseline no commit então atual: a `main`
+avançou durante esta tarefa e os custos da v0.6.4 não certificam a v0.6.6.
+Depois: (1) timeline calibrada de CPU/GPU/Present nos piores frames,
 incluindo seus predecessores, e janelas mais longas por fase; (2) A/B de **um**
 candidato de baixo risco com A/A e imagens equivalentes, começando pelo mundo
 parado nos menus se o caminho crítico confirmar; (3) validar pacing real a
@@ -171,3 +173,11 @@ publicação do profiler, UI, toques de input e `agi_village_ui_check`. Validaç
 dos CSVs confere IDs, GPU completa, resolução, ausência de overflow, pausa sem
 ticks e execução dos roteiros. Suíte histórica de benchmarks e matriz de release
 não foram executadas; esta é uma entrega de diagnóstico, não aprovação de release.
+
+Integração sobre a `main` v0.6.6 (`3b87b12`, merge `fb66ea9`): novo build
+Profiling sem avisos, os mesmos **4/4** passaram, nenhum pulado. O conflito
+de CLI preservou os **640 frames** do `--ui-check` atual. Smoke funcional
+separado de gravidade: 10.175 frames CPU, 10.176 perfis GPU, correspondência
+completa e zero perdas/overflows. Logs ficam no worktree de integração em
+`build/dev-profiling/logs/` e `build/perf01-smoke/`; seus números não entram
+na baseline. Não houve push.
