@@ -1,7 +1,7 @@
 #pragma once
 
 #include "agi/core/Types.hpp"
-#include <string>
+#include <string_view>
 
 namespace agi {
 
@@ -38,8 +38,15 @@ enum class PhysicsMaterialPreset : u8 {
 };
 
 struct PhysicsMaterial {
-    std::string name{"Default"};
-    f32         density{1000.0f};        // kg / m^3
+    // A label for people (panels, logs). It does not own its characters: give
+    // it a string literal or something that outlives the material. It was a
+    // std::string until the closing of v0.6.6, which made copying a RigidBody
+    // allocate in Debug builds (the standard library's iterator-debugging
+    // proxy) and would have in any build for a name over 15 characters: the
+    // swept collision copies two bodies per touch and compound colliders one
+    // per pair of children, inside the step, in functions that are noexcept.
+    std::string_view name{"Default"};
+    f32              density{1000.0f};        // kg / m^3
     f32         staticFriction{0.60f};   // [0, +inf)
     f32         dynamicFriction{0.45f};  // [0, staticFriction]
     f32         restitution{0.25f};      // [0, 1] elasticity / bounciness

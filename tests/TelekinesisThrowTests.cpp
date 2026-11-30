@@ -28,6 +28,7 @@
 #include <cstring>
 #include <format>
 #include <iostream>
+#include <string>
 #include <vector>
 
 namespace {
@@ -357,6 +358,61 @@ void testStack() {
     AGI_EXPECT(off.sound && off.lowest > kLightHalf.y - 0.01f && off.settled);
 }
 
+// ---------------------------------------------------------------------------
+// Allocation
+// ---------------------------------------------------------------------------
+// A crate taken, thrown at a wall and taken again, over and over: once every
+// path has run, a tick allocates nothing, swept or not. (In every build
+// configuration: the first version of the sweep allocated in Debug only.)
+void testNoAllocationInSteadyState() {
+    for (const bool swept : {false, true}) {
+        Thrower t{swept, 0.0f};
+        addBox(t.world, {0.05f, 2.0f, 4.0f}, {4.05f, 2.0f, 0.0f}, BodyType::Static, PhysicsMaterial::stone());
+        const Vec3 from{1.0f, 1.2f, 0.0f};
+        u64 allocations = 0, worstTick = 0;
+        std::string where;
+        const auto volley = [&](bool count) {
+            t.world.teleportBody(t.crate, {0.0f, kLightHalf.y + 0.002f, 0.0f}, Quat::identity());
+            if (RigidBody* b = t.world.getBodyMut(t.crate)) {
+                b->linearVelocity  = Vec3::zero();
+                b->angularVelocity = Vec3::zero();
+            }
+            TelekinesisDesc desc{};
+            desc.target    = t.crate;
+            desc.anchor    = from + Vec3{-1.5f, 0.6f, 0.0f};
+            desc.holdPoint = from;
+            const ManifestationHandle hold = t.arcana.castTelekinesis(1u, desc);
+            for (int i = 0; i < 150; ++i) {
+                if (i == 60) {
+                    (void)t.arcana.throwTelekinesis(hold, Vec3{1.0f, 0.02f, 0.0f}.normalized());
+                }
+                const CpuMemorySnapshot before = MemoryTracker::captureSnapshot();
+                t.tick();
+                const u64 made = MemoryTracker::diff(before, MemoryTracker::captureSnapshot()).allocations;
+                if (count && made != 0u) {
+                    allocations += made;
+                    if (made > worstTick) {
+                        worstTick = made;
+                        where     = std::format("tick {} of a volley (thrown at 60): {} swept, {} swept hits, {} substeps, {} manifolds", i,
+                                                t.world.lastStepStats().sweptBodies, t.world.lastStepStats().sweptHits,
+                                                t.world.lastStepStats().ccdSubSteps, t.world.activeManifolds().size());
+                    }
+                }
+            }
+            t.arcana.clearEvents();
+        };
+        for (int i = 0; i < 6; ++i) volley(false);
+        for (int i = 0; i < 40; ++i) volley(true);
+        report(std::format("{}  40 volleys of take, throw at a wall and take again, {:<8}: {} allocations in 6000 ticks{}{}",
+                           swept ? "" : "\n== Allocation in steady state ==\n", swept ? "swept" : "substeps", allocations,
+                           MemoryTracker::isEnabled() ? "" : " (counter disabled in this configuration)",
+                           where.empty() ? std::string{} : "; the worst: " + where));
+        if (MemoryTracker::isEnabled()) {
+            AGI_EXPECT(allocations == 0u);
+        }
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -367,6 +423,7 @@ int main(int argc, char** argv) {
     testDefaultIsSwept();
     testBarriers();
     testStack();
+    testNoAllocationInSteadyState();
 
     if (g_failures != 0) {
         std::cerr << g_failures << " telekinesis throw check(s) failed\n";

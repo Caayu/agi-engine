@@ -9,6 +9,7 @@
 #include "agi/physics/PhysicsMaterial.hpp"
 #include "agi/core/SlotMap.hpp"
 #include "agi/scene/Entity.hpp"
+#include <type_traits>
 
 namespace agi {
 
@@ -141,5 +142,10 @@ struct RigidBody {
         return (type == BodyType::Dynamic) && (invMass > 0.0f);
     }
 };
+// A body is copied inside the step (the swept collision poses two per touch,
+// a compound collider one per pair of children, in noexcept functions): the
+// copy must be bytes, never an allocation. A member that owns memory (a
+// std::string, a std::vector) breaks this line, on purpose.
+static_assert(std::is_trivially_copyable_v<RigidBody>, "a RigidBody is copied in the step: it must not own memory");
 
 } // namespace agi
