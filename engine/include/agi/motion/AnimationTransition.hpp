@@ -8,6 +8,7 @@ namespace agi::motion {
 
 enum class TransitionError {
     None, IncompatibleRig, InvalidDuration, InvalidDelta, InvalidSource,
+    SingularScalePath,
     BlendFailed, EvaluationFailed
 };
 
@@ -50,6 +51,18 @@ public:
                              m_candidate) != BlendError::None)
             return TransitionError::InvalidSource;
         if (!m_candidate.evaluate(skeleton)) return TransitionError::EvaluationFailed;
+        // Each scale component is linearly interpolated. Opposite signs force
+        // an exact zero at some progress, even if a frame skips over it.
+        // Reject the entire positive-duration path before replacing its source.
+        if (durationSeconds > 0.0)
+            for (usize i=0; i<skeleton.size(); ++i) {
+                const auto& a = m_visual.m_local[i].scale;
+                const auto& b = destination.m_local[i].scale;
+                if (std::signbit(a.x) != std::signbit(b.x) ||
+                    std::signbit(a.y) != std::signbit(b.y) ||
+                    std::signbit(a.z) != std::signbit(b.z))
+                    return TransitionError::SingularScalePath;
+            }
         if (durationSeconds == 0.0) {
             publish();
             m_active = false;

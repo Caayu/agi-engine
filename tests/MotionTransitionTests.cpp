@@ -132,15 +132,22 @@ int main() {
     EXPECT(divided.advance(*skeleton,0.1) == TransitionError::None);
 
     // Both endpoints are valid, but their interpolated scale is singular.
+    // Reject before any timestep can skip over the singular progress.
     Pose mirrored(*skeleton);
     local = mirrored.locals()[0]; local.scale = {-1,1,1};
     EXPECT(mirrored.setLocal(0,local));
     const auto visualBeforeSingularity = divided.visual().locals()[0];
-    EXPECT(divided.begin(*skeleton,mirrored,1) == TransitionError::None);
-    EXPECT(divided.advance(*skeleton,0.5) == TransitionError::BlendFailed);
-    EXPECT(!divided.active() && divided.visual().modelsValid());
+    EXPECT(divided.begin(*skeleton,mirrored,1) == TransitionError::SingularScalePath);
+    EXPECT(divided.active() && divided.visual().modelsValid());
     EXPECT(near(divided.visual().locals()[0].translation.x,
                 visualBeforeSingularity.translation.x));
+    AnimationTransition coarse(*skeleton), fine(*skeleton);
+    EXPECT(coarse.begin(*skeleton,mirrored,1) == TransitionError::SingularScalePath);
+    EXPECT(fine.advance(*skeleton,0.01) == TransitionError::None);
+    EXPECT(fine.begin(*skeleton,mirrored,1) == TransitionError::SingularScalePath);
+    EXPECT(!coarse.active() && !fine.active());
+    EXPECT(coarse.begin(*skeleton,mirrored,0) == TransitionError::None);
+    EXPECT(near(coarse.visual().locals()[0].scale.x,-1));
     EXPECT(divided.begin(*skeleton,c,0.2) == TransitionError::None);
     EXPECT(divided.advance(*skeleton,0.1) == TransitionError::None);
 
