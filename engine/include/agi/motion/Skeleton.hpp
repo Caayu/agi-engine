@@ -13,6 +13,7 @@
 namespace agi::motion {
 
 class AnimationClip;
+class PoseBlender;
 
 inline constexpr u32 kNoParent = std::numeric_limits<u32>::max();
 
@@ -155,6 +156,7 @@ public:
         if (index >= m_local.size()) return false;
         m_modelsValid = false;
         m_localsValidated = false;
+        m_localsFailed = false;
         m_local[index] = local;
         return true;
     }
@@ -169,6 +171,7 @@ public:
         if (skeleton.id() != m_skeletonId) return false;
         m_modelsValid = false;
         m_localsValidated = true; // bind locals were validated when built
+        m_localsFailed = false;
         std::copy(skeleton.bindLocals().begin(), skeleton.bindLocals().end(), m_local.begin());
         return true;
     }
@@ -180,10 +183,11 @@ public:
     [[nodiscard]] bool evaluate(const Skeleton& skeleton) noexcept {
         m_modelsValid = false;
         const usize count = skeleton.size();
-        if (skeleton.id() != m_skeletonId || m_local.size() != count || m_model.size() != count) return false;
+        if (skeleton.id() != m_skeletonId || m_local.size() != count || m_model.size() != count ||
+            m_localsFailed) return false;
         if (!m_localsValidated) {
             for (const LocalTransform& local : m_local)
-                if (!Skeleton::valid(local)) return false;
+                if (!Skeleton::valid(local)) { m_localsFailed = true; return false; }
             m_localsValidated = true;
         }
         const auto parents = skeleton.parents();
@@ -194,7 +198,7 @@ public:
             m_model[i] = parents[i] == kNoParent ? matrix : m_model[parents[i]] * matrix;
             for (usize row = 0; row < 3; ++row)
                 for (usize col = 0; col < 4; ++col)
-                    if (!std::isfinite(m_model[i].m[row][col])) return false;
+                    if (!std::isfinite(m_model[i].m[row][col])) { m_localsFailed = true; return false; }
         }
         m_modelsValid = true;
         return true;
@@ -202,9 +206,11 @@ public:
 
 private:
     friend class AnimationClip;
+    friend class PoseBlender;
     u64 m_skeletonId{0};
     bool m_modelsValid{false};
     bool m_localsValidated{true};
+    bool m_localsFailed{false};
     std::vector<LocalTransform> m_local;
     std::vector<math::Affine3x4> m_model;
 };

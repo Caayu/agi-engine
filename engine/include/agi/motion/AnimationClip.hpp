@@ -77,6 +77,7 @@ public:
         const f32 t = mode == TimeMode::Clamp ? std::clamp(time, 0.0f, m_duration)
             : loopTime(time, m_duration);
         pose.m_localsValidated = false;
+        pose.m_localsFailed = true;
         const auto bind = skeleton.bindLocals();
         for (usize i = 0; i < m_ranges.size(); ++i) {
             const Ranges& ranges = m_ranges[i];
@@ -93,6 +94,7 @@ public:
             pose.m_local[i] = local;
         }
         pose.m_localsValidated = true;
+        pose.m_localsFailed = false;
         return SampleError::None;
     }
 

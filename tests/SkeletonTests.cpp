@@ -155,6 +155,9 @@ void testInvalid() {
     AGI_EXPECT(pose.setLocal(0, singular));
     AGI_EXPECT(!pose.evaluate(*skeleton));
     AGI_EXPECT(!pose.modelsValid() && pose.models().empty());
+    singular.scale.y = 1;
+    AGI_EXPECT(pose.setLocal(0, singular));
+    AGI_EXPECT(pose.evaluate(*skeleton));
 
     const std::array<JointInput,4> chain{{
         {kNoParent, tr({0,0,0})}, {0, tr({0,0,0})},

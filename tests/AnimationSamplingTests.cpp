@@ -152,6 +152,7 @@ void testSingleKeyAndSingularInterpolation() {
     AGI_EXPECT(pose.evaluate(*skeleton));
     AGI_EXPECT(clip->sample(*skeleton, pose, 1, TimeMode::Clamp) == SampleError::InvalidResult);
     AGI_EXPECT(!pose.modelsValid() && pose.models().empty());
+    AGI_EXPECT(!pose.evaluate(*skeleton)); // partial sampling cannot become valid
     AGI_EXPECT(clip->sample(*skeleton, pose, 1.5f, TimeMode::Clamp) == SampleError::None);
     AGI_EXPECT(pose.evaluate(*skeleton));
     AGI_EXPECT(near(std::as_const(pose).locals()[0].scale, {-0.5f,1,1}));
