@@ -1,6 +1,7 @@
 #pragma once
 
 #include "agi/motion/Skeleton.hpp"
+#include "agi/motion/JointMask.hpp"
 #include <cmath>
 #include <span>
 
@@ -8,6 +9,12 @@ namespace agi::motion {
 
 struct WeightedPose {
     const Pose* pose{};
+    f32 weight{};
+};
+
+struct MaskedWeightedPose {
+    const Pose* pose{};
+    const JointMask* mask{};
     f32 weight{};
 };
 
@@ -109,7 +116,105 @@ public:
         return BlendError::None;
     }
 
+    // Local-space overlay. Effective weight = layerWeight * mask[joint].
+    // Zero and one copy the selected source exactly. No implicit propagation
+    // of weights to children; parent model motion propagates on evaluation.
+    [[nodiscard]] static BlendError maskedTwo(const Skeleton& skeleton, const Pose& base,
+                                              const Pose& overlay, const JointMask& mask,
+                                              f32 layerWeight, Pose& output) noexcept {
+        if (!outputCompatible(skeleton,output) || !compatible(skeleton,base) ||
+            !compatible(skeleton,overlay) || !compatible(skeleton,mask))
+            return fail(output,BlendError::IncompatibleRig);
+        if (!std::isfinite(layerWeight) || layerWeight < 0.0f || layerWeight > 1.0f)
+            return fail(output,BlendError::InvalidWeight);
+        if (!validInput(base) || !validInput(overlay))
+            return fail(output,BlendError::InvalidInput);
+        prepare(output);
+        for (usize i=0; i<skeleton.size(); ++i) {
+            const LocalTransform a = base.m_local[i], b = overlay.m_local[i];
+            const f32 weight = layerWeight*mask.weights()[i];
+            if (weight == 0.0f || weight == 1.0f) {
+                output.m_local[i] = weight == 0.0f ? a : b;
+                continue;
+            }
+            LocalTransform mixed;
+            mixed.translation = lerp(a.translation,b.translation,weight);
+            mixed.rotation = math::Quat::slerp(a.rotation,b.rotation,weight);
+            mixed.scale = lerp(a.scale,b.scale,weight);
+            if (!validScale(mixed.scale)) return fail(output,BlendError::DegenerateScale);
+            if (!Skeleton::valid(mixed)) return fail(output,BlendError::InvalidResult);
+            output.m_local[i] = mixed;
+        }
+        finish(output);
+        return BlendError::None;
+    }
+
+    // Independent local-space layers. Per-joint effective weights are
+    // layer.weight * layer.mask[joint], normalized by their joint sum.
+    // A zero sum copies fallback exactly. Multiple active layers use the
+    // same Markley rotation mean as weighted(), never sequential SLERP.
+    [[nodiscard]] static BlendError maskedWeighted(const Skeleton& skeleton,
+        const Pose& fallback, std::span<const MaskedWeightedPose> layers,
+        Pose& output) noexcept {
+        if (!outputCompatible(skeleton,output) || !compatible(skeleton,fallback))
+            return fail(output,BlendError::IncompatibleRig);
+        if (!validInput(fallback)) return fail(output,BlendError::InvalidInput);
+        for (const MaskedWeightedPose& layer : layers) {
+            if (!layer.pose || !layer.mask) return fail(output,BlendError::InvalidInput);
+            if (!compatible(skeleton,*layer.pose) || !compatible(skeleton,*layer.mask))
+                return fail(output,BlendError::IncompatibleRig);
+            if (!std::isfinite(layer.weight) || layer.weight < 0.0f)
+                return fail(output,BlendError::InvalidWeight);
+            if (!validInput(*layer.pose)) return fail(output,BlendError::InvalidInput);
+        }
+        prepare(output);
+        for (usize joint=0; joint<skeleton.size(); ++joint) {
+            double total = 0.0;
+            const Pose* only = nullptr;
+            usize count = 0;
+            for (const MaskedWeightedPose& layer : layers) {
+                const double effective = static_cast<double>(layer.weight)*layer.mask->weights()[joint];
+                total += effective;
+                if (effective > 0.0) { only = layer.pose; ++count; }
+            }
+            if (!std::isfinite(total)) return fail(output,BlendError::InvalidWeight);
+            if (count == 0) { output.m_local[joint] = fallback.m_local[joint]; continue; }
+            if (count == 1) { output.m_local[joint] = only->m_local[joint]; continue; }
+            const double inverse = 1.0/total;
+            double tx=0,ty=0,tz=0,sx=0,sy=0,sz=0;
+            double covariance[4][4]{};
+            for (const MaskedWeightedPose& layer : layers) {
+                const double effective = static_cast<double>(layer.weight)*layer.mask->weights()[joint];
+                if (effective == 0.0) continue;
+                const double w = effective*inverse;
+                const LocalTransform& local = layer.pose->m_local[joint];
+                tx += w*local.translation.x; ty += w*local.translation.y; tz += w*local.translation.z;
+                sx += w*local.scale.x; sy += w*local.scale.y; sz += w*local.scale.z;
+                const math::Quat q = local.rotation.normalized();
+                const double v[4]{q.x,q.y,q.z,q.w};
+                for (usize row=0; row<4; ++row)
+                    for (usize col=row; col<4; ++col)
+                        covariance[row][col] += w*v[row]*v[col];
+            }
+            math::Quat rotation;
+            if (!principalQuaternion(covariance,rotation))
+                return fail(output,BlendError::DegenerateRotation);
+            LocalTransform mixed;
+            mixed.translation = {static_cast<f32>(tx),static_cast<f32>(ty),static_cast<f32>(tz)};
+            mixed.scale = {static_cast<f32>(sx),static_cast<f32>(sy),static_cast<f32>(sz)};
+            mixed.rotation = rotation;
+            if (!validScale(mixed.scale)) return fail(output,BlendError::DegenerateScale);
+            if (!Skeleton::valid(mixed)) return fail(output,BlendError::InvalidResult);
+            output.m_local[joint] = mixed;
+        }
+        finish(output);
+        return BlendError::None;
+    }
+
 private:
+    [[nodiscard]] static bool compatible(const Skeleton& skeleton, const JointMask& mask) noexcept {
+        return mask.skeletonId() == skeleton.id() && mask.size() == skeleton.size();
+    }
     [[nodiscard]] static bool compatible(const Skeleton& skeleton, const Pose& pose) noexcept {
         return pose.m_skeletonId == skeleton.id() && pose.m_local.size() == skeleton.size();
     }
