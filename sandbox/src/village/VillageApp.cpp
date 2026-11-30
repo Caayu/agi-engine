@@ -645,11 +645,24 @@ bool VillageApp::onInit() {
         return false;
     }
 
+    if (!m_options.scriptPath.empty()) {
+        std::string scriptError;
+        if (!m_probe.load(m_options.scriptPath, &scriptError)) {
+            AGI_LOG_ERROR("{}", scriptError);
+            return false;
+        }
+        if (m_probe.hasPose()) {
+            m_options.hasPose          = true;
+            m_options.posePosition     = m_probe.posePosition();
+            m_options.poseYawDegrees   = m_probe.poseYaw();
+            m_options.posePitchDegrees = m_probe.posePitch();
+        }
+    }
     if (m_options.hasPose) {
         respawnAt(m_options.posePosition, m_options.poseYawDegrees, m_options.posePitchDegrees, true);
         // A still for a capture. With a person at the keyboard, or a capture
         // that plays a script, the pose is only where the game starts.
-        m_paused = m_options.smokeFrames > 0u && !uiCaptureScripted();
+        m_paused = m_options.smokeFrames > 0u && !uiCaptureScripted() && !m_probe.active();
     }
 
     if (m_options.smokeFrames == 0u) {
@@ -906,6 +919,7 @@ void VillageApp::respawnAt(const Vec3& feet, f32 yawDeg, f32 pitchDeg, bool appl
 }
 
 void VillageApp::onUpdate(f32 dt) {
+    if (m_probe.active()) dt = m_probe.frameDt(m_frameCounter); // a script chooses its frame times
     if (!m_options.perfCsv.empty()) perfCollect();
     if (m_frameCap > 0u) {
         std::this_thread::sleep_until(m_frameStart + std::chrono::duration_cast<Clock::duration>(
@@ -931,6 +945,8 @@ void VillageApp::onUpdate(f32 dt) {
         perfScript(dt);
     } else if (m_options.uiCheck) {
         uiCheckScript();
+    } else if (smoke && m_probe.active()) {
+        probeScript();
     } else if (smoke && !m_options.arcanaDemo.empty()) {
         arcanaDemoScript();
     } else if (smoke && uiCaptureScripted()) {
@@ -1007,6 +1023,7 @@ void VillageApp::onUpdate(f32 dt) {
         m_collisionView.path(m_collisionLab.trail()); // where the bench's last shot has been
     }
     m_collisionView.update(m_scene, m_physics, viewer, dt);
+    if (m_probe.active()) probeRecord(pose);
 
     // v0.6.7B: whose gravity the player has, on the HUD for as long as it is not simply the world's.
     if (m_gravityLab.mode() != sandbox::GravityLab::Mode::World || !m_character->isAlignedToGravity() ||
@@ -1055,6 +1072,10 @@ void VillageApp::onRender() {
         if (m_options.uiCheck) AGI_LOG_INFO("UI CHECK {}: pause over a sustained telekinesis, resume, new input, menu to menu, focus loss, resize, collision bench and blade bench through the laboratory",m_checkFailed?"FAILED":"PASSED");
         AGI_LOG_INFO("UI GPU: {:.2f} us, {} asynchronous samples",m_uiGpuTotal/static_cast<f64>(std::max<u64>(1,m_uiGpuSamples)),m_uiGpuSamples);
         AGI_LOG_INFO("UI: build {:.2f} us, submit {:.2f} us, {} draws, {} vertices, {} bytes upload, atlas 4194304 bytes",m_uiBuildTotal/m_frameCounter,m_uiSubmitTotal/m_frameCounter,uiStats.draws,uiStats.vertices,uiStats.uploadBytes);
+        if (m_probe.active()) {
+            AGI_LOG_INFO("{}", m_probe.summary());
+            if (!m_options.probeLog.empty() && !m_probe.write(m_options.probeLog)) AGI_LOG_ERROR("probe log not written: {}", m_options.probeLog);
+        }
         const bool shot = m_options.screenshotPath.empty() || writeScreenshot();
         const Vec3 p    = m_character->position();
         const f64 ticks = static_cast<f64>(std::max<u64>(m_totalTicks, 1u));
@@ -1739,6 +1760,62 @@ void VillageApp::uiCaptureScript() {
             input().onKeyStateChanged(static_cast<u16>(Key::E), false);
         }
     }
+}
+
+// v0.6.7C-R1: a script of VillageProbe, through the same input a person uses.
+void VillageApp::probeScript() {
+    for (const ProbeEvent& e : m_probe.eventsAt(m_frameCounter)) {
+        using K = ProbeEvent::Kind;
+        const auto button = [&] { return e.code == 0 ? MouseButton::Left : (e.code == 1 ? MouseButton::Right : MouseButton::Middle); };
+        switch (e.kind) {
+            case K::KeyDown:   input().onKeyStateChanged(e.code, true); break;
+            case K::KeyUp:     input().onKeyStateChanged(e.code, false); break;
+            case K::MouseDown: input().onMouseButtonChanged(button(), true); break;
+            case K::MouseUp:   input().onMouseButtonChanged(button(), false); break;
+            case K::Look:      m_camera.setLook(math::radians(e.a), math::radians(e.b)); break;
+            case K::Turn:      m_camera.addLook(math::radians(e.a), math::radians(e.b)); break;
+            case K::Ability:   (void)m_arcanaGame.equipAbility(static_cast<sandbox::Ability>(e.number), static_cast<u8>(e.frames)); break;
+            case K::View:      m_camera.setView(e.number == 1 ? CameraView::ThirdPerson : CameraView::FirstPerson); break;
+            case K::Colliders: m_collisionView.setEnabled(e.number != 0); break;
+        }
+    }
+}
+
+// One row of the probe's log: the frame as it is about to be drawn.
+void VillageApp::probeRecord(const CharacterCameraPose& pose) {
+    const sandbox::ArcanaGame& game = m_arcanaGame;
+    ProbeSample s{};
+    s.frame      = m_frameCounter;
+    s.time       = m_simTime;
+    s.alpha      = m_renderAlpha;
+    s.ticks      = m_ticksThisFrame;
+    s.feet       = m_character->position();
+    s.up         = m_character->up();
+    s.velocity   = m_character->velocity();
+    s.gravity    = m_character->gravity();
+    s.grounded   = m_character->isGrounded();
+    s.weightless = m_character->isWeightless();
+    s.aligned    = m_character->isAlignedToGravity();
+    s.personal   = m_character->hasPersonalGravity();
+    s.field      = (m_character->ambientGravity() - m_physics.config().gravity * m_character->config().gravityScale).lengthSquared() > 1.0e-6f;
+    s.reoriented      = m_character->events().reoriented;
+    s.reorientBlocked = m_character->events().reorientBlocked;
+    s.crushed         = m_character->events().crushed;
+    s.eye        = pose.position;
+    s.look       = m_camera.lookDirection();
+    s.health     = game.rpg().resource(game.player(), rpg::Resource::Health);
+    const combat::SwordFighter& sword = game.fighter();
+    s.bladeValid = sword.hasSolidPose();
+    std::array<Capsule, 2> solids{};
+    if (s.bladeValid) {
+        s.bladeStatus   = sword.solid().status();
+        s.bladeSnapped  = sword.solid().snapped();
+        s.bladeReported = sword.solid().penetration();
+        s.blade         = sword.renderPose(m_renderAlpha);
+        solids          = sword.solid().solids(s.blade);
+    }
+    m_probe.measure(s, m_manifest, m_physics, m_character->queryFilter(), sword.solid().shape(), solids);
+    m_probe.record(s);
 }
 
 void VillageApp::handleLaboratory(sandbox::LabAction action) {

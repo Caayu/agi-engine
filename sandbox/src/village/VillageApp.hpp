@@ -8,6 +8,7 @@
 #include "../lab/CollisionLab.hpp"
 #include "../physics_demo/DemoOverlay.hpp"
 #include "VillageAssetBuilder.hpp"
+#include "VillageProbe.hpp"
 #include "../ui/PlayerUi.hpp"
 #include "agi/Engine.hpp"
 
@@ -46,6 +47,10 @@ struct VillageOptions {
     // Where the bench keys save and load the player's progression (v0.6.3).
     // Empty: build/saves/village_progression.agisave under the working directory.
     std::string           progressionPath{};
+    // v0.6.7C-R1: a script played through the real input (VillageProbe.hpp) and
+    // where its frame-by-frame measurements are written.
+    std::string           scriptPath{};
+    std::string           probeLog{};
     bool                  hasPose{false};
     math::Vec3            posePosition{};
     f32                   poseYawDegrees{0.0f};
@@ -132,6 +137,8 @@ private:
     void handleLaboratory(sandbox::LabAction action);
     void uiCheckScript();
     void uiCaptureScript();
+    void probeScript();
+    void probeRecord(const CharacterCameraPose& pose);
     [[nodiscard]] bool uiCaptureScripted() const noexcept { return m_options.uiPage == "hud" || m_options.uiPage == "progress" || m_options.uiPage == "absorber" || m_options.uiPage == "pickup" || m_options.uiPage == "social" || m_options.uiPage.starts_with("blade") || m_options.uiPage.starts_with("gravlab"); }
     void setupPlayerVisuals();
     bool reloadVillageScene(bool resetLook);
@@ -220,6 +227,7 @@ private:
     sandbox::CollisionDebugView          m_collisionView{};
     sandbox::ArcanaGame                  m_arcanaGame{m_physics}; // after m_physics: it keeps a reference
     sandbox::ArcanaVisuals               m_arcanaVisuals{};
+    VillageProbe                         m_probe{};
     u32                                  m_runtimeSpawnCount{0};
 
     // Input

@@ -93,6 +93,10 @@ int main(int argc, char** argv) {
                 printUsage();
                 return 2;
             }
+        } else if (arg == "--script" && i + 1 < argc) {
+            options.scriptPath = argv[++i];
+        } else if (arg == "--probe-log" && i + 1 < argc) {
+            options.probeLog = argv[++i];
         } else if (arg == "--pose" && i + 5 < argc) {
             float v[5]{};
             bool ok = true;
