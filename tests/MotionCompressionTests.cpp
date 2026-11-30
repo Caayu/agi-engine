@@ -68,7 +68,7 @@ int main() {
         const auto original=AnimationClip::build(*skeleton,1,tracks);
         EXPECT(original.has_value()); if (!original) return 1;
         PackedClipError error=PackedClipError::None;
-        const auto packed=ReferenceCompressedClip::encode(*skeleton,*original,&error);
+        auto packed=ReferenceCompressedClip::encode(*skeleton,*original,&error);
         EXPECT(packed && error==PackedClipError::None); if (!packed) return 1;
         EXPECT(packed->channel(1,0)==ChannelKind::Absent);
         EXPECT(packed->channel(0,1)==ChannelKind::Animated);
@@ -114,6 +114,15 @@ int main() {
         const usize vecOffset=packed->metadataBytes();
         Vec3Key bad{0.15f,{std::numeric_limits<f32>::infinity(),0,0}};
         std::memcpy(corrupt.data()+vecOffset,&bad,sizeof(bad));
+        EXPECT(!ReferenceCompressedClip::read(*skeleton,corrupt,&error));
+        EXPECT(error==PackedClipError::InvalidKey);
+        corrupt.assign(packed->bytes().begin(),packed->bytes().end());
+        const usize firstQuat=packed->metadataBytes()+
+            static_cast<usize>(header.vecCount)*sizeof(Vec3Key);
+        QuatKey invalidQuat;
+        std::memcpy(&invalidQuat,corrupt.data()+firstQuat,sizeof(invalidQuat));
+        invalidQuat.value={0,0,0,2};
+        std::memcpy(corrupt.data()+firstQuat,&invalidQuat,sizeof(invalidQuat));
         EXPECT(!ReferenceCompressedClip::read(*skeleton,corrupt,&error));
         EXPECT(error==PackedClipError::InvalidKey);
         corrupt.assign(packed->bytes().begin(),packed->bytes().end());
@@ -169,6 +178,14 @@ int main() {
             TimeMode::Clamp):std::nullopt;
         EXPECT(adverse && adverse->rotationRadians.maximum>0.009 &&
                adverse->chainEndDisplacement.maximum>0.1);
+        std::vector<math::Vec3> probes(count,{2,0,0});
+        const std::array<f32,2> extraTimes{{0.1001f,0.1002f}};
+        OracleOptions options; options.interiorSamplesPerInterval=8;
+        options.extraTimes=extraTimes; options.jointLocalProbes=probes;
+        const auto probed=perturbed?AnimationErrorOracle::measure(*chainSkeleton,*chainClip,
+            *perturbed,TimeMode::Loop,options):std::nullopt;
+        EXPECT(probed && probed->probeDisplacement.maximum>0.1 &&
+               probed->timeSamples>adverse->timeSamples);
 
         EXPECT(packed->publish(*skeleton,candidate,visual,
             std::numeric_limits<f32>::quiet_NaN(),TimeMode::Clamp)==SampleError::InvalidTime);
@@ -187,6 +204,10 @@ int main() {
             EXPECT(b.evaluate(*skeleton));
         }
         EXPECT(before==allocations.load());
+        auto moved=std::move(*packed);
+        EXPECT(packed->sample(*skeleton,b,0.5f,TimeMode::Clamp)==SampleError::InvalidResult);
+        EXPECT(packed->channel(0,0)==ChannelKind::Absent);
+        EXPECT(moved.sample(*skeleton,b,0.5f,TimeMode::Clamp)==SampleError::None);
         std::cout << count << " orig=" << original->memoryBytes() << " packed="
                   << packed->encodedBytes() << " metadata=" << packed->metadataBytes() << '\n';
     }

@@ -19,6 +19,10 @@ enum class ChannelKind : u8 { Absent, Constant, Animated };
 // deliberate: this is not a persistent or external interchange format.
 class ReferenceCompressedClip {
 public:
+    ReferenceCompressedClip(const ReferenceCompressedClip&)=default;
+    ReferenceCompressedClip(ReferenceCompressedClip&&) noexcept=default;
+    ReferenceCompressedClip& operator=(const ReferenceCompressedClip&)=default;
+    ReferenceCompressedClip& operator=(ReferenceCompressedClip&&) noexcept=default;
     struct Range { u32 first{},count{}; };
     struct Channels { Range translation,rotation,scale; };
     struct Header {
@@ -119,7 +123,7 @@ public:
     [[nodiscard]] usize samplingTemporaryBytes() const noexcept { return 0; }
     [[nodiscard]] std::span<const std::byte> bytes() const noexcept { return m_data; }
     [[nodiscard]] ChannelKind channel(usize joint,usize component) const noexcept {
-        if (joint>=m_header.joints || component>=3) return ChannelKind::Absent;
+        if (!intact() || joint>=m_header.joints || component>=3) return ChannelKind::Absent;
         const Channels c=get<Channels>(m_data,sizeof(Header)+joint*sizeof(Channels));
         const u32 count=component==0?c.translation.count:component==1?c.rotation.count:c.scale.count;
         return count==0?ChannelKind::Absent:count==1?ChannelKind::Constant:ChannelKind::Animated;
@@ -128,6 +132,7 @@ public:
     [[nodiscard]] SampleError sample(const Skeleton& skeleton,Pose& pose,
                                      f32 time,TimeMode mode) const noexcept {
         pose.m_modelsValid=false; pose.m_localsValidated=false; pose.m_localsFailed=true;
+        if (!intact()) return SampleError::InvalidResult;
         if (skeleton.id()!=m_header.rig || pose.m_skeletonId!=m_header.rig ||
             pose.m_local.size()!=m_header.joints) return SampleError::IncompatibleRig;
         if (!std::isfinite(time)) return SampleError::InvalidTime;
@@ -171,19 +176,22 @@ private:
     ReferenceCompressedClip()=default;
     Header m_header{};
     std::vector<std::byte> m_data;
+    [[nodiscard]] bool intact() const noexcept {
+        const auto size=packetBytes(m_header);
+        return m_header.magic==kMagic && size && m_data.size()==*size;
+    }
     [[nodiscard]] static std::optional<ReferenceCompressedClip> fail(
         PackedClipError* error,PackedClipError reason) {
         if (error) *error=reason; return std::nullopt;
     }
     [[nodiscard]] static std::optional<usize> packetBytes(const Header& h) noexcept {
         usize size=sizeof(Header);
-        const usize terms[4]{static_cast<usize>(h.joints)*sizeof(Channels),
-            static_cast<usize>(h.vecCount)*sizeof(Vec3Key),
-            static_cast<usize>(h.quatCount)*sizeof(QuatKey),
-            static_cast<usize>(h.scaleCount)*sizeof(Vec3Key)};
-        for (usize term:terms) {
-            if (term>std::numeric_limits<usize>::max()-size) return std::nullopt;
-            size+=term;
+        const usize counts[4]{h.joints,h.vecCount,h.quatCount,h.scaleCount};
+        const usize widths[4]{sizeof(Channels),sizeof(Vec3Key),sizeof(QuatKey),sizeof(Vec3Key)};
+        for (usize i=0;i<4;++i) {
+            if (counts[i]>(std::numeric_limits<usize>::max()-size)/widths[i])
+                return std::nullopt;
+            size+=counts[i]*widths[i];
         }
         return size;
     }
@@ -218,7 +226,7 @@ private:
             } else {
                 const auto& q=key.value;
                 const f32 length=q.x*q.x+q.y*q.y+q.z*q.z+q.w*q.w;
-                if (!std::isfinite(length) || length<=1e-12f) return false;
+                if (!std::isfinite(length) || std::fabs(length-1.0f)>2e-4f) return false;
             }
         }
         return true;

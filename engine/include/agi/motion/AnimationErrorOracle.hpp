@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <cmath>
 #include <vector>
+#include <span>
+#include <limits>
 
 namespace agi::motion {
 
@@ -15,29 +17,49 @@ struct ErrorStats {
 };
 struct ClipErrorReport {
     ErrorStats translation,rotationRadians,rotationDegrees,scaleAbsolute,
-               scaleRelative,modelDisplacement,chainEndDisplacement;
+               scaleRelative,modelDisplacement,chainEndDisplacement,probeDisplacement;
     usize timeSamples{};
 };
 
 // Offline independent oracle. It samples both scalar implementations and
 // measures complete quaternion orientation and composed model positions.
 // Allocations/sorts here are deliberately outside the animation hot path.
+struct OracleOptions {
+    u32 interiorSamplesPerInterval{1};
+    std::span<const f32> extraTimes{}; // reconstructed timestamps or stress times
+    std::span<const math::Vec3> jointLocalProbes{}; // empty or one per joint
+};
+
 class AnimationErrorOracle {
 public:
-    [[nodiscard]] static std::optional<ClipErrorReport> measure(const Skeleton& skeleton,
-        const AnimationClip& original,const ReferenceCompressedClip& rebuilt,
-        TimeMode mode) {
+    template<class Codec> [[nodiscard]] static std::optional<ClipErrorReport> measure(
+        const Skeleton& skeleton,const AnimationClip& original,const Codec& rebuilt,
+        TimeMode mode,OracleOptions options={}) {
         if (original.skeletonId()!=skeleton.id() || rebuilt.skeletonId()!=skeleton.id())
             return std::nullopt;
+        if (options.interiorSamplesPerInterval>64) return std::nullopt;
         std::vector<f32> times{0,original.duration(),original.duration()*0.5f,
-                               -original.duration()*0.5f};
-        collect(original.m_vecKeys,times);
-        collect(original.m_quatKeys,times);
-        collect(original.m_scaleKeys,times);
+                               -original.duration()*0.5f,
+                               std::nextafter(original.duration(),0.0f),
+                               std::nextafter(0.0f,-1.0f)};
+        if (!options.jointLocalProbes.empty() && options.jointLocalProbes.size()!=skeleton.size())
+            return std::nullopt;
+        for (f32 t:options.extraTimes) {
+            if (!std::isfinite(t)) return std::nullopt;
+            times.push_back(t);
+        }
+        for (const auto& ranges:original.m_ranges) {
+            collect(original.m_vecKeys,ranges.translation.first,ranges.translation.count,
+                    options.interiorSamplesPerInterval,times);
+            collect(original.m_quatKeys,ranges.rotation.first,ranges.rotation.count,
+                    options.interiorSamplesPerInterval,times);
+            collect(original.m_scaleKeys,ranges.scale.first,ranges.scale.count,
+                    options.interiorSamplesPerInterval,times);
+        }
         std::sort(times.begin(),times.end());
         times.erase(std::unique(times.begin(),times.end()),times.end());
         Pose a(skeleton),b(skeleton);
-        std::array<std::vector<double>,7> values;
+        std::array<std::vector<double>,8> values;
         const auto parents=skeleton.parents();
         for (f32 time:times) {
             if (original.sample(skeleton,a,time,mode)!=SampleError::None ||
@@ -64,6 +86,9 @@ public:
                 const double dz=static_cast<double>(am.m[2][3])-bm.m[2][3];
                 const double displacement=std::sqrt(dx*dx+dy*dy+dz*dz);
                 values[5].push_back(displacement);
+                if (!options.jointLocalProbes.empty())
+                    values[7].push_back(distance(am.transformPoint(options.jointLocalProbes[joint]),
+                        bm.transformPoint(options.jointLocalProbes[joint])));
                 bool leaf=true;
                 for (usize child=joint+1;child<parents.size();++child)
                     if (parents[child]==joint) { leaf=false; break; }
@@ -79,16 +104,19 @@ public:
         result.scaleRelative=summarize(values[4]);
         result.modelDisplacement=summarize(values[5]);
         result.chainEndDisplacement=summarize(values[6]);
+        result.probeDisplacement=summarize(values[7]);
         return result;
     }
 private:
-    template<class Key> static void collect(const std::vector<Key>& keys,std::vector<f32>& times) {
-        // Each channel array is sorted within tracks, not globally. Include
-        // all keys and every adjacent interval inside each runtime track.
-        for (const Key& key:keys) times.push_back(key.time);
-        for (usize i=1;i<keys.size();++i)
-            if (keys[i].time>keys[i-1].time)
-                times.push_back(keys[i-1].time+(keys[i].time-keys[i-1].time)*0.5f);
+    template<class Key> static void collect(const std::vector<Key>& keys,usize first,usize count,
+                                            u32 interior,std::vector<f32>& times) {
+        for (usize i=0;i<count;++i) times.push_back(keys[first+i].time);
+        for (usize i=1;i<count;++i) {
+            const f32 a=keys[first+i-1].time,b=keys[first+i].time;
+            for (u32 step=1;step<=interior;++step)
+                times.push_back(static_cast<f32>(static_cast<double>(a)+
+                    (static_cast<double>(b)-a)*step/(static_cast<double>(interior)+1)));
+        }
     }
     [[nodiscard]] static double distance(math::Vec3 a,math::Vec3 b) noexcept {
         const double x=static_cast<double>(a.x)-b.x,y=static_cast<double>(a.y)-b.y,
