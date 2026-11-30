@@ -769,6 +769,30 @@ bool ArcanaWorld::fieldGravityAt(const Vec3& point, const Vec3& worldGravity, Ve
     return inside;
 }
 
+ArcanaWorld::FieldInfluence ArcanaWorld::fieldInfluenceAt(const Vec3& point) const noexcept {
+    FieldInfluence out{};
+    bool directional = false;
+    for (const FieldRef& ref : m_fieldOrder) {
+        const Manifestation& f = m_items.atDense(ref.dense);
+        const f32 distance     = (point - f.center).length();
+        if (!(distance <= f.radius)) {
+            continue;
+        }
+        ++out.fields;
+        const bool isDirectional = f.mode == GravityFieldMode::Directional;
+        if (directional && !isDirectional) {
+            continue; // a Directional one already has the say
+        }
+        directional = directional || isDirectional;
+        out.inside  = true;
+        out.serial  = f.serial;
+        out.depth   = f.radius - distance;
+        out.edge    = f.edgeWidth;
+        out.weight  = f.edgeWidth > 0.0f ? std::clamp((f.radius - distance) / f.edgeWidth, 0.0f, 1.0f) : 1.0f;
+    }
+    return out;
+}
+
 bool ArcanaWorld::sampleFields(const Vec3& point, const Vec3& worldGravity, FieldSample& out) const noexcept {
     // A field the point is in the edge of, and what the point's gravity would
     // gain if that field counted whole there (its "pull"). A later

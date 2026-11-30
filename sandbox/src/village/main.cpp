@@ -97,6 +97,8 @@ int main(int argc, char** argv) {
             options.scriptPath = argv[++i];
         } else if (arg == "--probe-log" && i + 1 < argc) {
             options.probeLog = argv[++i];
+        } else if (arg == "--tick-log" && i + 1 < argc) {
+            options.tickLog = argv[++i];
         } else if (arg == "--pose" && i + 5 < argc) {
             float v[5]{};
             bool ok = true;

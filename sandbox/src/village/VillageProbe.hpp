@@ -64,10 +64,43 @@ struct ProbeSample {
     f32        bladeDrawnGap{0.0f}; // m between the sword drawn and the nearest triangle drawn (negative: through it)
     f32        bladeThrough{0.0f};  // m of the blade beyond the first triangle it crosses
     f32        health{0.0f};
+    math::Vec3 cameraUp{0.0f, 1.0f, 0.0f}; // of the view, as drawn
+};
+
+// One fixed tick, as the simulation had it when it ended (v0.6.7C-R2): what
+// the character feels and how it is turned, what holds it, where its eyes
+// are, what the view was and what the player asked for.
+struct ProbeTick {
+    u32        tick{0};
+    f32        time{0.0f};
+    math::Vec3 feet{}, up{0.0f, 1.0f, 0.0f}, wantedUp{0.0f, 1.0f, 0.0f}, velocity{}, gravity{};
+    f32        upError{0.0f};      // radians between up and the opposite of gravity
+    f32        turnSpeed{0.0f};    // rad/s: how fast up turned in this tick
+    char       source{'w'};        // w: the world's gravity, f: a field's, p: the character's own
+    u32        fieldSerial{0};
+    u32        fields{0};
+    f32        fieldDepth{0.0f}, fieldWeight{0.0f};
+    bool       grounded{false}, weightless{false}, aligned{true};
+    bool       reoriented{false}, reorientBlocked{false}, crushed{false}, landed{false};
+    f32        landingSpeed{0.0f};
+    math::Vec3 groundNormal{};
+    std::string ground;            // the body stood on, by name
+    math::Vec3 eye{};              // of the simulation: feet + up * eye height
+    math::Vec3 cameraEye{}, cameraLook{}, cameraUp{}; // as last drawn
+    f32        yaw{0.0f}, pitch{0.0f};
+    math::Vec3 move{};             // the movement asked for
+    bool       jump{false}, crouch{false};
+    f32        health{0.0f};
+    u8         moveState{0};
 };
 
 class VillageProbe {
 public:
+    void recordTick(const ProbeTick& tick) { m_ticks.push_back(tick); }
+    [[nodiscard]] std::span<const ProbeTick> ticks() const noexcept { return m_ticks; }
+    [[nodiscard]] bool writeTicks(const std::filesystem::path& file) const;
+    // The turns of the body over the run, for the log.
+    [[nodiscard]] std::string tickSummary() const;
     [[nodiscard]] bool load(const std::filesystem::path& script, std::string* error);
     [[nodiscard]] bool active() const noexcept { return m_active; }
     [[nodiscard]] bool hasPose() const noexcept { return m_hasPose; }
@@ -101,6 +134,7 @@ private:
     f32                      m_poseYaw{0.0f}, m_posePitch{0.0f};
     std::vector<ProbeEvent>  m_events; // sorted by frame, stable
     std::vector<ProbeSample> m_samples;
+    std::vector<ProbeTick>   m_ticks;
     std::vector<BodyHandle>  m_scratch;
     VisualWorld              m_drawn;
     bool                     m_drawnBuilt{false};

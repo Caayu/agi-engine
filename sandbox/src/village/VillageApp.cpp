@@ -1078,6 +1078,8 @@ void VillageApp::onRender() {
         AGI_LOG_INFO("UI GPU: {:.2f} us, {} asynchronous samples",m_uiGpuTotal/static_cast<f64>(std::max<u64>(1,m_uiGpuSamples)),m_uiGpuSamples);
         AGI_LOG_INFO("UI: build {:.2f} us, submit {:.2f} us, {} draws, {} vertices, {} bytes upload, atlas 4194304 bytes",m_uiBuildTotal/m_frameCounter,m_uiSubmitTotal/m_frameCounter,uiStats.draws,uiStats.vertices,uiStats.uploadBytes);
         if (m_probe.active()) {
+            AGI_LOG_INFO("{}", m_probe.tickSummary());
+            if (!m_options.tickLog.empty() && !m_probe.writeTicks(m_options.tickLog)) AGI_LOG_ERROR("tick log not written: {}", m_options.tickLog);
             AGI_LOG_INFO("{}", m_probe.summary());
             if (!m_options.probeLog.empty() && !m_probe.write(m_options.probeLog)) AGI_LOG_ERROR("probe log not written: {}", m_options.probeLog);
         }
@@ -1786,6 +1788,51 @@ void VillageApp::probeScript() {
     }
 }
 
+// One row of the probe's tick log (v0.6.7C-R2): the simulation as this tick left it.
+void VillageApp::probeTick(const CharacterInput& input, const Vec3& upBefore, f32 dt) {
+    ProbeTick t{};
+    t.tick     = static_cast<u32>(m_totalTicks);
+    t.time     = m_simTime;
+    t.feet     = m_character->position();
+    t.up       = m_character->up();
+    t.velocity = m_character->velocity();
+    t.gravity  = m_character->gravity();
+    const f32 weight = t.gravity.length();
+    t.wantedUp = weight > 1.0e-4f ? t.gravity * (-1.0f / weight) : t.up;
+    t.upError  = std::acos(std::clamp(Vec3::dot(t.up, t.wantedUp), -1.0f, 1.0f));
+    t.turnSpeed = std::acos(std::clamp(Vec3::dot(t.up, upBefore), -1.0f, 1.0f)) / dt;
+    const bool own   = m_character->hasPersonalGravity();
+    const bool field = (m_character->ambientGravity() - m_physics.config().gravity * m_character->config().gravityScale).lengthSquared() > 1.0e-6f;
+    t.source = own ? 'p' : (field ? 'f' : 'w');
+    const arcana::ArcanaWorld::FieldInfluence influence = m_arcanaGame.arcana().fieldInfluenceAt(m_character->center());
+    t.fieldSerial = influence.serial;
+    t.fields      = influence.fields;
+    t.fieldDepth  = influence.depth;
+    t.fieldWeight = influence.weight;
+    t.grounded        = m_character->isGrounded();
+    t.weightless      = m_character->isWeightless();
+    t.aligned         = m_character->isAlignedToGravity();
+    t.reoriented      = m_character->events().reoriented;
+    t.reorientBlocked = m_character->events().reorientBlocked;
+    t.crushed         = m_character->events().crushed;
+    t.landed          = m_character->events().landed;
+    t.landingSpeed    = m_character->events().landingSpeed;
+    t.groundNormal    = t.grounded ? m_character->groundNormal() : Vec3::zero();
+    t.ground          = t.grounded ? std::string{m_arcanaGame.bodyName(m_character->groundBody())} : std::string{};
+    t.eye        = t.feet + t.up * std::max(m_character->height() - 0.16f, 0.3f);
+    t.cameraEye  = m_camera.pose().position;
+    t.cameraLook = m_camera.lookDirection();
+    t.cameraUp   = m_camera.up();
+    t.yaw        = m_camera.yaw();
+    t.pitch      = m_camera.pitch();
+    t.move       = input.move;
+    t.jump       = input.jumpPressed;
+    t.crouch     = input.crouch;
+    t.moveState  = static_cast<u8>(m_character->moveState());
+    t.health     = m_arcanaGame.rpg().resource(m_arcanaGame.player(), rpg::Resource::Health);
+    m_probe.recordTick(t);
+}
+
 // One row of the probe's log: the frame as it is about to be drawn.
 void VillageApp::probeRecord(const CharacterCameraPose& pose) {
     const sandbox::ArcanaGame& game = m_arcanaGame;
@@ -1808,6 +1855,7 @@ void VillageApp::probeRecord(const CharacterCameraPose& pose) {
     s.crushed         = m_character->events().crushed;
     s.eye        = pose.position;
     s.look       = m_camera.lookDirection();
+    s.cameraUp   = m_camera.up();
     s.health     = game.rpg().resource(game.player(), rpg::Resource::Health);
     const combat::SwordFighter& sword = game.fighter();
     s.bladeValid = sword.hasSolidPose();
@@ -2094,6 +2142,7 @@ void VillageApp::tick(f32 dt) {
     m_totalArcanaUs += arcanaUs;
 
     const CharacterInput in = gatherCharacterInput();
+    const Vec3 upBefore     = m_character->up();
     const auto t0           = Clock::now();
     m_character->update(in, dt);
     const f64 characterUs = elapsedUs(t0);
@@ -2116,6 +2165,7 @@ void VillageApp::tick(f32 dt) {
     m_simTime += dt;
     ++m_ticksAccum;
     ++m_totalTicks;
+    if (m_probe.active()) probeTick(in, upBefore, dt);
 
     m_current      = snapshot();
     m_maxSpeedSeen = std::max(m_maxSpeedSeen, m_current.velocity.length());

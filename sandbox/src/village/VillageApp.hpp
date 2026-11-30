@@ -51,6 +51,7 @@ struct VillageOptions {
     // where its frame-by-frame measurements are written.
     std::string           scriptPath{};
     std::string           probeLog{};
+    std::string           tickLog{};   // v0.6.7C-R2: one row per fixed tick (VillageProbe.hpp, ProbeTick)
     bool                  hasPose{false};
     math::Vec3            posePosition{};
     f32                   poseYawDegrees{0.0f};
@@ -139,6 +140,7 @@ private:
     void uiCaptureScript();
     void probeScript();
     void probeRecord(const CharacterCameraPose& pose);
+    void probeTick(const CharacterInput& input, const math::Vec3& upBefore, f32 dt);
     [[nodiscard]] bool uiCaptureScripted() const noexcept { return m_options.uiPage == "hud" || m_options.uiPage == "progress" || m_options.uiPage == "absorber" || m_options.uiPage == "pickup" || m_options.uiPage == "social" || m_options.uiPage.starts_with("blade") || m_options.uiPage.starts_with("gravlab"); }
     void setupPlayerVisuals();
     bool reloadVillageScene(bool resetLook);

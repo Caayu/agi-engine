@@ -238,20 +238,95 @@ bool VillageProbe::write(const std::filesystem::path& file) const {
            "grounded,weightless,aligned,personal,field,reoriented,reorient_blocked,crushed,"
            "eye_x,eye_y,eye_z,look_x,look_y,look_z,eye_solid_gap,eye_drawn_gap,"
            "blade_status,blade_valid,blade_snapped,blade_reported,blade_origin_x,blade_origin_y,blade_origin_z,"
-           "blade_dir_x,blade_dir_y,blade_dir_z,blade_grip,blade_solid_gap,blade_drawn_gap,blade_through,health\n";
+           "blade_dir_x,blade_dir_y,blade_dir_z,blade_grip,blade_solid_gap,blade_drawn_gap,blade_through,health,camup_x,camup_y,camup_z\n";
     for (const ProbeSample& s : m_samples) {
         out << std::format("{},{:.4f},{:.3f},{},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.3f},{:.3f},{:.3f},{:.3f},{:.3f},{:.3f},"
                            "{},{},{},{},{},{},{},{},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},"
-                           "{},{},{},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.1f}\n",
+                           "{},{},{},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.1f},{:.4f},{:.4f},{:.4f}\n",
                            s.frame, s.time, s.alpha, s.ticks, s.feet.x, s.feet.y, s.feet.z, s.up.x, s.up.y, s.up.z, s.velocity.x, s.velocity.y,
                            s.velocity.z, s.gravity.x, s.gravity.y, s.gravity.z, s.grounded ? 1 : 0, s.weightless ? 1 : 0, s.aligned ? 1 : 0,
                            s.personal ? 1 : 0, s.field ? 1 : 0, s.reoriented ? 1 : 0, s.reorientBlocked ? 1 : 0, s.crushed ? 1 : 0, s.eye.x,
                            s.eye.y, s.eye.z, s.look.x, s.look.y, s.look.z, s.eyeSolidGap, s.eyeDrawnGap, combat::bladeStatusName(s.bladeStatus),
                            s.bladeValid ? 1 : 0, s.bladeSnapped ? 1 : 0, s.bladeReported, s.blade.origin.x, s.blade.origin.y, s.blade.origin.z,
                            s.blade.direction.x, s.blade.direction.y, s.blade.direction.z, s.blade.grip, s.bladeSolidGap, s.bladeDrawnGap,
-                           s.bladeThrough, s.health);
+                           s.bladeThrough, s.health, s.cameraUp.x, s.cameraUp.y, s.cameraUp.z);
     }
     return static_cast<bool>(out);
+}
+
+bool VillageProbe::writeTicks(const std::filesystem::path& file) const {
+    std::error_code ec;
+    if (file.has_parent_path()) {
+        std::filesystem::create_directories(file.parent_path(), ec);
+    }
+    std::ofstream out(file);
+    if (!out) {
+        return false;
+    }
+    out << "tick,time,feet_x,feet_y,feet_z,up_x,up_y,up_z,want_x,want_y,want_z,up_error_deg,turn_deg_s,vel_x,vel_y,vel_z,"
+           "grav_x,grav_y,grav_z,source,field,fields,field_depth,field_weight,grounded,weightless,aligned,reoriented,reorient_blocked,"
+           "crushed,landed,landing_speed,ground_nx,ground_ny,ground_nz,ground,eye_x,eye_y,eye_z,cam_x,cam_y,cam_z,"
+           "look_x,look_y,look_z,camup_x,camup_y,camup_z,yaw_deg,pitch_deg,move_x,move_y,move_z,jump,crouch,state,health\n";
+    const f32 deg = 57.29578f;
+    for (const ProbeTick& t : m_ticks) {
+        out << std::format("{},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.2f},{:.1f},{:.3f},{:.3f},{:.3f},"
+                           "{:.3f},{:.3f},{:.3f},{},{},{},{:.3f},{:.3f},{},{},{},{},{},{},{},{:.2f},{:.3f},{:.3f},{:.3f},{},"
+                           "{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.2f},{:.2f},"
+                           "{:.2f},{:.2f},{:.2f},{},{},{},{:.1f}\n",
+                           t.tick, t.time, t.feet.x, t.feet.y, t.feet.z, t.up.x, t.up.y, t.up.z, t.wantedUp.x, t.wantedUp.y, t.wantedUp.z,
+                           t.upError * deg, t.turnSpeed * deg, t.velocity.x, t.velocity.y, t.velocity.z, t.gravity.x, t.gravity.y, t.gravity.z,
+                           t.source, t.fieldSerial, t.fields, t.fieldDepth, t.fieldWeight, t.grounded ? 1 : 0, t.weightless ? 1 : 0,
+                           t.aligned ? 1 : 0, t.reoriented ? 1 : 0, t.reorientBlocked ? 1 : 0, t.crushed ? 1 : 0, t.landed ? 1 : 0, t.landingSpeed,
+                           t.groundNormal.x, t.groundNormal.y, t.groundNormal.z, t.ground.empty() ? "-" : t.ground, t.eye.x, t.eye.y, t.eye.z,
+                           t.cameraEye.x, t.cameraEye.y, t.cameraEye.z, t.cameraLook.x, t.cameraLook.y, t.cameraLook.z, t.cameraUp.x, t.cameraUp.y,
+                           t.cameraUp.z, t.yaw * deg, t.pitch * deg, t.move.x, t.move.y, t.move.z, t.jump ? 1 : 0, t.crouch ? 1 : 0,
+                           static_cast<u32>(t.moveState), t.health);
+    }
+    return static_cast<bool>(out);
+}
+
+// Every stretch in which the body was not aligned with its gravity: when it
+// began, how long it lasted, how much of it was on the ground or held back,
+// how fast the body and the view turned and how far the eyes went in a tick.
+std::string VillageProbe::tickSummary() const {
+    std::string text;
+    const f32 deg = 57.29578f;
+    usize i = 0;
+    u32 stretches = 0;
+    while (i < m_ticks.size()) {
+        if (m_ticks[i].aligned || m_ticks[i].weightless) {
+            ++i;
+            continue;
+        }
+        const usize first = i;
+        u32 blocked = 0, touching = 0, grounded = 0;
+        f32 fastest = 0.0f, eyeStep = 0.0f, error = 0.0f, speedIn = 0.0f;
+        while (i < m_ticks.size() && !(m_ticks[i].aligned || m_ticks[i].weightless)) {
+            const ProbeTick& t = m_ticks[i];
+            blocked  += t.reorientBlocked ? 1u : 0u;
+            grounded += t.grounded ? 1u : 0u;
+            fastest   = std::max(fastest, t.turnSpeed);
+            error     = std::max(error, t.upError);
+            if (i > first) {
+                eyeStep = std::max(eyeStep, (t.eye - m_ticks[i - 1].eye).length());
+            }
+            if (t.landed) {
+                speedIn = std::max(speedIn, t.landingSpeed);
+            }
+            touching += (i > first && (t.velocity - m_ticks[i - 1].velocity).length() > 2.0f) ? 1u : 0u;
+            ++i;
+        }
+        const f32 dt = m_ticks.size() > 1 ? m_ticks[1].time - m_ticks[0].time : 1.0f / 120.0f;
+        ++stretches;
+        if (stretches <= 12) {
+            text += std::format("PROBE turn at {:.2f} s: {:.0f} deg to make, {:.2f} s out of line ({} ticks on the ground, {} held back), body up to "
+                                "{:.0f} deg/s, eyes up to {:.1f} cm a tick, {} sudden changes of velocity, source {}\n",
+                                m_ticks[first].time, error * deg, static_cast<f32>(i - first) * dt, grounded, blocked, fastest * deg, eyeStep * 100.0f,
+                                touching, m_ticks[first].source);
+        }
+    }
+    text += std::format("PROBE turns: {}", stretches);
+    return text;
 }
 
 std::string VillageProbe::summary() const {

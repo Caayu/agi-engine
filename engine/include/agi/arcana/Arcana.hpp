@@ -605,6 +605,19 @@ public:
     // Gravity at `point` under the overlap rule above (edges included). False
     // (and `out` = worldGravity) when no field contains the point.
     [[nodiscard]] bool fieldGravityAt(const math::Vec3& point, const math::Vec3& worldGravity, math::Vec3& out) const noexcept;
+    // Which field has the say at a point, for diagnostics (v0.6.7C-R2): the
+    // last Directional one that contains it (else the last of any kind), how
+    // far inside its radius the point is and what that field counts for
+    // there (1 whole, falling to 0 across its edge).
+    struct FieldInfluence {
+        bool inside{false};
+        u32  serial{0};     // of the manifestation
+        u32  fields{0};     // how many fields contain the point
+        f32  depth{0.0f};   // m inside the radius
+        f32  edge{0.0f};    // m of fading edge that field has
+        f32  weight{0.0f};
+    };
+    [[nodiscard]] FieldInfluence fieldInfluenceAt(const math::Vec3& point) const noexcept;
 
     // ---- Results of the last update() (v0.6.1) ---------------------------------
     // Authoritative, and independent of the event list: every energy slash
