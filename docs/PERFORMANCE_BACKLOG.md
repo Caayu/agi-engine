@@ -15,6 +15,16 @@ salvo indicação.
 
 ## Abertos
 
+**PERF-01 (2026-11-29):** campanha do cenário jogável e metas aspiracionais em
+[Performance Observatory](PERF_01_OBSERVATORY.md) e
+[baseline com dez candidatos](audits/2026-11-29-perf01-baseline.md).
+P8 continua aberto: A/A de elementos em 1080p variou −19,7%/−11,2% em P95/P99.
+A descrição histórica de P18 não representa
+a v0.6.4: `VillageApp::onInit` liga o culling; `Renderer::renderScene` testa
+frustums de câmera e luz e compartilha constantes por objeto entre passes.
+Ordenação/instancing continuam candidatos, sem ganho presumido. Resultados
+históricos da tabela não são medições desta campanha.
+
 | # | Área | Observação (medida) | Hipótese / oportunidade | Para decidir |
 | ---: | --- | --- | --- | --- |
 | P2 | Streaming de células | `physics.broadphase_stream_cells_8192_v1`: mediana 151 µs, mas P95 1,79 ms: reconstrução SAH da árvore estática (7,3 mil folhas ≈ 1,7 ms) a cada ~4 lotes de 256 | Reconstruir só a subárvore afetada, fatiar a reconstrução em vários frames, ou elevar o limiar para streaming; construção ~230 ns/folha também pode cair (ordenação por Morton, bins incrementais) | Orçamento de hitch do streaming do jogo; medir com o tamanho real de célula |

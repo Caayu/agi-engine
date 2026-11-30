@@ -58,6 +58,12 @@ Para evitar fontes canônicas concorrentes (complementando a [ADR 0001](adr/0001
 
 ## Preservação e atualização
 
+**PERF-01 — Performance Observatory:** [protocolo, metas aspiracionais e
+reprodução](PERF_01_OBSERVATORY.md), em worktree isolado da `main` v0.6.4.
+Mede o cenário raster existente; não implementa otimizações, RT ou upscaling.
+[Baseline e dez candidatos](audits/2026-11-29-perf01-baseline.md); gate de cauda
+P95/P99 permanece aberto.
+
 `docs/vision/AGI_Master_Roadmap.html` preserva integralmente sua identidade visual, ilustração vetorial e laboratórios interativos (com as Revisões 01 e 02 preservadas no histórico Git e a Revisão 03 alinhada ao [Master Roadmap](MASTER_ROADMAP.md)). Seus checkboxes persistem apenas em `localStorage` do navegador, e seus laboratórios SVG/JS/Web Audio são protótipos conceituais independentes do runtime C++.
 
 Relatórios de encerramento, handoffs antigos e arquivos de baseline são registros históricos imutáveis: interpretações superadas recebem atualização em documentos vivos ou errata datada, sem reescrever medições originais.

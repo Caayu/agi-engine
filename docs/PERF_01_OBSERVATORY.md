@@ -33,6 +33,9 @@ recuperável no caminho crítico e qualidade perceptível por milissegundo.
 - Magia/física: roteiro existente `elements-e`, fogo, gelo, raio, água e
   vento sobre a poça e os alvos, sete conjurações, com reposição de mana da
   bancada. É carga evolutiva de um conjurador; não representa dezenas de NPCs.
+  Complemento `--perf-scenario physics`: roteiro existente `gravity`, campo
+  invertido sobre as caixas. Elementos não exigia contatos na janela medida;
+  o complemento tem até 10 corpos acordados, 9 sob campo e 16 pontos de contato.
 - Menus: eventos reais de teclado em passos de 200 ms, ciclo de 2 s por
   magia/seta/armas/inventário/laboratório. O mundo permanece desenhado e
   a simulação pausa conforme as regras normais da UI.
@@ -41,7 +44,9 @@ recuperável no caminho crítico e qualidade perceptível por milissegundo.
   uma rota dinâmica seja um microbenchmark estacionário.
 - Primárias: 1920×1080 e 2560×1440, cinco processos A e cinco A/A do mesmo
   binário por cenário, ordem alternada. 3840×2160: uma amostra adicional por
-  cenário; não tem força estatística para certificar cauda.
+  cenário; não tem força estatística para certificar cauda. O complemento físico
+  é compacto: três pares A/A nas primárias e um processo 4K, binário identificado
+  separadamente (apenas a seleção do roteiro foi acrescentada).
 - Frametime: intervalo `onUpdate` → próximo `onUpdate`, incluindo o render,
   Present, fences, publicação dos profilers e próximo bombeamento de eventos.
   FPS real **produzido** = N/tempo desses intervalos, sem frames gerados. Não
@@ -84,6 +89,8 @@ Em uma janela sem builds/testes/jogo concorrentes:
 ```powershell
 .\tools\perf01-campaign.ps1 -Output build/perf01/campaign
 node tools/perf01-analyze.mjs build/perf01/campaign
+.\tools\perf01-campaign.ps1 -Output build/perf01/physics -PhysicsOnly -Pairs 3
+node tools/perf01-analyze.mjs build/perf01/physics
 ```
 
 O runner recusa diretório já existente, registra commit/diff, SHA-256,
@@ -94,5 +101,9 @@ se encontrar build/teste/jogo concorrente. O analisador verifica continuidade
 dos IDs, CPU completo, GPU correspondente, resolução, ausência de overflow,
 pausa sem ticks, deslocamento da rota e conjurações. Não remove outliers.
 
-Resultados e recomendações são registrados após a campanha; gates ainda não
-avaliados neste ponto. A exceção histórica P8 permanece aberta.
+Resultados, dez candidatos e recomendações:
+[baseline PERF-01](audits/2026-11-29-perf01-baseline.md). P8 permanece aberto;
+a entrega de diagnóstico não aprova release nem certifica a meta gráfica futura.
+`-SkipCaptures N` permite continuar em **novo diretório**, preservando a tentativa
+anterior; a composição deve verificar hashes, integridade e registrar toda
+exclusão. Nunca sobrescrever uma captura.
