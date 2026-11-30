@@ -122,6 +122,13 @@ struct BladeTuning {
     // Withdrawn: how far behind the body's axis the sword lies (less if it
     // would not fit inside the body's room there).
     f32 bodyOffset{0.12f};        // m
+    // The way back (v0.6.7C-R1). A sword the world put somewhere else returns
+    // to the pose it rests in as a movement of the arm, turning no faster
+    // than this, not in one tick (it used to: up to 113 degrees between two
+    // frames). Only at rest (BladeRequest::atRest) and only on the way back:
+    // a sword that is where it is asked to be follows the pose asked for as
+    // it always did. 0: at once.
+    f32 returnRate{15.708f};      // rad/s (900 degrees)
 };
 
 struct BladeRequest {
@@ -139,6 +146,9 @@ struct BladeRequest {
     math::Vec3  bodyFeet{};
     f32         bodyHeight{0.0f};
     f32         bodyRadius{0.0f};
+    // The pose asked for is one the sword rests in (idle, on guard): nobody
+    // is cutting. The way back to it is made at BladeTuning::returnRate.
+    bool        atRest{false};
 };
 
 // Work of the last resolve() (and of the probes since the tick began).

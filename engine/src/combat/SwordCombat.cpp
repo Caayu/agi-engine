@@ -258,6 +258,7 @@ void SwordFighter::settle(const SwordFrame& frame, const PhysicsWorld& world, co
     request.bodyFeet   = frame.feet;
     request.bodyHeight = frame.bodyHeight;
     request.bodyRadius = frame.bodyRadius;
+    request.atRest     = m_phase == SwordPhase::Idle || m_phase == SwordPhase::Guard;
     const bool wasOnPath = m_onPath;
     m_onPath             = m_resolver.resolve(request, world, filter) == BladeStatus::Free;
     if (m_phase == SwordPhase::Active && wasOnPath && !m_onPath) {

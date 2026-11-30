@@ -200,9 +200,10 @@ void testClosetKeepsTheSwordInTheHand() {
     AGI_EXPECT(s.sword().status() != BladeStatus::Obstructed);
     AGI_EXPECT(depth <= kNothing && s.worstInside <= kNothing);
     AGI_EXPECT(s.sword().penetration() == 0.0f);
-    // In the hand: stowed, point down beside the body, the hand no further back than it may go.
-    AGI_EXPECT(s.sword().status() == BladeStatus::Stowed && s.sword().isClear() && s.sword().inHand() && s.fighter.canStrike());
-    AGI_EXPECT(s.sword().pose().direction.y < -0.99f && s.sword().pose().grip >= -s.sword().tuning().maxDrawBack - 1.0e-5f);
+    // In the hand: point down beside the body (stowed there, then leaning as far
+    // towards where it rests as the walls let it), the hand no further back than it may go.
+    AGI_EXPECT(s.sword().isClear() && s.sword().inHand() && s.fighter.canStrike());
+    AGI_EXPECT(s.sword().pose().direction.y < -0.8f && s.sword().pose().grip >= -s.sword().tuning().maxDrawBack - 1.0e-5f);
     AGI_EXPECT((s.sword().pose().origin - s.frame.origin).length() < 1.0e-5f); // the shoulder is where it is
     // And it stays as it is: the same pose tick after tick, not a different one each time.
     const BladePose kept = s.sword().pose();
@@ -341,17 +342,59 @@ void testTheSwordComesBack() {
         s.worstInside = 0.0f;
         s.tick();
         const BladeStatus after = s.sword().status();
-        s.run(0.2f);
-        AGI_EXPECT(after == BladeStatus::Free && s.sword().status() == BladeStatus::Free && s.sword().isClear() && s.fighter.canStrike());
+        // In the hand the tick the walls go (from against the body it is placed
+        // there: the two are not a sweep apart), and where it rests.
+        AGI_EXPECT(bladeInHand(after) && s.fighter.canStrike());
+        s.run(0.25f);
+        report(std::format("{}: one tick after the walls go the sword is {}", crushed ? "crushed" : "withdrawn", bladeStatusName(after)));
+        AGI_EXPECT(s.sword().status() == BladeStatus::Free && s.sword().isClear() && s.fighter.canStrike());
         AGI_EXPECT(inside(s.world, s.sword(), s.sword().pose()) <= kNothing);
         AGI_EXPECT((s.sword().pose().origin - s.frame.origin).length() < 1.0e-5f && s.worstInside <= kNothing);
         // The dummy that stood behind the wall is in reach now: a light attack strikes it, once.
         s.press(false);
         s.run(1.2f);
-        report(std::format("{}: one tick after the walls go the sword is {}; a light attack then: {} begun, {} on the dummy",
-                           crushed ? "crushed" : "withdrawn", bladeStatusName(after), s.started, s.struckDummy));
+        report(std::format("{}: a light attack then: {} begun, {} on the dummy", crushed ? "crushed" : "withdrawn", s.started, s.struckDummy));
         AGI_EXPECT(s.started == 1u && s.struckDummy == 1u && s.refused == 0u);
     }
+    // And an attack asked for a tick after the walls go is made: the way back does not hold the command.
+    Shaft s;
+    s.blockOverShoulder();
+    s.run(0.5f);
+    s.open();
+    s.tick();
+    s.press(false);
+    s.run(1.2f);
+    AGI_EXPECT(s.started == 1u && s.refused == 0u && s.struckDummy == 1u);
+}
+
+// From where the world left it in the hand (leaning in the closet), the sword
+// goes back to where it rests as a movement of the arm: never more of a turn
+// in a tick than the resolver's returnRate. It used to be made in one tick.
+void testTheWayBackIsAMovement() {
+    std::string line;
+    for (const f32 rate : {60.0f, 120.0f, 240.0f}) {
+        Shaft s(1.9f, 1.0f / rate);
+        s.run(0.5f);
+        const Vec3 leaning = s.sword().pose().direction;
+        s.open();
+        f32 fastest    = 0.0f;
+        Vec3 direction = leaning;
+        int arrived    = -1;
+        for (int i = 0; i < static_cast<int>(rate); ++i) {
+            s.tick();
+            fastest   = std::max(fastest, std::acos(std::clamp(Vec3::dot(direction, s.sword().pose().direction), -1.0f, 1.0f)) / s.dt);
+            direction = s.sword().pose().direction;
+            arrived   = arrived < 0 && s.sword().status() == BladeStatus::Free ? i + 1 : arrived;
+        }
+        const f32 whole = std::acos(std::clamp(Vec3::dot(leaning, direction), -1.0f, 1.0f));
+        line += std::format(" {:.0f} Hz: {:.0f} deg in {:.3f} s, {:.0f} deg/s at most;", rate, math::degrees(whole), static_cast<f32>(arrived) / rate,
+                            math::degrees(fastest));
+        AGI_EXPECT(whole > math::radians(60.0f)); // it was far from where it rests
+        AGI_EXPECT(arrived > 2 && static_cast<f32>(arrived) / rate < 0.4f);
+        AGI_EXPECT(fastest <= s.sword().tuning().returnRate * 1.02f);
+        AGI_EXPECT(s.worstInside <= kNothing);
+    }
+    report("the way back from the closet to rest:" + line);
 }
 
 void testTheSameAtEveryTickRate() {
@@ -405,6 +448,7 @@ int main(int argc, char** argv) {
     testCrushedIsNotAPose();
     testACutEndsWhenTheSwordLeavesTheHand();
     testTheSwordComesBack();
+    testTheWayBackIsAMovement();
     testTheSameAtEveryTickRate();
     if (g_failures != 0) {
         std::cerr << g_failures << " failure(s)\n";
