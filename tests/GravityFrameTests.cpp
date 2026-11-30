@@ -561,6 +561,7 @@ struct ViewSim {
     Vec3            previousUp{0.0f, 1.0f, 0.0f};
     f32             largestStep{0.0f}; // of the look direction between two frames, radians
     f32             worstBasis{0.0f};  // how far from orthonormal and right-handed the movement basis got
+    f32             worstLag{0.0f};    // radians between the view's up and the body's (v0.6.7C-R2: the view follows at its own pace)
     bool            bad{false};
 
     // One tick and one frame, the frame drawn with the tick's up (alpha 1).
@@ -585,8 +586,8 @@ struct ViewSim {
         }
         worstBasis = std::max({worstBasis, std::fabs(Vec3::dot(fwd, up)), std::fabs(Vec3::dot(rgt, up)), std::fabs(Vec3::dot(fwd, rgt)),
                                std::fabs(fwd.length() - 1.0f), std::fabs(rgt.length() - 1.0f),
-                               (Vec3::cross(up, fwd) - rgt).length(), // right is to the right of forward, seen from above the feet
-                               angleBetween(up, sim.character->up())});
+                               (Vec3::cross(up, fwd) - rgt).length()}); // right is to the right of forward, seen from above the feet
+        worstLag = std::max(worstLag, angleBetween(up, sim.character->up()));
         // The Camera the renderer reads agrees with the view.
         worstBasis = std::max(worstBasis, angleBetween(scene.forward(), look));
         worstBasis = std::max(worstBasis, std::fabs(Vec3::dot(scene.right(), up)));
@@ -656,6 +657,8 @@ void testCameraFrame() {
             v.step(in);
         }
         AGI_EXPECT(v.sim.character->isGrounded() && v.sim.character->isAlignedToGravity());
+        // The view is where the body is, once it has had the time (v0.6.7C-R2).
+        AGI_EXPECT(angleBetween(v.camera.up(), v.sim.character->up()) < 1.0e-4f);
     }
     v.sim.character->clearPersonalGravity();
     for (int i = 0; i < 60; ++i) v.step({});
@@ -664,7 +667,28 @@ void testCameraFrame() {
     AGI_EXPECT(v.largestStep <= v.sim.character->config().reorientMaxRate * kDt + 1.0e-3f);
     AGI_EXPECT(near(v.camera.pitch(), pitch0, 1.0e-5f));
     AGI_EXPECT(!v.bad && v.worstBasis < 2.0e-3f);
+    // On its way the view's up is behind the body's: by less than a quarter
+    // turn, and by nothing when the view is told to be rigid (below).
+    AGI_EXPECT(v.worstLag < math::radians(60.0f));
+    {
+        ViewSim rigid;
+        addRoom(rigid.sim.world);
+        rigid.camera.config().viewTurnMaxRate = 0.0f; // as it was until v0.6.7C-R1: the view's up IS the body's
+        rigid.sim.character->teleport({0.0f, 0.02f, 0.0f});
+        rigid.camera.setLook(math::radians(35.0f), math::radians(12.0f));
+        for (int i = 0; i < 30; ++i) rigid.step({});
+        for (const Vec3 g : {Vec3{kG, 0, 0}, Vec3{0, kG, 0}, Vec3{0, -kG, 0}}) {
+            rigid.sim.character->setPersonalGravity(g);
+            for (int i = 0; i < 400; ++i) {
+                CharacterInput in{};
+                in.facing = rigid.camera.lookDirection();
+                rigid.step(in);
+            }
+        }
+        AGI_EXPECT(!rigid.bad && rigid.worstBasis < 2.0e-3f && rigid.worstLag < 2.0e-3f);
+    }
     if (g_report) {
+        std::cout << "camera: the view's up was at most " << math::degrees(v.worstLag) << " deg behind the body's\n";
         std::cout << "camera: largest turn of the view in one frame " << math::degrees(v.largestStep) << " deg (limit "
                   << math::degrees(v.sim.character->config().reorientMaxRate * kDt) << "), worst basis error " << v.worstBasis
                   << ", yaw " << math::degrees(yaw0) << " -> " << math::degrees(v.camera.yaw()) << " deg after the loop\n";
@@ -691,6 +715,7 @@ void testCameraBetweenTicks() {
         bool first         = true;
         f32 largestTurn    = 0.0f; // radians per second of the view
         f32 largestSlide   = 0.0f; // metres per second of the eye
+        f32 lastBoom       = 0.0f;
         bool bad           = false;
         const Vec3 gravities[] = {{kG, 0, 0}, {0, kG, 0}, {0, 0, -kG}, {-kG, 0, 0}, {0, -kG, 0}};
         for (int f = 0; f < 2400; ++f) {
@@ -717,11 +742,13 @@ void testCameraBetweenTicks() {
             bad |= !finite(look) || !finite(pose.position) || !near(look.length(), 1.0f, 1.0e-3f);
             if (!first) {
                 largestTurn  = std::max(largestTurn, angleBetween(lastLook, look) / frameDt);
-                largestSlide = std::max(largestSlide, (pose.position - lastEye).length() / frameDt);
+                // (What the boom itself came in by before a wall is apart: it comes in at once, by rule.)
+                largestSlide = std::max(largestSlide, ((pose.position - lastEye).length() - std::fabs(pose.boomDistance - lastBoom)) / frameDt);
             }
             first    = false;
             lastLook = look;
             lastEye  = pose.position;
+            lastBoom = pose.boomDistance;
         }
         // The view turns no faster than the capsule does (the longest frame
         // holds 3.24 ticks), and the eye moves no faster than the fall plus

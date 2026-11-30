@@ -486,26 +486,6 @@ void ArcanaGame::takeCharge(f32 energy) noexcept {
 // guard at rest where the view model of v0.6 to v0.6.6 had it, and keeps the
 // pivot 10 cm inside the character's capsule (radius 35 cm) on every side: a
 // character standing against a wall still has room for the hilt (9.5 cm).
-void AimFrame::carryTo(const Vec3& newUp) noexcept {
-    const Vec3 across = Vec3::cross(up, newUp);
-    const f32 sine    = across.length();
-    const f32 cosine  = Vec3::dot(up, newUp);
-    Quat turn         = Quat::identity();
-    if (sine > 1.0e-7f) {
-        turn = Quat::fromAxisAngle(across / sine, std::atan2(sine, cosine));
-    } else if (cosine < 0.0f) {
-        Vec3 ahead = direction - up * Vec3::dot(direction, up);
-        ahead      = ahead.lengthSquared() > 1.0e-8f ? ahead.normalized() : facing();
-        turn       = Quat::fromAxisAngle(ahead, math::kPi);
-    } else {
-        up = newUp; // the same, to the last bit
-        return;
-    }
-    direction = turn.rotate(direction).normalized();
-    frame     = (turn * frame).normalized();
-    up        = newUp;
-}
-
 combat::SwordFrame ArcanaGame::swordFrame(const AimFrame& aim, const CharacterController& character) noexcept {
     combat::SwordFrame frame = swordFrame(aim);
     frame.feet               = character.position();
@@ -2216,17 +2196,18 @@ void ArcanaGame::readEvents() {
 // Tick
 // ---------------------------------------------------------------------------
 // The sword arm's shoulder goes with the character: the aim of this tick, from
-// where the character is now. All of it (v0.6.7C-R1): the character may have
-// turned since the tick began (its up follows the gravity it feels, up to
-// 4.5 degrees a tick), so the aim is carried to the up it has now and the
-// eyes are put where its feet and that up put them. Until then only the feet
-// were taken from now: the eye offset, the up and the aim were those of
-// before the turn, and the shoulder the sword was asked for was up to 11 cm
-// (at 120 ticks a second; 23 cm at 60) from the one the character had.
+// where the character is now. The character may have turned since the tick
+// began (its up follows the gravity it feels), so the eyes are put where its
+// feet and its up put them NOW and the shoulder is laid out about that up
+// (v0.6.7C-R1: until then the eye offset and the up were those of before the
+// turn, and the shoulder asked for was up to 11 cm from the one the character
+// had at 120 ticks a second). The direction stays the one the tick was given:
+// it is the view's, what is under the crosshair, and the view's frame goes to
+// the body's up at its own pace (v0.6.7C-R2, CharacterCamera::followUp).
 void ArcanaGame::lateTick(const CharacterController& character, f32 dt) {
     AimFrame aim = m_aim;
-    aim.carryTo(character.up());
-    aim.eye = character.position() + aim.up * m_eyeHeight;
+    aim.up       = character.up();
+    aim.eye      = character.position() + aim.up * m_eyeHeight;
     m_fighter.settle(swordFrame(aim, character), *m_world, character.queryFilter(), dt);
 }
 

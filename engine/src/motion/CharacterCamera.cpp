@@ -65,9 +65,70 @@ math::Quat CharacterCamera::heading() const noexcept {
     return m_upright ? turn : (m_frame * turn).normalized();
 }
 
+// The body stands along ITS up, which the view's frame may still be on its
+// way to (v0.6.7C-R2): the facing is an angle of the view's frame, carried to
+// the body's up by the shortest turn.
 math::Quat CharacterCamera::bodyOrientation() const noexcept {
     const math::Quat turn = math::Quat::fromAxisAngle(Vec3::up(), m_bodyYaw);
-    return m_upright ? turn : (m_frame * turn).normalized();
+    if (m_upright && m_bodyUp.x == 0.0f && m_bodyUp.y == 1.0f && m_bodyUp.z == 0.0f) {
+        return turn;
+    }
+    const math::Quat facing = m_upright ? turn : (m_frame * turn).normalized();
+    const Vec3 viewUp = m_upright ? Vec3::up() : m_frame.rotate(Vec3::up());
+    const Vec3 across = Vec3::cross(viewUp, m_bodyUp);
+    const f32 sine    = across.length();
+    const f32 cosine  = Vec3::dot(viewUp, m_bodyUp);
+    if (sine > 1.0e-6f) {
+        return (math::Quat::fromAxisAngle(across / sine, std::atan2(sine, cosine)) * facing).normalized();
+    }
+    if (cosine < 0.0f) {
+        return (math::Quat::fromAxisAngle(facing.rotate({0.0f, 0.0f, 1.0f}), math::kPi) * facing).normalized();
+    }
+    return facing;
+}
+
+// The view's up on its way to the body's (v0.6.7C-R2). The body turns as
+// fast as it must (it has a landing to make); the view follows by the
+// shortest way at a rate and with an acceleration of its own, so the horizon
+// rolls over smoothly instead of being thrown. Nothing here touches yaw or
+// pitch: what the player asks is applied where it is asked.
+Vec3 CharacterCamera::followUp(const Vec3& bodyUp, f32 dt, bool atOnce) noexcept {
+    const f32 maxRate = m_config.viewTurnMaxRate;
+    const Vec3 across = Vec3::cross(m_viewUp, bodyUp);
+    const f32 sine    = across.length();
+    const f32 cosine  = Vec3::dot(m_viewUp, bodyUp);
+    const f32 angle   = std::atan2(sine, cosine);
+    if (atOnce || !(maxRate > 0.0f) || !(dt > 0.0f) || !std::isfinite(angle)) {
+        if (atOnce || !(maxRate > 0.0f)) {
+            m_viewUp        = bodyUp;
+            m_viewTurnSpeed = 0.0f;
+        }
+        return m_viewUp;
+    }
+    const f32 accel = std::max(m_config.viewTurnAcceleration, 0.0f);
+    f32 speed       = maxRate;
+    if (accel > 0.0f) {
+        speed = std::min(speed, m_viewTurnSpeed + accel * dt);
+        speed = std::min(speed, std::max(math::stoppingSpeed(angle, accel, dt), accel * dt)); // it arrives at rest
+    }
+    const f32 step = speed * dt;
+    if (!(angle > 1.0e-6f) || step >= angle) {
+        // There (to the bit: upright again, the frame is the world's).
+        m_viewTurnSpeed = angle > 1.0e-6f ? std::min(angle / dt, speed) : std::max(m_viewTurnSpeed - accel * dt, 0.0f);
+        m_viewUp        = bodyUp;
+        return m_viewUp;
+    }
+    Vec3 axis{};
+    if (sine > 1.0e-5f) {
+        axis = across / sine;
+    } else {
+        // Opposite (the body was put on a ceiling in one frame): rolled over
+        // about where the view points on its own ground, which stays ahead.
+        axis = toWorld({std::sin(m_yaw), 0.0f, std::cos(m_yaw)});
+    }
+    m_viewUp        = math::Quat::fromAxisAngle(axis, step).rotate(m_viewUp).normalized();
+    m_viewTurnSpeed = speed;
+    return m_viewUp;
 }
 
 // Carries the frame to a new up by the shortest rotation from the up it has.
@@ -116,14 +177,22 @@ const CharacterCameraPose& CharacterCamera::update(const CharacterCameraTarget& 
     // The frame follows the character's up (v0.6.7B). With +Y up, as given,
     // nothing here runs and the frame stays the identity.
     if (m_snap) {
-        m_frame   = math::Quat::identity();
-        m_upright = true;
+        m_frame         = math::Quat::identity();
+        m_upright       = true;
+        m_viewUp        = Vec3::up();
+        m_viewTurnSpeed = 0.0f;
     }
     if (!(target.up.x == 0.0f && target.up.y == 1.0f && target.up.z == 0.0f) || !m_upright) {
         const Vec3 unit = target.up.normalized();
         if (std::isfinite(unit.x) && std::isfinite(unit.y) && std::isfinite(unit.z) && unit.lengthSquared() > 0.5f) {
-            carryFrame((unit.x == 0.0f && unit.y == 1.0f && unit.z == 0.0f) ? Vec3::up() : unit);
+            m_bodyUp = (unit.x == 0.0f && unit.y == 1.0f && unit.z == 0.0f) ? Vec3::up() : unit;
+            // v0.6.7C-R2: the view's frame goes to the body's up at its own
+            // pace (followUp); the frame is carried to where the view's up is.
+            carryFrame(followUp(m_bodyUp, dt, m_snap));
         }
+    } else {
+        m_bodyUp        = Vec3::up();
+        m_viewTurnSpeed = 0.0f;
     }
 
     // Posture, view blend and field of view ease towards their targets.

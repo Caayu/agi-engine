@@ -187,13 +187,6 @@ struct AimFrame {
     // orientation of something upright there that faces it.
     [[nodiscard]] math::Vec3 facing() const noexcept { return frame.rotate({std::sin(yaw), 0.0f, std::cos(yaw)}); }
     [[nodiscard]] math::Quat heading() const noexcept { return frame * math::Quat::fromAxisAngle(math::Vec3::unitY(), yaw); }
-    // Carries the aim to another up (v0.6.7C-R1): the direction and the frame
-    // turn by the shortest rotation from the up they were made for to the new
-    // one, as the view's own frame does (CharacterCamera), so what the player
-    // looks at relative to its body is what it was. The eye is not moved:
-    // whoever knows where the character is puts it there. About where the
-    // view faces when the two are opposite.
-    void carryTo(const math::Vec3& newUp) noexcept;
 };
 
 // What actions cost and what hits do (v0.6.1). Points of stamina, mana and

@@ -979,7 +979,10 @@ void VillageApp::onUpdate(f32 dt) {
         return;
     }
 
-    simulate(m_options.uiCheck ? 1.f/60.f : dt);
+    // The check runs two ticks a frame whatever the machine; the view, which
+    // has a pace of its own since v0.6.7C-R2, is given the same frame.
+    if (m_options.uiCheck) dt = 1.f/60.f;
+    simulate(dt);
 
     const f32 alpha = (m_paused || m_playerUi.paused() || m_uiConsumed) ? 1.0f : std::clamp(m_accumulator / kFixedDt, 0.0f, 1.0f);
     m_renderAlpha   = alpha;
@@ -2538,12 +2541,12 @@ sandbox::AimFrame VillageApp::aimFrame() const {
     aim.frame       = m_camera.frame(); // v0.6.7B: the yaw is an angle of this frame
     const Vec3 look = m_camera.lookDirection();
     aim.direction   = look;
-    // v0.6.7C-R1: the view's frame follows the character's up as it was
-    // DRAWN (between two ticks); the tick is given the aim for the up the
-    // character HAS. While the capsule turns the two differ by up to a tick's
-    // turn, and the aim is carried across it: one moment, not two.
-    aim.up = m_camera.up();
-    aim.carryTo(m_character->up());
+    // v0.6.7C-R2: three things, each from where it belongs. The eyes and the
+    // up are the simulation's (the body, now). The direction is the VIEW's,
+    // exactly: what is under the crosshair is what a ray, a cast and the
+    // sword are aimed at, also while the view's frame is still on its way to
+    // the body's up. (The R1 carried the look to the body's up; with a view
+    // that follows the body at its own pace that would aim beside the crosshair.)
     if (m_camera.pose().viewBlend > 0.5f) {
         const Vec3 eye       = m_scene.camera().position();
         const RaycastHit hit = m_physics.raycast(eye, look, 60.0f, m_character->queryFilter());

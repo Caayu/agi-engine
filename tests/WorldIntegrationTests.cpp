@@ -106,7 +106,7 @@ struct FrameError {
             AimFrame now{};
             now.up        = upNow;
             now.eye       = y.eye();
-            now.direction = carry(upBefore, upNow, lookBefore).rotate(lookBefore);
+            now.direction = lookBefore; // the view's, as given to the tick (v0.6.7C-R2: not carried with the body)
             now.yaw       = std::atan2(lookBefore.x, lookBefore.z);
             const SwordFrame frame = ArcanaGame::swordFrame(now);
             const BladePose want   = y.game.fighter().worldPose(frame, y.game.fighter().pose());

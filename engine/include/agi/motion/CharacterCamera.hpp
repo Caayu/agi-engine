@@ -68,6 +68,16 @@ struct CharacterCameraConfig {
     f32  viewGuardLookAhead{0.12f};             // s
     f32  viewGuardLowerSpeed{4.0f};             // m/s
     f32  viewGuardRaiseSpeed{1.5f};             // m/s
+    // The view follows the body's up, it is not bolted to it (v0.6.7C-R2).
+    // When the character's up turns (its gravity changed), the view's own
+    // frame is carried towards it by the shortest way, no faster than
+    // viewTurnMaxRate and reaching and leaving that rate with no more than
+    // viewTurnAcceleration: the horizon rolls over, it does not snap. This is
+    // the automatic part of the view only. What the player asks with the
+    // mouse or the stick is an angle of that frame and is applied whole in the
+    // frame it is asked in. A rate of 0: bolted, as until v0.6.7C-R1.
+    f32  viewTurnMaxRate{math::radians(360.0f)};        // rad/s
+    f32  viewTurnAcceleration{math::radians(2400.0f)};  // rad/s^2
 };
 
 // The character as it should be drawn in this frame. The caller interpolates
@@ -171,6 +181,8 @@ public:
 private:
     [[nodiscard]] math::Vec3 toWorld(const math::Vec3& local) const noexcept { return m_upright ? local : m_frame.rotate(local); }
     void carryFrame(const math::Vec3& up) noexcept;
+    // Where the view's up is after `dt` on its way to the body's (viewTurnMaxRate, viewTurnAcceleration).
+    [[nodiscard]] math::Vec3 followUp(const math::Vec3& bodyUp, f32 dt, bool atOnce) noexcept;
 
     CharacterCameraConfig m_config;
     CameraView            m_view{CameraView::FirstPerson};
@@ -178,6 +190,11 @@ private:
     f32                   m_pitch{0.0f};
     math::Quat            m_frame{math::Quat::identity()};
     bool                  m_upright{true};      // m_frame is the identity: up is the world's +Y
+    // v0.6.7C-R2: the up the view has (its frame's Y), on its way to the
+    // body's; how fast it is turning; and the body's own up, as last given.
+    math::Vec3            m_viewUp{0.0f, 1.0f, 0.0f};
+    f32                   m_viewTurnSpeed{0.0f};
+    math::Vec3            m_bodyUp{0.0f, 1.0f, 0.0f};
     f32                   m_distance{3.6f};     // wanted boom length
     f32                   m_boom{1.0f};         // fraction of the wanted boom in use (obstruction, recovery)
     f32                   m_shoulderSide{1.0f};
