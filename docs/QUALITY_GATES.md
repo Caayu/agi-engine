@@ -1,5 +1,24 @@
 # Critérios de aprovação de releases
 
+## Gate humano de gameplay (obrigatório)
+
+Os gates técnicos abaixo não aprovam gameplay
+([princípio](ENGINE_PRINCIPLES.md#aprovação-de-gameplay--princípio-obrigatório)).
+Toda entrega de gameplay registra, em separado:
+
+| Estado | Quem o declara | Evidência mínima |
+| --- | --- | --- |
+| Implementação existente | quem implementa | commit e onde está integrado |
+| Validação técnica automatizada | quem executa | comandos, presets, resultado |
+| Validação humana de gameplay | o responsável | o que jogou, data, executável identificado (caminho, commit, horário) |
+| Aprovação final | só o responsável | declaração explícita |
+
+Sem o último, o status máximo é "implementada, aguardando validação humana".
+Antes de pedir um playtest, confira que o executável indicado contém o commit em
+questão (um jogo aberto impede religar o binário: `LNK1104`).
+
+## Gates técnicos
+
 Estes gates valem para a próxima release (coluna v0.3.0 atualizada no seu encerramento). A [auditoria de 2026-11-27](audits/2026-11-27-engineering-audit.md)
 registra o que foi executado agora; não retroativamente certifica a v0.2.1.
 Cada entrega deve registrar commit/diff, comando, ambiente, resultado e caminho

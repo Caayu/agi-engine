@@ -268,6 +268,24 @@ O objetivo é cortar trabalho repetido, não qualidade.
   Separe medição, extrapolação, hipótese e proposta. Não atribua causalidade a
   uma única execução; siga [metodologia](docs/BENCHMARK_METHODOLOGY.md).
 
+## Aprovação de gameplay (obrigatória)
+
+**Testes automatizados aprovados são necessários, mas não suficientes para
+aprovar funcionalidades de gameplay.** Toda funcionalidade de gameplay passa pela
+validação manual do responsável pelo projeto no executável real, e a IA não tem
+autoridade para substituí-la. Compilar, passar em todos os testes, não ter erros
+de GPU, ter bons benchmarks, estar na `main` ou ter capturas automáticas que
+parecem corretas não aprova nada. Uma reprovação humana explícita prevalece. Ver
+[o princípio](docs/ENGINE_PRINCIPLES.md#aprovação-de-gameplay--princípio-obrigatório).
+
+**Gravidade lateral: REPROVADA em 2026-11-30, congelada por tempo
+indeterminado.** Não corrigir, remover, reverter nem avançar sem que o
+responsável reabra: [status](docs/GRAVITY_LATERAL_STATUS.md). Magias elementais,
+interações entre elementos, arco e flechas, projéteis, armas corpo a corpo,
+armas com magia e fluidez e impacto do combate são áreas de interesse em
+planejamento conduzido pelo responsável: não defina escopo, arquitetura,
+prioridade, release ou mecânica, nem implemente, sem pedido.
+
 ## Entrega e commits
 
 Relate o que mudou, evidência, limitações e pendências. Não declare release

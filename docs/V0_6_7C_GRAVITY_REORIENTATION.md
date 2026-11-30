@@ -1,5 +1,10 @@
 # v0.6.7C — reorientação gravitacional como magia
 
+> **Errata de 2026-11-30 (decisão posterior, prevalece):** a gravidade lateral
+> está **REPROVADA NA VALIDAÇÃO HUMANA — INVESTIGAÇÃO ADIADA** e congelada.
+> Qualquer aprovação dela citada abaixo está invalidada. O texto fica como
+> história. [Status](GRAVITY_LATERAL_STATUS.md).
+
 Terceira unidade da `v0.6.7`. A gravidade própria do personagem, que a
 [`v0.6.7B`](V0_6_7B_DIRECTIONAL_GRAVITY.md) entregou como capacidade da engine
 e tecla de bancada, passa a ser uma **habilidade arcana**: manifestação,

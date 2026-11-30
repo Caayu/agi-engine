@@ -198,6 +198,8 @@ backlog e só importa com dezenas de personagens.
   1/61 s alternados. Uma regra nova de movimento precisa do mesmo tipo de prova.
 - Smoke sem pessoa: `agi_playground --smoke-frames 600 --screenshot arq.bmp`
   (roteiro pelo caminho real de input) nas duas vistas (`--third-person`).
+- **Gravidade lateral reprovada e congelada** (2026-11-30): não a corrija nem a
+  avance sem o responsável reabrir (`docs/GRAVITY_LATERAL_STATUS.md`).
 - **Playtest humano não é substituível.** O relato diz explicitamente "nenhum
   playtest humano" e o que precisa ser sentido jogando. Latência
   *input-to-motion* nunca foi medida neste projeto: não cite um número.
