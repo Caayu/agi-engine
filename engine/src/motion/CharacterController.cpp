@@ -113,6 +113,111 @@ void CharacterController::teleport(const Vec3& feetPosition, bool resetVelocity)
     m_recentImpact    = 0.0f;
     m_recentImpactAge = 1.0e9f;
     m_teleported      = true;
+    cancelDodge(); // placed, not dashed there
+}
+
+// ---------------------------------------------------------------------------
+// Dodge (v0.6.7D)
+// ---------------------------------------------------------------------------
+// The profile: full speed for dodgeBurst of the duration, then down to the
+// exit speed by 1 - smoothstep (no jerk where the fall begins or where it
+// ends). The peak is what makes the whole cover dodgeDistance.
+f32 CharacterController::dodgePeakSpeed() const noexcept {
+    const f32 duration = std::max(m_config.dodgeDuration, 1.0e-3f);
+    const f32 average  = std::max(m_config.dodgeDistance, 0.0f) / duration;
+    const f32 burst    = std::clamp(m_config.dodgeBurst, 0.0f, 0.95f);
+    const f32 exit     = std::clamp(m_config.dodgeExitSpeed, 0.0f, average);
+    return (average - exit * 0.5f * (1.0f - burst)) / (0.5f * (1.0f + burst));
+}
+
+f32 CharacterController::dodgeDistanceAt(f32 t) const noexcept {
+    const f32 duration = std::max(m_config.dodgeDuration, 1.0e-3f);
+    const f32 average  = std::max(m_config.dodgeDistance, 0.0f) / duration;
+    const f32 burst    = std::clamp(m_config.dodgeBurst, 0.0f, 0.95f);
+    const f32 exit     = std::clamp(m_config.dodgeExitSpeed, 0.0f, average);
+    const f32 peak     = dodgePeakSpeed();
+    const f32 u        = std::clamp(std::isfinite(t) ? t / duration : 0.0f, 0.0f, 1.0f);
+    if (u <= burst) {
+        return peak * u * duration;
+    }
+    const f32 s    = (u - burst) / (1.0f - burst);
+    const f32 s3   = s * s * s;
+    const f32 fall = exit * s + (peak - exit) * (s - (s3 - 0.5f * s3 * s)); // integral of exit + (peak - exit)(1 - smoothstep)
+    return peak * burst * duration + (1.0f - burst) * duration * fall;
+}
+
+f32 CharacterController::dodgeProgress() const noexcept {
+    return m_dodging ? std::clamp(m_dodgeTime / std::max(m_config.dodgeDuration, 1.0e-3f), 0.0f, 1.0f) : 0.0f;
+}
+
+bool CharacterController::canDodge() const noexcept {
+    return !m_weightless && !m_dodgeRequested && (m_grounded || m_coyoteTimer > 0.0f) &&
+           (!m_dodging || m_dodgeTime >= m_config.dodgeChainTime) && m_config.dodgeDuration > 0.0f &&
+           m_config.dodgeDistance > 0.0f;
+}
+
+bool CharacterController::dodge(const Vec3& direction) noexcept {
+    if (!canDodge() || !isFinite(direction)) {
+        return false;
+    }
+    const Vec3 across = horizontal(direction);
+    const f32 length  = across.length();
+    if (!(length > 1.0e-3f)) {
+        return false;
+    }
+    m_dodgeRequested = true;
+    m_dodgeDir       = across / length;
+    return true;
+}
+
+void CharacterController::cancelDodge() noexcept {
+    if (m_dodging || m_dodgeRequested) {
+        m_dodgeCutPending = m_dodging;
+    }
+    m_dodging        = false;
+    m_dodgeRequested = false;
+    m_dodgeTime      = 0.0f;
+}
+
+void CharacterController::endDodge(bool interrupted) noexcept {
+    if (!m_dodging) {
+        return;
+    }
+    m_dodging                 = false;
+    m_dodgeTime               = 0.0f;
+    m_events.dodgeEnded       = true;
+    m_events.dodgeInterrupted = interrupted;
+    if (!interrupted) {
+        // Ran its course: what is handed on is at most the exit speed, along
+        // where it was going (the last tick moved at the average of the tick).
+        const f32 exit   = std::max(m_config.dodgeExitSpeed, 0.0f) * m_modifiers.speedScale;
+        const Vec3 along = horizontal(m_velocity);
+        const f32 speed  = along.length();
+        if (speed > exit && speed > 1.0e-6f) {
+            m_velocity = m_velocity - along + along * (exit / speed);
+        }
+    }
+}
+
+Vec3 CharacterController::dodgeVelocity(const CharacterInput& input, f32 dt) {
+    if (m_dodgeTime < m_config.dodgeSteerTime) {
+        const Vec3 wish = horizontal(input.move);
+        if (isFinite(wish) && wish.lengthSquared() > 0.04f) {
+            m_dodgeDir = wish.normalized(); // the direction given a moment late is the one meant
+        }
+    }
+    Vec3 dir        = horizontal(m_dodgeDir); // across up as it is now (the frame may have turned)
+    const f32 len   = dir.length();
+    if (!(len > 1.0e-4f)) {
+        return Vec3::zero();
+    }
+    dir                = dir / len;
+    const f32 duration = std::max(m_config.dodgeDuration, 1.0e-3f);
+    const f32 from     = m_dodgeTime;
+    const f32 to       = std::min(from + dt, duration);
+    const f32 rest     = std::max(dt - (to - from), 0.0f); // past the end inside this tick: at the exit speed
+    const f32 distance = dodgeDistanceAt(to) - dodgeDistanceAt(from) + std::max(m_config.dodgeExitSpeed, 0.0f) * rest;
+    return dir * (distance * m_modifiers.speedScale / dt);
 }
 
 void CharacterController::addImpulse(const Vec3& impulse) noexcept {
@@ -753,6 +858,18 @@ void CharacterController::jump() {
             body->applyImpulseAtPoint(m_up * -std::min(reduced * speed, body->mass * 3.0f), m_groundPoint); // push-off
         }
     }
+    if (m_dodging || m_dodgeRequested) {
+        // A jump cuts a dodge short (v0.6.7D) and takes off with what a
+        // running jump would: the dash itself is not carried into the air.
+        m_dodgeRequested = false;
+        endDodge(true);
+        const f32 limit  = std::max(m_config.sprintSpeed, m_config.dodgeExitSpeed) * m_modifiers.speedScale;
+        const Vec3 along = horizontal(m_velocity);
+        const f32 dashed = along.length();
+        if (dashed > limit && dashed > 1.0e-6f) {
+            m_velocity = m_velocity - along + along * (limit / dashed);
+        }
+    }
     const Vec3 world = m_grounded ? m_velocity + m_baseVelocity : m_velocity;
     // On the ground the jump adds to the ground's own vertical motion; in the
     // air (coyote time) it replaces whatever fall has started.
@@ -774,6 +891,10 @@ void CharacterController::jump() {
 void CharacterController::applyExternalVelocity(f32 dt) {
     const Vec3 delta = m_pendingVelocity + m_pendingForce * (dt / std::max(m_config.mass, 1.0e-4f));
     const bool any   = m_hasVelocityOverride || delta.lengthSquared() > 0.0f;
+    if (m_dodging && any && (m_hasVelocityOverride || !isFinite(delta) ||
+                             delta.lengthSquared() > m_config.dodgeInterruptSpeed * m_config.dodgeInterruptSpeed)) {
+        endDodge(true); // struck or set from outside: the dodge is over and what was given stands
+    }
     if (any && isFinite(delta) && (!m_hasVelocityOverride || isFinite(m_velocityOverride))) {
         const Vec3 world  = (m_hasVelocityOverride ? m_velocityOverride : velocity()) + delta;
         const Vec3 change = world - velocity();
@@ -833,6 +954,15 @@ Vec3 CharacterController::updateAirVelocity(const CharacterInput& input, f32 dt)
         }
     }
     Vec3 after = before + acceleration * dt;
+    if (m_dodging) {
+        // Over an edge the dodge goes on across up as it would on the ground;
+        // gravity has the rest. No steering on top of it.
+        const Vec3 across = dodgeVelocity(input, dt);
+        const f32 rise0   = Vec3::dot(before, m_up);
+        const f32 rise1   = Vec3::dot(after, m_up);
+        m_velocity        = across + m_up * rise1;
+        return across + m_up * (0.5f * (rise0 + rise1));
+    }
 
     Vec3 wish      = horizontal(input.move);
     const f32 push = wish.length();
@@ -1250,6 +1380,11 @@ void CharacterController::update(const CharacterInput& input, f32 dt) {
     }
     m_events            = CharacterEvents{};
     m_events.teleported = m_teleported;
+    if (m_dodgeCutPending) {
+        m_events.dodgeEnded       = true;
+        m_events.dodgeInterrupted = true;
+        m_dodgeCutPending         = false;
+    }
     m_debug             = CharacterDebugInfo{};
     m_sweepCount        = 0;
     m_groundYawDelta    = 0.0f;
@@ -1319,11 +1454,30 @@ void CharacterController::update(const CharacterInput& input, f32 dt) {
         }
     }
 
+    // A dodge needs weight: it is the legs pushing off what holds it (v0.6.7D).
+    if (m_weightless) {
+        endDodge(true);
+        m_dodgeRequested = false;
+    }
+
     applyExternalVelocity(dt);
 
+    // v0.6.7D: the dodge asked for begins here, at full speed in this tick.
+    if (m_dodgeRequested) {
+        m_dodgeRequested = false;
+        if (m_dodging) {
+            endDodge(false); // chained: the one before hands over its exit speed
+            m_events.dodgeEnded = true;
+        }
+        m_dodging       = true;
+        m_dodgeTime     = 0.0f;
+        m_events.dodged = true;
+    }
+
     // Without weight there is no ground, but legs still push off what the
-    // feet touch.
-    if (m_jumpBufferTimer > 0.0f &&
+    // feet touch. A jump pressed with a dodge waits one tick (the buffer
+    // keeps it): the dodge is under way, and the jump then cuts it short.
+    if (m_jumpBufferTimer > 0.0f && !m_events.dodged &&
         (m_grounded || m_coyoteTimer > 0.0f || m_stuckTimer > kStuckJumpTime || (m_weightless && m_touchingBelow))) {
         jump();
     }
@@ -1332,7 +1486,11 @@ void CharacterController::update(const CharacterInput& input, f32 dt) {
     bool airLanded      = false;
     m_steepNormal       = m_grounded ? Vec3::zero() : m_steepNormal;
     if (m_grounded) {
-        updateGroundVelocity(input, dt);
+        if (m_dodging) {
+            m_velocity = dodgeVelocity(input, dt); // not eased in: the dash is at its speed in the tick it is asked
+        } else {
+            updateGroundVelocity(input, dt);
+        }
         const Vec3 intended = m_velocity;
         Vec3 feet           = m_position;
         SlideResult walked  = slideGround(feet, intended, m_groundNormal, dt, true);
@@ -1366,6 +1524,12 @@ void CharacterController::update(const CharacterInput& input, f32 dt) {
             m_velocity = clipVelocity(flown.velocity + (endVelocity - moveVelocity), flown.planes.data(), flown.planeCount);
         }
         m_steepNormal = flown.steepNormal;
+    }
+    if (m_dodging) {
+        m_dodgeTime += dt;
+        if (m_dodgeTime >= std::max(m_config.dodgeDuration, 1.0e-3f) - 1.0e-6f) {
+            endDodge(false);
+        }
     }
 
     // Ground where it will be after the physics step that follows.
@@ -1434,6 +1598,10 @@ void CharacterController::update(const CharacterInput& input, f32 dt) {
 }
 
 void CharacterController::updateMoveState(const CharacterInput& input) {
+    if (m_dodging) {
+        m_moveState = CharacterMoveState::Dodging;
+        return;
+    }
     if (!m_grounded) {
         if (m_steepNormal.lengthSquared() > 0.0f) {
             m_moveState = CharacterMoveState::Sliding;
