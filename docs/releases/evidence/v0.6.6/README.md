@@ -10,6 +10,14 @@ Documento técnico: [v0.6.6](../../../V0_6_6_PHYSICS_ADVANCED.md); handoff:
 | `lab-doors-debug.png` | o mesmo com `--collision-debug` | a mesma vista com `F3`: estáticos em verde, folhas adormecidas em laranja, a folha na mira em branco com a normal, o sensor esférico da zona em verde-azulado |
 | `lab-connected-debug.png` | `agi_village --smoke-frames 420 --collision-debug --pose 3.5 40.05 -162.5 55 8 --screenshot lab.bmp` | corpos conectados com `F3`: os quatro elos da corrente com as juntas em amarelo (âncoras e eixo), a bola na amarra, o martelo soldado no chão, a mesa (composto, perna a perna) e o tronco (cápsula) |
 
+Depois que o responsável não encontrou a bancada (as linhas dela eram as
+últimas de 60 no `F10`, que mostra 11), duas capturas do caminho corrigido:
+
+| Arquivo | Comando | O que mostra |
+| --- | --- | --- |
+| `lab-f10-menu.png` | `agi_village --smoke-frames 60 --ui-page lab --screenshot f10.bmp` | o laboratório como abre: as cinco linhas da bancada no topo, com os rótulos inteiros |
+| `lab-arrival-real-path.png` | `agi_village --ui-check --screenshot bench.bmp` | o fim do roteiro do laço real: chegou pela primeira linha do menu, `F3` ligado, os dois tiros dados, a porta 3 destrancada e a alavanca virada ("bancada: alavanca para cima (a grade sobe)"); portas à frente, grade erguida e o sensor da zona ao fundo |
+
 Um roteiro com `--pose` começa pausado: as capturas mostram a bancada como foi
 construída, sem tick simulado. O comportamento de cada estação está no relatório
 de `agi_collision_lab_tests --report` (transcrito abaixo, Release, 2026-11-29):

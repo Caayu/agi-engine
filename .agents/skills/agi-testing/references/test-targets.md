@@ -40,6 +40,8 @@ Os executáveis ficam em `build/<dir>/tests/<Config>/`.
 | `agi_collider_tests` | `ColliderTests.cpp` | Cápsula, casco convexo e composto (v0.6.6): construção e rejeição de cascos, volume, centro de massa e inércia contra a forma analítica, todo par tipo × tipo repousa, raio, sobreposição e varreduras nas formas novas, formas destruídas, golden intactos. `--report`, `--bench` |
 | `agi_collision_integrity_tests` | `CollisionIntegrityTests.cpp` | CCD por varredura e contratos de integridade (v0.6.6): bola de 4 cm contra parede de 3 cm de 150 a 900 m/s (subpassos atravessam, varredura para), movimento relativo e angular, cinemático, impactos múltiplos, penetração inicial, personagem empurrado contra parede fina, porta trancada, telecinese contra parede, lâmina e barreira. `--report` |
 | `agi_collision_lab_tests` | `CollisionLabTests.cpp` + `agi_collision_lab` | A bancada do `agi_village` sem janela (v0.6.6): repouso e custo parado, as três portas, alavanca, grade e placa de pressão, zona, corpos conectados e colisores soltos, os dois disparos do estande, corredor, lâmina atrás de parede, construir e destruir. `--report`, `--bench` |
+| `agi_telekinesis_throw_tests` | `TelekinesisThrowTests.cpp` | O arremesso da telecinese com a varredura (padrão desde o fechamento da v0.6.6) e sem ela: o padrão é o varrido; paredes de 10, 3 e 1 cm a 17 e 50 m/s; contra a pilha de caixotes: impacto relatado, profundidade no toque, momento e energia de caixote e pilha, giro do caixote (regressão dos 13,9 rad/s), como a pilha termina. `--report`, `--trace` |
+| `agi_blade_clearance_tests` | `BladeClearanceTests.cpp` | A lâmina e o que é sólido, gate da v0.6.7: quanto da lâmina desenhada fica além de parede, porta trancada, canto, em golpe rápido, começando colado e andando contra a parede; nada atrás é atingido; um resolvedor de referência sobre as consultas atuais fica na tolerância. `--gate` afirma o contrato da v0.6.7 no motor e **falha até lá** (não está no CTest). `--report` |
 
 Há também um smoke de benchmark registrado em `benchmarks/CMakeLists.txt`
 (`agi_benchmarks --warmup 2 --samples 5 --filter math.mat4_multiply_1k`),
@@ -56,6 +58,6 @@ presente quando `AGI_BUILD_BENCHMARKS=ON`.
 
 ## Contagens registradas por entrega
 
-v0.3.0: 10 · v0.4.0: 11 · v0.5.0: 15 · v0.5.1: 16 · v0.5.2: 18 · v0.5.3: 19, e 20 com `agi_input_tap_tests` · v0.6.0: 23 · v0.6.1: 26 · v0.6.6: 42 (por perfil).
+v0.3.0: 10 · v0.4.0: 11 · v0.5.0: 15 · v0.5.1: 16 · v0.5.2: 18 · v0.5.3: 19, e 20 com `agi_input_tap_tests` · v0.6.0: 23 · v0.6.1: 26 · v0.6.6: 42 na integração, 44 depois do checkpoint de fechamento (por perfil).
 Sob ASan os benchmarks ficam de fora (um a menos). Ao relatar, dê a contagem
 que **você** obteve; não copie a de um handoff.

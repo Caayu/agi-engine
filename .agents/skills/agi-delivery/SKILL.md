@@ -104,6 +104,13 @@ Reescreva quando encontrar um destes no seu texto:
 - **Teste que não via o jogo:** a v0.5.2 relatou 18/18 e o playtest humano
   encontrou caixas flutuando e obstáculos invisíveis. Suíte verde não é
   entrega validada quando o caminho testado difere do jogado.
+- **Recurso entregue que o responsável não encontrou** (v0.6.6): a bancada
+  de colisão passava em todos os testes e as cinco linhas do `F10` que levam a
+  ela nunca tinham sido usadas pelo executável (o handoff até dizia isso em
+  *Não validado*). Estavam cinco telas abaixo, e quem chegava ficava de costas
+  para as portas. Antes de dizer "está no `F10`", percorra o caminho que a
+  pessoa vai percorrer: a captura do menu, a captura da chegada, e um roteiro
+  no laço real que use o recurso pelas teclas.
 - **Refactor parcial deixado sem commit** na branch: quem chega depois precisa
   revisar e decidir. Não deixe trabalho pela metade sem dizer no handoff.
 - **Mensagem de commit no PowerShell 5.1:** `git commit -m` com aspas duplas no

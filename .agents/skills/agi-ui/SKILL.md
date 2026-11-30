@@ -118,6 +118,13 @@ uma janela Win32) é diagnóstico e não faz parte desta camada.
   dos bindings normais: a pose só pausa capturas (`--smoke-frames`).
 - **Roteiro que termina cedo passa por aprovado:** `--ui-check` falha se não
   chegar ao último frame (`VillageApp::uiCheckFailed`).
+- **Linha nova que ninguém acha** (v0.6.6): as cinco linhas da bancada de
+  colisão entraram no fim da lista do laboratório, que tem 60 linhas e mostra
+  11; o responsável abriu o `F10`, viu a tela de sempre e concluiu que não era
+  uma versão nova. O que uma entrega acrescenta para ser experimentado vai no
+  **topo** da lista, com rótulo que cabe na coluna (até ~40 caracteres), e o
+  `--ui-check` chega lá pelas teclas reais (`F10`, `Enter`) e usa cada linha.
+  Olhe a captura `--ui-page lab` antes de entregar.
 
 ## Performance
 

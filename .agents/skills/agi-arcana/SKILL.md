@@ -79,6 +79,14 @@ Ordem por tick fixo, em `VillageApp::tick` e nos testes:
   porta): `SwordFighter::blockedFrom` testa do ombro e da base da lâmina até o
   ponto, e conta em `SwordEvents::hitsBlocked`. Um caixote no caminho não é
   barreira: é golpeado. Quem cria uma porta ou parede móvel marca a categoria.
+  **A lâmina ainda atravessa obstáculos visualmente** (o arco é percorrido
+  inteiro e o desenho usa a mesma pose): é gate obrigatório da v0.6.7. Antes
+  de mexer na espada leia `docs/V0_6_7_BLADE_COLLISION.md` e rode
+  `agi_blade_clearance_tests --report`.
+- **A telecinese varre o que segura** (`ArcanaConfig::sweepHeldBodies`, ligado
+  desde o fechamento da v0.6.6; a flag `RigidBody::sweptCcd` fica no corpo
+  depois de solto). Contrato das duas configurações:
+  `agi_telekinesis_throw_tests` e `agi_arcana_village_tests`.
 - **Limites por conjurador** (uma telecinese, um aprimoramento, N campos, N
   cortes): o excedente encerra o mais antigo (`EndReason::Replaced`).
 - **Reflexão é a mesma manifestação** com outro responsável: mesmo handle e
@@ -131,10 +139,14 @@ Ordem por tick fixo, em `VillageApp::tick` e nos testes:
 - **Resto de ponto flutuante lido como oposição:** um campo sem peso deixa
   ≈ 1e-6 m/s² de gravidade, e o freio da borda tirava 6% da velocidade de uma
   bola que só atravessava. O teste de oposição tem um limiar de 0,01 m/s².
-- **Telecinese varrida muda o arremesso** (`ArcanaConfig::sweepHeldBodies`,
-  desligado): com o CCD por varredura o caixote arremessado golpeia no
-  primeiro toque e desloca a pilha do vilarejo 0,24 m em vez de 1,43 m. Ligar
-  é decisão de sensação, do responsável; não ligue para passar num teste.
+- **"A telecinese varrida muda o arremesso" era um defeito, não um gosto.**
+  Com `ArcanaConfig::sweepHeldBodies` ligado o caixote arremessado movia o
+  topo da pilha 0,24 m em vez de 1,43 m e a opção ficou desligada "à espera de
+  decisão de sensação". Medindo o toque tick a tick: a varredura respondia
+  sozinha contra o primeiro corpo tocado e o caixote saía girando a 13,9 rad/s.
+  Corrigido no fechamento da v0.6.6 (o solver responde: skill `agi-physics`);
+  ligada por padrão desde então, 1,41 m. Diferença de comportamento entre duas
+  configurações se mede antes de virar "decisão de quem joga".
 - **Posição medida logo após teleporte** inclui os 5 cm de assentamento no
   chão: num teste, espere o personagem assentar antes de medir empurrão.
 - **Pose de repouso e de defesa são só desenho** (`SwordFighter::pose`); o que
@@ -151,6 +163,9 @@ regressão, não como orçamento.
 
 ## Validação
 
+`agi_telekinesis_throw_tests` (o arremesso com e sem varredura: barreiras,
+impacto, momento, energia, a pilha), `agi_blade_clearance_tests` (a lâmina e o
+que é sólido; `--gate` é o contrato da v0.6.7),
 `agi_arcana_tests` (regras sobre o mundo e o personagem reais, e os resultados
 de `update` com a fila de eventos cheia), `agi_sword_combat_tests` (tempos de
 30 a 240 Hz, varredura, comandos, golpe recusado), `agi_arcana_village_tests`

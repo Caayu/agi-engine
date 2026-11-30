@@ -171,12 +171,19 @@ e as outras três), sensores (`createSensor`, `sensorEvents`), eventos de contat
 (`RigidBody::reportContacts`), colisores cápsula, casco e composto
 (`CollisionShapes`) e CCD por varredura por corpo (`RigidBody::sweptCcd`); o
 CCD por subpassos continua o padrão. Eventos saem uma vez por `stepFixed`, sem
-callback. Caixa e esfera seguem nos caminhos dos golden. A *Bancada de colisão*
-(laboratório `F10`; `F3` desenha formas, juntas, sensores, contatos e a
-trajetória do último disparo) fica em `sandbox/src/lab/CollisionLab`, numa
-plataforma fora do `.scene`; `agi_collision_lab_tests` a joga sem janela e o
-rótulo `physics` do CTest roda a física inteira. Matriz de colisores, limites e
-tolerâncias: [v0.6.6](docs/V0_6_6_PHYSICS_ADVANCED.md).
+callback. Caixa e esfera seguem nos caminhos dos golden. Um corpo varrido que
+toca um dinâmico para ali e quem responde é o solver; a telecinese varre o que
+segura por padrão (`ArcanaConfig::sweepHeldBodies`). A *Bancada de colisão*
+(as cinco primeiras linhas do laboratório `F10`; `F3` desenha formas, juntas,
+sensores, contatos e a trajetória do último disparo) fica em
+`sandbox/src/lab/CollisionLab`, numa plataforma fora do `.scene`;
+`agi_collision_lab_tests` a joga sem janela, `agi_village --ui-check` entra nela
+pelo menu real e o rótulo `physics` do CTest roda a física inteira. O que uma
+entrega acrescenta ao laboratório vai no topo da lista. Matriz de colisores,
+limites e tolerâncias: [v0.6.6](docs/V0_6_6_PHYSICS_ADVANCED.md).
+**Gate obrigatório da v0.6.7:** a espada não atravessa visualmente obstáculos
+sólidos (`agi_blade_clearance_tests --gate`, que falha até lá; requisito e
+proposta em [a lâmina e o que é sólido](docs/V0_6_7_BLADE_COLLISION.md)).
 Sensação de movimentação, câmera e combate só se valida jogando: não declare playtest.
 Os presets antigos (`msvc-x64`, `cmake --build --preset release`, `ctest --preset
 release`) continuam válidos. O build serial de 2026-11-27 vinha de um MSBuild

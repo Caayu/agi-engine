@@ -349,7 +349,7 @@ viabilidade:
 | Quem paga | Todos os corpos do mundo | Só o corpo varrido |
 | Limite | 16 subpassos; além disso pode atravessar algo fino | 24 avanços por par e 4 impactos por subpasso; além disso o corpo **para** onde chegou com segurança (perde tempo, não atravessa) |
 | Movimento | Linear | Linear e angular, dos dois corpos (o outro pode ser estático, cinemático ou dinâmico) |
-| Resposta | Contato do solver | Impulso no instante do toque (restituição e atrito dos dois materiais, no contato que a narrowphase acha ali); listado em `impacts()` e nos eventos de contato como qualquer outro |
+| Resposta | Contato do solver | Contra estático ou cinemático: impulso no instante do toque (restituição e atrito dos dois materiais, no contato que a narrowphase acha ali). Contra **dinâmico**: o corpo para no toque, com a velocidade que trazia, e o solver responde no subpasso seguinte. Nos dois casos o impacto sai em `impacts()` e nos eventos de contato |
 
 Os subpassos continuam sendo o padrão e o *fallback*: nada do que existia mudou
 de comportamento. A varredura é escolha de quem cria o corpo: projéteis,
@@ -367,10 +367,16 @@ maior folga num eixo separador, que nunca passa da distância real).
 - O avanço termina **um pouco dentro** do outro corpo (40% da folga do solver),
   não um pouco antes: o subpasso seguinte encontra ali um contato comum. Parar
   antes não deixaria nada para a narrowphase ver.
-- Se o que foi atingido é estático ou cinemático, o corpo segue com o que resta
-  do subpasso (vários impactos num subpasso, por exemplo num canto). Se é
-  dinâmico, espera ali o subpasso seguinte: o outro foi respondido como livre e
-  pode não ser (uma porta trancada).
+- Se o que foi atingido é estático ou cinemático, a varredura responde ali e o
+  corpo segue com o que resta do subpasso (vários impactos num subpasso, por
+  exemplo num canto). Se é **dinâmico**, o corpo fica onde tocou, sem impulso, e
+  o solver responde no subpasso seguinte: só ele sabe o que mais segura o outro
+  corpo (uma dobradiça, uma parede atrás) ou toca os dois (os outros caixotes de
+  uma pilha). *Até o fechamento da `v0.6.6` a varredura respondia sozinha, como
+  se o primeiro corpo tocado fosse livre e o único: um caixote arremessado numa
+  pilha tocava dois caixotes de uma vez, era respondido pelo que tocava com uma
+  tira da face, nessa tira, e saía girando a 13,9 rad/s com o caixote que tinha
+  atingido em cheio ainda parado (`agi_telekinesis_throw_tests`).*
 - Depois que os dois se tocam, só uma esfera no centro do corpo (metade do raio
   interno) continua sendo varrida.
 
@@ -386,7 +392,7 @@ cinemático movido por velocidade não é varrido; teleporte não é movimento.
 | Bola de 4 cm contra parede de 3 cm a 60 m/s | para (10 subpassos) | para, 1 subpasso |
 | Idem a 150, 400 e 900 m/s | **atravessa** (16 subpassos) | para; impacto relatado a 150,0 · 400,0 · 900,0 m/s; sai a 33 · 88 · 198 m/s |
 | Caixa, cápsula, casco e composto a 200 m/s, girando, contra placa de 2 cm | — | o centro fica a 9,4 · 1,7 · 10,4 · 10,7 cm antes da placa |
-| Duas bolas a 300 m/s de frente (fecham 5 m por passo) | — | não se cruzam; saem a ∓67 m/s |
+| Duas bolas a 300 m/s de frente (fecham 5 m por passo) | — | não se cruzam; saem a ∓70 m/s (∓67 quando a varredura respondia sozinha) |
 | Bola a 250 m/s contra parede cinemática vindo a 40 m/s | — | não passa; sai a −103,5 m/s |
 | Bola a 200 m/s contra placa livre de 26 kg | — | não passa; momento 822,05 → 822,05 kg·m/s |
 | Bola de borracha a 350 m/s numa sala de paredes de 4 cm, 5 s | — | 50 impactos; nunca passa de 1,949 m (parede a 2,0, raio 0,05) |
@@ -426,15 +432,27 @@ está no caminho. Uma tábua solta sem a categoria continua sendo um objeto comu
 - Nenhuma promessa de ausência universal de *tunneling*: corpo não varrido além
   de 16 subpassos, a ponta de um corpo comprido girando em torno de um contato,
   cinemático rápido contra dinâmico parado e teleportes ficam de fora.
-- A varredura responde ao **primeiro toque**. Uma caixa que chega de quina
-  entrega nesse toque o que uma quina entrega; o passo discreto chega já
-  sobreposto e golpeia com a face. Por isso `ArcanaConfig::sweepHeldBodies` é
-  **desligado por padrão**: o caixote arremessado do vilarejo desloca o topo da
-  pilha 1,43 m sem varredura e 0,24 m com ela. À velocidade da telecinese os
-  subpassos já mantêm o objeto do lado certo da parede; a escolha é de
-  sensação de jogo e fica para o responsável.
-- A lâmina é testada por raios (ombro → ponto, base → ponto), não por volume:
-  uma fresta mais estreita que a lâmina deixa passar o golpe.
+- **Telecinese varrida por padrão** (`ArcanaConfig::sweepHeldBodies`, decisão
+  do responsável no fechamento, 2026-11-29, pela integridade do que é
+  arremessado). Contrato da configuração ligada, em
+  `agi_telekinesis_throw_tests` e `agi_arcana_village_tests`: o centro do
+  caixote não chega à face de paredes de 10, 3 e 1 cm a 17 e a 50 m/s; ele para
+  no toque dentro da folga do solver (1,2 mm); o impacto relatado é a
+  velocidade com que chegou (16,9 de 17,0 m/s); o mundo não paga subpassos pela
+  velocidade dele (1, contra 3 a 17 m/s e 9 a 50 m/s); momento e energia: nada é
+  criado, a pilha recebe 129% do momento que veio (o caixote volta, madeira com
+  madeira) e o caixote sai sem tombar (0,13 rad/s); a pilha assenta e dorme. O
+  golpe é o do solver, como sem varredura: o topo da pilha do vilarejo anda
+  1,41 m (1,43 m sem). A configuração desligada continua testada como era.
+- **Limitações preservadas por decisão do responsável (2026-11-29).** Ficam
+  como estão, declaradas: **(1)** a garantia da varredura é do **centro** do
+  corpo, não do corpo inteiro; **(2)** corpo **cinemático rápido** e teleporte
+  não são varridos; **(3)** a **lâmina** é barrada por **raios** (ombro → ponto,
+  base → ponto), não por volume: uma fresta mais estreita que a lâmina deixa
+  passar o golpe, e a lâmina ainda atravessa obstáculos **visualmente** (gate
+  da `v0.6.7`: [a lâmina e o que é sólido](V0_6_7_BLADE_COLLISION.md));
+  **(4)** juntas, sensores, cápsulas, cascos e compostos **não são
+  serializados**: nada no `.scene`, nada no save.
 - Um tronco redondo não é degrau para o personagem (6.6D).
 
 ## 6.6F — Bancada de integridade de colisão
@@ -474,8 +492,11 @@ Capturas (bancada pausada, sem pessoa): [visão geral](releases/evidence/v0.6.6/
 
 ### Roteiro de playtest humano
 
-Nenhuma pessoa jogou esta entrega. O que segue é o que vale a pena tentar e o
-que observar; o que os testes automáticos já afirmam está entre parênteses.
+Roteiro curto das oito estações, com controles e resultado esperado. O
+responsável abriu o executável no dia da entrega e **não encontrou a bancada**
+(as linhas dela estavam no fim da lista do `F10`); isso foi corrigido e o
+caminho pelo menu agora é exercitado por `agi_village --ui-check`. Um playtest
+completo ainda não aconteceu.
 
 ```powershell
 .\tools\agi.ps1 -Target agi_village
@@ -485,47 +506,41 @@ que observar; o que os testes automáticos já afirmam está entre parênteses.
 .\build\dev\sandbox\agi_village.exe
 ```
 
-`F10` abre o laboratório; a linha **Bancada de colisão** leva até lá. `F3` liga
-a visualização. As outras quatro linhas da bancada disparam os dois tipos de
-projétil, trancam ou destrancam a terceira porta e viram a alavanca.
+`F10` abre o laboratório: as **cinco primeiras linhas** são da bancada. A
+primeira leva até lá (chega-se no canto noroeste, de frente para as portas); as
+outras quatro disparam os dois tipos de projétil, trancam ou destrancam a
+terceira porta e viram a alavanca. `F3` liga a visualização.
 
-1. **Portas.** Ande contra a primeira: ela abre e para a 100°. A segunda volta
-   sozinha. A terceira não abre: corra contra ela, empurre um caixote, jogue um
-   objeto com a telecinese (`M`, depois `F`). Destranque em `F10` e repita.
-   *Observar:* a folha nunca atravessa o batente nem se solta da dobradiça
-   (teste: 0,115° trancada; folga da dobradiça abaixo de 2 mm).
-2. **Lâmina.** Golpeie (botão esquerdo, leve; do meio, forte) o boneco em campo
-   aberto e depois o que está atrás da parede fina, de frente para a parede.
-   Tente também através da porta trancada. *Observar:* o de trás não se mexe;
-   dando a volta na parede, é atingido.
-3. **Mecanismo.** Vire a alavanca em `F10`: a grade sobe e fica. Vire de volta.
-   Empurre o caixote para cima da placa amarela de pressão ou suba nela: a grade
-   sobe enquanto houver algo ali. *Observar:* com `F3`, a placa fica magenta
-   quando pisada; a grade não tranca nem treme no fim do curso.
-4. **Estande.** Dispare o projétil varrido: para na placa de 2 cm e quica de
-   volta. Dispare o de subpassos: atravessa a placa e bate na parede do fundo.
-   Com `F3` a trajetória aparece em âmbar. *Observar:* é o mesmo projétil à
-   mesma velocidade (250 m/s); a diferença é só `sweptCcd`.
-5. **Colisores.** Empurre, pegue com a telecinese e empilhe o tronco, a pedra,
-   a mesa e o L. Suba a rampa andando. Lance um campo de gravidade invertida
-   sobre a estação (`M`, gravidade): as peças sobem até a laje ou param na
-   borda do campo, e descem inteiras quando o campo acaba. *Observar:* nada
-   afunda no chão, nada atravessa a laje, a mesa repousa nas quatro pernas.
-6. **Conectados.** Bata na corrente e na bola com a espada; arraste o martelo
-   com a telecinese. *Observar:* os elos não se separam (`F3`: as cruzes
-   amarelas das duas âncoras de cada junta ficam juntas).
-7. **Corredor.** Corra e salte contra a parede fina e no canto; suba os degraus.
-   *Observar:* a câmera nunca vê o outro lado da parede.
-8. **Telecinese e parede.** Segure um caixote e mire através da parede fina do
-   corredor: ele fica prensado do lado de cá. Arremesse-o contra ela.
+**Controles.** `WASD` anda, o mouse olha, `Shift` corre, `Espaço` salta. Botão
+esquerdo, do meio e direito: ataque leve, forte e defesa. `M` escolhe a magia e
+`F` conjura; com a telecinese, `F` pega e solta, a roda aproxima e afasta, as
+setas giram e `E` arremessa; `R` encerra o que a magia tem ativo. `F10` é o
+laboratório (pausa), `F3` os colisores, `F1` o painel, `V` troca a câmera.
 
-O que só uma pessoa pode dizer: se o peso das portas, a velocidade da grade e o
-som imaginado dos impactos fazem sentido; se a porta que fecha sozinha
-atrapalha; se a parada do projétil na placa é legível; se `sweepHeldBodies`
-deveria ficar ligado (arremesso que para no primeiro toque) ou desligado.
+As oito estações, na ordem em que aparecem a partir da chegada (portas à
+frente; o resto, para leste e para sul). Cerca de dez minutos.
+
+| # | Estação | O que fazer | Resultado esperado |
+| --- | --- | --- | --- |
+| 1 | **Portas** (três, à frente na chegada) | Ande contra a primeira e a segunda. Corra contra a terceira; `F10` → *trancar ou destrancar a porta 3* e repita | A primeira abre e para a 100°. A segunda abre e **volta sozinha**. A terceira, trancada, **não cede** (0,1°); destrancada, abre. Nenhuma folha atravessa o batente nem se solta da dobradiça |
+| 2 | **Mecanismo** (alavanca, grade, placa amarela) | `F10` → *virar a alavanca*, duas vezes. Depois empurre o caixote para cima da placa, ou suba nela | A grade **sobe e fica** com a alavanca para cima, desce com ela para baixo; sobe enquanto houver algo na placa. Com `F3` a placa fica magenta quando pisada. A grade não treme no fim do curso |
+| 3 | **Zona** (esfera verde-azulada com `F3`, uma bola ao lado) | Empurre ou golpeie a bola para dentro e para fora da esfera | O painel `F1` conta **uma entrada e uma saída** por passagem, nunca duas; a esfera fica magenta com algo dentro |
+| 4 | **Colisores** (tronco, pedra, mesa, L, dois caixotes, rampa, laje no alto) | Empurre e empilhe; pegue com a telecinese e solte de cima; suba a rampa. `M` → *Gravidade invertida*, `F` sobre a estação | Tronco rola e **para**; a mesa repousa nas quatro pernas; nada afunda no chão. Com a gravidade invertida as peças sobem até a laje ou param na borda do campo, **sem oscilar**, e descem inteiras quando o campo acaba |
+| 5 | **Conectados** (corrente, martelo soldado, bola na amarra) | Golpeie a corrente e a bola; arraste o martelo com a telecinese | Os elos **não se separam** (com `F3`, as duas cruzes amarelas de cada junta ficam juntas); a bola nunca passa do comprimento da amarra; o martelo se move como uma peça só |
+| 6 | **Corredor** (parede de 5 cm, canto, três degraus) | Corra e salte contra a parede fina e no canto; suba os degraus; segure um caixote com a telecinese mirando através da parede e arremesse-o nela | O personagem **não atravessa** e a câmera nunca vê o outro lado; sobe os três degraus; o caixote fica do lado de cá, prensado ou quicando |
+| 7 | **Lâmina** (um boneco em campo aberto, outro atrás de uma parede de 6 cm) | Golpeie o boneco de fora (leve e forte). Golpeie o de trás **de frente para a parede**; depois dê a volta e golpeie de novo. Tente também através da porta trancada | O de fora é atingido. O de trás **não se mexe** através da parede; dando a volta, é atingido. **Limite conhecido:** a lâmina ainda atravessa a parede **visualmente** (gate da `v0.6.7`) |
+| 8 | **Estande** (ao sul: lançador, placa de 2 cm, parede ao fundo) | `F10` → *tiro varrido*; `F10` → *tiro com subpassos*. Com `F3` a trajetória fica em âmbar | O varrido **para na placa** e quica de volta. O de subpassos **atravessa** a placa e bate na parede do fundo. É o mesmo projétil a 250 m/s; a diferença é só `sweptCcd` |
+
+O que só uma pessoa pode dizer, e vale anotar: se o peso das portas e a
+velocidade da grade fazem sentido; se a porta que fecha sozinha atrapalha; se a
+parada do projétil na placa é legível; se o arremesso da telecinese (agora
+varrido) dá o golpe que se espera; onde o objeto para na borda de um campo
+gravitacional. Sair da plataforma é cair no vazio: `F10` → primeira linha
+volta.
 
 **Limites da bancada.** Não tem modelos nem texturas: os corpos são desenhados
 com a própria forma de colisão. Sair da plataforma é cair no vazio (`F10` volta).
 Juntas, sensores e formas novas não existem no `.scene`: a bancada é montada em
 código. O roteiro acima não tem versão `--arcana-demo`; a versão sem janela é
-`agi_collision_lab_tests`.
+`agi_collision_lab_tests`, e `agi_village --ui-check` entra na bancada pelo
+menu real e opera as quatro ações (os dois tiros, a tranca, a alavanca).

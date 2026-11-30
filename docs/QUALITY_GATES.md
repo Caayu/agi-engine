@@ -104,6 +104,14 @@ quando candidatos de release, exigem nova matriz de validação própria.
   de bindings, imagem independente da ordem de desenho, reenvio após `Reset`,
   recurso recriado entre frames, e pelo menos um mutante registrado que os
   testes e o Debug Layer detectem.
+- **Lâmina e obstáculos (gate obrigatório da `v0.6.7`, registrado em
+  2026-11-29):** a lâmina **desenhada** não fica mais de 1,5 cm dentro ou além
+  de geometria estática e de barreiras, em repouso e em toda pose do golpe:
+  parede fina, porta trancada, canto, golpe rápido (30 Hz e 54 rad/s), ataque
+  começado a 55 e a 30 cm do obstáculo, personagem andando e correndo contra a
+  parede; o corte para numa pose de contato; nada atrás é atingido.
+  `agi_blade_clearance_tests --gate` (hoje falha: é o esperado até a `v0.6.7`).
+  Requisito, tolerâncias e limites: [a lâmina e o que é sólido](V0_6_7_BLADE_COLLISION.md).
 
 ## Performance e decisão de aprovação
 

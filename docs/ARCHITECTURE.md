@@ -168,7 +168,7 @@ Registradas na v0.6.6, com o mesmo estatuto (não executadas, sem marco):
 | A7 | `CollisionShapes` | registro por processo, sem dono nem contagem de uso: quem cria a forma a destrói, e um colisor de forma destruída vira vazio (geração) | quando formas vierem de assets: dar o dono ao `AssetCache`, junto com o item A8 |
 | A8 | `.scene`, save | juntas, sensores, cápsulas, cascos e compostos só existem em código; nenhum é declarado em `.scene` nem salvo | declarar no `.scene` quando houver o primeiro conteúdo que precise (porta do vilarejo, gatilho de área); salvar junto com o save de mundo (A4) |
 | A9 | volumes de gameplay | os campos da Arcana e as zonas de Elements consultam a forma a cada tick; sensores dariam entrada e saída sem consulta | migrar um volume quando ele for tocado por outro motivo, medindo antes e depois |
-| A10 | lâmina | a linha de visada da espada é por raios (ombro e base da lâmina até o ponto), não pelo volume da lâmina | *shape cast* da lâmina quando o combate cinético for desenhado |
+| A10 | lâmina | a linha de visada da espada é por raios (ombro e base da lâmina até o ponto), não pelo volume da lâmina | **gate obrigatório da `v0.6.7`** (2026-11-29): resolvedor da lâmina com volume sólido próprio, varredura linear e angular e parada em pose de contato — [a lâmina e o que é sólido](V0_6_7_BLADE_COLLISION.md) |
 | A11 | personagem | o controlador não usa as formas novas como degrau (um tronco redondo barra) e só conhece `+Y` no salto e na câmera | `v0.6.7 — Motion Advanced` |
 
 ## 6. Planos Evolutivos Relacionados

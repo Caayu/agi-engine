@@ -116,8 +116,10 @@ Padrões em `PhysicsConfig`: 120 Hz, 16 iterações de velocidade, 5 de posiçã
 - **CCD por varredura (v0.6.6):** opcional por corpo, custo só de quem pede. A
   garantia é do **centro** do corpo varrido contra o que existe no subpasso;
   cinemático rápido e teleporte não são varridos. Contra estático ou
-  cinemático o corpo segue no mesmo subpasso (até 4 impactos); contra dinâmico
-  espera o seguinte.
+  cinemático a varredura responde e o corpo segue no mesmo subpasso (até 4
+  impactos). Contra **dinâmico** ela só para o corpo no toque, com a velocidade
+  que trazia: quem responde é o solver, no subpasso seguinte, com tudo o mais
+  que segura ou toca os dois (fechamento da v0.6.6).
 - Reprodutibilidade vale para o mesmo build; não entre toolchains.
 
 ## Golden hashes
@@ -159,6 +161,19 @@ Resumo; diagnóstico completo em [references/lessons.md](references/lessons.md).
   toque: alavanca de metros numa parede grande, e a caixa atravessa.
 - Amostrar mais direções do que candidatos ao construir um casco: os candidatos
   vêm todos de uma calota e o casco sai com 20% do volume.
+- Responder a um impacto fora do solver, contra um corpo dinâmico, como se ele
+  fosse livre e o único tocado: um caixote varrido que encostava em dois
+  caixotes de uma pilha era respondido pelo que tocava com uma tira da face e
+  saía girando a 13,9 rad/s (`agi_telekinesis_throw_tests --trace` mostra o
+  toque tick a tick). A varredura acha o instante e o lugar; a resposta contra
+  o que o solver conhece é do solver.
+- Membro que possui memória dentro de `RigidBody`: `PhysicsMaterial::name` era
+  `std::string` e copiar um corpo (a varredura copia dois por toque, o composto
+  um por par de filhos) alocava em Debug, pelo proxy de depuração da STL, e
+  alocaria em qualquer build com um nome de mais de 15 caracteres. Só a matriz
+  Debug viu (3.600 alocações em 12.000 ticks; Release 0). Hoje o nome é
+  `std::string_view` e `RigidBody` é afirmado trivialmente copiável: rode os
+  testes de "zero alocação" também em Debug.
 - Medir alocação com aquecimento que não chegou ao pico de contatos: os vetores
   do solver ainda crescem e parecem vazamento do código novo.
 - Caso raro (forma nova, composto) escrito dentro de função quente:
@@ -194,8 +209,9 @@ passo: `agi_sleep_solver_tests`, `agi_kinematic_contact_tests`,
 `agi_golden_physics_tests`, `agi_data_foundation_tests`, `agi_engine_tests`,
 e os da v0.6.6 conforme a área: `agi_gravity_stability_tests`,
 `agi_joint_tests`, `agi_sensor_tests`, `agi_collider_tests`,
-`agi_collision_integrity_tests` e `agi_collision_lab_tests` (a bancada inteira
-sem janela; `--report` imprime as medições). O rótulo `physics` do CTest roda
+`agi_collision_integrity_tests`, `agi_telekinesis_throw_tests` e
+`agi_collision_lab_tests` (a bancada inteira sem janela; `--report` imprime as
+medições). O rótulo `physics` do CTest roda
 todos. Se contato ou movimento
 mudou, também `agi_character_tests`, `agi_playground_level_tests` e os dois
 testes do vilarejo: o personagem e os níveis dependem do comportamento exato.

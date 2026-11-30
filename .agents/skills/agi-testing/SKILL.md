@@ -64,7 +64,7 @@ Tabela completa dos testes CTest, com opções:
 | Mexeu em | Rode pelo menos |
 | --- | --- |
 | Física (solver, contatos, sono, broadphase, consultas) | `agi_sleep_solver_tests`, `agi_kinematic_contact_tests`, `agi_contact_impact_tests`, `agi_spatial_physics_tests`, `agi_golden_physics_tests`, `agi_data_foundation_tests`, depois personagem e níveis |
-| Física da v0.6.6 (gravidade arbitrária, juntas, sensores e eventos de contato, cápsula, casco e composto, CCD por varredura, bancada) | os da linha acima mais o da área: `agi_gravity_stability_tests`, `agi_joint_tests`, `agi_sensor_tests`, `agi_collider_tests`, `agi_collision_integrity_tests`, `agi_collision_lab_tests`; o rótulo `physics` roda todos (`tools/agi.ps1 -Label physics`) |
+| Física da v0.6.6 (gravidade arbitrária, juntas, sensores e eventos de contato, cápsula, casco e composto, CCD por varredura, bancada) | os da linha acima mais o da área: `agi_gravity_stability_tests`, `agi_joint_tests`, `agi_sensor_tests`, `agi_collider_tests`, `agi_collision_integrity_tests`, `agi_collision_lab_tests`, `agi_telekinesis_throw_tests`, `agi_blade_clearance_tests`; o rótulo `physics` roda todos (`tools/agi.ps1 -Label physics`) |
 | Personagem, câmera, input | `agi_character_tests`, `agi_input_camera_tests`, `agi_input_tap_tests`, `agi_playground_level_tests`, `agi_village_level_tests` |
 | Arcana, espada, jogo do vilarejo | `agi_arcana_tests`, `agi_sword_combat_tests`, `agi_arcana_village_tests`, `agi_rpg_village_tests`, mais os da física e do personagem se a mudança os toca |
 | RPG Core (atributos, recursos, efeitos, dano) | `agi_rpg_core_tests`, `agi_rpg_village_tests`; `agi_contact_impact_tests` se o dano por impacto mudou |
