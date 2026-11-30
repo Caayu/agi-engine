@@ -65,6 +65,12 @@ public:
 
     [[nodiscard]] f32 duration() const noexcept { return m_duration; }
     [[nodiscard]] u64 skeletonId() const noexcept { return m_skeletonId; }
+    [[nodiscard]] usize memoryBytes() const noexcept {
+        return sizeof(*this) + m_ranges.capacity()*sizeof(Ranges) +
+               m_vecKeys.capacity()*sizeof(Vec3Key) +
+               m_quatKeys.capacity()*sizeof(QuatKey) +
+               m_scaleKeys.capacity()*sizeof(Vec3Key);
+    }
 
     // Scalar reference sampler. Does not allocate. On error, models remain invalid.
     // Clamp holds endpoint values; Loop maps into [0,duration), including exact duration -> 0.

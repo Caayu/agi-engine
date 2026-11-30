@@ -27,3 +27,9 @@ add_test(
     NAME agi_benchmarks_smoke
     COMMAND agi_benchmarks --warmup 2 --samples 5 --filter math.mat4_multiply_1k
 )
+
+# Standalone Release baseline for the portable AGI Motion scalar path.
+add_executable(agi_motion_baseline src/MotionBaseline.cpp)
+target_link_libraries(agi_motion_baseline PRIVATE agi_project_warnings)
+target_include_directories(agi_motion_baseline PRIVATE ${PROJECT_SOURCE_DIR}/engine/include)
+agi_apply_optimization_policy(agi_motion_baseline)

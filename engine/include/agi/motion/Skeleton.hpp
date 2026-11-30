@@ -114,6 +114,13 @@ public:
 
     [[nodiscard]] usize size() const noexcept { return m_parents.size(); }
     [[nodiscard]] u64 id() const noexcept { return m_id; }
+    [[nodiscard]] usize memoryBytes() const noexcept {
+        return sizeof(*this) + m_parents.capacity()*sizeof(u32) +
+               m_sourceIndices.capacity()*sizeof(u32) +
+               m_levelOffsets.capacity()*sizeof(u32) +
+               m_bindLocal.capacity()*sizeof(LocalTransform) +
+               m_inverseBind.capacity()*sizeof(math::Affine3x4);
+    }
     [[nodiscard]] std::span<const u32> parents() const noexcept { return m_parents; }
     [[nodiscard]] std::span<const LocalTransform> bindLocals() const noexcept { return m_bindLocal; }
     [[nodiscard]] std::span<const math::Affine3x4> inverseBind() const noexcept { return m_inverseBind; }
@@ -152,6 +159,10 @@ public:
           m_model(skeleton.size()) {}
 
     [[nodiscard]] u64 skeletonId() const noexcept { return m_skeletonId; }
+    [[nodiscard]] usize memoryBytes() const noexcept {
+        return sizeof(*this) + m_local.capacity()*sizeof(LocalTransform) +
+               m_model.capacity()*sizeof(math::Affine3x4);
+    }
     [[nodiscard]] bool setLocal(usize index, const LocalTransform& local) noexcept {
         if (index >= m_local.size()) return false;
         m_modelsValid = false;
