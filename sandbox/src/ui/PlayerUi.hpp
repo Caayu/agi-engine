@@ -30,6 +30,7 @@ enum class LabAction : u8 {
     Forge, Market, ItemKit, Study, Blow, // v0.6.4: where the items are, a bench kit, a bench discovery about an object, a physical blow to try armour against
     SocialYard, SocialPage, Gossip, FalseRumour, OutlawHilda, OutlawYou, ClearSocial, // v0.6.5: the social yard and its bench
     CollisionBench, BenchShotSwept, BenchShotSubsteps, BenchLock, BenchLever, // v0.6.6: the Collision Integrity Lab and what a visitor does there
+    BladeBench, BladeStation, BladeReset, BladeSolid, // v0.6.7A: the blade bench, its next station, its things put back, the solid sword on or off
     Quit
 };
 // Shared by the executable and adversarial tests. Flush gameplay on every UI

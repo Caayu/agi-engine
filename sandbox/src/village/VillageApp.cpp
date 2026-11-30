@@ -766,6 +766,7 @@ bool VillageApp::reloadVillageScene(bool resetLook) {
         return false;
     }
     buildCollisionLab(); // v0.6.6: on its own platform, away from everything of the scene
+    buildBladeLab();     // v0.6.7A: and the blade bench on another
     m_collisionView.setBodyInfos(m_bodyInfos);
 
     setupPlayerVisuals();
@@ -1022,7 +1023,7 @@ void VillageApp::onRender() {
         (!m_options.perfCsv.empty() && m_perfElapsed>=m_options.perfSeconds))) {
         const auto uiStats=m_uiRenderer.stats();
         m_checkCompleted=true;
-        if (m_options.uiCheck) AGI_LOG_INFO("UI CHECK {}: pause over a sustained telekinesis, resume, new input, menu to menu, focus loss, resize, collision bench through the laboratory",m_checkFailed?"FAILED":"PASSED");
+        if (m_options.uiCheck) AGI_LOG_INFO("UI CHECK {}: pause over a sustained telekinesis, resume, new input, menu to menu, focus loss, resize, collision bench and blade bench through the laboratory",m_checkFailed?"FAILED":"PASSED");
         AGI_LOG_INFO("UI GPU: {:.2f} us, {} asynchronous samples",m_uiGpuTotal/static_cast<f64>(std::max<u64>(1,m_uiGpuSamples)),m_uiGpuSamples);
         AGI_LOG_INFO("UI: build {:.2f} us, submit {:.2f} us, {} draws, {} vertices, {} bytes upload, atlas 4194304 bytes",m_uiBuildTotal/m_frameCounter,m_uiSubmitTotal/m_frameCounter,uiStats.draws,uiStats.vertices,uiStats.uploadBytes);
         const bool shot = m_options.screenshotPath.empty() || writeScreenshot();
@@ -1043,6 +1044,16 @@ void VillageApp::onRender() {
                          m_collisionView.bodiesDrawn(), m_collisionView.linesDrawn(),
                          m_collisionView.aimedLabel().empty() ? std::string("nothing") : m_collisionView.aimedLabel(),
                          m_collisionView.blockingLabel().empty() ? std::string("nothing") : m_collisionView.blockingLabel());
+        }
+        if (m_options.uiPage.starts_with("blade")) {
+            // What the sword did at the blade bench in this run (v0.6.7A).
+            const combat::SwordFighter& sword = m_arcanaGame.fighter();
+            AGI_LOG_INFO("VILLAGE BLADE BENCH: {} cut(s) ended on something, {} bodies struck, sword now {} ({}), swing door at {:.0f} deg, "
+                         "{:.1f} exact distances in the last tick",
+                         m_bladeStops, m_bladeStrikes, combat::swordPhaseName(sword.phase()),
+                         sword.hasSolidPose() ? combat::bladeStatusName(sword.solid().status()) : "sem pose sólida",
+                         math::degrees(m_bladeLab.doorAngle(m_physics, sandbox::BladeLab::Station::SwingDoor)),
+                         static_cast<f64>(sword.solid().stats().evaluations));
         }
         window().requestClose();
     }
@@ -1378,27 +1389,82 @@ void VillageApp::uiCheckScript() {
         }
         if (f == start + 2u * (row + 1u)) tap(Key::Enter);
     };
+    //    (Since v0.6.7A the blade bench has the first four rows: these are rows 4 to 8.)
     if (f == 280) m_checkLabLocked = m_collisionLab.doorLocked();
-    labRow(280, 0);
-    if (f == 281) require(m_playerUi.page() == UiPage::Laboratory, "F10 opens the laboratory again");
-    if (f == 286) {
+    labRow(270, 4);
+    if (f == 271) require(m_playerUi.page() == UiPage::Laboratory, "F10 opens the laboratory again");
+    if (f == 284) {
         const Vec3 d = m_character->position() - m_collisionLab.arrival();
-        require(!m_playerUi.paused(), "the first row of the laboratory closes the menu");
-        require(std::hypot(d.x, d.z) < 0.5f && std::fabs(d.y) < 1.0f, "the first row of the laboratory is the collision bench");
+        require(!m_playerUi.paused(), "a row of the laboratory closes the menu");
+        require(std::hypot(d.x, d.z) < 0.5f && std::fabs(d.y) < 1.0f, "the fifth row of the laboratory is the collision bench");
     }
     if (f == 288) tap(Key::F3);
     if (f == 292) {
         require(m_collisionView.enabled(), "F3 shows the colliders");
         require(m_collisionView.jointsDrawn() > 0u && m_collisionView.sensorsDrawn() > 0u, "at the bench F3 draws joints and sensors");
     }
-    labRow(294, 1); // the swept shot
+    labRow(294, 5); // the swept shot
     if (f == 370) require(lab.shotsFired == 1u && lab.shotsStopped == 1u && lab.shotsPassed == 0u, "the swept shot stops at the thin plate");
-    labRow(372, 2); // the shot with substeps
+    labRow(372, 6); // the shot with substeps
     if (f == 450) require(lab.shotsFired == 2u && lab.shotsPassed == 1u, "the shot with substeps passes through the thin plate");
-    labRow(452, 3); // the lock of the third door
-    if (f == 464) require(m_collisionLab.doorLocked() != m_checkLabLocked, "the laboratory locks and unlocks the third door");
-    labRow(466, 4); // the lever of the gate
-    if (f == 630) require(m_collisionLab.gateHeight(m_physics) > 1.0f, "the lever thrown from the laboratory raises the gate");
+    labRow(452, 7); // the lock of the third door
+    if (f == 470) require(m_collisionLab.doorLocked() != m_checkLabLocked, "the laboratory locks and unlocks the third door");
+    labRow(472, 8); // the lever of the gate
+    if (f == 636) require(m_collisionLab.gateHeight(m_physics) > 1.0f, "the lever thrown from the laboratory raises the gate");
+
+    // 8. The blade bench through the laboratory (v0.6.7A): the first row takes
+    //    the player there, the second to its stations one after the other.
+    //    At the wall the sword, by the real loop and the real button, gives
+    //    way at rest, ends its cut on the wall, and at no frame is the blade
+    //    that is drawn in anything.
+    const combat::SwordFighter& sword = m_arcanaGame.fighter();
+    auto drawnDepth = [&] {
+        // How far the blade as drawn in this frame is in something solid (0: clear).
+        const combat::BladeShape shape = sword.config().bladeShape();
+        const combat::BladePose pose   = sword.renderPose(m_renderAlpha);
+        f32 depth = 0.0f;
+        m_physics.overlapCapsule(Capsule{pose.guard(), pose.tip(shape), shape.halfWidth}, m_checkScratch, m_character->queryFilter());
+        for (const BodyHandle h : m_checkScratch) {
+            if (const RigidBody* body = m_physics.getBody(h)) {
+                depth = std::max(depth, shape.halfWidth - std::max(SpatialQuery::closestSegmentBody(*body, pose.guard(), pose.tip(shape)).distance, 0.0f));
+            }
+        }
+        return depth;
+    };
+    labRow(640, 0);
+    if (f == 646) {
+        const Vec3 d = m_character->position() - m_bladeLab.arrival();
+        require(std::hypot(d.x, d.z) < 0.5f && std::fabs(d.y) < 1.0f, "the first row of the laboratory is the blade bench");
+    }
+    labRow(648, 1); // the open yard
+    labRow(656, 1); // the wall
+    if (f == 664) {
+        const Vec3 d = m_character->position() - m_bladeLab.stand(sandbox::BladeLab::Station::Wall);
+        require(std::hypot(d.x, d.z) < 0.5f, "the second row of the laboratory goes from station to station of the blade bench");
+        m_checkBladeDepth = 0.0f;
+        m_checkBladeGaveWay = false;
+    }
+    if (f >= 670 && f < 800 && sword.hasSolidPose()) {
+        m_checkBladeDepth    = std::max(m_checkBladeDepth, drawnDepth());
+        m_checkBladeGaveWay |= sword.solid().status() != combat::BladeStatus::Free;
+    }
+    if (f == 700) {
+        require(sword.hasSolidPose(), "the game keeps a solid sword");
+        require(m_checkBladeGaveWay, "a metre from the wall the sword at rest gives way to it");
+        m_checkBladeStops   = m_bladeStops;
+        m_checkBladeStrikes = m_bladeStrikes;
+        input().onMouseButtonChanged(MouseButton::Left, true); // a light attack, by the real button
+    }
+    if (f == 702) input().onMouseButtonChanged(MouseButton::Left, false);
+    if (f == 800) {
+        require(m_bladeStops + m_bladeStrikes > m_checkBladeStops + m_checkBladeStrikes, "the wall answers the blow: the cut ends on it or the sword pressed against it strikes it");
+        require(m_checkBladeDepth == 0.0f, "at no frame is the blade that is drawn in the wall");
+        require(sword.phase() == combat::SwordPhase::Idle, "the attack is over");
+    }
+    labRow(802, 3); // the solid sword off: the bench's comparison
+    if (f == 816) require(!sword.config().solidBlade, "the laboratory turns the solid sword off");
+    labRow(818, 3);
+    if (f == 832) require(sword.config().solidBlade, "and on again");
 }
 
 // Captures that need the game to have done something (--ui-page hud,
@@ -1413,6 +1479,28 @@ void VillageApp::uiCaptureScript() {
         if (f == 2u || f == 4u || f == 6u) {
             input().onKeyStateChanged(static_cast<u16>(Key::Down), true);
             input().onKeyStateChanged(static_cast<u16>(Key::Down), false);
+        }
+    } else if (m_options.uiPage.starts_with("blade")) {
+        // v0.6.7A, the blade bench by the laboratory's own commands and the real
+        // buttons. "blade": the arrival. "blade-N": station N (0 open ... 6
+        // barrier), at rest. "blade-N-light" / "-heavy": the attack, by the
+        // mouse button, begun at frame 40. "-near": a step towards the station
+        // first (W held for half a second).
+        const std::string& page = m_options.uiPage;
+        if (f == 2u) {
+            handleLaboratory(sandbox::LabAction::BladeBench);
+            if (page.size() > 6u && page[6] >= '0' && page[6] <= '6') {
+                m_bladeStation = static_cast<u32>(page[6] - '0');
+                handleLaboratory(sandbox::LabAction::BladeStation);
+            }
+        }
+        const bool near = page.find("-near") != std::string::npos;
+        if (near && f == 6u) input().onKeyStateChanged(static_cast<u16>(Key::W), true);
+        if (near && f == 36u) input().onKeyStateChanged(static_cast<u16>(Key::W), false);
+        const MouseButton button = page.find("-heavy") != std::string::npos ? MouseButton::Middle : MouseButton::Left;
+        if (page.find("-light") != std::string::npos || page.find("-heavy") != std::string::npos) {
+            if (f == 40u) input().onMouseButtonChanged(button, true);
+            if (f == 42u) input().onMouseButtonChanged(button, false);
         }
     } else if (m_options.uiPage == "pickup") {
         // Nothing to do: the pose puts an item of the scene under the crosshair and the game ticks.
@@ -1469,6 +1557,30 @@ void VillageApp::handleLaboratory(sandbox::LabAction action) {
         travel(m_collisionLab.arrival(), sandbox::CollisionLab::kArrivalYawDeg, sandbox::CollisionLab::kArrivalPitchDeg,
                "bancada de colisão: portas à frente, mecanismo e colisores atrás delas (F3 mostra juntas e sensores; F10 opera)");
         break;
+    // v0.6.7A: the blade bench (sandbox/src/lab/BladeLab).
+    case L::BladeBench:
+        m_bladeStation = 0;
+        travel(m_bladeLab.arrival(), sandbox::BladeLab::kArrivalYawDeg, sandbox::BladeLab::kArrivalPitchDeg,
+               "bancada da lâmina: sete estações em fila (F10: próxima estação; F3 mostra o que a espada faz)");
+        break;
+    case L::BladeStation: {
+        const auto station = static_cast<sandbox::BladeLab::Station>(m_bladeStation % sandbox::BladeLab::kStations);
+        m_bladeStation     = (m_bladeStation + 1u) % static_cast<u32>(sandbox::BladeLab::kStations);
+        travel(m_bladeLab.stand(station), 0.0f, 4.0f, std::format("lâmina: {} (ataque leve, forte e defesa; ande e gire junto ao obstáculo)",
+                                                                 sandbox::BladeLab::stationName(station)));
+        break;
+    }
+    case L::BladeReset:
+        m_bladeLab.reset(m_physics);
+        say("bancada da lâmina: portas, alvos e objetos de volta ao lugar");
+        break;
+    case L::BladeSolid: {
+        bool& solid = m_arcanaGame.fighter().config().solidBlade;
+        solid       = !solid;
+        say(solid ? "espada sólida: LIGADA (para no que encontra, não atravessa)"
+                  : "espada sólida: DESLIGADA, só para comparar (como até a v0.6.6: atravessa o que houver)");
+        break;
+    }
     case L::BenchShotSwept:
     case L::BenchShotSubsteps: {
         const bool swept = action == L::BenchShotSwept;
@@ -1611,6 +1723,8 @@ void VillageApp::tick(f32 dt) {
         }
     }
     m_arcanaGame.tick(commands, aimFrame(), *m_character, dt);
+    m_bladeStops   += m_arcanaGame.fighter().events().bladeStopped ? 1u : 0u;
+    m_bladeStrikes += static_cast<u32>(m_arcanaGame.fighter().hits().size());
     const f64 arcanaUs = elapsedUs(tArcana);
     m_arcanaUsAccum += arcanaUs;
     m_totalArcanaUs += arcanaUs;
@@ -1716,6 +1830,7 @@ namespace {
 // up, clear of the terrain, of every route the level tests walk and of
 // anything the scene places.
 constexpr Vec3 kCollisionLabOrigin{0.0f, 40.0f, -160.0f};
+constexpr Vec3 kBladeLabOrigin{60.0f, 40.0f, -160.0f};
 
 // A hull as a mesh: each face a fan, both ways round so the winding does not matter.
 [[nodiscard]] MeshData hullMeshData(const ConvexHull& hull) {
@@ -1824,6 +1939,28 @@ void VillageApp::buildCollisionLab() {
             const bool barrier = (body->filter.categoryBits & kBarrierCollisionCategory) != 0u;
             const bool flesh   = handle == m_collisionLab.openDummy() || handle == m_collisionLab.hiddenDummy();
             color = barrier ? Vec4{0.42f, 0.27f, 0.15f, 1.0f} : flesh ? Vec4{0.82f, 0.56f, 0.50f, 1.0f} : Vec4{0.66f, 0.48f, 0.28f, 1.0f};
+        }
+        addCollisionLabVisual(handle, color);
+    }
+}
+
+// The blade bench (v0.6.7A): 60 m east of the collision bench, on a platform
+// of its own. Drawn like it: stone grey for what stands still, wood for what
+// moves, flesh for the dummies, a darker wood for the leaves of the doors.
+void VillageApp::buildBladeLab() {
+    m_bladeLab.build(m_physics, kBladeLabOrigin);
+    for (const BodyHandle handle : m_bladeLab.bodies()) {
+        const RigidBody* body = m_physics.getBody(handle);
+        if (body == nullptr) {
+            continue;
+        }
+        Vec4 color{0.56f, 0.56f, 0.60f, 1.0f};
+        if (body->type == BodyType::Dynamic) {
+            const bool barrier = (body->filter.categoryBits & kBarrierCollisionCategory) != 0u;
+            const bool stone   = body->mass > 300.0f;
+            color = m_bladeLab.isDummy(handle) ? Vec4{0.82f, 0.56f, 0.50f, 1.0f}
+                  : barrier ? Vec4{0.42f, 0.27f, 0.15f, 1.0f}
+                  : stone ? Vec4{0.40f, 0.42f, 0.46f, 1.0f} : Vec4{0.66f, 0.48f, 0.28f, 1.0f};
         }
         addCollisionLabVisual(handle, color);
     }

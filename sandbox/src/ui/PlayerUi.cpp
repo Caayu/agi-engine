@@ -45,6 +45,10 @@ struct LabItem { std::string_view label; LabAction action; };
 // try goes at the top, where opening the page shows it. (v0.6.6 first put the
 // collision bench last, five screens down, and the owner could not find it.)
 constexpr LabItem labs[]{
+    {"Bancada da lâmina (v0.6.7A): ir até lá",LabAction::BladeBench},
+    {"Lâmina: próxima estação (sete)",LabAction::BladeStation},
+    {"Lâmina: repor portas, alvos e objetos",LabAction::BladeReset},
+    {"Lâmina: espada sólida liga/desliga",LabAction::BladeSolid},
     {"Bancada de colisão (v0.6.6): ir até lá",LabAction::CollisionBench},
     {"Bancada: tiro varrido (para na placa)",LabAction::BenchShotSwept},
     {"Bancada: tiro com subpassos (atravessa)",LabAction::BenchShotSubsteps},

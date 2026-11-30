@@ -3,6 +3,7 @@
 #include "../arcana/ArcanaGame.hpp"
 #include "../arcana/ArcanaVisuals.hpp"
 #include "../common/CollisionDebugView.hpp"
+#include "../lab/BladeLab.hpp"
 #include "../lab/CollisionLab.hpp"
 #include "../physics_demo/DemoOverlay.hpp"
 #include "VillageAssetBuilder.hpp"
@@ -129,7 +130,7 @@ private:
     void handleLaboratory(sandbox::LabAction action);
     void uiCheckScript();
     void uiCaptureScript();
-    [[nodiscard]] bool uiCaptureScripted() const noexcept { return m_options.uiPage == "hud" || m_options.uiPage == "progress" || m_options.uiPage == "absorber" || m_options.uiPage == "pickup" || m_options.uiPage == "social"; }
+    [[nodiscard]] bool uiCaptureScripted() const noexcept { return m_options.uiPage == "hud" || m_options.uiPage == "progress" || m_options.uiPage == "absorber" || m_options.uiPage == "pickup" || m_options.uiPage == "social" || m_options.uiPage.starts_with("blade"); }
     void setupPlayerVisuals();
     bool reloadVillageScene(bool resetLook);
     [[nodiscard]] bool checkReloads(u32 count);
@@ -146,6 +147,7 @@ private:
     // the village (sandbox/src/lab). The app only builds it, gives its bodies
     // something to be drawn with and calls its tick.
     void buildCollisionLab();
+    void buildBladeLab();
     void addCollisionLabVisual(BodyHandle body, const math::Vec4& color);
     [[nodiscard]] std::shared_ptr<Mesh> collisionLabMesh(const Collider& collider);
     void updateCharacterVisual(const CharacterCameraTarget& target, const CharacterCameraPose& pose, f32 dt);
@@ -251,6 +253,17 @@ private:
     std::shared_ptr<Mesh> m_capsuleMesh;
     std::shared_ptr<Mesh> m_sphereMesh; // radius 0.5
     sandbox::CollisionLab m_collisionLab{};
+    // v0.6.7A: the blade bench, the station the laboratory goes to next, and
+    // what the sword did there (for --ui-check).
+    sandbox::BladeLab     m_bladeLab{};
+    u32                   m_bladeStation{0};
+    u32                   m_bladeStops{0};      // cuts that ended on something, since the start
+    u32                   m_bladeStrikes{0};    // bodies struck, since the start
+    u32                   m_checkBladeStops{0};
+    u32                   m_checkBladeStrikes{0};
+    f32                   m_checkBladeDepth{0.0f};
+    bool                  m_checkBladeGaveWay{false};
+    std::vector<BodyHandle> m_checkScratch;
     std::vector<std::shared_ptr<Mesh>> m_labMeshes; // capsules and hulls of the bench, in the order it makes them
     usize                              m_labMeshCursor{0};
     EntityHandle          m_bodyEntity{};

@@ -349,6 +349,14 @@ target_link_libraries(agi_collision_lab_tests PRIVATE agi_collision_lab agi_engi
 agi_apply_optimization_policy(agi_collision_lab_tests)
 add_test(NAME agi_collision_lab_tests COMMAND agi_collision_lab_tests)
 
+# v0.6.7A: the blade bench the village hosts (sandbox/src/lab/BladeLab.cpp),
+# every station played without a window by a sword held and ticked as the
+# game's. `--report` prints the measurements.
+add_executable(agi_blade_lab_tests BladeLabTests.cpp)
+target_link_libraries(agi_blade_lab_tests PRIVATE agi_blade_lab agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_blade_lab_tests)
+add_test(NAME agi_blade_lab_tests COMMAND agi_blade_lab_tests)
+
 add_executable(agi_ui_tests UiTests.cpp)
 target_link_libraries(agi_ui_tests PRIVATE agi_player_ui agi_arcana_game agi_playground_level agi_village_assets agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_ui_tests)
@@ -373,7 +381,7 @@ set_property(TEST
     agi_sleep_solver_tests agi_contact_impact_tests agi_data_foundation_tests
     agi_gravity_stability_tests agi_joint_tests agi_sensor_tests agi_collider_tests
     agi_collision_integrity_tests agi_collision_lab_tests agi_telekinesis_throw_tests agi_blade_clearance_tests
-    agi_rod_motion_tests
+    agi_rod_motion_tests agi_blade_lab_tests
     APPEND PROPERTY LABELS physics)
 set_property(TEST
     agi_playground_level_tests agi_asset_scene_tests agi_village_level_tests

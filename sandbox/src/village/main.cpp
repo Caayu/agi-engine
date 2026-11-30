@@ -58,7 +58,7 @@ int main(int argc, char** argv) {
         } else if (arg == "--perf-seconds" && i+1<argc && parseU32(argv[i+1],options.perfSeconds)) {
             ++i;
         } else if (arg == "--ui-check") {
-            options.uiCheck=true; options.smokeFrames=640; options.vsync=false; // 270 until v0.6.5; the rest is the collision bench
+            options.uiCheck=true; options.smokeFrames=840; options.vsync=false; // 270 until v0.6.5; then the collision bench (to 640) and the blade bench
         } else if (arg == "--resolution" && i+2<argc && parseU32(argv[i+1],options.width) && parseU32(argv[i+2],options.height)) {
             i+=2;
             if (options.width<640 || options.height<480 || options.width>7680 || options.height>4320) return 2;
