@@ -123,6 +123,13 @@ target_link_libraries(agi_village_collision_tests PRIVATE agi_village_assets agi
 agi_apply_optimization_policy(agi_village_collision_tests)
 add_test(NAME agi_village_collision_tests COMMAND agi_village_collision_tests)
 
+# v0.6.7C-R1: what is solid against what is drawn, surface by surface (rays from
+# the six sides of every static archetype against its model and its bodies).
+add_executable(agi_village_surface_tests VillageSurfaceAuditTests.cpp)
+target_link_libraries(agi_village_surface_tests PRIVATE agi_visual_world agi_village_assets agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_village_surface_tests)
+add_test(NAME agi_village_surface_tests COMMAND agi_village_surface_tests)
+
 # Input that begins and ends between two frames (a tap, a release and press):
 # every press is one command at any frame rate, through the frame loop of the
 # playable executables. `--report` prints the taps sent and lost per frame rate.

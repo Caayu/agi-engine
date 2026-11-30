@@ -429,6 +429,16 @@ TrainingTarget* ArcanaGame::targetOf(BodyHandle body) noexcept {
             return &target;
         }
     }
+    // A target made of several bodies is still one target (v0.6.7C-R1: a
+    // standing stone is a plinth, a slab and a pointed top): any of them is it.
+    const std::string_view name = bodyName(body);
+    if (!name.empty()) {
+        for (TrainingTarget& target : m_targets) {
+            if (target.name == name) {
+                return &target;
+            }
+        }
+    }
     return nullptr;
 }
 
@@ -697,7 +707,19 @@ void ArcanaGame::bind(std::span<const SceneBodyInfo> bodies, std::span<const Sce
         if (body == nullptr) {
             continue;
         }
-        const AABB bounds = body->collider.computeWorldAABB(body->position, body->rotation);
+        // The bounds of the object, whatever number of bodies it is made of
+        // (its first body is where it is found; its size is all of them).
+        AABB bounds = body->collider.computeWorldAABB(body->position, body->rotation);
+        if (info.colliderIndex == 0u) {
+            for (const SceneBodyInfo& other : bodies) {
+                const RigidBody* part = other.colliderIndex != 0u && other.name == info.name ? m_world->getBody(other.body) : nullptr;
+                if (part != nullptr) {
+                    const AABB b = part->collider.computeWorldAABB(part->position, part->rotation);
+                    bounds.min   = {std::min(bounds.min.x, b.min.x), std::min(bounds.min.y, b.min.y), std::min(bounds.min.z, b.min.z)};
+                    bounds.max   = {std::max(bounds.max.x, b.max.x), std::max(bounds.max.y, b.max.y), std::max(bounds.max.z, b.max.z)};
+                }
+            }
+        }
         if (info.colliderIndex == 0u && (startsWith(info.name, kArcanaTarget) || startsWith(info.name, kElementTarget))) {
             TrainingTarget target{};
             target.body    = info.body;

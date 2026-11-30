@@ -102,6 +102,10 @@ struct Yard {
         ok = ok && manifest.instantiatePhysicsOnly(world, &err, &bodies);
         AGI_EXPECT(ok);
         character = std::make_unique<CharacterController>(world);
+        // Where the executable puts the player (until v0.6.7C-R1 the harness left
+        // it at the origin of the world, which is inside the village well: it was
+        // pushed out onto the box the well then was).
+        character->teleport(manifest.spawnPosition());
         game.bind(bodies, manifest.waters());
     }
 
