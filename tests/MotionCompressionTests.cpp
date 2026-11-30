@@ -7,6 +7,7 @@
 #include <iostream>
 #include <limits>
 #include <new>
+#include <utility>
 
 std::atomic<unsigned> allocations{0};
 void* operator new(std::size_t n) {
@@ -174,6 +175,12 @@ int main() {
         EXPECT(visual.modelsValid());
         EXPECT(packed->publish(*skeleton,candidate,visual,0.5f,TimeMode::Clamp)==SampleError::None);
         EXPECT(visual.modelsValid());
+        Pose movedVisual(*skeleton);
+        EXPECT(movedVisual.evaluate(*skeleton));
+        Pose owner(std::move(movedVisual));
+        EXPECT(packed->publish(*skeleton,candidate,movedVisual,0.5f,TimeMode::Clamp)==
+               SampleError::IncompatibleRig);
+        EXPECT(owner.modelsValid());
         const unsigned before=allocations.load();
         for (int i=0;i<100;++i) {
             EXPECT(packed->sample(*skeleton,b,0.5f,TimeMode::Loop)==SampleError::None);

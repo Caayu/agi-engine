@@ -154,7 +154,8 @@ public:
     [[nodiscard]] SampleError publish(const Skeleton& skeleton,Pose& candidate,
         Pose& visual,f32 time,TimeMode mode) const noexcept {
         if (&candidate==&visual || visual.m_skeletonId!=skeleton.id() ||
-            candidate.m_skeletonId!=skeleton.id() || !visual.m_modelsValid)
+            candidate.m_skeletonId!=skeleton.id() || !visual.m_modelsValid ||
+            visual.m_local.size()!=skeleton.size() || visual.m_model.size()!=skeleton.size())
             return SampleError::IncompatibleRig;
         const SampleError sampled=sample(skeleton,candidate,time,mode);
         if (sampled!=SampleError::None) return sampled;
