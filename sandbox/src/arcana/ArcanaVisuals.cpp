@@ -123,33 +123,40 @@ void ArcanaVisuals::reset() noexcept {
     m_bursts.clear();
 }
 
+// The sword is drawn where the fighter keeps it (v0.6.7A): the solid pose, in
+// the world, on the path the last tick swept, at the moment of this frame.
+// What is drawn is what collides: the same pose and the same dimensions
+// (SwordConfig::bladeShape), in first and in third person alike. Until the
+// fighter has a solid pose (before its first tick) it is the pose asked for,
+// at the shoulder the view gives.
 void ArcanaVisuals::drawSword(Scene& scene, const ArcanaGame& game, const View& view) {
     const combat::SwordFighter& fighter = game.fighter();
-    const combat::SwordFrame frame{view.swordOrigin, view.forward, view.up};
-    const Capsule blade   = fighter.blade(frame);
-    const Vec3 along      = blade.pointB - blade.pointA;
-    const f32 length      = along.length();
-    if (!(length > 1.0e-3f)) {
-        return;
-    }
-    const Vec3 dir        = along / length;
+    const combat::BladeShape shape      = fighter.config().bladeShape();
+    const combat::BladePose pose        = fighter.hasSolidPose()
+        ? fighter.renderPose(view.alpha)
+        : fighter.worldPose(combat::SwordFrame{view.swordOrigin, view.forward, view.up}, fighter.pose());
+    const Vec3 dir        = pose.direction;
+    const Vec3 guard      = pose.guard();
     const Quat rotation   = rotationFromZ(dir);
     const f32 charge      = game.charge() / std::max(game.absorberCapacity(), 1.0f);
     const Vec4 color      = swordColor(game.sword(), charge);
     const bool striking   = fighter.phase() == combat::SwordPhase::Active;
-    // Blade, cross-guard, grip and pommel.
-    m_shapes.solidBox(scene, blade.pointA + dir * (0.5f * length), rotation, {0.036f, 0.008f, 0.5f * length},
+    // Blade, cross-guard, grip and pommel. The blade's length is the sword's, whatever the arm does.
+    m_shapes.solidBox(scene, guard + dir * (0.5f * shape.length), rotation, {shape.halfWidth, shape.halfThickness, 0.5f * shape.length},
                       striking ? mix(color, kWhite, 0.35f) : color, 0.9f);
-    m_shapes.solidBox(scene, blade.pointA, rotation, {0.085f, 0.016f, 0.016f}, dim(color, 0.55f), 0.4f);
-    m_shapes.solidBox(scene, blade.pointA - dir * 0.10f, rotation, {0.017f, 0.017f, 0.09f}, {0.24f, 0.17f, 0.11f, 1.0f});
-    m_shapes.solidBox(scene, blade.pointA - dir * 0.21f, rotation, {0.028f, 0.028f, 0.028f}, dim(color, 0.7f), 0.4f);
+    m_shapes.solidBox(scene, guard, rotation, {shape.guardHalfWidth, shape.guardHalfThickness, 0.016f}, dim(color, 0.55f), 0.4f);
+    m_shapes.solidBox(scene, guard - dir * 0.10f, rotation, {0.017f, 0.017f, 0.09f}, {0.24f, 0.17f, 0.11f, 1.0f});
+    m_shapes.solidBox(scene, guard - dir * (shape.hiltLength - 0.028f), rotation, {0.028f, 0.028f, 0.028f}, dim(color, 0.7f), 0.4f);
     if (game.sword() == Sword::Absorber) {
         // Five pips along the blade: the charge, a fifth each.
         for (u32 i = 0; i < 5u; ++i) {
             const bool lit = charge >= static_cast<f32>(i + 1u) * 0.2f - 1.0e-3f;
-            m_shapes.solidBox(scene, blade.pointA + dir * (0.14f + 0.13f * static_cast<f32>(i)) + rotation.rotate({0.0f, 0.016f, 0.0f}),
+            m_shapes.solidBox(scene, guard + dir * (0.14f + 0.13f * static_cast<f32>(i)) + rotation.rotate({0.0f, 0.016f, 0.0f}),
                               rotation, {0.02f, 0.008f, 0.04f}, lit ? Vec4{1.0f, 0.85f, 0.3f, 1.0f} : Vec4{0.12f, 0.03f, 0.03f, 1.0f});
         }
+    }
+    if (view.bladeDebug) {
+        drawBladeDebug(scene, game, pose);
     }
     if (fighter.isGuarding()) {
         // The guard: an arc in front of the wielder, in the sword's colour.
@@ -165,6 +172,68 @@ void ArcanaVisuals::drawSword(Scene& scene, const ArcanaGame& game, const View& 
             previous = next;
         }
         m_shapes.line(scene, centre + right * 0.55f, centre - right * 0.55f, dim(color, 0.6f), 0.008f);
+    }
+}
+
+// F3: what the solid sword is doing. Orange: the pose the clock asks for.
+// The cages: the solid volumes (blade and hilt) at the pose drawn, green when
+// that is the pose asked for, yellow when the sword gave way, red when a cut
+// ended there or there is nowhere for it to be. The ball and the arrow: the
+// first contact of the last tick and its normal. The two trails: the tip
+// through the attack, where it was kept (white) and where it was asked to be.
+void ArcanaVisuals::drawBladeDebug(Scene& scene, const ArcanaGame& game, const combat::BladePose& drawn) {
+    const combat::SwordFighter& fighter = game.fighter();
+    if (!fighter.hasSolidPose()) {
+        return;
+    }
+    const combat::BladeResolver& solid = fighter.solid();
+    const combat::BladeShape& shape    = solid.shape();
+    const combat::BladePose& asked     = solid.wantedPose();
+    constexpr Vec4 kAsked{1.00f, 0.55f, 0.10f, 1.0f};
+    Vec4 state{0.30f, 1.00f, 0.45f, 1.0f};
+    switch (solid.status()) {
+        case combat::BladeStatus::Free:       break;
+        case combat::BladeStatus::Yielded:    state = {1.00f, 0.90f, 0.20f, 1.0f}; break;
+        case combat::BladeStatus::Stowed:     state = {1.00f, 0.40f, 0.90f, 1.0f}; break;
+        case combat::BladeStatus::Stopped:
+        case combat::BladeStatus::Obstructed: state = {1.00f, 0.22f, 0.18f, 1.0f}; break;
+    }
+    m_shapes.line(scene, asked.guard(), asked.tip(shape), kAsked, 0.010f);
+    m_shapes.line(scene, asked.pommel(shape), asked.guard(), dim(kAsked, 0.6f), 0.010f);
+
+    const Quat rotation = rotationFromZ(drawn.direction);
+    const Vec3 side     = rotation.rotate(Vec3::unitX());
+    const Vec3 flat     = rotation.rotate(Vec3::unitY());
+    const auto cage = [&](const Vec3& a, const Vec3& b, f32 radius, const Vec4& color) {
+        for (const f32 t : {0.0f, 0.5f, 1.0f}) {
+            m_shapes.circle(scene, a + (b - a) * t, side, flat, radius, color, 0.005f, 12);
+        }
+        for (const Vec3& out : {side, flat, -side, -flat}) {
+            m_shapes.line(scene, a + out * radius, b + out * radius, color, 0.005f);
+        }
+    };
+    cage(drawn.guard(), drawn.tip(shape), shape.bladeRadius(), state);
+    cage(drawn.pommel(shape), drawn.guard(), shape.hiltRadius(), dim(state, 0.7f));
+
+    const combat::BladeContact& contact = solid.contact();
+    if (contact.touching) {
+        m_shapes.sphere(scene, contact.point, 0.035f, kWhite, 0.008f, 10);
+        m_shapes.arrow(scene, contact.point, contact.point + contact.normal * 0.30f, kWhite, 0.014f);
+    }
+
+    // The path of the tip. A new attack starts a new trail; it stays until the next.
+    const bool attacking = fighter.phase() == combat::SwordPhase::Windup || fighter.phase() == combat::SwordPhase::Active ||
+                           fighter.phase() == combat::SwordPhase::Recovery;
+    if (attacking && fighter.attackSerial() != m_tipSerial) {
+        m_tipSerial = fighter.attackSerial();
+        m_tipCount  = 0;
+    }
+    if (attacking && m_tipCount < m_tipTrail.size()) {
+        m_tipTrail[m_tipCount++] = {drawn.tip(shape), asked.tip(shape)};
+    }
+    for (u32 i = 1; i < m_tipCount; ++i) {
+        m_shapes.line(scene, m_tipTrail[i - 1u].asked, m_tipTrail[i].asked, dim(kAsked, 0.8f), 0.006f);
+        m_shapes.line(scene, m_tipTrail[i - 1u].kept, m_tipTrail[i].kept, kWhite, 0.008f);
     }
 }
 

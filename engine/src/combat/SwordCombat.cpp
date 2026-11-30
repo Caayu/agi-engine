@@ -236,6 +236,9 @@ void SwordFighter::stopCut(const SwordPose& at, const BladeContact& contact) noe
 }
 
 void SwordFighter::settle(const SwordFrame& frame, const PhysicsWorld& world, const QueryFilter& filter, f32 dt) {
+    if (m_settled) {
+        return; // once per update(): a tick the fighter was not updated in has nothing to settle
+    }
     m_settled = true;
     if (!m_config.solidBlade || !std::isfinite(dt) || dt <= 0.0f) {
         return;

@@ -522,6 +522,12 @@ public:
     // PhysicsWorld::stepFixed. It first answers for what the previous step
     // did (impacts, a landing), then takes the commands.
     void tick(const PlayerCommands& commands, const AimFrame& aim, CharacterController& character, f32 dt);
+    // v0.6.7A: the late half of the tick, after CharacterController::update
+    // and PhysicsWorld::stepFixed. The solid sword is settled for the world
+    // as it will be drawn: the wielder where it ended, every body where the
+    // step left it (SwordFighter::settle). A tick without it is made up for
+    // at the next tick(), a tick late.
+    void lateTick(const CharacterController& character, f32 dt);
 
     // Ends every manifestation, puts the yard's props back where the scene
     // placed them, revives and rests every combatant (the player too), clears
@@ -803,6 +809,7 @@ private:
     elements::ElementWorld m_elements; // before m_arcana: Arcana keeps a pointer to it
     arcana::ArcanaWorld    m_arcana;
     combat::SwordFighter m_fighter{};
+    math::Vec3           m_eyeOffset{}; // from the character's feet to the eye the last tick aimed from
     rpg::RpgWorld        m_rpg{};
     progression::ProgressionWorld m_progression; // after m_rpg: it writes the player's permanent values there
     inventory::InventoryWorld     m_inventory;   // after m_rpg: it writes what the player wears there

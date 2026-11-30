@@ -948,6 +948,7 @@ void VillageApp::onUpdate(f32 dt) {
     simulate(m_options.uiCheck ? 1.f/60.f : dt);
 
     const f32 alpha = (m_paused || m_playerUi.paused() || m_uiConsumed) ? 1.0f : std::clamp(m_accumulator / kFixedDt, 0.0f, 1.0f);
+    m_renderAlpha   = alpha;
     syncAndInterpolateDynamicVisuals(alpha);
 
     CharacterCameraTarget target{};
@@ -1628,6 +1629,12 @@ void VillageApp::tick(f32 dt) {
     const f64 physicsUs = elapsedUs(t1);
     m_physicsUsAccum += physicsUs;
     m_totalPhysicsUs += physicsUs;
+    // v0.6.7A: the solid sword, for the world as this tick left it.
+    const auto tLate = Clock::now();
+    m_arcanaGame.lateTick(*m_character, dt);
+    const f64 lateUs = elapsedUs(tLate);
+    m_arcanaUsAccum += lateUs;
+    m_totalArcanaUs += lateUs;
     m_simTime += dt;
     ++m_ticksAccum;
     ++m_totalTicks;
@@ -1958,6 +1965,8 @@ void VillageApp::updateArcanaVisuals(const CharacterCameraTarget& target, const 
     } else {
         view.swordOrigin = target.feetPosition + target.up * (m_visualHeight - 0.42f) + right * 0.32f;
     }
+    view.alpha         = m_renderAlpha;              // the sword is drawn on the path its last tick swept
+    view.bladeDebug    = m_collisionView.enabled();  // F3: the pose asked for, the solid volume, the contact, the path
     view.cameraForward = m_scene.camera().forward();
     view.tanHalfFovY   = std::tan(0.5f * m_scene.camera().fovY());
     view.aspect        = m_scene.camera().aspectRatio();

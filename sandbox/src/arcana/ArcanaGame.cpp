@@ -334,6 +334,8 @@ ArcanaGame::ArcanaGame(PhysicsWorld& world, const ArcanaGameConfig& config)
       m_inventory(config.inventory), m_society(world, m_rpg, m_inventory, kPlayerCharacter) {
     m_feedback.reserve(kMaxFeedback);
     m_queryScratch.reserve(64);
+    // The solid sword is settled in lateTick(), after the character and the physics moved (v0.6.7A).
+    m_fighter.setDeferredSettle(true);
     m_arcana.setElements(&m_elements); // what an elemental manifestation acts on
     // One modifier system: the enhancement's scales reach the character
     // through the RPG core's effects, not through Arcana writing them too.
@@ -465,10 +467,23 @@ void ArcanaGame::takeCharge(f32 energy) noexcept {
     }
 }
 
+// The pivot of the sword arm. Since v0.6.7A the sword that is drawn is the
+// sword that collides, so this point is also what the first person sees the
+// sword turn about: 30 cm under the eye, 20 cm to the right and 15 cm ahead,
+// level (it goes with the body, not with where the head looks). That puts the
+// guard at rest where the view model of v0.6 to v0.6.6 had it, and keeps the
+// pivot 10 cm inside the character's capsule (radius 35 cm) on every side: a
+// character standing against a wall still has room for the hilt (9.5 cm).
 combat::SwordFrame ArcanaGame::swordFrame(const AimFrame& aim) noexcept {
-    Vec3 right = Vec3::cross(aim.up, aim.direction);
-    right      = right.lengthSquared() > 1.0e-6f ? right.normalized() : Vec3::unitX();
-    return {aim.eye - aim.up * 0.22f + right * 0.16f, aim.direction, aim.up};
+    Vec3 level = aim.direction - aim.up * Vec3::dot(aim.direction, aim.up);
+    if (level.lengthSquared() < 1.0e-4f) {
+        // Looking straight along up: the way the body faces is the camera's yaw.
+        const Vec3 facing{std::sin(aim.yaw), 0.0f, std::cos(aim.yaw)};
+        level = facing - aim.up * Vec3::dot(facing, aim.up);
+    }
+    level            = level.lengthSquared() > 1.0e-8f ? level.normalized() : Vec3::unitZ();
+    const Vec3 right = Vec3::cross(aim.up, level);
+    return {aim.eye - aim.up * 0.22f + right * 0.20f + level * 0.15f, aim.direction, aim.up};
 }
 
 // ---------------------------------------------------------------------------
@@ -2036,6 +2051,14 @@ void ArcanaGame::readEvents() {
 // ---------------------------------------------------------------------------
 // Tick
 // ---------------------------------------------------------------------------
+// The sword arm's shoulder goes with the character: the aim of this tick, from
+// where the character is now.
+void ArcanaGame::lateTick(const CharacterController& character, f32 dt) {
+    AimFrame aim = m_aim;
+    aim.eye      = character.position() + m_eyeOffset;
+    m_fighter.settle(swordFrame(aim), *m_world, character.queryFilter(), dt);
+}
+
 void ArcanaGame::tick(const PlayerCommands& commandsIn, const AimFrame& aimIn, CharacterController& character, f32 dt) {
     if (!std::isfinite(dt) || dt <= 0.0f) {
         return;
@@ -2051,6 +2074,7 @@ void ArcanaGame::tick(const PlayerCommands& commandsIn, const AimFrame& aimIn, C
         aim.up = character.up();
     }
     m_aim            = aim;
+    m_eyeOffset      = aim.eye - character.position();
     m_playerMass     = character.config().mass;
     m_dropsSinceTick = 0;
     m_progression.advance(dt); // a clock, nothing else: progression looks for nothing by itself
@@ -3463,6 +3487,10 @@ std::string ArcanaGame::describe(const PhysicsWorld& world) const {
         selection += std::format(" ({})", combat::attackKindName(m_fighter.attack()));
     } else if (m_fighter.isGuarding()) {
         selection += " (guarda erguida)";
+    }
+    if (m_fighter.hasSolidPose() && m_fighter.solid().status() != combat::BladeStatus::Free) {
+        // The solid sword is not where the clock asks: against what, and how (v0.6.7A).
+        selection += std::format("  ·  lâmina {}", combat::bladeStatusName(m_fighter.solid().status()));
     }
 
     // What is active: manifestations and the effects on the player.

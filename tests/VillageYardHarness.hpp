@@ -137,6 +137,7 @@ struct Yard {
         game.tick(commands, aim(), *character, dt);
         character->update(input, dt);
         world.stepFixed(dt);
+        game.lateTick(*character, dt);
     }
     // `held`: the levels kept down for the whole time (guard, rotation).
     void run(f32 seconds, const PlayerCommands& held = {}, const CharacterInput& input = {}) {

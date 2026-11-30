@@ -259,6 +259,7 @@ private:
     f32                   m_visualHeight{1.8f};
     u32                   m_overlayMode{2};
     math::Vec3            m_renderFeet{};
+    f32                   m_renderAlpha{1.0f}; // how far into the tick this frame is drawn
 
     // Metrics
     std::chrono::steady_clock::time_point m_frameStart{};

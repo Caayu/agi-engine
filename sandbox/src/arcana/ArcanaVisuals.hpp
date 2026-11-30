@@ -3,6 +3,7 @@
 #include "../common/ShapeBatch.hpp"
 #include "ArcanaGame.hpp"
 
+#include <array>
 #include <memory>
 #include <vector>
 
@@ -48,11 +49,17 @@ public:
     struct View {
         bool screenHud{false};
         math::Vec3 eye{};                     // camera position
-        math::Vec3 swordOrigin{};             // the sword arm's shoulder, as drawn in this frame
+        math::Vec3 swordOrigin{};             // the sword arm's shoulder, as drawn in this frame (the hand's effects; the sword itself is the fighter's)
         math::Vec3 forward{0.0f, 0.0f, 1.0f}; // where the player looks
         math::Vec3 up{0.0f, 1.0f, 0.0f};
         math::Vec3 feet{};                    // the character as drawn in this frame
         bool       firstPerson{true};
+        // v0.6.7A: how far into the last tick this frame is (the sword is drawn
+        // on the path that tick swept), and whether to draw what the solid
+        // sword is doing: the pose asked for, the solid volumes, the first
+        // contact and its normal, the path of the tip.
+        f32        alpha{1.0f};
+        bool       bladeDebug{false};
         // The rendered camera, for what is drawn on the view itself.
         math::Vec3 cameraForward{0.0f, 0.0f, 1.0f};
         f32        tanHalfFovY{0.65f};
@@ -71,6 +78,7 @@ private:
     };
 
     void drawSword(Scene& scene, const ArcanaGame& game, const View& view);
+    void drawBladeDebug(Scene& scene, const ArcanaGame& game, const combat::BladePose& drawn);
     void drawTelekinesis(Scene& scene, const ArcanaGame& game, const PhysicsWorld& world, const View& view);
     void drawFields(Scene& scene, const ArcanaGame& game, const PhysicsWorld& world);
     void drawSlashes(Scene& scene, const ArcanaGame& game);
@@ -84,6 +92,15 @@ private:
     ShapeBatch         m_shapes;
     std::vector<Burst> m_bursts;
     f32                m_time{0.0f};
+    // The tip of the sword through the attack being looked at (F3): where it
+    // was kept and where it was asked to be.
+    struct TipSample {
+        math::Vec3 kept{};
+        math::Vec3 asked{};
+    };
+    std::array<TipSample, 128> m_tipTrail{};
+    u32                        m_tipCount{0};
+    u32                        m_tipSerial{0};
 };
 
 } // namespace agi::sandbox
