@@ -22,6 +22,9 @@
 //               roof, under the forge's roof, inside the longhouse, by the
 //               well and the tower. Against what is solid and against the
 //               triangles that are drawn
+//   fixtures    a standing stone is three bodies now (plinth, slab, pointed
+//               top) and still one thing: one station whichever of them is
+//               looked at, one target whichever is struck, struck once a blow
 //
 // `--report` prints the measurements.
 
@@ -733,6 +736,70 @@ void testTheSwordInTheVillage() {
     AGI_EXPECT(attack.refused == 0u);
 }
 
+// ---------------------------------------------------------------------------
+// 5. A thing of several bodies is one thing
+// ---------------------------------------------------------------------------
+void testAStoneOfThreeBodiesIsOneThing() {
+    Yard y;
+    AGI_EXPECT(y.ok);
+    const auto bodiesOf = [&](std::string_view name) {
+        std::vector<BodyHandle> out;
+        for (const SceneBodyInfo& info : y.bodies) {
+            if (info.name == name) {
+                out.push_back(info.body);
+            }
+        }
+        return out;
+    };
+    const auto objectOf = [&](std::string_view name) -> const SceneObjectDesc* {
+        for (const SceneObjectDesc& o : y.manifest.objects()) {
+            if (o.name == name) {
+                return &o;
+            }
+        }
+        return nullptr;
+    };
+
+    // A station of progression: found by its plinth, its slab and its pointed top.
+    const SceneObjectDesc* station = objectOf("progress_station_knowledge");
+    AGI_EXPECT(station != nullptr && bodiesOf("progress_station_knowledge").size() == 3u);
+    if (station != nullptr) {
+        const Vec3 front = station->position + station->rotation.rotate(Vec3{0.0f, 0.0f, -2.2f});
+        y.stand({front.x, station->position.y + 0.05f, front.z});
+        const Station* first = nullptr;
+        u32 found = 0;
+        for (const f32 height : {0.2f, 1.9f, 3.6f}) {
+            y.lookAt(station->position + Vec3{0.0f, height * station->scale.y, 0.0f});
+            y.tick();
+            const Station* aimed = y.game.aimedStation();
+            found += aimed != nullptr ? 1u : 0u;
+            first  = first != nullptr ? first : aimed;
+            AGI_EXPECT(aimed != nullptr && aimed == first);
+        }
+        report(std::format("== A stone of three bodies ==\n  the station is found looking at {} of 3 of its bodies", found));
+    }
+
+    // A training target: a blow on its slab is a blow on it, once, though the blade may touch two of its bodies.
+    const SceneObjectDesc* stone = objectOf("arcana_target_2");
+    AGI_EXPECT(stone != nullptr && bodiesOf("arcana_target_2").size() == 3u);
+    if (stone != nullptr) {
+        const Vec3 front = stone->position + stone->rotation.rotate(Vec3{0.0f, 0.0f, -1.5f});
+        y.stand({front.x, stone->position.y + 0.05f, front.z});
+        y.lookAt(stone->position + Vec3{0.0f, 1.3f, 0.0f});
+        y.rest();
+        y.run(0.3f);
+        const u32 before = y.target("arcana_target_2")->hits;
+        y.press(&PlayerCommands::lightAttack);
+        y.run(1.2f);
+        const u32 landed = y.target("arcana_target_2")->hits - before;
+        report(std::format("  a light attack at a target of three bodies: counted {} time(s)", landed));
+        AGI_EXPECT(landed == 1u);
+        for (const BodyHandle body : bodiesOf("arcana_target_2")) {
+            AGI_EXPECT(y.game.bodyName(body) == "arcana_target_2");
+        }
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -749,6 +816,7 @@ int main(int argc, char** argv) {
     testStandingInTheEdgeOfAField();
     testCrossingTheEdgeOfAField();
     testTheSwordInTheVillage();
+    testAStoneOfThreeBodiesIsOneThing();
     if (g_failures != 0) {
         std::cerr << g_failures << " failure(s)\n";
         return 1;

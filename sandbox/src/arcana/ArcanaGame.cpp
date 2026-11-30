@@ -2861,6 +2861,16 @@ i32 ArcanaGame::stationAt(const AimFrame& aim) const {
             return static_cast<i32>(i);
         }
     }
+    // A station made of several bodies (v0.6.7C-R1: a standing stone is a
+    // plinth, a slab and a pointed top): looking at any of them is looking at it.
+    const std::string_view name = bodyName(hit.body);
+    if (!name.empty()) {
+        for (usize i = 0; i < m_stations.size(); ++i) {
+            if (bodyName(m_stations[i].body) == name) {
+                return static_cast<i32>(i);
+            }
+        }
+    }
     return -1;
 }
 

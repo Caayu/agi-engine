@@ -385,6 +385,13 @@ add_test(NAME agi_gravity_frame_tests COMMAND agi_gravity_frame_tests)
 # v0.6.7B: what a tick of the character and a frame of its camera cost, for
 # comparing two versions (it builds against any tree since v0.5). A measuring
 # tool, not a test: it is not registered with CTest.
+# v0.6.7C-R1: what the village's colliders cost (bodies, broadphase, raycasts,
+# the character and the sword round a house, the step). Not a test; it builds
+# against the tree of v0.6.7C too, so one source measures before and after.
+add_executable(agi_village_geometry_bench VillageGeometryBench.cpp)
+target_link_libraries(agi_village_geometry_bench PRIVATE agi_village_assets agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_village_geometry_bench)
+
 add_executable(agi_character_bench CharacterBench.cpp)
 target_link_libraries(agi_character_bench PRIVATE agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_character_bench)
