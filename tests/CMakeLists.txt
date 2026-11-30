@@ -328,6 +328,15 @@ target_link_libraries(agi_blade_clearance_tests PRIVATE agi_engine agi_project_w
 agi_apply_optimization_policy(agi_blade_clearance_tests)
 add_test(NAME agi_blade_clearance_tests COMMAND agi_blade_clearance_tests)
 
+# v0.6.7A: the physical queries a blade needs (a rod in general motion by
+# conservative advancement, distance with a sign, the filters), against the
+# motion sampled and against the definition of a distance. `--report` prints
+# the measurements.
+add_executable(agi_rod_motion_tests RodMotionTests.cpp)
+target_link_libraries(agi_rod_motion_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_rod_motion_tests)
+add_test(NAME agi_rod_motion_tests COMMAND agi_rod_motion_tests)
+
 # v0.6.6F Collision Integrity Lab: the bench the village hosts
 # (sandbox/src/lab/CollisionLab.cpp), every station exercised without a
 # window: rest and idle cost, doors, the mechanism, the zone, connected
@@ -362,6 +371,7 @@ set_property(TEST
     agi_sleep_solver_tests agi_contact_impact_tests agi_data_foundation_tests
     agi_gravity_stability_tests agi_joint_tests agi_sensor_tests agi_collider_tests
     agi_collision_integrity_tests agi_collision_lab_tests agi_telekinesis_throw_tests agi_blade_clearance_tests
+    agi_rod_motion_tests
     APPEND PROPERTY LABELS physics)
 set_property(TEST
     agi_playground_level_tests agi_asset_scene_tests agi_village_level_tests

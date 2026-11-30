@@ -340,6 +340,10 @@ void roundAxis(const Collider& collider, const Vec3& position, const Quat& rotat
 
 } // namespace
 
+void penetrationOfSegment(const Polytope& p, const Vec3& a, const Vec3& b, Vec3& normal, f32& depth) noexcept {
+    segmentPenetration(p, a, b, normal, depth);
+}
+
 bool separation(const Collider& a, const Vec3& positionA, const Quat& rotationA, const Collider& b, const Vec3& positionB,
                 const Quat& rotationB, Separation& out) noexcept {
     out = Separation{};

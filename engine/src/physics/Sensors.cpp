@@ -279,8 +279,7 @@ void PhysicsWorld::updateSensorPairs() {
                 const u32 sensorDense = m_sensors.denseIndexOfSlot(sensorSlot);
                 const Sensor& sensor  = m_sensors.atDense(sensorDense);
                 // A dirty sensor looks at everything itself, below.
-                if (sensor.enabled && !sensor.dirty && handle != sensor.filter.ignoreBody &&
-                    sensor.filter.acceptsFilter(body.type, body.filter) && sensorTouches(sensor, body)) {
+                if (sensor.enabled && !sensor.dirty && sensor.filter.accepts(handle, body.type, body.filter) && sensorTouches(sensor, body)) {
                     m_sensorPairs.confirm(makeKey(sensorSlot, slot), m_sensors.handleAt(sensorDense).generation, handle.generation);
                 }
                 return true;

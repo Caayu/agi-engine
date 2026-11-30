@@ -48,6 +48,7 @@ add_library(agi_engine STATIC
     src/physics/PhysicsMaterial.cpp
     src/physics/PhysicsWorld.cpp
     src/physics/RigidBody.cpp
+    src/physics/RodMotionCast.cpp
     src/physics/Sensors.cpp
     src/physics/SpatialQuery.cpp
     src/platform/GamepadXInput.cpp

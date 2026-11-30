@@ -1937,7 +1937,7 @@ RaycastHit PhysicsWorld::raycast(
         tree.raycast(origin, dirNorm, closest.distance, noInflate, [&](u32 slot, f32) noexcept {
             const ProxyRecord& rec  = m_proxies[slot];
             const BodyHandle handle = handleOfSlot(slot);
-            if (rec.queued == 0u && handle != filter.ignoreBody && filter.acceptsFilter(rec.bodyType, rec.filter)) {
+            if (rec.queued == 0u && filter.accepts(handle, rec.bodyType, rec.filter)) {
                 { const u32 dense = denseOf(slot); consider(m_bodies.atDense(dense), dense, handle); }
             }
             return closest.distance;
@@ -1948,7 +1948,7 @@ RaycastHit PhysicsWorld::raycast(
         if (rec.generation == 0u) continue;
         const RigidBody& body   = m_bodies.atDense(denseOf(slot));
         const BodyHandle handle = handleOfSlot(slot);
-        if (handle != filter.ignoreBody && filter.acceptsFilter(body.type, body.filter)) {
+        if (filter.accepts(handle, body.type, body.filter)) {
             consider(body, denseOf(slot), handle);
         }
     }
@@ -1966,7 +1966,7 @@ usize PhysicsWorld::overlapQuery(const AABB& bounds, const QueryFilter& filter, 
         tree.query(bounds, [&](u32 slot) {
             const ProxyRecord& rec  = m_proxies[slot];
             const BodyHandle handle = handleOfSlot(slot);
-            if (rec.queued == 0u && handle != filter.ignoreBody && filter.acceptsFilter(rec.bodyType, rec.filter) &&
+            if (rec.queued == 0u && filter.accepts(handle, rec.bodyType, rec.filter) &&
                 exact(m_bodies.atDense(denseOf(slot)), rec.tight)) {
                 out.push_back(handle);
             }
@@ -1978,7 +1978,7 @@ usize PhysicsWorld::overlapQuery(const AABB& bounds, const QueryFilter& filter, 
         if (rec.generation == 0u) continue;
         const RigidBody& body   = m_bodies.atDense(denseOf(slot));
         const BodyHandle handle = handleOfSlot(slot);
-        if (handle != filter.ignoreBody && filter.acceptsFilter(body.type, body.filter) &&
+        if (filter.accepts(handle, body.type, body.filter) &&
             exact(body, body.collider.computeWorldAABB(body.position, body.rotation))) {
             out.push_back(handle);
         }
@@ -2067,7 +2067,7 @@ ShapeCastHit PhysicsWorld::capsuleCast(const Capsule& capsule, const math::Vec3&
         tree.raycast(center, dirNorm, best, half, [&](u32 slot, f32) noexcept {
             const ProxyRecord& rec  = m_proxies[slot];
             const BodyHandle handle = handleOfSlot(slot);
-            if (rec.queued == 0u && handle != filter.ignoreBody && filter.acceptsFilter(rec.bodyType, rec.filter)) {
+            if (rec.queued == 0u && filter.accepts(handle, rec.bodyType, rec.filter)) {
                 { const u32 dense = denseOf(slot); consider(m_bodies.atDense(dense), dense, handle); }
             }
             return best;
@@ -2078,7 +2078,7 @@ ShapeCastHit PhysicsWorld::capsuleCast(const Capsule& capsule, const math::Vec3&
         if (rec.generation == 0u) continue;
         const RigidBody& body   = m_bodies.atDense(denseOf(slot));
         const BodyHandle handle = handleOfSlot(slot);
-        if (handle != filter.ignoreBody && filter.acceptsFilter(body.type, body.filter)) {
+        if (filter.accepts(handle, body.type, body.filter)) {
             consider(body, denseOf(slot), handle);
         }
     }

@@ -389,6 +389,18 @@ public:
     [[nodiscard]] ShapeCastHit capsuleCast(const Capsule& capsule, const math::Vec3& direction,
                                            f32 maxDistance, const QueryFilter& filter = {}) const noexcept;
 
+    // v0.6.7: a rod (sections of one line, each with its thickness: a blade
+    // and its hilt) taken from one pose to another, moving and turning as it
+    // goes. The first body a section comes within params.skin of, and when;
+    // or, if a section starts in a body, the body it is deepest in and the
+    // way out (SpatialQuery::castRodMotion has the method and its limits).
+    // Bodies are taken where they are: a caller that knows where a body was
+    // when the motion began uses the per-body cast. `scratch` is working
+    // memory (no allocation once it has grown); steps counts the distance
+    // evaluations of the whole query.
+    [[nodiscard]] RodCastHit castRodMotion(const RodMotion& motion, std::span<const RodSection> sections, const RodCastParams& params,
+                                           std::vector<BodyHandle>& scratch, const QueryFilter& filter = {}) const;
+
     // ---- Sensors (v0.6.6) ------------------------------------------------------
     // Volumes without collision response that know which bodies are inside
     // them (Sensor.hpp). A sensor is not a body: no pair, no manifold, not

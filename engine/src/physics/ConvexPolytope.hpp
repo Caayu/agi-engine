@@ -50,6 +50,12 @@ void placeHull(Polytope& out, const ConvexHull& hull, const math::Vec3& position
 // distance is 0 and normalValid false when they intersect.
 [[nodiscard]] SpatialQuery::ClosestPoints closestSegment(const Polytope& p, const math::Vec3& a, const math::Vec3& b) noexcept;
 
+// The segment crosses the polyhedron (closestSegment gave distance 0): the
+// direction, out of the polyhedron, along which it leaves soonest among the
+// faces and the axes across the segment and an edge, and how far that is. A
+// face is preferred to an edge that is less than 2 mm better.
+void penetrationOfSegment(const Polytope& p, const math::Vec3& a, const math::Vec3& b, math::Vec3& normal, f32& depth) noexcept;
+
 // Do the two overlap (touching does not count)?
 [[nodiscard]] bool overlap(const Polytope& a, const Polytope& b) noexcept;
 
