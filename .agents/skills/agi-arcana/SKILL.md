@@ -66,6 +66,16 @@ Ordem por tick fixo, em `VillageApp::tick` e nos testes:
 - **Campo escreve só quando a gravidade muda.** É o que deixa um corpo dormir
   dentro de um campo e não acorda o resto do vilarejo. Corpos são achados por
   `overlapSphere`, nunca varrendo o mundo.
+- **Um campo reorienta o personagem (v0.6.7B).** `ArcanaWorld` continua
+  escrevendo só a gravidade do lugar (`setGravityOverride`); quem transforma
+  isso em andar na parede ou no teto é o controlador, cujo `up` segue a
+  gravidade sentida. Não escreva `setUpDirection` nem a gravidade **própria**
+  (`setPersonalGravity`) a partir de um campo: a própria é outra camada, de
+  outro dono, e vence a do campo. Encerrar um campo devolve a gravidade que
+  resta, de onde o personagem está e com a velocidade que tem. Tudo o que o
+  jogo faz a partir da mira usa `AimFrame::up` e, para a guinada,
+  `AimFrame::frame` (`facing()`, `heading()`): nunca monte um vetor
+  `{sin, 0, cos}` da guinada. Detalhe: `docs/V0_6_7B_DIRECTIONAL_GRAVITY.md`.
 - **Todo campo desvanece na borda (v0.6.6).** O peso do campo cai linearmente
   na faixa `ArcanaWorld::fieldEdgeWidth` e, onde o campo se opõe à gravidade
   que o corpo teria sem ele, a velocidade ao longo dessa oposição é freada

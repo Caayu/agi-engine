@@ -109,7 +109,7 @@ roda o roteiro de uma mecânica pelo caminho real de input e sai;
 `agi_arcana_village_tests` joga o mesmo `ArcanaGame` sem janela. Com Arcana, a
 ordem por tick é: plataformas cinemáticas, `ArcanaGame::tick`,
 `CharacterController::update`, `PhysicsWorld::stepFixed` e, desde a v0.6.7A,
-`ArcanaGame::lateTick`.
+`ArcanaGame::lateTick` (desde a v0.6.7B, `GravityLab::tick` abre o tick do vilarejo).
 RPG Core (v0.6.1): o jogador, cinco alvos e os emissores são combatentes de
 `rpg::RpgWorld` (vida, mana, stamina, atributos, efeitos); todo dano passa por
 `RpgWorld::applyDamage`. `F7`/`F8`/`F9`, `N` e `M` são a bancada; `0` reinicia
@@ -196,6 +196,21 @@ volume, contato e caminho) fica em `sandbox/src/lab/BladeLab`;
 parede pelo botão real. **Gate da v0.6.7, cumprido e no CTest:**
 `agi_blade_clearance_tests --gate`. Método, provas, tolerâncias, limites e o
 que está em aberto: [a lâmina e o que é sólido](docs/V0_6_7_BLADE_COLLISION.md).
+Directional Gravity (v0.6.7B): o `up` do personagem é o oposto da gravidade que
+ele sente, e ela tem três camadas com um dono cada: própria
+(`CharacterController::setPersonalGravity`), do lugar (`setGravityOverride`,
+dos campos de `ArcanaWorld`), do mundo. O eixo da cápsula gira para ela com taxa
+limitada e só se couber; chão é o que sustenta o peso; sem peso não há chão;
+trocar a gravidade nunca move nem freia o personagem. `CharacterCamera` leva o
+referencial junto (`frame()`): nada lê `+Y` para saber onde é "em cima". Com a
+gravidade do mundo a caminhada é bit a bit a de antes. No jogo normal `G` manda
+a gravidade para a superfície na mira, `H` devolve a do mundo, `N` troca a
+intensidade, `J` faz a gravidade seguir o chão. A *Bancada de gravidade* (as
+oito primeiras linhas do `F10`) fica em `sandbox/src/lab/GravityLab`;
+`agi_gravity_frame_tests` e `agi_gravity_lab_tests` jogam as regras sem janela,
+`agi_village --ui-check` anda e ataca na parede pelas teclas reais,
+`agi_character_bench` mede o tick do personagem entre duas versões. Regra,
+limites e divergências do roadmap: [gravidade direcional](docs/V0_6_7B_DIRECTIONAL_GRAVITY.md).
 Sensação de movimentação, câmera e combate só se valida jogando: não declare playtest.
 Os presets antigos (`msvc-x64`, `cmake --build --preset release`, `ctest --preset
 release`) continuam válidos. O build serial de 2026-11-27 vinha de um MSBuild

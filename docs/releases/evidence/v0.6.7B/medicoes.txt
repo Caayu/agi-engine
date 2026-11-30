@@ -1,0 +1,46 @@
+agi_gravity_frame_tests --report (preset dev, Release, 120 Hz)
+
+floor -> wall: standing after 89 ticks, landing at 11.0363 m/s (free fall of 4.1 m: 10.9847), feet at (5, 0.898305, 0)
+wall -> ceiling: 73 ticks; deepest overlap of the whole round: 0.000566244 mm
+80 changes of gravity in 12 s: deepest overlap 0.919074 mm, turns refused 0
+gravity x0.3: jump apex 3.83333 m (expected 3.83333)
+gravity x1: jump apex 1.1499 m (expected 1.15)
+gravity x2.5: jump apex 0.46 m (expected 0.46)
+slot of 1.3 m: 353 turns refused in 360 ticks, deepest overlap 2.98023e-05 mm, centre at most 0.0426416 m off the middle
+quarter turn: 0.416667 / 0.416667 / 0.4125 s at 60 / 120 / 240 Hz; landing at 0.766667 / 0.75 / 0.75 s
+camera: largest turn of the view in one frame 3.72475 deg (limit 4.5), worst basis error 5.65459e-07, yaw 35 -> -145 deg after the loop
+first person, uneven frames: view turns at most 468.319 deg/s (capsule: 540), eye at most 15.2261 m/s
+third person, uneven frames: view turns at most 468.319 deg/s (capsule: 540), eye at most 45.8994 m/s
+agi_gravity_frame_tests: all checks passed
+
+agi_gravity_lab_tests --report (preset dev, Release, 120 Hz)
+
+rest: 42 bodies of the bench, none awake after 2 s
+hall, east wall: standing after 127 ticks (1.06 s), landing at 15.5 m/s, sideways drift of the fall 0.002 m
+hall, ceiling: standing after 101 ticks (0.84 s), landing at 12.3 m/s, sideways drift of the fall 0.043 m
+hall, west wall: standing after 90 ticks (0.75 s), landing at 11.0 m/s, sideways drift of the fall 0.002 m
+hall, north wall: standing after 90 ticks (0.75 s), landing at 11.0 m/s, sideways drift of the fall 0.002 m
+hall, south wall: standing after 127 ticks (1.06 s), landing at 15.5 m/s, sideways drift of the fall 0.002 m
+hall, floor: standing after 1 ticks (0.01 s), landing at 0.5 m/s, sideways drift of the fall 0.000 m
+hall, slope of 45 degrees: gravity to its normal, walked onto it: feet 0.000 m from its face at (-5.76, 0.76)
+hall, step on the east wall: climbed, 0.240 m off the wall at the most
+hall: largest turn of the view in a tick 4.50 deg (limit 4.50)
+ring, walking: all the way round in 5.28 s, feet 3.999 to 4.118 m from the axis, 0 ticks in the air, deepest overlap 0.00 mm
+ring, stopped at its top: up (0.000, -1.000), feet 8.000 m high, standing
+ring, running: all the way round in 3.21 s, feet 3.993 to 4.114 m from the axis, 0 ticks in the air, deepest overlap 0.00 mm
+ring, stopped at its top: up (0.000, -1.000), feet 8.000 m high, standing
+ring, gravity not following the ground: stopped 0.98 m up, at the face of 60 degrees
+zone without gravity, walked through: at z 15.37 (9.365753 m past its middle), standing, up.y 1.000
+zone without gravity: floats in walking, pushes off the floor, rises to 7.27 m (the zone ends at 8), comes back and stops at the floor
+zones of 0.25 g and 2.5 g: jump apex 4.60 m and 0.46 m (1.15 m outside)
+sideways zone, off the wall's edge: standing after 12 more ticks at (39.03, 0.00, 12.07), up (-0.000, 1.000, -0.000)
+sideways zone: standing on the wall, then off its edge and back upright; deepest overlap 0.00 mm
+inverted zone, own gravity released: standing after 85 ticks at (46.30, 5.50, 7.06), up.y -1.000
+inverted zone: standing under the slab with the crates; own gravity overrides the zone, and gives way to it when released
+field ended by an artifact: from the ceiling back to the floor under the gravity that is left, with the motion it had
+changes: 16 changes of gravity and 64 attacks in 40 s; capsule at most 1.0 mm in anything, drawn sword at most 0.0 cm, 0 ticks with no pose for the sword, 0 turns refused, 78 bodies struck
+combat on the floor: light then heavy struck the dummy 2 time(s), 2 cut(s) ended on something, drawn sword at most 0.0 cm in anything
+combat on the north wall: light then heavy struck the dummy 2 time(s), 3 cut(s) ended on something, drawn sword at most 0.0 cm in anything
+combat on the ceiling: light then heavy struck the dummy 2 time(s), 3 cut(s) ended on something, drawn sword at most 0.0 cm in anything
+input: 60 key presses on five surfaces; the least aligned moved at 1.00000 of where the view pointed
+agi_gravity_lab_tests: all checks passed
