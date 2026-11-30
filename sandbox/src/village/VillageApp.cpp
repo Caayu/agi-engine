@@ -885,6 +885,7 @@ void VillageApp::respawnAt(const Vec3& feet, f32 yawDeg, f32 pitchDeg, bool appl
     // v0.6.7B: the player's own gravity does not travel, and it arrives
     // standing as the world's gravity has it (upright already: nothing is done).
     m_gravityLab.release(*m_character);
+    (void)m_arcanaGame.endReorientation(); // v0.6.7C: nor does a reorientation: it is ended as its caster would end it
     const Vec3 worldGravity = m_physics.config().gravity;
     if (worldGravity.lengthSquared() > 1.0e-4f) {
         const Vec3 up  = worldGravity.normalized() * -1.0f;
@@ -1585,6 +1586,52 @@ void VillageApp::uiCheckScript() {
     }
     labRow(1396, 17); // the village's entrance: away from the bench
     if (f == 1470) require(!m_gravityLab.zonesActive(), "and nothing of the bench is left running when the player is away");
+
+    // 10. The reorientation as a spell (v0.6.7C), by the real keys. The
+    //     bench's first row equips it. F with the east wall under the
+    //     crosshair is paid for, makes a manifestation and puts the player on
+    //     that wall; keeping it costs mana; R ends it and the player comes
+    //     back upright under the gravity that is left. Without mana, F is
+    //     refused and costs nothing.
+    const f32 castCost = m_arcanaGame.abilityEntry(sandbox::Ability::Reorientation).cost;
+    labRow(1474, 0);
+    if (f == 1482) {
+        require(m_arcanaGame.ability() == sandbox::Ability::Reorientation, "arriving at the gravity bench equips the reorientation");
+        m_camera.setLook(math::radians(90.0f), 0.0f);
+    }
+    if (f == 1520) {
+        m_checkMana = mana();
+        require(m_checkMana > castCost + 10.0f, "there is mana to cast it");
+        tap(Key::F);
+    }
+    if (f == 1524) {
+        require(m_arcanaGame.isReoriented() && m_character->hasPersonalGravity(), "F casts it: a manifestation, and the player's own gravity");
+        require(m_gravityLab.mode() == sandbox::GravityLab::Mode::World, "the bench is not the one holding that gravity");
+        require(mana() < m_checkMana - castCost + 1.0f && mana() > m_checkMana - castCost - 1.0f, "it was paid for once");
+        require(!m_character->isGrounded(), "and the floor lets go");
+    }
+    if (f == 1650) {
+        const Vec3 up = m_character->up();
+        require(m_character->isGrounded() && m_character->isAlignedToGravity() && std::fabs(up.x + 1.0f) < 1.0e-4f, "it stands on the wall the spell chose");
+        require(std::fabs(m_character->position().x - hallEast.x) < 0.01f, "its feet on that wall");
+        require(mana() < m_checkMana - castCost - 1.0f, "and keeping it costs mana");
+        tap(Key::R);
+    }
+    if (f == 1654) require(!m_arcanaGame.isReoriented() && !m_character->hasPersonalGravity(), "R ends it and gives the gravity back");
+    if (f == 1770) {
+        const Vec3 up = m_character->up();
+        require(m_character->isGrounded() && up.x == 0.0f && up.y == 1.0f && up.z == 0.0f, "back on the floor, upright");
+        handleLaboratory(sandbox::LabAction::Drain);
+    }
+    if (f == 1776) {
+        m_checkMana = mana();
+        m_camera.setLook(math::radians(90.0f), 0.0f);
+        tap(Key::F);
+    }
+    if (f == 1782) {
+        require(!m_arcanaGame.isReoriented() && !m_character->hasPersonalGravity() && m_character->isGrounded(), "without mana the cast is refused");
+        require(mana() >= m_checkMana && m_arcanaGame.refusalAge(rpg::Resource::Mana) < 0.5f, "it costs nothing, and the refusal is said");
+    }
 }
 
 // Captures that need the game to have done something (--ui-page hud,
@@ -1649,9 +1696,16 @@ void VillageApp::uiCaptureScript() {
         }
         // (Frame 40, not sooner: the arrival is a fall of 4 cm, and a gravity
         // changed during it keeps the speed of that fall, as it should.)
+        // "-cast" (v0.6.7C): the spell instead of the bench's key. F, with the
+        // Reorientation the arrival equipped; "-end" then ends it with R, 150 frames later.
         if (f == 40u && (has("-east") || has("-north") || has("-up"))) {
-            input().onKeyStateChanged(static_cast<u16>(Key::G), true);
-            input().onKeyStateChanged(static_cast<u16>(Key::G), false);
+            const Key key = has("-cast") ? Key::F : Key::G;
+            input().onKeyStateChanged(static_cast<u16>(key), true);
+            input().onKeyStateChanged(static_cast<u16>(key), false);
+        }
+        if (f == 190u && has("-cast") && has("-end")) {
+            input().onKeyStateChanged(static_cast<u16>(Key::R), true);
+            input().onKeyStateChanged(static_cast<u16>(Key::R), false);
         }
         if (f == 40u && has("-follow")) {
             input().onKeyStateChanged(static_cast<u16>(Key::J), true);
@@ -1743,7 +1797,9 @@ void VillageApp::handleLaboratory(sandbox::LabAction action) {
     case L::GravityBench:
         m_gravityStation = 1;
         travel(m_gravityLab.arrival(), sandbox::GravityLab::kArrivalYawDeg, sandbox::GravityLab::kArrivalPitchDeg,
-               "bancada de gravidade: G manda a gravidade para a superfície na mira, H devolve a do mundo (F10: mais)");
+               m_arcanaGame.equipAbility(sandbox::Ability::Reorientation)
+                   ? "bancada de gravidade: Reorientação equipada (F conjura na superfície da mira, R encerra). G e H: o mesmo sem custo, de bancada"
+                   : "bancada de gravidade: G manda a gravidade para a superfície na mira, H devolve a do mundo (este perfil não conhece a Reorientação)");
         break;
     case L::GravityStation: {
         const auto station = static_cast<sandbox::GravityLab::Station>(m_gravityStation % sandbox::GravityLab::kStations);
@@ -1753,6 +1809,7 @@ void VillageApp::handleLaboratory(sandbox::LabAction action) {
         break;
     }
     case L::GravityAim: {
+        (void)m_arcanaGame.endReorientation(); // the bench takes the player's gravity: the spell lets go of it first
         const sandbox::AimFrame aim = aimFrame();
         if (m_gravityLab.aimAtSurface(m_physics, *m_character, aim.eye, aim.direction)) {
             say(std::format("gravidade própria: {} · {:.1f} g (H devolve a do mundo)", sandbox::GravityLab::directionName(m_gravityLab.down()), m_gravityLab.strength()));
@@ -1762,15 +1819,18 @@ void VillageApp::handleLaboratory(sandbox::LabAction action) {
         break;
     }
     case L::GravityRelease:
+        (void)m_arcanaGame.endReorientation(); // H is "back to the world's gravity", whoever had changed it
         m_gravityLab.release(*m_character);
         say("gravidade: a do mundo");
         break;
     case L::GravityStrength:
+        (void)m_arcanaGame.endReorientation();
         m_gravityLab.nextStrength(*m_character);
         say(std::format("gravidade própria: {:.1f} g, para {}", m_gravityLab.strength(), sandbox::GravityLab::directionName(m_gravityLab.down())));
         break;
     case L::GravitySurface: {
         const bool on = m_gravityLab.mode() != sandbox::GravityLab::Mode::Surface;
+        (void)m_arcanaGame.endReorientation();
         m_gravityLab.setSurfaceMode(*m_character, on);
         say(on ? "gravidade segue o chão: LIGADA (ande por rampas e curvas: o que você pisa é o seu chão)"
                : "gravidade segue o chão: DESLIGADA (fica a que você tinha; H devolve a do mundo)");
@@ -1778,6 +1838,7 @@ void VillageApp::handleLaboratory(sandbox::LabAction action) {
     }
     case L::GravitySequence: {
         const bool on = m_gravityLab.mode() != sandbox::GravityLab::Mode::Sequence;
+        (void)m_arcanaGame.endReorientation();
         m_gravityLab.setSequence(*m_character, on);
         say(on ? "gravidade em sequência: muda sozinha a cada 2,5 s (H encerra)" : "gravidade em sequência: encerrada (fica a que você tinha)");
         break;
@@ -1936,6 +1997,11 @@ void VillageApp::tick(f32 dt) {
     }
     // v0.6.7B: the gravity bench first (its zones are fields the game's tick
     // then applies; the player's own gravity is what the character then feels).
+    // v0.6.7C: one writer of the player's own gravity at a time. A
+    // reorientation cast while the bench had it takes it from the bench.
+    if (m_arcanaGame.isReoriented() && m_gravityLab.mode() != sandbox::GravityLab::Mode::World) {
+        m_gravityLab.release(*m_character);
+    }
     gravityCommands();
     m_gravityLab.tick(&m_arcanaGame.arcana(), *m_character, dt);
     m_arcanaGame.tick(commands, aimFrame(), *m_character, dt);

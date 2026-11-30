@@ -76,6 +76,8 @@ constexpr TechniqueRow kTechniques[] = {
     {knowledge::Singularity, "technique.singularity", "Singularidade", skill::Gravity, kNoDef, 1},
     // Practises Fire or Frost, whichever is anchored: it belongs to no skill of its own.
     {knowledge::AnchoredZone, "technique.anchored_zone", "Zona ancorada", kNoDef, unlock::Anchoring, 0},
+    // v0.6.7C: a technique of gravity, with nothing asked beyond knowing it.
+    {knowledge::Reorientation, "technique.reorientation", "Reorientação gravitacional", skill::Gravity, kNoDef, 0},
 };
 
 constexpr DefId kLessons[]  = {source::LessonGravity,   source::LessonEnhancement, source::LessonSlash, source::LessonFire,
@@ -243,12 +245,14 @@ void applyProfile(ProgressionWorld& world, CharacterId character, Profile profil
         case Profile::Bench:
         case Profile::Restored:
             teachAll(kNine);
+            world.teach(character, knowledge::Reorientation); // v0.6.7C: the bench tries it
             break;
         case Profile::Novice:
             world.teach(character, knowledge::Telekinesis);
             break;
         case Profile::Veteran: {
             teachAll(kNine);
+            world.teach(character, knowledge::Reorientation);
             world.teach(character, knowledge::Singularity);
             world.teach(character, knowledge::SustainEconomy);
             // Practised: a level in the middle of each skill it uses most.

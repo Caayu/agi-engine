@@ -452,7 +452,8 @@ std::string GravityLab::describe(const CharacterController& visitor) const {
     }
     // Whose it is: the visitor's own, a field's (the override differs from the world's), or the world's.
     const Vec3 worlds = visitor.world().config().gravity * visitor.config().gravityScale;
-    const std::string_view whose = visitor.hasPersonalGravity() ? modeName(m_mode)
+    // (Its own without the bench having given it: somebody else did, a spell.)
+    const std::string_view whose = visitor.hasPersonalGravity() ? (m_mode == Mode::World ? std::string_view{"própria"} : modeName(m_mode))
                                  : (visitor.ambientGravity() - worlds).lengthSquared() > 1.0e-6f ? std::string_view{"de um campo"}
                                                                                                : std::string_view{"do mundo"};
     return std::format("gravidade {}: {} · {:.2f} g · {}", whose, visitor.isWeightless() ? std::string{"nenhuma"} : directionName(g), gs, state);

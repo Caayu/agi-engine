@@ -72,10 +72,15 @@ enum class Ability : u8 {
     Telekinesis, GravityField, EnergySlash, Enhancement, Fire, Frost, Lightning, Water, Wind,
     // v0.6.3: techniques nobody starts with. They are learned or acquired.
     Singularity,  // gravity: a strong, short pull over a wide sphere, at a price a beginner's reserve cannot pay
-    AnchoredZone  // a zone of fire or of cold where one looks, with no bolt (Z chooses which)
+    AnchoredZone, // a zone of fire or of cold where one looks, with no bolt (Z chooses which)
+    // v0.6.7C: the player's own gravity turned to the surface under the
+    // crosshair, for as long as it is sustained. Chosen from the menu: the
+    // historical Tab of --arcana-demo goes round the eleven before it.
+    Reorientation
 };
 inline constexpr u32 kAbilityCount          = 9;  // the abilities of v0.6 to v0.6.2: what the bench character knows from the start
-inline constexpr u32 kAbilityTotal          = 11; // with the techniques of v0.6.3
+inline constexpr u32 kAbilityTotal          = 12; // with the techniques of v0.6.3 and the reorientation of v0.6.7C
+inline constexpr u32 kAbilityCycle          = 11; // what PlayerCommands::nextAbility goes round (v0.6 to v0.6.3)
 inline constexpr u32 kFirstElementalAbility = 4;  // Fire .. Wind (v0.6.2)
 inline constexpr u32 kElementalAbilityCount = 5;
 
@@ -208,6 +213,11 @@ struct CombatRules {
     f32 fieldMana{25.0f};
     f32 slashMana{12.0f};
     f32 enhancementMana{30.0f};
+    // v0.6.7C. Gravitational reorientation: paid once to turn one's own
+    // gravity to a surface (again to turn it to another), and per second for
+    // as long as it is kept. Provisional, like every number here.
+    f32 reorientMana{18.0f};
+    f32 reorientManaPerSecond{2.0f};
 
     // Health taken, before the target's defences.
     f32 lightDamage{12.0f};       // slashing
@@ -344,6 +354,12 @@ struct ArcanaGameConfig {
     f32 singularityRadius{6.5f};
     f32 singularityStrength{42.0f}; // m/s^2, under ArcanaConfig::maxRadialAcceleration
     f32 singularityDuration{5.0f};
+    // v0.6.7C. Reorientation: how far the surface may be, the most it lasts
+    // (practice of gravity lengthens it; 0: until ended or unpaid) and the
+    // gravity it gives, in multiples of the world's.
+    f32 reorientReach{40.0f};
+    f32 reorientDuration{30.0f};
+    f32 reorientScale{1.0f};
     // Anchored zone: how far it can be placed, and how long it lasts.
     f32 anchoredZoneReach{16.0f};
     f32 anchoredZoneDuration{6.0f};
@@ -580,6 +596,17 @@ public:
     bool equipSword(Sword sword);
     [[nodiscard]] AbilityEntry abilityEntry(Ability ability, u8 variant) const;
     [[nodiscard]] f32 holdManaPerSecond(f32 load) const noexcept;
+    // ---- Gravitational reorientation (v0.6.7C) --------------------------------------
+    // The player's gravity shift, if one lives (null otherwise), and what
+    // keeping it costs now. endReorientation() ends it as its caster would
+    // (false: there was none); the bench uses it before taking the player's
+    // gravity for itself.
+    [[nodiscard]] arcana::ManifestationHandle reorientation() const noexcept {
+        return m_arcana.find(m_playerCaster, arcana::ManifestationKind::GravityShift);
+    }
+    [[nodiscard]] bool isReoriented() const noexcept { return !reorientation().isNull(); }
+    [[nodiscard]] f32 reorientManaPerSecond() const noexcept;
+    bool endReorientation();
     [[nodiscard]] f32 abilityDuration(Ability ability) const noexcept;
     [[nodiscard]] f32 abilityReach(Ability ability) const noexcept;
     // The skill that using the ability practises now (the anchored zone: fire or cold, as chosen).
@@ -800,6 +827,8 @@ private:
     void endSelected();
     void updateHold(const PlayerCommands& commands, const AimFrame& aim, const CharacterController& character, f32 dt);
     void sustainHold(f32 dt);
+    void castReorientation(const AimFrame& aim, const CharacterController& character);
+    void sustainReorientation(const CharacterController& character, f32 dt);
     void syncEnhancement();
     void updateSword(const PlayerCommands& commands, const AimFrame& aim, const CharacterController& character, bool castSlash, f32 dt);
     void updateEmitters(const CharacterController& character, f32 dt);
@@ -840,6 +869,9 @@ private:
     bool                 m_wasAlive{true};
     bool                 m_sprintSpent{false};
     bool                 m_enhanced{false};       // the enhancement's effects are on the player
+    u32                  m_shiftSerial{0};        // v0.6.7C: the reorientation being sustained
+    bool                 m_shiftSeen{false};      // one was alive at the last tick (its end is said once)
+    bool                 m_shiftStood{false};     // its bearer has stood on the surface it chose (practice, once)
     u32                  m_enhancedSerial{0};     // of the manifestation they came from
     std::array<BodyHandle, 4>          m_playerBodies{};
     std::array<Mover, kMaxMovers>      m_movers{};

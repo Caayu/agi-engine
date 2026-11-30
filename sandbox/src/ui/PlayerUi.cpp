@@ -37,7 +37,8 @@ constexpr MagicOption options[] = {
     {magic(108),Ability::Wind,"Vento","Empurra os corpos numa coluna de vento.",3},
     {magic(109),Ability::Singularity,"Singularidade","Uma atração intensa, ampla e breve.\nExige controle e uma grande reserva de mana.",2},
     {magic(110,0),Ability::AnchoredZone,"Zona ancorada: fogo","Mantém uma fonte de calor no ponto escolhido.",3},
-    {magic(110,1),Ability::AnchoredZone,"Zona ancorada: frio","Mantém uma fonte de frio no ponto escolhido.",3}
+    {magic(110,1),Ability::AnchoredZone,"Zona ancorada: frio","Mantém uma fonte de frio no ponto escolhido.",3},
+    {magic(111),Ability::Reorientation,"Reorientação gravitacional","Sua gravidade passa a apontar para a superfície na mira:\nvocê cai até ela e anda nela. Custa mana enquanto durar.",2}
 };
 constexpr std::string_view categories[]{"Todas","Manipulação","Gravidade","Elementos","Aprimoramentos","Favoritos"};
 struct LabItem { std::string_view label; LabAction action; };
@@ -429,7 +430,8 @@ void PlayerUi::drawHud(ui::Canvas& c,const ArcanaGame& game,const PhysicsWorld& 
     for (const auto& manifestation:game.arcana().manifestations()) {
         if (manifestation.owner!=game.playerCaster() || manifestation.duration<=0 || y>=h*.45f) continue;
         const char* name=manifestation.kind==arcana::ManifestationKind::GravityField?"Campo gravitacional":
-            manifestation.kind==arcana::ManifestationKind::Enhancement?"Aprimoramento":"Manifestação";
+            manifestation.kind==arcana::ManifestationKind::Enhancement?"Aprimoramento":
+            manifestation.kind==arcana::ManifestationKind::GravityShift?"Reorientação":"Manifestação";
         std::snprintf(buf,sizeof(buf),"%s  ·  %.1f s",name,std::max(0.f,manifestation.duration-manifestation.age));
         label(c,left,y,buf,15,gold); y+=23;
     }

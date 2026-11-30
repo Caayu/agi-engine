@@ -98,6 +98,7 @@ constexpr AbilityRow kAbilityRows[kAbilityTotal] = {
     {knowledge::Wind, skill::Wind, AbilityCategory::Elements},
     {knowledge::Singularity, skill::Gravity, AbilityCategory::Motion},
     {knowledge::AnchoredZone, skill::Fire, AbilityCategory::Elements}, // fire or cold: see ArcanaGame::skillOf
+    {knowledge::Reorientation, skill::Gravity, AbilityCategory::Motion},
 };
 
 [[nodiscard]] progression::DefId elementSkill(Element element) noexcept {
@@ -240,6 +241,7 @@ std::string_view abilityName(Ability ability) noexcept {
         case Ability::Water:        return "Água";
         case Ability::Wind:         return "Vento";
         case Ability::Singularity:  return "Singularidade";
+        case Ability::Reorientation: return "Reorientação gravitacional";
         case Ability::AnchoredZone: return "Zona ancorada";
     }
     return "?";
@@ -1263,6 +1265,8 @@ void ArcanaGame::onPlayerDefeated() {
     m_arcana.end(m_hold, EndReason::Released, m_playerCaster);
     m_hold = {};
     m_arcana.endAll(m_playerCaster, ManifestationKind::Enhancement, EndReason::Released);
+    m_arcana.endAll(m_playerCaster, ManifestationKind::GravityShift, EndReason::Released); // v0.6.7C: sustained, so it ends too
+    m_shiftSeen = false;
     syncEnhancement();
     m_sprintSpent = false;
     say(std::format("VOCÊ FOI DERROTADO ({}) — reinicie a experimentação no laboratório",
@@ -1473,6 +1477,9 @@ void ArcanaGame::castSelected(const AimFrame& aim, CharacterController& characte
         case Ability::Singularity:
             castSingularity(aim, character);
             return;
+        case Ability::Reorientation:
+            castReorientation(aim, character);
+            return;
         case Ability::AnchoredZone:
             castAnchoredZone(aim);
             return;
@@ -1601,6 +1608,11 @@ void ArcanaGame::endSelected() {
                 say("aprimoramento encerrado");
             }
             return;
+        case Ability::Reorientation:
+            if (!endReorientation()) {
+                say("nenhuma reorientação sua ativa");
+            }
+            return;
         case Ability::Fire:
         case Ability::Frost:
         case Ability::Lightning:
@@ -1665,6 +1677,102 @@ void ArcanaGame::sustainHold(f32 dt) {
         const u32 massClass = static_cast<u32>(std::lround(2.0f * std::log2(std::max(body->mass, 1.0f)))); // half octaves of mass
         practise(skill::Telekinesis, PracticeStage::Result, load * std::max(m_config.practice.telekinesisEffortPerSecond, 0.0f) * dt, load,
                  kActManifestation | held->serial, massClass, "peso sustentado");
+    }
+}
+
+// Gravitational reorientation (v0.6.7C). The surface is whatever stands
+// still (or is moved by a mechanism) under the crosshair within reach; the
+// player's gravity goes to it, against its normal. Like every cast it is a
+// transaction: nothing is paid for a cast that is refused. What the gravity
+// then does to the player is the controller's business, not the spell's.
+void ArcanaGame::castReorientation(const AimFrame& aim, const CharacterController& character) {
+    const RaycastHit hit = m_world->raycast(aim.eye, aim.direction, std::max(m_config.reorientReach, 0.0f),
+                                            character.queryFilter(kQueryStatic | kQueryKinematic));
+    if (!hit.hit || !isFinite(hit.normal) || hit.normal.lengthSquared() < 0.5f) {
+        say(std::format("reorientação: nenhuma superfície firme na mira (até {:.0f} m)", m_config.reorientReach));
+        return;
+    }
+    const Vec3 down = hit.normal.normalized() * -1.0f;
+    const Vec3 felt = character.gravity();
+    if (!character.isWeightless() && felt.lengthSquared() > 1.0e-6f && Vec3::dot(felt.normalized(), down) > 0.9995f) {
+        say("reorientação: essa superfície já é o seu chão");
+        return;
+    }
+    const f32 cost = abilityCost(Ability::Reorientation);
+    if (!canPay(Resource::Mana, cost)) {
+        refuse(Resource::Mana, std::format("mana insuficiente para a reorientação ({:.0f} de {:.0f})",
+                                           m_rpg.resource(m_player, Resource::Mana), cost));
+        return;
+    }
+    GravityShiftDesc desc{};
+    desc.direction = down;
+    desc.scale     = m_config.reorientScale;
+    desc.duration  = abilityDuration(Ability::Reorientation);
+    desc.anchor    = hit.point;
+    const ManifestationHandle shift = m_arcana.castGravityShift(m_playerCaster, desc);
+    if (shift.isNull()) {
+        say("reorientação: não foi possível conjurar");
+        return;
+    }
+    m_rpg.spend(m_player, Resource::Mana, cost);
+    m_shiftSerial = m_arcana.get(shift)->serial;
+    m_shiftSeen   = true;
+    m_shiftStood  = false;
+    practise(skill::Gravity, PracticeStage::Attempt, 1.0f, 0.0f, kActManifestation | m_shiftSerial, 0x5F7u,
+             "gravidade reorientada: resultado ainda por vir");
+    say(desc.duration > 0.0f
+            ? std::format("gravidade reorientada para a superfície a {:.1f} m por {:.0f} de mana ({:.0f} s, {:.1f} mana/s)", hit.distance, cost,
+                          desc.duration, reorientManaPerSecond())
+            : std::format("gravidade reorientada para a superfície a {:.1f} m por {:.0f} de mana ({:.1f} mana/s)", hit.distance, cost,
+                          reorientManaPerSecond()));
+}
+
+f32 ArcanaGame::reorientManaPerSecond() const noexcept {
+    return std::max(m_config.rules.reorientManaPerSecond, 0.0f) * m_rpg.stat(m_player, Stat::SustainCost) *
+           factor(skill::Gravity, Aspect::Sustain);
+}
+
+bool ArcanaGame::endReorientation() {
+    if (m_arcana.endAll(m_playerCaster, ManifestationKind::GravityShift, EndReason::Released) == 0u) {
+        return false;
+    }
+    m_shiftSeen = false;
+    say("reorientação encerrada: a gravidade que resta é a sua de novo");
+    return true;
+}
+
+// Keeping one's own gravity turned costs mana for as long as it lasts. When
+// the mana for a tick is not all there it ends, and the player has the
+// gravity that is left. Standing on the chosen surface is the result that
+// practises gravity, once for each reorientation.
+void ArcanaGame::sustainReorientation(const CharacterController& character, f32 dt) {
+    const ManifestationHandle handle = reorientation();
+    const Manifestation* shift       = m_arcana.get(handle);
+    if (shift == nullptr) {
+        if (m_shiftSeen) {
+            // Ended by something else (its time, an artifact): said once, after whatever said why.
+            m_shiftSeen = false;
+            say("reorientação encerrada: você tem de novo a gravidade que resta");
+        }
+        return;
+    }
+    if (shift->serial != m_shiftSerial) {
+        m_shiftSerial = shift->serial;
+        m_shiftStood  = false;
+    }
+    m_shiftSeen    = true;
+    const f32 need = reorientManaPerSecond() * dt;
+    const f32 paid = m_rpg.drain(m_player, Resource::Mana, need);
+    if (paid < need * 0.999f) {
+        m_arcana.end(handle, EndReason::Exhausted, m_playerCaster);
+        m_shiftSeen = false;
+        refuse(Resource::Mana, "mana esgotada: a reorientação cedeu");
+        return;
+    }
+    if (!m_shiftStood && character.isGrounded() && character.isAlignedToGravity()) {
+        m_shiftStood = true;
+        practise(skill::Gravity, PracticeStage::Result, 1.0f, 1.0f, kActManifestation | m_shiftSerial, 0x5F7u,
+                 "de pé na superfície escolhida");
     }
 }
 
@@ -2123,8 +2231,10 @@ void ArcanaGame::tick(const PlayerCommands& commandsIn, const AimFrame& aimIn, C
     if (commands.nextAbility) {
         // The selection goes round what is known. A technique the player knows
         // and cannot use yet is in it: selecting it says what it still asks.
-        for (u32 step = 1; step <= kAbilityTotal; ++step) {
-            const Ability next = static_cast<Ability>((static_cast<u32>(m_ability) + step) % kAbilityTotal);
+        // (The eleven of v0.6 to v0.6.3: later techniques are chosen from the menu.)
+        const u32 from = std::min(static_cast<u32>(m_ability), kAbilityCycle - 1u);
+        for (u32 step = 1; step <= kAbilityCycle; ++step) {
+            const Ability next = static_cast<Ability>((from + step) % kAbilityCycle);
             if (knows(next)) {
                 m_ability = next;
                 break;
@@ -2224,6 +2334,7 @@ void ArcanaGame::tick(const PlayerCommands& commandsIn, const AimFrame& aimIn, C
     }
     updateHold(commands, aim, character, dt);
     sustainHold(dt);
+    sustainReorientation(character, dt);
     syncEnhancement(); // one cast in this tick already counts for this tick's blows
     m_strength = m_rpg.stat(m_player, Stat::PhysicalPower);
 
@@ -2350,6 +2461,7 @@ f32 ArcanaGame::abilityCost(Ability ability) const noexcept {
         case Ability::Water:        base = rules.waterMana; break;
         case Ability::Wind:         base = rules.windMana; break;
         case Ability::Singularity:  base = rules.singularityMana; break;
+        case Ability::Reorientation: base = rules.reorientMana; break;
         case Ability::AnchoredZone: base = rules.anchoredZoneMana; break;
     }
     return base * factor(skillOf(ability), Aspect::Cost);
@@ -3291,12 +3403,14 @@ f32 ArcanaGame::abilityDuration(Ability a) const noexcept {
     case Ability::Singularity: return m_config.singularityDuration * factor(skill::Gravity, Aspect::Duration);
     case Ability::Enhancement: return m_config.enhancement.duration * factor(skill::Enhancement, Aspect::Duration);
     case Ability::AnchoredZone: return m_config.anchoredZoneDuration;
+    case Ability::Reorientation: return std::max(m_config.reorientDuration, 0.0f) * factor(skill::Gravity, Aspect::Duration);
     default: return 0;
     }
 }
 f32 ArcanaGame::abilityReach(Ability a) const noexcept {
     if (a == Ability::GravityField || a == Ability::Singularity) return m_config.fieldReach;
     if (a == Ability::AnchoredZone) return m_config.anchoredZoneReach;
+    if (a == Ability::Reorientation) return m_config.reorientReach;
     if (a == Ability::Telekinesis) return m_arcana.config().telekinesisRange;
     if (a == Ability::EnergySlash) return m_config.slash.range;
     if (a >= Ability::Fire && a <= Ability::Water) return m_arcana.config().boltRange;
@@ -3515,6 +3629,11 @@ std::string ArcanaGame::describe(const PhysicsWorld& world) const {
     }
     if (const Manifestation* boost = m_arcana.get(m_arcana.find(m_playerCaster, ManifestationKind::Enhancement))) {
         add(std::format("aprimorado por mais {:.1f} s", std::max(boost->duration - boost->age, 0.0f)));
+    }
+    if (const Manifestation* shift = m_arcana.get(reorientation())) {
+        add(shift->duration > 0.0f ? std::format("gravidade reorientada por mais {:.1f} s ({:.1f} mana/s)",
+                                                 std::max(shift->duration - shift->age, 0.0f), reorientManaPerSecond())
+                                   : std::format("gravidade reorientada ({:.1f} mana/s)", reorientManaPerSecond()));
     }
     for (u32 i = 0; i < kBenchEffectCount; ++i) {
         const f32 left = m_rpg.effectRemaining(m_player, kBenchGroupBase + i);

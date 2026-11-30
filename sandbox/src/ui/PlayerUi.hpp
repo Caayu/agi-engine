@@ -110,12 +110,12 @@ private:
     UiPage m_page{UiPage::None};
     u8 m_category{};
     i32 m_focus{}, m_scroll{}, m_visible{9};
-    std::array<const MagicOption*, 18> m_rows{};
+    std::array<const MagicOption*, 24> m_rows{};
     // The rows of the two item pages: what is carried, by identity (never a position kept across frames).
     std::array<inventory::ItemId, inventory::InventoryWorld::kMaxEntries> m_items{};
     u8 m_itemCategory{};
     i32 m_count{};
-    std::array<SelectionId,18> m_favorites{};
+    std::array<SelectionId,18> m_favorites{}; // 18 is the saved format (AGI_UI 1): not grown with the list of techniques
     std::array<SelectionId,8> m_slots{};
     std::array<Key,8> m_keys{Key::Num1,Key::Num2,Key::Num3,Key::Num4,Key::Num5,Key::Num6,Key::Num7,Key::Num8};
     LabAction m_lab{LabAction::None};
