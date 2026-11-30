@@ -78,11 +78,15 @@ struct CharacterConfig {
     // the direction of gravity changes the capsule turns to it as a body does
     // (v0.6.7C-R2): from rest, gathering speed by no more than
     // reorientAcceleration, never faster than reorientMaxRate, and slowing so
-    // as to arrive at rest (the speed is at most sqrt(2 * acceleration *
-    // angle left)). A quarter turn takes 0.24 s at the defaults, a half turn
-    // 0.41 s: it is the fastest such turn there is, so a body that has the
-    // time to come down on its feet does, and one that touches down first is
-    // out of line for as little as it can be. Until then the turn began at
+    // as to arrive at rest (math::stoppingSpeed of the angle left). The speed
+    // it has is about an axis: a turn the other way starts from rest. A
+    // quarter turn takes 0.25 s at the defaults, a half turn 0.41 s: it is
+    // the fastest turn those two limits allow, so a body that has the time to
+    // come down on its feet does (falling 1.4 m or more), and one that
+    // touches down first is out of line for as little as it can be. That is
+    // why nothing looks ahead for the ground: a turn begun earlier would be
+    // gravity acting before it changed, and one made faster is these two
+    // numbers. Until then the turn began at
     // its full rate in one tick and ended at a crawl: 540 deg/s at once, the
     // last six degrees at 60 deg/s, often on the ground.
     // The gravity that is FELT changes as fast as whatever changes it (a

@@ -82,6 +82,9 @@ struct Continuity {
     return cosine < 0.0f ? Quat::fromAxisAngle(ahead, math::kPi) : Quat::identity();
 }
 
+f64 g_turningUs = 0.0, g_steadyUs = 0.0, g_viewTurningUs = 0.0, g_viewSteadyUs = 0.0;
+u64 g_turningTicks = 0, g_steadyTicks = 0, g_viewTurningFrames = 0, g_viewSteadyFrames = 0;
+
 // A character, the game and the camera, run as the executable runs them.
 struct Player {
     Yard            y;
@@ -157,7 +160,15 @@ struct Player {
         const Vec3 velocityBefore = y.character->velocity();
         const bool groundedBefore = y.character->isGrounded();
         y.game.tick(commands, aim(), *y.character, y.dt);
-        y.character->update(input, y.dt);
+        {
+            // What the turn costs (reported, not judged): the controller's update while it turns and while it does not.
+            const bool turning = !y.character->isAlignedToGravity() && !y.character->isWeightless();
+            const auto t0      = std::chrono::steady_clock::now();
+            y.character->update(input, y.dt);
+            const f64 us = std::chrono::duration<f64, std::micro>(std::chrono::steady_clock::now() - t0).count();
+            (turning ? g_turningUs : g_steadyUs) += us;
+            (turning ? g_turningTicks : g_steadyTicks) += 1u;
+        }
         y.world.stepFixed(y.dt);
         y.game.lateTick(*y.character, y.dt);
         if (!measuring) {
@@ -228,7 +239,12 @@ struct Player {
         const f32 yawAsked = camera.yaw(), pitchAsked = camera.pitch();
         const Quat frameWas = camera.frame();
         const bool uprightWas = frameWas.x == 0.0f && frameWas.y == 0.0f && frameWas.z == 0.0f;
+        const bool viewTurning = angle(camera.up(), target.up) > 1.0e-6f;
+        const auto v0          = std::chrono::steady_clock::now();
         const CharacterCameraPose& pose = camera.update(target, y.world, c.queryFilter(kQueryStatic | kQueryKinematic), frameDt);
+        const f64 viewUs = std::chrono::duration<f64, std::micro>(std::chrono::steady_clock::now() - v0).count();
+        (viewTurning ? g_viewTurningUs : g_viewSteadyUs) += viewUs;
+        (viewTurning ? g_viewTurningFrames : g_viewSteadyFrames) += 1u;
         if (!measuring) {
             // (What the frame before was is kept all the same: the first frame measured has a rate to be compared with.)
             const Vec3 upNow  = camera.up();
@@ -667,6 +683,12 @@ int main(int argc, char** argv) {
     testLandingWithLittleRoom();
     testTurningTheViewMeanwhile();
     testAtEveryFrameRate();
+    report(std::format("== Cost (this machine, this build; not judged) ==\n  CharacterController::update: {:.2f} us a tick while turning ({} ticks), {:.2f} us otherwise ({} ticks)\n"
+                       "  CharacterCamera::update:     {:.2f} us a frame while the view turns ({} frames), {:.2f} us otherwise ({} frames)",
+                       g_turningUs / static_cast<f64>(std::max<u64>(g_turningTicks, 1)), g_turningTicks,
+                       g_steadyUs / static_cast<f64>(std::max<u64>(g_steadyTicks, 1)), g_steadyTicks,
+                       g_viewTurningUs / static_cast<f64>(std::max<u64>(g_viewTurningFrames, 1)), g_viewTurningFrames,
+                       g_viewSteadyUs / static_cast<f64>(std::max<u64>(g_viewSteadyFrames, 1)), g_viewSteadyFrames));
     if (g_failures != 0) {
         std::cerr << g_failures << " failure(s)\n";
         return 1;

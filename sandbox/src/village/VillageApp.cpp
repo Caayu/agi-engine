@@ -1859,6 +1859,7 @@ void VillageApp::probeRecord(const CharacterCameraPose& pose) {
     s.eye        = pose.position;
     s.look       = m_camera.lookDirection();
     s.cameraUp   = m_camera.up();
+    s.frameDt    = m_probe.frameDt(m_frameCounter);
     s.health     = game.rpg().resource(game.player(), rpg::Resource::Health);
     const combat::SwordFighter& sword = game.fighter();
     s.bladeValid = sword.hasSolidPose();

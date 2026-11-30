@@ -65,6 +65,7 @@ struct ProbeSample {
     f32        bladeThrough{0.0f};  // m of the blade beyond the first triangle it crosses
     f32        health{0.0f};
     math::Vec3 cameraUp{0.0f, 1.0f, 0.0f}; // of the view, as drawn
+    f32        frameDt{0.0f};              // how long this frame was (`time` is the simulation's: a frame may hold no tick, or three)
 };
 
 // One fixed tick, as the simulation had it when it ended (v0.6.7C-R2): what

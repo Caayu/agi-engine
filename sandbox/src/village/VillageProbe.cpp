@@ -238,18 +238,18 @@ bool VillageProbe::write(const std::filesystem::path& file) const {
            "grounded,weightless,aligned,personal,field,reoriented,reorient_blocked,crushed,"
            "eye_x,eye_y,eye_z,look_x,look_y,look_z,eye_solid_gap,eye_drawn_gap,"
            "blade_status,blade_valid,blade_snapped,blade_reported,blade_origin_x,blade_origin_y,blade_origin_z,"
-           "blade_dir_x,blade_dir_y,blade_dir_z,blade_grip,blade_solid_gap,blade_drawn_gap,blade_through,health,camup_x,camup_y,camup_z\n";
+           "blade_dir_x,blade_dir_y,blade_dir_z,blade_grip,blade_solid_gap,blade_drawn_gap,blade_through,health,camup_x,camup_y,camup_z,frame_dt\n";
     for (const ProbeSample& s : m_samples) {
         out << std::format("{},{:.4f},{:.3f},{},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.3f},{:.3f},{:.3f},{:.3f},{:.3f},{:.3f},"
                            "{},{},{},{},{},{},{},{},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},"
-                           "{},{},{},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.1f},{:.4f},{:.4f},{:.4f}\n",
+                           "{},{},{},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.1f},{:.4f},{:.4f},{:.4f},{:.6f}\n",
                            s.frame, s.time, s.alpha, s.ticks, s.feet.x, s.feet.y, s.feet.z, s.up.x, s.up.y, s.up.z, s.velocity.x, s.velocity.y,
                            s.velocity.z, s.gravity.x, s.gravity.y, s.gravity.z, s.grounded ? 1 : 0, s.weightless ? 1 : 0, s.aligned ? 1 : 0,
                            s.personal ? 1 : 0, s.field ? 1 : 0, s.reoriented ? 1 : 0, s.reorientBlocked ? 1 : 0, s.crushed ? 1 : 0, s.eye.x,
                            s.eye.y, s.eye.z, s.look.x, s.look.y, s.look.z, s.eyeSolidGap, s.eyeDrawnGap, combat::bladeStatusName(s.bladeStatus),
                            s.bladeValid ? 1 : 0, s.bladeSnapped ? 1 : 0, s.bladeReported, s.blade.origin.x, s.blade.origin.y, s.blade.origin.z,
                            s.blade.direction.x, s.blade.direction.y, s.blade.direction.z, s.blade.grip, s.bladeSolidGap, s.bladeDrawnGap,
-                           s.bladeThrough, s.health, s.cameraUp.x, s.cameraUp.y, s.cameraUp.z);
+                           s.bladeThrough, s.health, s.cameraUp.x, s.cameraUp.y, s.cameraUp.z, s.frameDt);
     }
     return static_cast<bool>(out);
 }
@@ -354,9 +354,15 @@ std::string VillageProbe::summary() const {
         blocked += s.reorientBlocked ? 1u : 0u;
         if (i > 0) {
             const ProbeSample& p = m_samples[i - 1];
-            const f32 dt         = std::max(s.time - p.time, 1.0e-4f);
-            maxTurn              = std::max(maxTurn, std::acos(std::clamp(Vec3::dot(s.up, p.up), -1.0f, 1.0f)) / dt);
-            maxViewTurn          = std::max(maxViewTurn, std::acos(std::clamp(Vec3::dot(s.look, p.look), -1.0f, 1.0f)) / dt);
+            // The body turns in the simulation's time (a frame may hold no
+            // tick, or several); the view turns in the frame's own. (Until
+            // v0.6.7C-R2 both were divided by the simulation's: at 240 frames
+            // a second the view read 15,000 deg/s on the frames with no tick.)
+            if (s.time > p.time) {
+                maxTurn = std::max(maxTurn, std::acos(std::clamp(Vec3::dot(s.up, p.up), -1.0f, 1.0f)) / (s.time - p.time));
+            }
+            const f32 dt = s.frameDt > 0.0f ? s.frameDt : std::max(s.time - p.time, 1.0e-4f);
+            maxViewTurn  = std::max(maxViewTurn, std::atan2(Vec3::cross(s.look, p.look).length(), Vec3::dot(s.look, p.look)) / dt);
             const f32 gs = s.gravity.length(), gp = p.gravity.length();
             if (gs > 0.3f && gp > 0.3f && Vec3::dot(s.gravity, p.gravity) / (gs * gp) < 0.99985f) {
                 ++gravityChanges; // its direction changed by more than a degree between two frames
