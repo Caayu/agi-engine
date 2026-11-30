@@ -132,6 +132,7 @@ preciso aguardar. As regras de anulação, reflexão e absorção não mudaram.
 | --- | --- |
 | Movimento / câmera | `WASD` / mouse |
 | Saltar / correr / agachar | `Espaço` / `Shift` / `Ctrl` (`C` alterna) |
+| Esquivar (desde a v0.6.7D) | `Alt`, na direção de `WASD`; sem direção, para trás ([v0.6.7D](V0_6_7D_DODGE_AND_CAMERA.md)) |
 | Primeira / terceira pessoa | `V` |
 | Menu de magia / favoritos / armas e artefatos | `M` / `Q` / `X` |
 | Equipar um favorito sem abrir menu | `1` a `8` (configuráveis) |

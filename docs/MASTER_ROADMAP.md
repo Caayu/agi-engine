@@ -292,6 +292,8 @@ Doze skills canônicas operacionais em fonte única ([`.agents/README.md`](../.a
 
 ## 9. Próxima Ação Concreta de Engenharia
 
+> **Atualização `v0.6.7D` (2026-11-30, pedida pelo responsável depois da reprovação da gravidade lateral):** esquiva e refinamentos de câmera implementados na branch `feat/v0.6.7d-dodge-camera`, sobre a R2 ([especificação e roteiro de teste](V0_6_7D_DODGE_AND_CAMERA.md), [handoff](handoffs/v0.6.7D.md)). Aguardam o playtest do responsável; nada integrado à `main`; a gravidade lateral segue congelada.
+>
 > **Atualização `v0.6.7C-R2` (2026-11-30):** o playtest da R1 aprovou os colisores e pediu uma revisão da volta da parede ao chão sob um campo de gravidade (pouso de lado, corpo desalinhado, câmera desorientadora). A correção ([v0.6.7C-R2](V0_6_7C_R2_GRAVITY_CONTINUITY.md), [handoff](handoffs/v0.6.7C-R2.md)) está implementada e aguarda revisão independente e novo playtest. A `v0.6.7` segue aberta: sem esquiva, sem `v0.7`.
 >
 > **Atualização `v0.6.7C-R1` (2026-11-30):** o playtest humano da `v0.6.7` no vilarejo real reprovou a integração (espada atravessando telhados, câmera, trancos do referencial). A correção ([v0.6.7C-R1](V0_6_7C_R1_WORLD_COLLISION.md), [handoff](handoffs/v0.6.7C-R1.md)) está implementada e aguarda revisão independente e novo playtest; a `v0.6.7` segue aberta e nenhuma unidade nova (esquiva, câmera) começa antes disso. O contato por triângulos de malhas estáticas continua no First Playable: os telhados foram resolvidos com caixas giradas e cascos convexos.

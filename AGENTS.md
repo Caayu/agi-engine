@@ -250,6 +250,15 @@ exata, com os olhos e o `up` do corpo. `agi_gravity_continuity_tests` mede a
 troca como o executável a roda; `agi_village --script ARQ --tick-log T.csv`
 grava cada tick. Causa, medidas e limites:
 [v0.6.7C-R2](docs/V0_6_7C_R2_GRAVITY_CONTINUITY.md).
+Dodge & Camera (v0.6.7D, em branch sobre a R2; aguarda playtest): `Alt` esquiva
+na direção de `WASD` (sem direção, para trás). O movimento é do controlador
+(`CharacterController::dodge`: pico no tick do comando, distância igual a
+qualquer taxa de ticks, colide como andar); custo, buffer, quebra da espada
+(`SwordFighter::interrupt`) e ataque guardado para a última passada são de
+`ArcanaGame::updateDodge`. O boom da 3ª pessoa tolera por 0,12 s um oclusor
+fino com a câmera livre e volta criticamente amortecido; parede continua no
+mesmo quadro. `agi_dodge_tests`, `agi_dodge_village_tests`; regra e roteiro de
+teste: [v0.6.7D](docs/V0_6_7D_DODGE_AND_CAMERA.md).
 Sensação de movimentação, câmera e combate só se valida jogando: não declare playtest.
 Os presets antigos (`msvc-x64`, `cmake --build --preset release`, `ctest --preset
 release`) continuam válidos. O build serial de 2026-11-27 vinha de um MSBuild

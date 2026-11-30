@@ -121,6 +121,20 @@ o personagem usa são de `agi-physics`.
   direção da gravidade muda (e por 0,25 s), nenhum passo do giro passa de
   metade do que falta; contra uma gravidade parada nada mudou. Não leia a
   gravidade no pivô do giro: troca uma oscilação por outra (medido).
+- **A esquiva é um movimento do controlador (v0.6.7D).** `dodge(direção)` é
+  aceita só com `canDodge()` e começa no update seguinte, já no pico: nada
+  acelera até ela. Cada tick anda a integral exata do perfil
+  (`dodgeDistanceAt`), então a distância não depende da taxa de ticks; ela
+  passa por `slideGround`/`slideAir` como andar (parede, degrau, borda, corpo
+  dinâmico) e entrega a velocidade de saída ao andar. Salto, impulso acima de
+  `dodgeInterruptSpeed`, teleporte e perda de peso a encerram. Custo, buffer e
+  o que ela faz à espada são do jogo (`ArcanaGame::updateDodge`), nunca do
+  controlador.
+- **O boom não pula por coisa fina (v0.6.7D).** Parede, ou câmera encostada em
+  algo, entra no mesmo quadro; um oclusor de até `thinOccluder` de
+  profundidade com a câmera livre fica até `occlusionTolerance`; a volta é
+  criticamente amortecida (`distanceRecoveryRate`). `testThirdPersonBoomComfort`
+  mede poste, parede que pisca e câmera dentro de algo.
 - **Efeito externo entra pela interface de influência**
   (`addForce`, `addImpulse`, `addVelocity`, `setVelocity`,
   `setGravityOverride`, `setUpDirection`, `setModifiers`), por tick fixo. Não
@@ -212,6 +226,7 @@ backlog e só importa com dezenas de personagens.
 
 ## Validação
 
+- Esquiva (v0.6.7D): `agi_dodge_tests` e `agi_dodge_village_tests` (`--report`).
 - `agi_character_tests`, `agi_input_camera_tests`, `agi_playground_level_tests`,
   `agi_village_level_tests`, `agi_kinematic_contact_tests`.
 - Referencial gravitacional (v0.6.7B): `agi_gravity_frame_tests` e
