@@ -337,6 +337,15 @@ target_link_libraries(agi_blade_clearance_tests PRIVATE agi_engine agi_project_w
 agi_apply_optimization_policy(agi_blade_clearance_tests)
 add_test(NAME agi_blade_clearance_tests COMMAND agi_blade_clearance_tests --gate)
 
+# v0.6.7C-R1: the sword where there is no room for it (a pose known to be
+# inside something is never kept as a pose: the sword is held beside the body,
+# drawn back against it, or reported as having nowhere to be, and then it
+# strikes nothing). `--report` prints the measurements.
+add_executable(agi_blade_recovery_tests BladeRecoveryTests.cpp)
+target_link_libraries(agi_blade_recovery_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_blade_recovery_tests)
+add_test(NAME agi_blade_recovery_tests COMMAND agi_blade_recovery_tests)
+
 # v0.6.7A: the physical queries a blade needs (a rod in general motion by
 # conservative advancement, distance with a sign, the filters), against the
 # motion sampled and against the definition of a distance. `--report` prints
@@ -405,6 +414,14 @@ target_link_libraries(agi_reorientation_village_tests PRIVATE agi_arcana_game ag
 agi_apply_optimization_policy(agi_reorientation_village_tests)
 add_test(NAME agi_reorientation_village_tests COMMAND agi_reorientation_village_tests WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 
+# v0.6.7C-R1: gravity, the sword, the view and the village together, as the
+# executable ticks them (the frame the sword is asked for in, the eyes, the
+# edges of gravity fields, the roofs and walls of the real houses).
+add_executable(agi_world_integration_tests WorldIntegrationTests.cpp)
+target_link_libraries(agi_world_integration_tests PRIVATE agi_arcana_game agi_visual_world agi_playground_level agi_village_assets agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_world_integration_tests)
+add_test(NAME agi_world_integration_tests COMMAND agi_world_integration_tests WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+
 add_executable(agi_ui_tests UiTests.cpp)
 target_link_libraries(agi_ui_tests PRIVATE agi_player_ui agi_arcana_game agi_playground_level agi_village_assets agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_ui_tests)
@@ -429,7 +446,7 @@ set_property(TEST
     agi_sleep_solver_tests agi_contact_impact_tests agi_data_foundation_tests
     agi_gravity_stability_tests agi_joint_tests agi_sensor_tests agi_collider_tests
     agi_collision_integrity_tests agi_collision_lab_tests agi_telekinesis_throw_tests agi_blade_clearance_tests
-    agi_rod_motion_tests agi_blade_lab_tests
+    agi_rod_motion_tests agi_blade_lab_tests agi_blade_recovery_tests
     APPEND PROPERTY LABELS physics)
 set_property(TEST
     agi_playground_level_tests agi_asset_scene_tests agi_village_level_tests

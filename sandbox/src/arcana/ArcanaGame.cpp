@@ -486,6 +486,34 @@ void ArcanaGame::takeCharge(f32 energy) noexcept {
 // guard at rest where the view model of v0.6 to v0.6.6 had it, and keeps the
 // pivot 10 cm inside the character's capsule (radius 35 cm) on every side: a
 // character standing against a wall still has room for the hilt (9.5 cm).
+void AimFrame::carryTo(const Vec3& newUp) noexcept {
+    const Vec3 across = Vec3::cross(up, newUp);
+    const f32 sine    = across.length();
+    const f32 cosine  = Vec3::dot(up, newUp);
+    Quat turn         = Quat::identity();
+    if (sine > 1.0e-7f) {
+        turn = Quat::fromAxisAngle(across / sine, std::atan2(sine, cosine));
+    } else if (cosine < 0.0f) {
+        Vec3 ahead = direction - up * Vec3::dot(direction, up);
+        ahead      = ahead.lengthSquared() > 1.0e-8f ? ahead.normalized() : facing();
+        turn       = Quat::fromAxisAngle(ahead, math::kPi);
+    } else {
+        up = newUp; // the same, to the last bit
+        return;
+    }
+    direction = turn.rotate(direction).normalized();
+    frame     = (turn * frame).normalized();
+    up        = newUp;
+}
+
+combat::SwordFrame ArcanaGame::swordFrame(const AimFrame& aim, const CharacterController& character) noexcept {
+    combat::SwordFrame frame = swordFrame(aim);
+    frame.feet               = character.position();
+    frame.bodyHeight         = character.height();
+    frame.bodyRadius         = character.radius();
+    return frame;
+}
+
 combat::SwordFrame ArcanaGame::swordFrame(const AimFrame& aim) noexcept {
     Vec3 level = aim.direction - aim.up * Vec3::dot(aim.direction, aim.up);
     if (level.lengthSquared() < 1.0e-4f) {
@@ -1860,7 +1888,7 @@ void ArcanaGame::updateSword(const PlayerCommands& commands, const AimFrame& aim
     input.lightAllowed  = canPay(Resource::Stamina, lightCost);
     input.heavyAllowed  = canPay(Resource::Stamina, heavyCost);
     input.arcaneAllowed = canPay(Resource::Mana, slashCost);
-    m_fighter.update(input, swordFrame(aim), *m_world, character.queryFilter(), m_strength, dt);
+    m_fighter.update(input, swordFrame(aim, character), *m_world, character.queryFilter(), m_strength, dt);
 
     // The price of an attack is paid when it begins: once, and only then.
     const combat::SwordEvents& events = m_fighter.events();
@@ -1876,7 +1904,13 @@ void ArcanaGame::updateSword(const PlayerCommands& commands, const AimFrame& aim
             m_rpg.spend(m_player, Resource::Stamina, heavyCost);
         }
     }
-    if (events.commandRefused) {
+    if (events.bladeWithdrawn) {
+        say("sem espaço para a espada: o golpe foi interrompido");
+    }
+    if (events.commandRefused && events.noRoom) {
+        // v0.6.7C-R1: nothing was asked of the player's stamina or mana.
+        say("sem espaço para golpear: a espada está colada ao corpo");
+    } else if (events.commandRefused) {
         if (events.refused == combat::AttackKind::Arcane) {
             refuse(Resource::Mana, std::format("mana insuficiente para o corte de energia ({:.0f} de {:.0f})",
                                                m_rpg.resource(m_player, Resource::Mana), slashCost));
@@ -2182,11 +2216,18 @@ void ArcanaGame::readEvents() {
 // Tick
 // ---------------------------------------------------------------------------
 // The sword arm's shoulder goes with the character: the aim of this tick, from
-// where the character is now.
+// where the character is now. All of it (v0.6.7C-R1): the character may have
+// turned since the tick began (its up follows the gravity it feels, up to
+// 4.5 degrees a tick), so the aim is carried to the up it has now and the
+// eyes are put where its feet and that up put them. Until then only the feet
+// were taken from now: the eye offset, the up and the aim were those of
+// before the turn, and the shoulder the sword was asked for was up to 11 cm
+// (at 120 ticks a second; 23 cm at 60) from the one the character had.
 void ArcanaGame::lateTick(const CharacterController& character, f32 dt) {
     AimFrame aim = m_aim;
-    aim.eye      = character.position() + m_eyeOffset;
-    m_fighter.settle(swordFrame(aim), *m_world, character.queryFilter(), dt);
+    aim.carryTo(character.up());
+    aim.eye = character.position() + aim.up * m_eyeHeight;
+    m_fighter.settle(swordFrame(aim, character), *m_world, character.queryFilter(), dt);
 }
 
 void ArcanaGame::tick(const PlayerCommands& commandsIn, const AimFrame& aimIn, CharacterController& character, f32 dt) {
@@ -2204,7 +2245,7 @@ void ArcanaGame::tick(const PlayerCommands& commandsIn, const AimFrame& aimIn, C
         aim.up = character.up();
     }
     m_aim            = aim;
-    m_eyeOffset      = aim.eye - character.position();
+    m_eyeHeight      = Vec3::dot(aim.eye - character.position(), aim.up);
     m_playerMass     = character.config().mass;
     m_dropsSinceTick = 0;
     m_progression.advance(dt); // a clock, nothing else: progression looks for nothing by itself

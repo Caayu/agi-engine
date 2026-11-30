@@ -187,6 +187,13 @@ struct AimFrame {
     // orientation of something upright there that faces it.
     [[nodiscard]] math::Vec3 facing() const noexcept { return frame.rotate({std::sin(yaw), 0.0f, std::cos(yaw)}); }
     [[nodiscard]] math::Quat heading() const noexcept { return frame * math::Quat::fromAxisAngle(math::Vec3::unitY(), yaw); }
+    // Carries the aim to another up (v0.6.7C-R1): the direction and the frame
+    // turn by the shortest rotation from the up they were made for to the new
+    // one, as the view's own frame does (CharacterCamera), so what the player
+    // looks at relative to its body is what it was. The eye is not moved:
+    // whoever knows where the character is puts it there. About where the
+    // view faces when the two are opposite.
+    void carryTo(const math::Vec3& newUp) noexcept;
 };
 
 // What actions cost and what hits do (v0.6.1). Points of stamina, mana and
@@ -729,6 +736,9 @@ public:
 
     // The sword hand as update() used it, from where the player aims.
     [[nodiscard]] static combat::SwordFrame swordFrame(const AimFrame& aim) noexcept;
+    // The same with the wielder's own body: where its sword is withdrawn to
+    // when there is no room for it in the hand (v0.6.7C-R1).
+    [[nodiscard]] static combat::SwordFrame swordFrame(const AimFrame& aim, const CharacterController& character) noexcept;
 
 private:
     struct Prop {
@@ -846,7 +856,7 @@ private:
     elements::ElementWorld m_elements; // before m_arcana: Arcana keeps a pointer to it
     arcana::ArcanaWorld    m_arcana;
     combat::SwordFighter m_fighter{};
-    math::Vec3           m_eyeOffset{}; // from the character's feet to the eye the last tick aimed from
+    f32                  m_eyeHeight{1.64f}; // of the eye the last tick aimed from, above the character's feet along its up
     rpg::RpgWorld        m_rpg{};
     progression::ProgressionWorld m_progression; // after m_rpg: it writes the player's permanent values there
     inventory::InventoryWorld     m_inventory;   // after m_rpg: it writes what the player wears there

@@ -2483,6 +2483,12 @@ sandbox::AimFrame VillageApp::aimFrame() const {
     aim.frame       = m_camera.frame(); // v0.6.7B: the yaw is an angle of this frame
     const Vec3 look = m_camera.lookDirection();
     aim.direction   = look;
+    // v0.6.7C-R1: the view's frame follows the character's up as it was
+    // DRAWN (between two ticks); the tick is given the aim for the up the
+    // character HAS. While the capsule turns the two differ by up to a tick's
+    // turn, and the aim is carried across it: one moment, not two.
+    aim.up = m_camera.up();
+    aim.carryTo(m_character->up());
     if (m_camera.pose().viewBlend > 0.5f) {
         const Vec3 eye       = m_scene.camera().position();
         const RaycastHit hit = m_physics.raycast(eye, look, 60.0f, m_character->queryFilter());
