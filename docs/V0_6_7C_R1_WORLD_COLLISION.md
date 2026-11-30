@@ -124,6 +124,10 @@ Três coisas distintas, com nome (`BladeStatus`, `bladeInHand`,
 
 ## 3. Um instante só: mira, olhos, `up`, ombro
 
+> **Mudou na `v0.6.7C-R2`:** os olhos e o `up` continuam a ser os do corpo no
+> instante em que ele está; a **direção** passou a ser a da vista, exata, e
+> `AimFrame::carryTo` saiu ([v0.6.7C-R2](V0_6_7C_R2_GRAVITY_CONTINUITY.md)).
+
 `ArcanaGame::lateTick` leva a mira ao `up` que o personagem **tem**
 (`AimFrame::carryTo`, a mesma rotação mínima da câmera) e põe os olhos onde os
 pés e esse `up` os põem. `VillageApp::aimFrame` leva o referencial da câmera,
@@ -161,7 +165,8 @@ gravidade no pivô do giro: acabava com a oscilação parado e criava outra
 O que continua como é, por regra: na borda (0,6 m para o campo de 4 m) a
 gravidade é uma mistura e o corpo fica inclinado; atravessá-la a pé leva 0,13 s
 e o giro de 90° que se segue, 0,4 s a até 540°/s. Se isso é "brusco" é ajuste
-de sensação (`reorientMaxRate`, `reorientGain`), **decisão sua**.
+de sensação (`reorientMaxRate`, `reorientGain`), **decisão sua**. (Revisto na
+[v0.6.7C-R2](V0_6_7C_R2_GRAVITY_CONTINUITY.md): 0,25 s, com aceleração limitada.)
 
 ## Validação no executável real
 

@@ -231,12 +231,24 @@ ou modelos, rode-o. Uma coisa de vários corpos é um alvo, uma estação e um
 condutor só. A espada tem três situações com nome: na mão (`bladeInHand`),
 colada ao corpo (`BladeStatus::Withdrawn`: livre, não golpeia) e sem pose
 (`Obstructed`: não é pose livre); `agi_blade_recovery_tests`. A mira que a
-espada usa é a do instante em que o personagem está (`AimFrame::carryTo`,
-`ArcanaGame::lateTick`); a câmera protege o near plane inteiro
+espada usa tem os olhos e o `up` do instante em que o personagem está
+(`ArcanaGame::lateTick`); a câmera protege o near plane inteiro
 (`CharacterCameraConfig::viewGuard`); `agi_world_integration_tests` joga tudo
 junto. `agi_village --script ARQ --probe-log SAIDA.csv` reproduz uma cena pelas
 teclas reais e mede espada e olhos contra o sólido e o desenhado. Causas,
 medidas e limites: [v0.6.7C-R1](docs/V0_6_7C_R1_WORLD_COLLISION.md).
+Gravity Continuity (v0.6.7C-R2, correção sobre a v0.6.7; aguarda playtest):
+gravidade sentida, orientação do corpo, orientação da vista e comandos do
+jogador são quatro coisas. A gravidade muda na hora; o corpo gira para ela com
+aceleração e velocidade limitadas e chega em repouso
+(`CharacterConfig::reorientAcceleration`, `math::stoppingSpeed`), em torno dos
+pés quando eles já se apoiam; a vista segue o `up` do corpo com limites
+próprios (`CharacterCameraConfig::viewTurnMaxRate`, `viewTurnAcceleration`);
+guinada e arfagem nunca são suavizadas. A mira do tick é a direção da vista,
+exata, com os olhos e o `up` do corpo. `agi_gravity_continuity_tests` mede a
+troca como o executável a roda; `agi_village --script ARQ --tick-log T.csv`
+grava cada tick. Causa, medidas e limites:
+[v0.6.7C-R2](docs/V0_6_7C_R2_GRAVITY_CONTINUITY.md).
 Sensação de movimentação, câmera e combate só se valida jogando: não declare playtest.
 Os presets antigos (`msvc-x64`, `cmake --build --preset release`, `ctest --preset
 release`) continuam válidos. O build serial de 2026-11-27 vinha de um MSBuild

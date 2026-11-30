@@ -64,11 +64,21 @@ o personagem usa são de `agi-physics`.
   de uma direção pede a direção, não a reconstrói de `yaw()`.
 - **O `up` é o oposto da gravidade sentida (v0.6.7B).** Três camadas, um dono
   cada: própria (`setPersonalGravity`), do lugar (`setGravityOverride`, dos
-  campos), do mundo. O eixo gira para ela com taxa limitada
-  (`reorientMaxRate`, `reorientGain`, `reorientMinRate`), em torno do meio
-  da cápsula no ar e do centro da calota de baixo no chão, e um giro que
-  deixaria a cápsula dentro de algo estático não é feito
-  (`events().reorientBlocked`). Parede e teto não são casos: não escreva um.
+  campos), do mundo. A gravidade sentida muda na hora; o eixo gira para ela
+  como um corpo (v0.6.7C-R2): velocidade e aceleração limitadas
+  (`reorientMaxRate`, `reorientAcceleration`), chegando em repouso
+  (`math::stoppingSpeed`), em torno do meio da cápsula no ar, do centro da
+  calota de baixo no chão e também quando os pés já repousam em algo que
+  sustenta o peso. Um giro que deixaria a cápsula dentro de algo estático não
+  é feito (`events().reorientBlocked`). Parede e teto não são casos: não
+  escreva um.
+- **Corpo, vista e comandos são três coisas (v0.6.7C-R2).** O `up` do corpo
+  (`target.up`) põe os olhos. O `up` da vista segue o do corpo com limites
+  próprios (`viewTurnMaxRate`, `viewTurnAcceleration`; taxa 0: rígida). Guinada
+  e arfagem são do jogador e entram inteiras no frame em que são pedidas:
+  nunca suavize, atrase ou "compense" o olhar por causa de um giro automático.
+  Quem precisa do `up` da simulação lê `CharacterController::up()`, não
+  `CharacterCamera::up()`. `agi_gravity_continuity_tests` mede tudo isso.
 - **Chão é o que sustenta o peso (v0.6.7B):** andável para a cápsula e, durante
   um giro, para a gravidade (`supports`). Sem peso
   (`CharacterConfig::weightlessGravity`) nada é chão; o salto vira um empurrão
@@ -101,11 +111,11 @@ o personagem usa são de `agi-physics`.
   26 cm a 100°. O que precisa sair sai no quadro; o que vai precisar (0,12 s à
   frente, até onde o corpo chega) começa a descer antes. Em campo aberto a
   câmera é bit a bit a de antes, e o olhar nunca é suavizado.
-- **Um instante só (v0.6.7C-R1).** O referencial da câmera segue o `up`
-  desenhado (interpolado); o tick recebe a mira levada ao `up` da simulação
-  (`AimFrame::carryTo`), e depois de `CharacterController::update` quem ainda
-  usa a mira a leva de novo ao `up` que o personagem tem. Nada do tick lê a
-  taxa de renderização.
+- **Um instante só (v0.6.7C-R1, revisto na R2).** O tick recebe a direção da
+  vista, exata (o que está sob a mira), com os olhos e o `up` do corpo; depois
+  de `CharacterController::update` quem ainda usa a mira refaz olhos e `up`
+  do corpo como ele está (`ArcanaGame::lateTick`). A direção não é levada ao
+  `up` do corpo. Nada do tick lê a taxa de renderização.
 - **Gravidade que responde ao giro (v0.6.7C-R1).** Na borda de um campo a
   gravidade lida no meio da cápsula muda quando a cápsula gira. Enquanto a
   direção da gravidade muda (e por 0,25 s), nenhum passo do giro passa de

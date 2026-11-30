@@ -110,9 +110,11 @@ Ordem por tick fixo, em `VillageApp::tick` e nos testes:
   `SwordFighter::update` sonda e golpeia antes de o personagem andar;
   `SwordFighter::settle` (`ArcanaGame::lateTick`) fixa a pose depois de
   `PhysicsWorld::stepFixed`, com a mira **do instante em que o personagem
-  está** (v0.6.7C-R1: `AimFrame::carryTo(character.up())` e os olhos refeitos
-  dos pés e do `up` de agora; reaproveitar o deslocamento dos olhos de antes do
-  giro deixava o ombro até 11 cm fora a 120 Hz). O desenho usa `SwordFighter::renderPose`: o
+  está** (v0.6.7C-R1: os olhos e o `up` refeitos dos pés e do `up` de agora;
+  reaproveitar o deslocamento dos olhos de antes do giro deixava o ombro até
+  11 cm fora a 120 Hz). A **direção** é a da vista, como foi dada ao tick
+  (v0.6.7C-R2: o que está sob a mira; não a leve ao `up` do corpo, a vista
+  segue o corpo em ritmo próprio). O desenho usa `SwordFighter::renderPose`: o
   caminho que foi varrido, não outra interpolação. Dimensões: uma fonte só,
   `SwordConfig::bladeShape`. Antes de mexer na espada leia
   `docs/V0_6_7_BLADE_COLLISION.md` e rode `agi_blade_clearance_tests --report`.

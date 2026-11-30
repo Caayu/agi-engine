@@ -41,6 +41,12 @@ campos, já existia, e a física já não supunha `+Y` desde a `v0.6.6`.
 
 ### O referencial
 
+> **Substituído na `v0.6.7C-R2`:** o giro passou a ter aceleração limitada
+> (`reorientAcceleration`), chega em repouso, e `reorientGain` e
+> `reorientMinRate` saíram; a vista deixou de estar presa ao corpo. A fórmula
+> abaixo é a desta entrega, guardada como história. Ver
+> [v0.6.7C-R2](V0_6_7C_R2_GRAVITY_CONTINUITY.md).
+
 `CharacterConfig::alignToGravity` (ligado por padrão). A cada tick o eixo da
 cápsula gira para o oposto da gravidade sentida, pelo arco mais curto, de
 

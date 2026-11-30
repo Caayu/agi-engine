@@ -289,6 +289,8 @@ Doze skills canônicas operacionais em fonte única ([`.agents/README.md`](../.a
 
 ## 9. Próxima Ação Concreta de Engenharia
 
+> **Atualização `v0.6.7C-R2` (2026-11-30):** o playtest da R1 aprovou os colisores e pediu uma revisão da volta da parede ao chão sob um campo de gravidade (pouso de lado, corpo desalinhado, câmera desorientadora). A correção ([v0.6.7C-R2](V0_6_7C_R2_GRAVITY_CONTINUITY.md), [handoff](handoffs/v0.6.7C-R2.md)) está implementada e aguarda revisão independente e novo playtest. A `v0.6.7` segue aberta: sem esquiva, sem `v0.7`.
+>
 > **Atualização `v0.6.7C-R1` (2026-11-30):** o playtest humano da `v0.6.7` no vilarejo real reprovou a integração (espada atravessando telhados, câmera, trancos do referencial). A correção ([v0.6.7C-R1](V0_6_7C_R1_WORLD_COLLISION.md), [handoff](handoffs/v0.6.7C-R1.md)) está implementada e aguarda revisão independente e novo playtest; a `v0.6.7` segue aberta e nenhuma unidade nova (esquiva, câmera) começa antes disso. O contato por triângulos de malhas estáticas continua no First Playable: os telhados foram resolvidos com caixas giradas e cascos convexos.
 >
 > **Atualização `v0.6.7C` (2026-11-30):** a reorientação gravitacional como magia está entregue ([handoff](handoffs/v0.6.7C.md)), a primeira das três linhas que ficaram na `v0.6.7`. A ação corrente é: **(1)** o responsável jogar o [roteiro](releases/evidence/v0.6.7C/README.md#roteiro-de-playtest) na bancada de gravidade (`F10`, primeira linha, que equipa a magia; `F` conjura, `R` encerra) e o que restava das unidades A e B; **(2)** as linhas que faltam na `v0.6.7`, esquiva e câmera, que não foram iniciadas. A aprovação humana segue parcial (só a gravidade lateral da B).
