@@ -76,6 +76,17 @@ Ordem por tick fixo, em `VillageApp::tick` e nos testes:
   jogo faz a partir da mira usa `AimFrame::up` e, para a guinada,
   `AimFrame::frame` (`facing()`, `heading()`): nunca monte um vetor
   `{sin, 0, cos}` da guinada. Detalhe: `docs/V0_6_7B_DIRECTIONAL_GRAVITY.md`.
+- **Reorientação gravitacional (v0.6.7C)** é `ManifestationKind::GravityShift`:
+  carregada pelo personagem como o aprimoramento, uma por conjurador
+  (`castGravityShift` substitui). `applyShift` roda depois de
+  `applyGuardToWielder` (retirada num tick, não é sentida nele), escreve a
+  gravidade própria e retira só o valor que escreveu. Antimagia: a guarda de
+  quem a carrega, com Nullifier ou Absorber; o Reflector nunca; uma lâmina
+  varrida pelo corpo não a alcança. No jogo é `Ability::Reorientation`
+  (`ArcanaGame::castReorientation`, `sustainReorientation`): a magia só
+  escolhe a gravidade, nunca mexe em pose ou velocidade. Uma técnica nova
+  entra no fim de `Ability` e fora de `kAbilityCycle` (o `Tab` histórico).
+  Detalhe: `docs/V0_6_7C_GRAVITY_REORIENTATION.md`.
 - **Todo campo desvanece na borda (v0.6.6).** O peso do campo cai linearmente
   na faixa `ArcanaWorld::fieldEdgeWidth` e, onde o campo se opõe à gravidade
   que o corpo teria sem ele, a velocidade ao longo dessa oposição é freada

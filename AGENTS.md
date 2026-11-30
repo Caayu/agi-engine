@@ -211,6 +211,17 @@ oito primeiras linhas do `F10`) fica em `sandbox/src/lab/GravityLab`;
 `agi_village --ui-check` anda e ataca na parede pelas teclas reais,
 `agi_character_bench` mede o tick do personagem entre duas versões. Regra,
 limites e divergências do roadmap: [gravidade direcional](docs/V0_6_7B_DIRECTIONAL_GRAVITY.md).
+Gravity Reorientation (v0.6.7C): a magia que escolhe a gravidade própria.
+`ArcanaWorld::castGravityShift` cria a manifestação (uma por conjurador) e
+`ArcanaWorld::update` escreve `setPersonalGravity` enquanto ela vive e retira
+só o que escreveu; o que acontece ao corpo é do controlador. No jogo é
+`Ability::Reorientation` (menu `M`, categoria Gravidade; chegar à bancada de
+gravidade a equipa): `F` conjura na superfície firme da mira, `R` encerra,
+custo em `CombatRules::reorientMana` e `reorientManaPerSecond`. Nullifier e
+Absorber em guarda a retiram como retiram o aprimoramento; o Reflector não.
+Bancada (`G`/`H`/`N`/`J`) e magia nunca escrevem a gravidade ao mesmo tempo.
+`agi_gravity_shift_tests` e `agi_reorientation_village_tests` jogam as regras
+sem janela. Regras e limites: [reorientação gravitacional](docs/V0_6_7C_GRAVITY_REORIENTATION.md).
 Sensação de movimentação, câmera e combate só se valida jogando: não declare playtest.
 Os presets antigos (`msvc-x64`, `cmake --build --preset release`, `ctest --preset
 release`) continuam válidos. O build serial de 2026-11-27 vinha de um MSBuild

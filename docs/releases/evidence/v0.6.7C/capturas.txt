@@ -1,0 +1,14 @@
+agi_village (preset dev, Release), 1280 x 720. One line per capture: what the executable logged at its last frame.
+
+01-menu-gravidade.png  [--ui-page gravity --smoke-frames 3]
+    (menu)
+02-conjurada-parede-leste.png  [--ui-page gravlab-0-east-cast --smoke-frames 300]
+    gravidade própria: parede +X · 1.00 g · de pé | up (-1.000, 0.000, 0.000) | feet at (-25.00, 0.90, 1.00) of the bench | parado | 0 cut(s) ended on something, 0 bodies struck
+03-marca-na-queda.png  [--ui-page gravlab-0-east-cast --smoke-frames 70]
+    gravidade própria: parede +X · 1.00 g · girando | up (-0.983, 0.181, 0.000) | feet at (-30.70, 0.74, 1.00) of the bench | caindo | 0 cut(s) ended on something, 0 bodies struck
+04-conjurada-teto.png  [--ui-page gravlab-0-up-cast --smoke-frames 300]
+    gravidade própria: teto (+Y) · 1.00 g · de pé | up (0.000, -1.000, 0.000) | feet at (-32.04, 7.00, 1.00) of the bench | parado | 0 cut(s) ended on something, 0 bodies struck
+05-encerrada-de-volta.png  [--ui-page gravlab-0-east-cast-end --smoke-frames 340]
+    gravidade do mundo: chão (-Y) · 1.00 g · de pé | up (-0.000, 1.000, -0.000) | feet at (-25.63, 0.00, 1.00) of the bench | parado | 0 cut(s) ended on something, 0 bodies struck
+06-ataque-na-parede-norte.png  [--ui-page gravlab-0-north-cast-walklate-light --smoke-frames 320]
+    gravidade própria: parede +Z · 1.00 g · de pé | up (0.000, 0.000, -1.000) | feet at (-32.00, 2.07, 13.00) of the bench | parado | 1 cut(s) ended on something, 1 bodies struck
