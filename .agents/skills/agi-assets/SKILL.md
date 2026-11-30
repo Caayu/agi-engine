@@ -39,6 +39,17 @@ Por isso: prop usa a caixa ajustada aos limites do próprio modelo; colisor
 declarado só quando uma caixa não representa o objeto; terreno físico e malha
 saem da mesma função; e um teste mede tudo contra os arquivos reais.
 
+**Dentro dos limites do modelo não basta (v0.6.7C-R1).** Com a gravidade
+direcional o jogador alcança telhados e paredes: a caixa de uma cabana estava
+dentro dos limites da cabana e 1,2 m abaixo da cumeeira. O que se mede agora é
+a **superfície**: `agi_village_surface_tests` lança raios de cinco lados contra
+os triângulos do modelo e contra os corpos. Construção se declara peça a peça,
+as peças de que o modelo é feito (`VillageAssetBuilder.cpp`): caixas, caixas
+giradas (as águas de um telhado: `yaw pitch roll`, o `roll` é a inclinação),
+`archetype_hull` (o sótão sob o telhado), `archetype_cone` (torres, telhados
+pontudos), `archetype_model_hull id [8]` (pedras). Degrau que se sobe é caixa,
+não casco: o personagem não sobe degrau de casco.
+
 ## Procedimentos
 
 **Adicionar ou trocar um objeto no vilarejo**
@@ -50,8 +61,9 @@ saem da mesma função; e um teste mede tudo contra os arquivos reais.
    árvore com tronco, rocha), e mantenha-os **dentro** do modelo.
 4. Dinâmico nasce apoiado, fora dos colisores vizinhos, na altura real da
    superfície (as pilhas usam a altura medida do modelo, não um palpite).
-5. Rode `agi_village_collision_tests` (`--report` para ver cada medida) e
-   `agi_village_level_tests`. Veja no jogo com `F3`; `F5` recarrega o `.scene`
+5. Rode `agi_village_collision_tests` (`--report` para ver cada medida),
+   `agi_village_surface_tests` (`--report`: % de raios em que desenhado e
+   sólido diferem, por arquétipo) e `agi_village_level_tests`. Veja no jogo com `F3`; `F5` recarrega o `.scene`
    sem recompilar.
 
 **Mudar o terreno**
@@ -90,6 +102,11 @@ referenciadas como `baseColorTexture` são decodificadas e enviadas.
   `SceneManifest::instantiateObject()`, o mesmo caminho do carregador.
 - **Papéis:** `static` cria todos os colisores do arquétipo; `dynamic` cria um
   só corpo rígido (o primeiro colisor, ou a caixa ajustada); `decor` não cria corpo.
+- **Um objeto estático é vários corpos com o mesmo nome (v0.6.7C-R1).** Quem
+  identifica uma coisa do cenário por corpo (alvo, estação, emissor, matéria
+  de `ElementWorld`) identifica por nome ou liga todos os corpos: `ArcanaGame`
+  faz as duas coisas (`targetOf`, `stationAt`, `bind`). Os limites do objeto
+  são os de todos os seus corpos.
 - **Todo corpo de cenário tem nome** (`SceneBodyInfo`): diagnósticos e testes
   citam `village_well`, não coordenadas.
 - **Convenção de matriz preservada na importação:** row-major, vetor-coluna,
@@ -121,6 +138,10 @@ caixas que caibam no modelo a muitas que o contornem.
 
 ## Validação
 
+- `agi_village_surface_tests` (v0.6.7C-R1): a superfície sólida contra a
+  desenhada, por arquétipo: colisor declarado dentro de 6 cm em tudo menos
+  0,2 % dos raios; caixa ajustada sem nada desenhado fora dela; exceções
+  (folhagem, pedras, altar) listadas no teste com a medida que não pode piorar.
 - `agi_village_collision_tests`: corpos dentro do modelo (≤ 4 cm), base e
   tamanho dos dinâmicos (≤ 1 cm), terreno × malha (≤ 2 cm, sem buracos),
   estáticos não pairam, dinâmicos dormem onde nasceram, 6 recargas limpas.

@@ -93,6 +93,24 @@ o personagem usa são de `agi-physics`.
   por decisão da aplicação.
 - **Paridade 1ª/3ª pessoa:** uma direção de olhar serve às duas vistas; alternar
   preserva orientação e base de movimento.
+- **O near plane inteiro fica fora do que é sólido (v0.6.7C-R1).** O olho e o
+  pivô da terceira pessoa são alcançados do eixo da cápsula por uma esfera que
+  contém o near plane (`CharacterCameraConfig::viewGuard`, `nearPlane`,
+  `aspectRatio`; o alvo leva `height` e `radius` da cápsula). Proteger o ponto
+  do olho não é proteger o retângulo: os cantos estão a 17 cm do olho a 66° e a
+  26 cm a 100°. O que precisa sair sai no quadro; o que vai precisar (0,12 s à
+  frente, até onde o corpo chega) começa a descer antes. Em campo aberto a
+  câmera é bit a bit a de antes, e o olhar nunca é suavizado.
+- **Um instante só (v0.6.7C-R1).** O referencial da câmera segue o `up`
+  desenhado (interpolado); o tick recebe a mira levada ao `up` da simulação
+  (`AimFrame::carryTo`), e depois de `CharacterController::update` quem ainda
+  usa a mira a leva de novo ao `up` que o personagem tem. Nada do tick lê a
+  taxa de renderização.
+- **Gravidade que responde ao giro (v0.6.7C-R1).** Na borda de um campo a
+  gravidade lida no meio da cápsula muda quando a cápsula gira. Enquanto a
+  direção da gravidade muda (e por 0,25 s), nenhum passo do giro passa de
+  metade do que falta; contra uma gravidade parada nada mudou. Não leia a
+  gravidade no pivô do giro: troca uma oscilação por outra (medido).
 - **Efeito externo entra pela interface de influência**
   (`addForce`, `addImpulse`, `addVelocity`, `setVelocity`,
   `setGravityOverride`, `setUpDirection`, `setModifiers`), por tick fixo. Não

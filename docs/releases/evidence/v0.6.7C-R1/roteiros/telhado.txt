@@ -1,5 +1,7 @@
-# Standing where the recording stood at 4 to 5 s: on top of the box of house_sw, under its drawn roof, looking down.
-pose -13.2 4.3 -15.6 -100 20
+# On the roof of house_sw (cottage_b), where the recording stood at 4 to 5 s.
+# Before v0.6.7C-R1 this spot was inside the drawn roof (the collider was a box
+# flat at 4.0 m): the player now lands on the slope itself.
+pose -13.2 6.2 -15.6 -100 20
 rate 120
 60 turn 0 55 60
 200 turn 360 0 300

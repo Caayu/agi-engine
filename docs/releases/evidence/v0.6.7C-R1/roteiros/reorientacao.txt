@@ -1,0 +1,13 @@
+# The personal reorientation (ability 11) cast from the ground at the long
+# south wall of house_sw: standing on the wall, up it to the underside of the
+# eaves, attacks there, a fast turn, then the spell ended and the fall back.
+pose -13.0 0.05 -24.0 0 2
+rate 120
+2 ability 11
+60 key F tap
+260 key W down
+420 mouse L tap
+520 mouse M tap
+640 turn 540 0 80
+740 key W up
+760 key R tap

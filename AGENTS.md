@@ -222,6 +222,21 @@ Absorber em guarda a retiram como retiram o aprimoramento; o Reflector não.
 Bancada (`G`/`H`/`N`/`J`) e magia nunca escrevem a gravidade ao mesmo tempo.
 `agi_gravity_shift_tests` e `agi_reorientation_village_tests` jogam as regras
 sem janela. Regras e limites: [reorientação gravitacional](docs/V0_6_7C_GRAVITY_REORIENTATION.md).
+World Collision Hardening (v0.6.7C-R1, correção sobre a v0.6.7; aguarda
+playtest): o que é sólido é a superfície que se desenha. Colisor de construção
+é declarado peça a peça no `.scene` (caixas giradas, `archetype_hull`,
+`archetype_cone`, `archetype_model_hull`) e `agi_village_surface_tests` mede
+cada arquétipo por raios contra os triângulos do modelo: ao editar colisores
+ou modelos, rode-o. Uma coisa de vários corpos é um alvo, uma estação e um
+condutor só. A espada tem três situações com nome: na mão (`bladeInHand`),
+colada ao corpo (`BladeStatus::Withdrawn`: livre, não golpeia) e sem pose
+(`Obstructed`: não é pose livre); `agi_blade_recovery_tests`. A mira que a
+espada usa é a do instante em que o personagem está (`AimFrame::carryTo`,
+`ArcanaGame::lateTick`); a câmera protege o near plane inteiro
+(`CharacterCameraConfig::viewGuard`); `agi_world_integration_tests` joga tudo
+junto. `agi_village --script ARQ --probe-log SAIDA.csv` reproduz uma cena pelas
+teclas reais e mede espada e olhos contra o sólido e o desenhado. Causas,
+medidas e limites: [v0.6.7C-R1](docs/V0_6_7C_R1_WORLD_COLLISION.md).
 Sensação de movimentação, câmera e combate só se valida jogando: não declare playtest.
 Os presets antigos (`msvc-x64`, `cmake --build --preset release`, `ctest --preset
 release`) continuam válidos. O build serial de 2026-11-27 vinha de um MSBuild

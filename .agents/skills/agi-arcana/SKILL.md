@@ -109,10 +109,25 @@ Ordem por tick fixo, em `VillageApp::tick` e nos testes:
   (recolhe a guarda, gira a lâmina) e nunca encolhe. Dois momentos por tick:
   `SwordFighter::update` sonda e golpeia antes de o personagem andar;
   `SwordFighter::settle` (`ArcanaGame::lateTick`) fixa a pose depois de
-  `PhysicsWorld::stepFixed`. O desenho usa `SwordFighter::renderPose`: o
+  `PhysicsWorld::stepFixed`, com a mira **do instante em que o personagem
+  está** (v0.6.7C-R1: `AimFrame::carryTo(character.up())` e os olhos refeitos
+  dos pés e do `up` de agora; reaproveitar o deslocamento dos olhos de antes do
+  giro deixava o ombro até 11 cm fora a 120 Hz). O desenho usa `SwordFighter::renderPose`: o
   caminho que foi varrido, não outra interpolação. Dimensões: uma fonte só,
   `SwordConfig::bladeShape`. Antes de mexer na espada leia
   `docs/V0_6_7_BLADE_COLLISION.md` e rode `agi_blade_clearance_tests --report`.
+- **Uma pose dentro de algo nunca é guardada como pose (v0.6.7C-R1).** Sem
+  pose livre perto da pedida, em ordem: `Stowed` (dez direções, a mão onde
+  fica e depois recuada até `maxDrawBack`; a direção livre mais próxima de
+  onde a lâmina aponta), `Withdrawn` (colada ao corpo, dentro do volume da
+  própria cápsula, que `SwordFrame::feet/bodyHeight/bodyRadius` descreve:
+  livre, mas **não é arma**) e `Obstructed` (há algo no espaço do próprio
+  corpo: não é pose livre, `isClear()` é falso, `penetration()` diz quanto).
+  `bladeInHand(status)` / `SwordFighter::canStrike()` dizem se golpeia: fora da
+  mão um ataque pedido é recusado sem custo (`SwordEvents::noRoom`) e um corte
+  em curso termina sem golpear (`bladeWithdrawn`). Em repouso a volta à pose
+  pedida é um movimento (`BladeTuning::returnRate`), nunca durante um ataque.
+  `agi_blade_recovery_tests`.
 - **Não "conserte" clipping com escala, ocultação ou tolerância.** Se a espada
   não cabe, o resolvedor diz (`BladeStatus::Obstructed`, `penetration()`).
   `SwordConfig::solidBlade = false` existe para medir e para os contratos
