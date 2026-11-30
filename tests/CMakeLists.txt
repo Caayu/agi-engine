@@ -94,6 +94,13 @@ target_link_libraries(agi_input_camera_tests PRIVATE agi_engine agi_project_warn
 agi_apply_optimization_policy(agi_input_camera_tests)
 add_test(NAME agi_input_camera_tests COMMAND agi_input_camera_tests)
 
+# v0.6.7D: the dodge of the character controller (distance at any tick rate,
+# walls, steps, edges, refusals, interruptions) and what the camera shows of it.
+add_executable(agi_dodge_tests DodgeTests.cpp)
+target_link_libraries(agi_dodge_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_dodge_tests)
+add_test(NAME agi_dodge_tests COMMAND agi_dodge_tests)
+
 # v0.5: the character walked through the real Playground level, headless
 # (the level source is shared with the agi_playground executable).
 add_executable(agi_playground_level_tests PlaygroundLevelTests.cpp)
@@ -421,6 +428,14 @@ target_link_libraries(agi_reorientation_village_tests PRIVATE agi_arcana_game ag
 agi_apply_optimization_policy(agi_reorientation_village_tests)
 add_test(NAME agi_reorientation_village_tests COMMAND agi_reorientation_village_tests WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 
+# v0.6.7D: the dodge as the game plays it in the village: stamina, refusal,
+# the sword broken off and the attack held for the last stride, the press
+# that waits, the walls of a lane.
+add_executable(agi_dodge_village_tests DodgeVillageTests.cpp)
+target_link_libraries(agi_dodge_village_tests PRIVATE agi_arcana_game agi_playground_level agi_village_assets agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_dodge_village_tests)
+add_test(NAME agi_dodge_village_tests COMMAND agi_dodge_village_tests WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+
 # v0.6.7C-R1: gravity, the sword, the view and the village together, as the
 # executable ticks them (the frame the sword is asked for in, the eyes, the
 # edges of gravity fields, the roofs and walls of the real houses).
@@ -469,7 +484,7 @@ set_property(TEST
     agi_village_collision_tests agi_arcana_village_tests agi_rpg_village_tests
     agi_elements_village_tests agi_progression_village_tests
     agi_inventory_village_tests agi_social_village_tests agi_ui_tests agi_village_ui_check
-    agi_gravity_lab_tests
+    agi_gravity_lab_tests agi_dodge_village_tests
     APPEND PROPERTY LABELS village)
 set_property(TEST agi_ui_tests agi_village_ui_check agi_input_tap_tests APPEND PROPERTY LABELS ui)
 # Under one second in Release: the quick loop while editing rules.
@@ -478,5 +493,5 @@ set_property(TEST
     agi_golden_physics_tests agi_kinematic_contact_tests agi_character_tests
     agi_input_camera_tests agi_arcana_tests agi_sword_combat_tests
     agi_contact_impact_tests agi_rpg_core_tests agi_elements_tests
-    agi_progression_tests agi_inventory_tests agi_social_tests agi_gravity_frame_tests
+    agi_progression_tests agi_inventory_tests agi_social_tests agi_gravity_frame_tests agi_dodge_tests
     APPEND PROPERTY LABELS fast)

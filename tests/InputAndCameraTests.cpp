@@ -449,12 +449,95 @@ void testThirdPersonCamera() {
 
 } // namespace
 
+// v0.6.7D: the boom of the third person, between not clipping and not
+// jumping. A thin thing crossing the line to a camera that is in the open is
+// let stand for occlusionTolerance; anything thick, or a camera that touches
+// something, comes in in the same frame; the way back out leaves from rest
+// and never overshoots, so a thing that flickers in the line does not pump
+// the camera in and out.
+void testThirdPersonBoomComfort() {
+    PhysicsWorld world{};
+    world.createBody(BodyType::Static, Collider::makeBox({40.0f, 0.5f, 40.0f}), PhysicsMaterial::stone(), {0.0f, -0.5f, 0.0f});
+    CharacterCamera cam{plainConfig()};
+    const CharacterCameraConfig cfg = cam.config();
+    CharacterCameraTarget target{};
+    QueryFilter filter{};
+    filter.bodyTypes = kQueryStatic | kQueryKinematic;
+    constexpr f32 dt = 1.0f / 120.0f;
+    cam.toggleView();
+    cam.setLook(0.0f, 0.1f); // the boom points to -z, through x = shoulder offset
+    for (int i = 0; i < 240; ++i) cam.update(target, world, filter, dt);
+    AGI_EXPECT(near(cam.pose().boomDistance, cfg.distance, 1.0e-3f));
+    const Vec3 open = cam.pose().position;
+
+    // A post 16 cm thick crosses the line and is gone in 8 frames: the camera does not move.
+    const Vec3 onLine = Vec3{cfg.shoulderOffset, cfg.standingEyeHeight + cfg.pivotAboveEyes, 0.0f} - cam.lookDirection() * 1.8f;
+    BodyHandle post   = world.createBody(BodyType::Static, Collider::makeBox({0.08f, 3.0f, 0.08f}), PhysicsMaterial::wood(),
+                                         {onLine.x, 3.0f, onLine.z});
+    f32 largest = 0.0f;
+    for (int i = 0; i < 8; ++i) {
+        cam.update(target, world, filter, dt);
+        largest = std::max(largest, (cam.pose().position - open).length());
+        AGI_EXPECT(cam.pose().obstructed);
+    }
+    AGI_EXPECT(largest < 1.0e-5f);
+    world.removeBody(post);
+    for (int i = 0; i < 8; ++i) cam.update(target, world, filter, dt);
+    AGI_EXPECT((cam.pose().position - open).length() < 1.0e-5f);
+
+    // The same post left standing: in front of it once the tolerance has run out.
+    post = world.createBody(BodyType::Static, Collider::makeBox({0.08f, 3.0f, 0.08f}), PhysicsMaterial::wood(), {onLine.x, 3.0f, onLine.z});
+    int framesHeld = 0;
+    while (cam.update(target, world, filter, dt).boomDistance > 2.0f && framesHeld < 100) ++framesHeld;
+    AGI_EXPECT(framesHeld >= static_cast<int>(cfg.occlusionTolerance / dt) - 1 && framesHeld <= static_cast<int>(cfg.occlusionTolerance / dt) + 1);
+    AGI_EXPECT(cam.pose().boomDistance < 1.8f - cfg.collisionRadius);
+    // Gone: back out from rest, never past where it may be, in about 0.6 s.
+    world.removeBody(post);
+    f32 previous   = cam.pose().boomDistance;
+    f32 firstStep  = -1.0f;
+    bool monotonic = true;
+    f32 most       = 0.0f;
+    for (int i = 0; i < 120; ++i) {
+        const f32 boom = cam.update(target, world, filter, dt).boomDistance;
+        if (firstStep < 0.0f) firstStep = boom - previous;
+        monotonic &= boom >= previous - 1.0e-6f;
+        most     = std::max(most, boom);
+        previous = boom;
+    }
+    AGI_EXPECT(firstStep > 0.0f && firstStep < 0.01f);
+    AGI_EXPECT(monotonic && most <= cfg.distance + 1.0e-4f && near(previous, cfg.distance, 0.05f));
+
+    // A wall a metre deep: in front of it in the same frame, as always.
+    for (int i = 0; i < 120; ++i) cam.update(target, world, filter, dt);
+    const BodyHandle wall = world.createBody(BodyType::Static, Collider::makeBox({3.0f, 4.0f, 0.5f}), PhysicsMaterial::stone(), {0.0f, 4.0f, -2.0f});
+    AGI_EXPECT(cam.update(target, world, filter, dt).position.z > -1.5f + cfg.collisionRadius);
+    // It flickers in and out of the line every other frame: the camera does not pump.
+    f32 widest = 0.0f;
+    f32 last   = cam.pose().boomDistance;
+    for (int i = 0; i < 60; ++i) {
+        world.teleportBody(wall, (i % 2 == 0) ? Vec3{0.0f, 4.0f, 30.0f} : Vec3{0.0f, 4.0f, -2.0f}, math::Quat::identity());
+        const f32 boom = cam.update(target, world, filter, dt).boomDistance;
+        widest = std::max(widest, std::fabs(boom - last));
+        last   = boom;
+    }
+    AGI_EXPECT(widest < 0.01f); // an exponential return at 5/s moved about 0.1 m in each clear frame
+    world.removeBody(wall);
+    for (int i = 0; i < 240; ++i) cam.update(target, world, filter, dt);
+
+    // Something where the camera is (it swung into it): in front of it in the same frame.
+    const Vec3 at = cam.pose().position;
+    world.createBody(BodyType::Static, Collider::makeBox({0.4f, 0.4f, 0.4f}), PhysicsMaterial::stone(), at);
+    const CharacterCameraPose inside = cam.update(target, world, filter, dt);
+    AGI_EXPECT(inside.boomDistance < cfg.distance - 0.4f && inside.position.z > at.z + 0.4f);
+}
+
 int main() {
     testDeadzones();
     testInputMap();
     testLookMath();
     testFirstPersonCamera();
     testThirdPersonCamera();
+    testThirdPersonBoomComfort();
     if (g_failures != 0) {
         std::cerr << g_failures << " input/camera test failure(s)\n";
         return 1;
