@@ -8,6 +8,8 @@
 #include <cstdlib>
 #include <iostream>
 #include <new>
+#include <optional>
+#include <utility>
 #include <vector>
 
 std::atomic<unsigned> allocations{0};
