@@ -10,6 +10,12 @@ agi_apply_optimization_policy(agi_tests)
 
 add_test(NAME agi_engine_tests COMMAND agi_tests)
 
+add_executable(agi_motion_math_tests MotionMathTests.cpp)
+target_link_libraries(agi_motion_math_tests PRIVATE agi_project_warnings)
+target_include_directories(agi_motion_math_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/include)
+agi_apply_optimization_policy(agi_motion_math_tests)
+add_test(NAME agi_motion_math_tests COMMAND agi_motion_math_tests)
+
 add_executable(agi_tests_dist_strip DistStripTests.cpp)
 
 target_link_libraries(agi_tests_dist_strip

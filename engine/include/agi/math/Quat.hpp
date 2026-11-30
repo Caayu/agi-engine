@@ -104,6 +104,17 @@ struct Quat {
         };
     }
 
+    // Fast shortest-path interpolation for already normalized animation keys.
+    // Callers choose nlerp only when its non-constant angular speed is acceptable.
+    [[nodiscard]] static Quat nlerp(const Quat& a, const Quat& b, f32 t) noexcept {
+        const f32 dot = a.x*b.x + a.y*b.y + a.z*b.z + a.w*b.w;
+        const f32 sign = dot < 0.0f ? -1.0f : 1.0f;
+        return Quat{a.x + (sign*b.x - a.x)*t,
+                    a.y + (sign*b.y - a.y)*t,
+                    a.z + (sign*b.z - a.z)*t,
+                    a.w + (sign*b.w - a.w)*t}.normalized();
+    }
+
     [[nodiscard]] Mat4 toMat4() const noexcept {
         const Quat q = normalized();
         const f32 xx = q.x * q.x;
