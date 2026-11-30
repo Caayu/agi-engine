@@ -318,6 +318,16 @@ target_link_libraries(agi_telekinesis_throw_tests PRIVATE agi_engine agi_project
 agi_apply_optimization_policy(agi_telekinesis_throw_tests)
 add_test(NAME agi_telekinesis_throw_tests COMMAND agi_telekinesis_throw_tests)
 
+# Gate of v0.6.7, registered at the closing of v0.6.6: the blade and what is
+# solid (docs/V0_6_7_BLADE_COLLISION.md). The default run asserts what holds
+# today and reports how much of the drawn blade passes through walls, doors
+# and corners; `--gate` asserts the contract of v0.6.7 and fails until the
+# engine keeps it. `--report` prints the measurements.
+add_executable(agi_blade_clearance_tests BladeClearanceTests.cpp)
+target_link_libraries(agi_blade_clearance_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_blade_clearance_tests)
+add_test(NAME agi_blade_clearance_tests COMMAND agi_blade_clearance_tests)
+
 # v0.6.6F Collision Integrity Lab: the bench the village hosts
 # (sandbox/src/lab/CollisionLab.cpp), every station exercised without a
 # window: rest and idle cost, doors, the mechanism, the zone, connected
@@ -351,7 +361,7 @@ set_property(TEST
     agi_golden_physics_tests agi_spatial_physics_tests agi_kinematic_contact_tests
     agi_sleep_solver_tests agi_contact_impact_tests agi_data_foundation_tests
     agi_gravity_stability_tests agi_joint_tests agi_sensor_tests agi_collider_tests
-    agi_collision_integrity_tests agi_collision_lab_tests agi_telekinesis_throw_tests
+    agi_collision_integrity_tests agi_collision_lab_tests agi_telekinesis_throw_tests agi_blade_clearance_tests
     APPEND PROPERTY LABELS physics)
 set_property(TEST
     agi_playground_level_tests agi_asset_scene_tests agi_village_level_tests
