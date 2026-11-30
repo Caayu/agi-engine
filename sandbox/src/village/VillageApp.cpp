@@ -711,11 +711,22 @@ bool VillageApp::onInit() {
     AGI_LOG_INFO("  Debug: F1 diagnostics | F3 collision view (colliders, capsule, aimed and blocking collider) | F2 frustum culling | F4 VSync | F6 FPS cap");
     AGI_LOG_INFO("  --arcana-demo keeps the bindings of v0.6.3 (Tab, Z, I, J, digits, F7 to F9) for the scripted scenes: {}",
                  m_options.arcanaDemo.empty() ? "off" : "on");
+    if (!m_options.perfCsv.empty()) {
+        m_perfFrames.reserve(kPerfCapacity);
+        m_perfGpu.reserve(kPerfCapacity+8);
+        m_perfMemory.reserve(128);
+        const auto diagnostics=device().diagnostics();
+        AGI_LOG_INFO("PERF: {} seconds, {}, {}x{}, vsync={}, cap=0, culling={}, profiling={}, debug={}, GBV={}, collector reserved={} bytes",
+            m_options.perfSeconds,m_options.perfScenario,device().width(),device().height(),m_options.vsync,
+            renderer().isFrustumCullingEnabled(),CpuProfiler::isEnabled(),diagnostics.debugLayer,diagnostics.gpuValidation,
+            kPerfCapacity*sizeof(PerfFrame)+(kPerfCapacity+8)*sizeof(GpuFrameProfile)+128*sizeof(PerfMemory));
+    }
     m_frameStart = Clock::now();
     return true;
 }
 
 void VillageApp::onShutdown() {
+    if (!m_options.perfCsv.empty()) perfExport();
     if (m_options.smokeFrames==0 && !m_playerUi.save(m_options.uiConfigPath)) AGI_LOG_WARN("UI preferences could not be saved");
     m_uiRenderer.shutdown(); // before the device: its resources retire by fence
     m_overlay.destroy();
@@ -877,6 +888,7 @@ void VillageApp::respawnAt(const Vec3& feet, f32 yawDeg, f32 pitchDeg, bool appl
 }
 
 void VillageApp::onUpdate(f32 dt) {
+    if (!m_options.perfCsv.empty()) perfCollect();
     if (m_frameCap > 0u) {
         std::this_thread::sleep_until(m_frameStart + std::chrono::duration_cast<Clock::duration>(
             std::chrono::duration<f64>(1.0 / static_cast<f64>(m_frameCap))));
@@ -885,6 +897,10 @@ void VillageApp::onUpdate(f32 dt) {
     const auto t0 = Clock::now();
 
     const std::vector<GpuFrameProfile> gpuFrames = device().takeCompletedGpuProfiles();
+    if (!m_options.perfCsv.empty()) {
+        if (m_perfGpu.size()+gpuFrames.size()<=m_perfGpu.capacity()) m_perfGpu.insert(m_perfGpu.end(),gpuFrames.begin(),gpuFrames.end());
+        else { m_perfFailed=true; window().requestClose(); }
+    }
     for (const auto& frame:gpuFrames) if (frame.valid && frame.pass(GpuPassId::UiPass).active) {
         m_uiGpuTotal+=frame.pass(GpuPassId::UiPass).gpuDurationUs; ++m_uiGpuSamples;
     }
@@ -893,7 +909,9 @@ void VillageApp::onUpdate(f32 dt) {
     }
 
     const bool smoke = m_options.smokeFrames > 0u;
-    if (m_options.uiCheck) {
+    if (!m_options.perfCsv.empty()) {
+        perfScript(dt);
+    } else if (m_options.uiCheck) {
         uiCheckScript();
     } else if (smoke && !m_options.arcanaDemo.empty()) {
         arcanaDemoScript();
@@ -994,11 +1012,13 @@ void VillageApp::onRender() {
     const auto uiStart=Clock::now();
     if (!m_uiRenderer.render(device(),m_uiCanvas)) { AGI_LOG_ERROR("UI submission failed"); m_checkFailed=true; window().requestClose(); }
     m_uiSubmitUs=elapsedUs(uiStart); m_uiSubmitTotal+=m_uiSubmitUs;
+    if (!m_options.perfCsv.empty()) m_perfUpload=device().currentUploadArenaStats();
     if (!device().endFrame()) { window().requestClose(); return; }
     m_renderUs = elapsedUs(t0);
 
     ++m_frameCounter;
-    if (m_options.smokeFrames > 0u && (m_frameCounter >= m_options.smokeFrames || m_demoDone)) {
+    if (m_options.smokeFrames > 0u && (m_frameCounter >= m_options.smokeFrames || m_demoDone ||
+        (!m_options.perfCsv.empty() && m_perfElapsed>=m_options.perfSeconds))) {
         const auto uiStats=m_uiRenderer.stats();
         m_checkCompleted=true;
         if (m_options.uiCheck) AGI_LOG_INFO("UI CHECK {}: pause over a sustained telekinesis, resume, new input, menu to menu, focus loss, resize, collision bench through the laboratory",m_checkFailed?"FAILED":"PASSED");

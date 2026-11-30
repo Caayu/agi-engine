@@ -1,5 +1,19 @@
 # AGI Engine — Roadmap de Performance Orientado por Dados (`v0.3.0` – `v0.5.0+`)
 
+## PERF-01 — observação antes de otimização (2026-11-29)
+
+O [Performance Observatory](PERF_01_OBSERVATORY.md) fixa o protocolo do cenário
+jogável e as metas aspiracionais: referência 5800X / RX 7700 XT 12 GB / 32 GB,
+4K de saída Ultra com RT e 60 FPS reais (reconstrução temporal permitida, sem
+depender de FG), objetivo adicional de 120 FPS e modo estável de 30 FPS para
+hardware antigo. Não são capacidades entregues do renderer atual. A PERF-01
+mede a fundação raster existente, sem otimizações nem RT/upscaling; a PERF-02
+deverá selecionar intervenções pelo caminho crítico medido, qualidade
+perceptível por milissegundo e risco, não pela utilização isolada de hardware.
+
+As fases abaixo preservam a proposta histórica; não substituem o diagnóstico
+atual nem autorizam antecipar jobs, GPU-driven ou dependências.
+
 **Base de evidência:** Medições diretas e estimativas documentadas em [PERFORMANCE_BASELINE.md](PERFORMANCE_BASELINE.md) (`v0.2.0` / `v0.2.1` em `AMD Ryzen 7 5800X` + `AMD Radeon RX 7700 XT`).  
 **Integração de Longo Prazo:** Este documento detalha as entregas técnicas imediatas que compõem as Fases 1–6 do [MASTER_ROADMAP.md](MASTER_ROADMAP.md).
 

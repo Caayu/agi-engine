@@ -17,6 +17,9 @@ bool parseU32(const char* text, agi::u32& out) {
 void printUsage() {
     std::puts(
         "agi_village [opcoes]\n"
+        "  --perf-csv PREFIX    exportar instrumentos existentes em PREFIX.{frames,gpu,memory}.csv\n"
+        "  --perf-scenario NOME walk, magic (elements-e), physics (gravity), menus; tempo real\n"
+        "  --perf-seconds N     duracao do roteiro (3 a 60, padrao 8); warmup separado na analise\n"
         "  --scene ARQ          carregar arquivo de cenario .scene customizado\n"
         "  --third-person       comecar em terceira pessoa (padrao: primeira pessoa)\n"
         "  --no-vsync           desativar VSync\n"
@@ -48,7 +51,13 @@ int main(int argc, char** argv) {
     agi::village::VillageOptions options{};
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg{argv[i]};
-        if (arg == "--ui-check") {
+        if (arg == "--perf-csv" && i+1<argc) {
+            options.perfCsv=argv[++i];
+        } else if (arg == "--perf-scenario" && i+1<argc) {
+            options.perfScenario=argv[++i];
+        } else if (arg == "--perf-seconds" && i+1<argc && parseU32(argv[i+1],options.perfSeconds)) {
+            ++i;
+        } else if (arg == "--ui-check") {
             options.uiCheck=true; options.smokeFrames=640; options.vsync=false; // 270 until v0.6.5; the rest is the collision bench
         } else if (arg == "--resolution" && i+2<argc && parseU32(argv[i+1],options.width) && parseU32(argv[i+2],options.height)) {
             i+=2;
@@ -107,6 +116,16 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "opcao invalida: %s\n", argv[i]);
             printUsage();
             return 2;
+        }
+    }
+    if (!options.perfCsv.empty()) {
+        if (options.perfSeconds<3 || options.perfSeconds>60 || options.uiCheck || options.hasPose ||
+            !options.uiPage.empty() || !options.arcanaDemo.empty() ||
+            (options.perfScenario!="walk" && options.perfScenario!="magic" && options.perfScenario!="physics" && options.perfScenario!="menus")) return 2;
+        options.smokeFrames=1000000; // safety ceiling; elapsed wall time normally stops capture
+        if (options.perfScenario=="magic" || options.perfScenario=="physics") {
+            options.arcanaDemo=options.perfScenario=="physics" ? "gravity" : "elements-e";
+            options.demoEndTime=static_cast<float>(options.perfSeconds)+10.f;
         }
     }
     agi::village::VillageApp app{options};
