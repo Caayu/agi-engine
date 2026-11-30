@@ -1,6 +1,7 @@
 #include "agi/motion/AdaptiveQuantizedClip.hpp"
 #include "agi/math/Math.hpp"
 #include <atomic>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
@@ -24,6 +25,22 @@ struct CachedView {
         return clip.sample(rig,pose,time,mode,context);
     }
 };
+bool equivalentPose(const agi::motion::Pose& a,const agi::motion::Pose& b) {
+    if (a.locals().size()!=b.locals().size() || !a.modelsValid() || !b.modelsValid()) return false;
+    for (agi::usize joint=0;joint<a.locals().size();++joint) {
+        const auto& x=a.locals()[joint]; const auto& y=b.locals()[joint];
+        const agi::f32 componentsA[]{x.translation.x,x.translation.y,x.translation.z,
+            x.rotation.x,x.rotation.y,x.rotation.z,x.rotation.w,x.scale.x,x.scale.y,x.scale.z};
+        const agi::f32 componentsB[]{y.translation.x,y.translation.y,y.translation.z,
+            y.rotation.x,y.rotation.y,y.rotation.z,y.rotation.w,y.scale.x,y.scale.y,y.scale.z};
+        for (agi::usize i=0;i<10;++i)
+            if (std::fabs(componentsA[i]-componentsB[i])>2e-5f) return false;
+        for (agi::usize row=0;row<3;++row) for (agi::usize col=0;col<4;++col)
+            if (std::fabs(a.models()[joint].m[row][col]-b.models()[joint].m[row][col])>1e-4f)
+                return false;
+    }
+    return true;
+}
 int main() {
     using namespace agi; using namespace agi::motion;
     for (usize count:{usize{77},usize{128}}) {
@@ -61,22 +78,31 @@ int main() {
         AdaptiveQuantizedClip::SamplingContext context,otherContext;
         if (!context.prepare(*quant) || !otherContext.prepare(*quant)) return 1;
         Pose cached(*skeleton),independent(*skeleton),legacy(*skeleton);
+        if (!cached.evaluate(*skeleton)) return 1;
+        auto movedContext=std::move(context);
+        const unsigned beforeMovedSample=allocations.load();
+        if (quant->sample(*skeleton,cached,0.2f,TimeMode::Clamp,context)!=
+                SampleError::IncompatibleRig ||
+            cached.modelsValid() ||
+            beforeMovedSample!=allocations.load() ||
+            quant->sample(*skeleton,cached,0.2f,TimeMode::Clamp,movedContext)!=
+                SampleError::None) return 1;
+        if (!context.prepare(*quant) ||
+            quant->sample(*skeleton,cached,0.2f,TimeMode::Clamp,context)!=SampleError::None)
+            return 1;
+        context=std::move(movedContext);
         for (TimeMode mode:{TimeMode::Clamp,TimeMode::Loop})
-            for (f32 t:{-0.3f,0.0f,0.011f,0.5f,0.9f,1.0f,1.7f,
-                        0.8f,0.4f,0.2f,0.98f,-3.4f,3.8f}) {
+            for (f32 t:{-0.3f,std::nextafter(0.0f,-1.0f),0.0f,0.011f,
+                        1.0f/29,0.5f,0.9f,std::nextafter(1.0f,0.0f),1.0f,
+                        1.7f,0.8f,0.4f,0.2f,0.98f,-3.4f,3.8f}) {
                 if (original->sample(*skeleton,a,t,mode)!=SampleError::None ||
                     quant->sample(*skeleton,b,t,mode)!=SampleError::None ||
                     quant->sample(*skeleton,cached,t,mode,context)!=SampleError::None ||
                     quant->sample(*skeleton,independent,t+0.125f,mode,otherContext)!=SampleError::None ||
-                    quant->sampleReference(*skeleton,legacy,t,mode)!=SampleError::None) return 1;
-                for (usize joint=0;joint<count;++joint) {
-                    const auto& x=b.locals()[joint];
-                    for (const auto* y:{&cached.locals()[joint],&legacy.locals()[joint]}) {
-                        if (std::fabs(x.translation.x-y->translation.x)>2e-5f ||
-                            std::fabs(x.scale.x-y->scale.x)>2e-5f ||
-                            std::fabs(x.rotation.w-y->rotation.w)>2e-5f) return 1;
-                    }
-                }
+                    quant->sampleReference(*skeleton,legacy,t,mode)!=SampleError::None ||
+                    !b.evaluate(*skeleton) || !cached.evaluate(*skeleton) ||
+                    !legacy.evaluate(*skeleton) ||
+                    !equivalentPose(b,cached) || !equivalentPose(b,legacy)) return 1;
             }
         const auto report=AnimationErrorOracle::measure(*skeleton,*original,*quant,TimeMode::Clamp);
         const auto cachedReport=AnimationErrorOracle::measure(*skeleton,*original,
@@ -104,6 +130,14 @@ int main() {
         if (!fallback || !fallback->fallbackUsed() || error!=QuantizedError::FallbackReference ||
             fallback->fallbackChannels()!=fallback->animatedChannels() ||
             fallback->fallbackCause()!=QuantizedFallbackCause::ErrorBudget) return 1;
+        // Fallback delegates to the reference codec and never indexes context buffers.
+        AdaptiveQuantizedClip::SamplingContext emptyContext;
+        if (fallback->sample(*skeleton,cached,0.25f,TimeMode::Clamp,emptyContext)!=
+                SampleError::None || !cached.evaluate(*skeleton) ||
+            fallback->sample(*skeleton,cached,0.25f,TimeMode::Clamp,movedContext)!=
+                SampleError::None || !cached.evaluate(*skeleton) ||
+            fallback->sample(*skeleton,b,0.25f,TimeMode::Clamp)!=SampleError::None ||
+            !b.evaluate(*skeleton) || !equivalentPose(b,cached)) return 1;
         const std::array<u32,1> criticalJoint{{1}};
         QuantizationBudget critical; critical.criticalJoints=criticalJoint;
         critical.criticalModel=0;

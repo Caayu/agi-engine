@@ -447,7 +447,9 @@ private:
         if (!intact() || skeleton.id()!=m_header.rig || pose.m_skeletonId!=m_header.rig ||
             pose.m_local.size()!=skeleton.size()) return SampleError::IncompatibleRig;
         if (!std::isfinite(time)) return SampleError::InvalidTime;
-        if ((context->m_asset!=m_assetId || context->m_rig!=m_header.rig) &&
+        if ((context->m_asset!=m_assetId || context->m_rig!=m_header.rig ||
+             context->m_channels.size()!=skeleton.size() ||
+             context->m_entries.size()!=skeleton.size()*3) &&
             !context->rebind(*this))
             return SampleError::IncompatibleRig;
         const f32 t=mode==TimeMode::Clamp?std::clamp(time,0.0f,m_header.duration):
