@@ -1,4 +1,4 @@
-﻿// v0.6.7C-R1 â€” the sword where there is no room for it.
+// v0.6.7C-R1 — the sword where there is no room for it.
 //
 // Until now BladeResolver, with no clear pose near the one asked for and none
 // among its stowed poses, kept "the least bad" one: a pose known to be inside
