@@ -116,6 +116,7 @@ struct BladeStats {
     u32 casts{0};       // body x motion sweeps
     u32 evaluations{0}; // exact distances measured
     u32 attempts{0};    // poses tried
+    u32 reused{0};      // resolves answered from the tick before: nothing had changed
 };
 
 class BladeResolver {
@@ -210,6 +211,17 @@ private:
 
     AABB                    m_gathered{};
     bool                    m_hasGathered{false};
+    // The last resolve() left the sword where it was: with the same pose asked
+    // for and the same bodies near, all of them still, the next one is the same.
+    struct Steady {
+        BladePose   wanted{};
+        BladeIntent intent{BladeIntent::Carry};
+        u64         bodies{0}; // which bodies were near
+        bool        valid{false};
+    };
+    Steady                  m_steady{};
+    u64                     m_nearBodies{0};  // of the last gather
+    bool                    m_nearMoving{false};
     std::vector<Candidate>  m_candidates;
     std::vector<Tracked>    m_tracked;
     std::vector<BodyHandle> m_scratch;

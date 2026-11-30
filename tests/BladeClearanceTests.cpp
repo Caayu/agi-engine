@@ -801,8 +801,10 @@ void testFallbacks() {
 // ---------------------------------------------------------------------------
 struct Cost {
     f64 microseconds{0.0}; // per fighter per tick, update and settle
+    f64 worstTick{0.0};    // the same in the slowest tick of the run but the three slowest (the scheduler's)
     f64 evaluations{0.0};  // exact distances per fighter per tick
     f64 casts{0.0};
+    f64 reused{0.0};       // resolves answered from the tick before
 };
 
 // `scene`: 0 open and idle, 1 open and cutting, 2 at rest 55 cm from a wall,
@@ -829,7 +831,9 @@ struct Cost {
     const bool cutting  = scene == 1 || scene == 3 || scene == 4;
     using Clock         = std::chrono::steady_clock;
     Clock::duration spent{};
-    u64 evaluations = 0, casts = 0;
+    u64 evaluations = 0, casts = 0, reused = 0;
+    std::vector<f64> perTick;
+    perTick.reserve(static_cast<usize>(std::max(ticks, 0)));
     for (int t = -240; t < ticks; ++t) { // two seconds to settle before the clock runs
         SwordInput input{};
         input.lightPressed = cutting && (t % 60 == 0);
@@ -846,14 +850,19 @@ struct Cost {
         const auto t3 = Clock::now();
         if (t >= 0) {
             spent += (t1 - t0) + (t3 - t2);
+            perTick.push_back(std::chrono::duration<f64, std::micro>((t1 - t0) + (t3 - t2)).count() / static_cast<f64>(fighters));
             for (u32 i = 0; i < fighters; ++i) {
                 evaluations += swords[i].solid().stats().evaluations;
                 casts       += swords[i].solid().stats().casts;
+                reused      += swords[i].solid().stats().reused;
             }
         }
     }
     const f64 samples = static_cast<f64>(ticks) * static_cast<f64>(fighters);
-    return {std::chrono::duration<f64, std::micro>(spent).count() / samples, static_cast<f64>(evaluations) / samples, static_cast<f64>(casts) / samples};
+    std::sort(perTick.begin(), perTick.end());
+    const f64 worst = perTick.size() > 3u ? perTick[perTick.size() - 4u] : 0.0;
+    return {std::chrono::duration<f64, std::micro>(spent).count() / samples, worst, static_cast<f64>(evaluations) / samples,
+            static_cast<f64>(casts) / samples, static_cast<f64>(reused) / samples};
 }
 
 void testSeveralFightersAndAllocations() {
@@ -919,17 +928,20 @@ void bench() {
                             "a light cut every 0.5 s in a corridor of 1 m"};
     std::cout << "\n== Cost of the solid sword per fighter per tick (update + settle), 8 fighters, 120 Hz, median of 9 runs of 6000 ticks ==\n";
     for (int scene = 0; scene < 5; ++scene) {
-        f64 with[9], without[9];
+        f64 with[9], without[9], worst[9];
         Cost last{};
         for (int k = 0; k < 9; ++k) {
             without[k] = measure(scene, false, 8, 6000).microseconds;
             last       = measure(scene, true, 8, 6000);
             with[k]    = last.microseconds;
+            worst[k]   = last.worstTick;
         }
         std::sort(with, with + 9);
         std::sort(without, without + 9);
-        std::cout << std::format("  {:<44} {:>6.3f} us with the solid sword, {:>6.3f} us without: {:>+6.3f} us | {:.2f} exact distances and {:.2f}"
-                                 " sweeps a tick\n", scenes[scene], with[4], without[4], with[4] - without[4], last.evaluations, last.casts);
+        std::sort(worst, worst + 9);
+        std::cout << std::format("  {:<44} {:>6.3f} us with the solid sword, {:>6.3f} us without: {:>+6.3f} us | slowest tick {:>6.2f} us | {:.2f} exact"
+                                 " distances, {:.2f} sweeps, {:.2f} answers reused a tick\n", scenes[scene], with[4], without[4], with[4] - without[4],
+                                 worst[4], last.evaluations, last.casts, last.reused);
     }
 }
 

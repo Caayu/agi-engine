@@ -93,7 +93,9 @@ struct SwordConfig {
     // How the sword's solid volume is kept out of the world (BladeResolver).
     BladeTuning solid{};
     // False: the blade goes where the clock says, through anything, as until
-    // v0.6.6. Kept to measure against; the game does not turn it off.
+    // v0.6.6. Kept to measure against and for the tests of what the striking
+    // volume alone does. The game leaves it on; the laboratory's bench can
+    // turn it off to compare, and says so.
     bool solidBlade{true};
 
     [[nodiscard]] BladeShape bladeShape() const noexcept {

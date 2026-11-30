@@ -17,6 +17,12 @@ constexpr f32 kMaxTurnCos = -0.4f;
 
 [[nodiscard]] bool finite(const Vec3& v) noexcept { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
 
+[[nodiscard]] bool same(const Vec3& a, const Vec3& b) noexcept { return a.x == b.x && a.y == b.y && a.z == b.z; }
+
+[[nodiscard]] bool same(const BladePose& a, const BladePose& b) noexcept {
+    return same(a.origin, b.origin) && same(a.direction, b.direction) && a.grip == b.grip;
+}
+
 [[nodiscard]] AABB unite(const AABB& a, const AABB& b) noexcept {
     return {{std::min(a.min.x, b.min.x), std::min(a.min.y, b.min.y), std::min(a.min.z, b.min.z)},
             {std::max(a.max.x, b.max.x), std::max(a.max.y, b.max.y), std::max(a.max.z, b.max.z)}};
@@ -89,6 +95,7 @@ void BladeResolver::invalidate() noexcept {
     m_status  = BladeStatus::Free;
     m_contact = BladeContact{};
     m_tracked.clear();
+    m_steady  = Steady{};
 }
 
 void BladeResolver::beginTick() noexcept {
@@ -123,6 +130,8 @@ BladePose BladeResolver::poseAt(f32 alpha) const noexcept {
 void BladeResolver::gather(const AABB& bounds, const PhysicsWorld& world, const QueryFilter& filter, f32 dt) {
     m_gathered    = bounds;
     m_hasGathered = true;
+    m_nearBodies  = 0;
+    m_nearMoving  = false;
     m_candidates.clear();
     world.overlapAabb(bounds, m_scratch, filter);
     const f32 farthest = m_tuning.maxObstacleSpeed * std::max(dt, 0.0f) * 1.5f;
@@ -174,6 +183,9 @@ void BladeResolver::gather(const AABB& bounds, const PhysicsWorld& world, const 
             }
         }
         m_candidates.push_back(c);
+        // Which bodies, and in which order: a body that came or went changes it.
+        m_nearBodies  = (m_nearBodies ^ handle.bits()) * 0x9E3779B97F4A7C15ull + 1u;
+        m_nearMoving |= c.moves;
     }
     m_stats.candidates = std::max(m_stats.candidates, static_cast<u32>(m_candidates.size()));
 }
@@ -530,14 +542,29 @@ BladeContact BladeResolver::probe(const BladePose& target, const PhysicsWorld& w
 BladeStatus BladeResolver::resolve(const BladeRequest& request, const PhysicsWorld& world, const QueryFilter& filter) {
     BladeRequest rq    = request;
     rq.wanted.direction = unitOr(rq.wanted.direction, m_valid ? m_pose.direction : Vec3::unitZ());
-    m_wanted      = rq.wanted;
-    m_contact     = BladeContact{};
-    m_penetration = 0.0f;
-    m_snapped     = false;
     m_hasGathered = false;
     if (!finite(rq.wanted.origin) || !std::isfinite(rq.wanted.grip)) {
         return m_status; // not a pose: the sword stays as it was
     }
+    // Nothing changed since a resolve that left the sword where it was: the
+    // same pose asked for, from the same pose, with the same bodies near and
+    // none of them moving. The answer is the same one (a sword at rest by a
+    // wall costs one query of the broadphase a tick, not two sweeps).
+    if (m_valid && m_steady.valid && m_steady.intent == rq.intent && same(m_steady.wanted, rq.wanted) && same(m_start, m_pose)) {
+        ensureGathered(m_start, rq.wanted, world, filter, rq.dt);
+        if (!m_nearMoving && m_nearBodies == m_steady.bodies) {
+            ++m_stats.reused;
+            m_snapped = false;
+            finish(world);
+            return m_status;
+        }
+        m_hasGathered = false;
+    }
+    m_steady.valid = false;
+    m_wanted       = rq.wanted;
+    m_contact      = BladeContact{};
+    m_penetration  = 0.0f;
+    m_snapped      = false;
 
     const BladePose& wanted = rq.wanted;
     const bool jumped = !m_valid || (wanted.origin - m_start.origin).length() > m_tuning.maxTravel ||
@@ -634,6 +661,8 @@ BladeStatus BladeResolver::resolve(const BladeRequest& request, const PhysicsWor
     if ((m_pose.origin - wanted.origin).length() > m_tuning.maxLag) {
         place(rq, world, filter); // the sword cannot follow its wielder along any path found: it is put where it fits
     }
+    // Did the sword stay where it was? Then the next tick, if nothing changes, has the same answer.
+    m_steady = Steady{wanted, rq.intent, m_nearBodies, !m_snapped && !m_nearMoving && same(m_pose, m_start)};
     finish(world);
     return m_status;
 }
