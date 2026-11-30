@@ -357,6 +357,22 @@ target_link_libraries(agi_blade_lab_tests PRIVATE agi_blade_lab agi_engine agi_p
 agi_apply_optimization_policy(agi_blade_lab_tests)
 add_test(NAME agi_blade_lab_tests COMMAND agi_blade_lab_tests)
 
+# v0.6.7B Directional gravity: the character's frame follows the gravity it
+# feels (floors, walls, ceilings, turns in the air and on the ground, changes
+# during jumps and falls, no weight, a turn with no room for it, tick rates)
+# and the camera's frame is carried with it. `--report` prints the measurements.
+add_executable(agi_gravity_frame_tests GravityFrameTests.cpp)
+target_link_libraries(agi_gravity_frame_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_gravity_frame_tests)
+add_test(NAME agi_gravity_frame_tests COMMAND agi_gravity_frame_tests)
+
+# v0.6.7B: what a tick of the character and a frame of its camera cost, for
+# comparing two versions (it builds against any tree since v0.5). A measuring
+# tool, not a test: it is not registered with CTest.
+add_executable(agi_character_bench CharacterBench.cpp)
+target_link_libraries(agi_character_bench PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_character_bench)
+
 add_executable(agi_ui_tests UiTests.cpp)
 target_link_libraries(agi_ui_tests PRIVATE agi_player_ui agi_arcana_game agi_playground_level agi_village_assets agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_ui_tests)
@@ -396,5 +412,5 @@ set_property(TEST
     agi_golden_physics_tests agi_kinematic_contact_tests agi_character_tests
     agi_input_camera_tests agi_arcana_tests agi_sword_combat_tests
     agi_contact_impact_tests agi_rpg_core_tests agi_elements_tests
-    agi_progression_tests agi_inventory_tests agi_social_tests
+    agi_progression_tests agi_inventory_tests agi_social_tests agi_gravity_frame_tests
     APPEND PROPERTY LABELS fast)

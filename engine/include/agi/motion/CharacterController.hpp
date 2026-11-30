@@ -71,6 +71,26 @@ struct CharacterConfig {
 
     // Smoothing of the visual position over steps (1/s); 0 disables.
     f32 stepSmoothingRate{16.0f};
+
+    // Gravity frame (v0.6.7B). The character's up is the opposite of the
+    // gravity it feels, whatever gives it that gravity (the world, a field,
+    // its own): a floor, a wall and a ceiling are the same thing to it. When
+    // the direction of gravity changes the capsule turns to it, each tick by
+    //   clamp(angle * (1 - exp(-reorientGain * dt)), reorientMinRate * dt, reorientMaxRate * dt)
+    // so a turn starts at once, at a bounded rate, and eases in at its end
+    // (a half turn takes about half a second at the defaults). It pivots
+    // about the middle of the capsule in the air and about the centre of its
+    // lower cap on the ground, and a turn that would leave it inside static
+    // geometry is not made (events().reorientBlocked): it is tried again
+    // every tick. Off: up is only what setUpDirection() says.
+    bool alignToGravity{true};
+    f32  reorientMaxRate{math::radians(540.0f)}; // rad/s
+    f32  reorientGain{9.0f};                     // 1/s
+    f32  reorientMinRate{math::radians(60.0f)};  // rad/s: the turn ends instead of approaching for ever
+    // Under less gravity than this (m/s^2, after gravityScale) the character
+    // has no weight: nothing is ground to it, it keeps the frame it had and
+    // can push off what is under its feet within groundSnapDistance (a jump).
+    f32 weightlessGravity{0.30f};
 };
 
 // Temporary scaling of what the character can do (v0.6): the handle effects
@@ -94,6 +114,11 @@ struct CharacterInput {
     bool       crouch{false};
     bool       jumpPressed{false};     // jump requested in this tick (buffered by the controller)
     bool       jumpHeld{false};        // keeps the full jump height while rising
+    // Where the character faces (v0.6.7B). It decides one thing only: which
+    // way to turn over when gravity reverses exactly, where every way is as
+    // short. The turn is then made about this direction, so what was ahead
+    // stays ahead. Zero: any way.
+    math::Vec3 facing{0.0f, 0.0f, 0.0f};
 };
 
 enum class CharacterMoveState : u8 {
@@ -130,6 +155,8 @@ struct CharacterEvents {
     bool leftGround{false};  // walked or was thrown off (not a jump)
     bool crushed{false};     // penetration that depenetration could not resolve
     bool teleported{false};  // teleport() since the previous update
+    bool reoriented{false};      // up turned towards a new gravity in this update (v0.6.7B)
+    bool reorientBlocked{false}; // it had to turn and there was no room: it stays as it was
 };
 
 // Result of a capsule sweep or ground probe of the character.
@@ -172,6 +199,22 @@ struct CharacterDebugInfo {
 //
 // Nothing here assumes gravity is vertical or constant: the capsule axis is
 // `up()` and gravity is any vector (world gravity scaled, or an override).
+//
+// Gravity frame (v0.6.7B). Gravity comes in three layers, the first that is
+// set: the character's own (setPersonalGravity), where it is (the override a
+// field writes), the world's. Whatever the layer, up() turns to the opposite
+// of the gravity felt (CharacterConfig::alignToGravity), so there is one rule
+// for a floor, a wall and a ceiling and no orientation is a special case:
+//   - ground is what carries the character's weight: a surface walkable for
+//     the capsule and, while the capsule is still turning, for gravity too;
+//   - a change of gravity changes the acceleration and nothing else: position
+//     and velocity are whatever they were (no teleport, no snap);
+//   - without weight there is no ground and no frame to follow: the character
+//     drifts, steers as in the air and pushes off what its feet reach;
+//   - the jump takes off along up() with the speed of the world's gravity
+//     (the legs do not change), so its height changes with the gravity felt.
+// With the world's gravity along -up nothing of this runs: the results are,
+// bit for bit, those of v0.6.7A (agi_gravity_frame_tests compares a walk).
 // The world must outlive the controller. Main thread only.
 class CharacterController final : public NonCopyable {
 public:
@@ -196,10 +239,30 @@ public:
     // by config().gravityScale). Zero suspends it.
     void setGravityOverride(const math::Vec3& gravity) noexcept { m_gravityOverride = gravity; m_hasGravityOverride = true; }
     void clearGravityOverride() noexcept { m_hasGravityOverride = false; }
+    // The character's own gravity (v0.6.7B), in m/s^2 before gravityScale: it
+    // takes the place of the world's and of the override for this character
+    // alone, in any direction and of any strength (zero: weightless). The
+    // override above is where it is (a field: whoever owns the region writes
+    // it); this is whose it is (a reorientation of the character itself), so
+    // the two never share a writer. Clearing it gives back what is left: the
+    // override if one is set, or the world's.
+    void setPersonalGravity(const math::Vec3& gravity) noexcept;
+    void clearPersonalGravity() noexcept { m_hasPersonalGravity = false; }
+    [[nodiscard]] bool hasPersonalGravity() const noexcept { return m_hasPersonalGravity; }
+    // What acts on the character now (scaled by config().gravityScale), and
+    // what would without a gravity of its own.
     [[nodiscard]] math::Vec3 gravity() const noexcept;
+    [[nodiscard]] math::Vec3 ambientGravity() const noexcept;
     // Capsule axis and the direction slopes are measured against. The capsule
-    // pivots about its centre; the next update depenetrates.
+    // pivots about its centre; the next update depenetrates. With
+    // config().alignToGravity the axis then turns back to the gravity felt:
+    // to keep an up, change the gravity (setPersonalGravity).
     void setUpDirection(const math::Vec3& up) noexcept;
+    // As of the last update(): no weight (see weightlessGravity); and up
+    // exactly opposite to gravity, which is false while turning, while a turn
+    // is blocked and with no weight.
+    [[nodiscard]] bool isWeightless() const noexcept { return m_weightless; }
+    [[nodiscard]] bool isAlignedToGravity() const noexcept { return m_aligned; }
     // Scales speeds and jump height until replaced (v0.6). The default
     // CharacterModifiers{} is the identity. The jump still takes off with the
     // speed that reaches the (scaled) height under the world's gravity, so a
@@ -245,6 +308,7 @@ public:
     [[nodiscard]] CharacterConfig& config() noexcept { return m_config; }
     [[nodiscard]] const CharacterConfig& config() const noexcept { return m_config; }
     [[nodiscard]] PhysicsWorld& world() noexcept { return *m_world; }
+    [[nodiscard]] const PhysicsWorld& world() const noexcept { return *m_world; }
     // Filter of the character's own queries (everything in collisionMask but characters).
     [[nodiscard]] QueryFilter queryFilter(u8 bodyTypes = kQueryAllBodies) const noexcept;
 
@@ -278,6 +342,7 @@ private:
         bool       blocked{false};  // stopped or deflected by something it cannot walk on
         bool       landed{false};   // air move reached walkable ground
         f32        landingSpeed{0.0f};
+        f32        supportImpact{0.0f}; // closing speed on ground-for-gravity met while turning to it
         math::Vec3 steepNormal{};   // last steep surface touched (zero if none)
         std::array<math::Vec3, kMaxPlanes> planes{}; // surfaces an air move slid along
         usize      planeCount{0};
@@ -303,6 +368,9 @@ private:
 
     void updateShape(bool wantCrouch);
     void depenetrate();
+    [[nodiscard]] math::Vec3 rawGravity() const noexcept;
+    bool reorient(const CharacterInput& input, f32 dt);
+    [[nodiscard]] bool supports(const math::Vec3& groundNormal) const noexcept;
     void rideGround(const GroundProbe& ground, f32 dt);
     void leaveGround(bool jumped);
     void land(const GroundProbe& ground, f32 impactSpeed);
@@ -317,8 +385,8 @@ private:
     bool pushDynamicBody(const SweepHit& hit, const math::Vec3& worldVelocity, f32 dt);
     [[nodiscard]] static math::Vec3 clipVelocity(const math::Vec3& velocity, const math::Vec3* planes, usize planeCount) noexcept;
     void applyGroundLoad();
-    [[nodiscard]] math::Vec3 proxyPoint(usize index, const math::Vec3& feet, f32 height) const noexcept;
-    void syncProxies(const math::Vec3& startFeet, f32 startHeight, f32 dt);
+    [[nodiscard]] math::Vec3 proxyPoint(usize index, const math::Vec3& feet, f32 height, const math::Vec3& up) const noexcept;
+    void syncProxies(const math::Vec3& startFeet, f32 startHeight, const math::Vec3& startUp, f32 dt);
     void ensureProxies();
     void removeProxies() noexcept;
     void updateMoveState(const CharacterInput& input);
@@ -355,6 +423,14 @@ private:
     math::Vec3 m_velocityOverride{};
     bool       m_hasGravityOverride{false};
     math::Vec3 m_gravityOverride{};
+    bool       m_hasPersonalGravity{false};
+    math::Vec3 m_personalGravity{};
+    bool       m_weightless{false};
+    bool       m_aligned{true};
+    math::Vec3 m_down{0.0f, -1.0f, 0.0f}; // unit, of the gravity felt in this update (kept while weightless)
+    bool       m_touchingBelow{false};    // something within reach under the feet (push-off without weight)
+    f32        m_recentImpact{0.0f};      // closing speed on something that is ground for gravity, met before the capsule had turned to it
+    f32        m_recentImpactAge{1.0e9f};
     CharacterModifiers m_modifiers{};
     bool       m_teleported{true}; // first update places the proxies without sweeping them
 

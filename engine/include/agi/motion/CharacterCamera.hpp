@@ -66,6 +66,11 @@ struct CharacterCameraPose {
     f32        viewBlend{0.0f};        // 0 first person, 1 third person
     bool       characterVisible{false};
     bool       obstructed{false};      // the boom is shortened by geometry
+    // The frame yaw, pitch and bodyYaw are angles of (v0.6.7B): its Y axis is
+    // the character's up, its Z axis where yaw 0 looks. The identity while
+    // the character stands upright in the world.
+    math::Quat frame{math::Quat::identity()};
+    math::Vec3 up{0.0f, 1.0f, 0.0f};
 };
 
 // First- and third-person camera for a character (v0.5). One look direction
@@ -76,8 +81,20 @@ struct CharacterCameraPose {
 //
 // Runs per rendered frame, not per tick: look input is applied at once and
 // the position comes from the interpolated character, so neither the fixed
-// timestep nor the frame rate shows up as jitter. World up is +Y for the
-// view orientation (the Camera convention); the eye offset follows target.up.
+// timestep nor the frame rate shows up as jitter.
+//
+// Up is the character's (v0.6.7B), whatever it is: yaw and pitch are angles
+// of a frame whose Y axis is target.up. When up turns, the frame is carried
+// with it by the shortest rotation that takes the old up to the new one, and
+// yaw and pitch are not touched. So the view turns with the body and with
+// nothing else: turning the mouse to the right is turning to the right of
+// whoever stands there, on a floor, a wall or a ceiling; pitch is limited
+// against the character's own up, so no direction of gravity is a pole of the
+// view; and nothing is recomputed from a world axis, so nothing flips when up
+// passes through one. Back upright in the world, the turn the frame gathered
+// on the way (carrying a frame round a loop turns it) is folded into the yaw
+// and the frame is the identity again: with +Y up the camera is, value for
+// value, the one of v0.5.
 class CharacterCamera {
 public:
     explicit CharacterCamera(const CharacterCameraConfig& config = {}) : m_config(config), m_distance(config.distance) {}
@@ -91,16 +108,25 @@ public:
     void setLook(f32 yaw, f32 pitch) noexcept;
     [[nodiscard]] f32 yaw() const noexcept { return m_yaw; }
     [[nodiscard]] f32 pitch() const noexcept { return m_pitch; }
-    // Movement basis on the ground plane, from the yaw only.
+    // Movement basis on the ground plane, from the yaw only. World space: on
+    // the plane across the character's up as of the last update().
     [[nodiscard]] math::Vec3 moveForward() const noexcept;
     [[nodiscard]] math::Vec3 moveRight() const noexcept;
     [[nodiscard]] math::Vec3 lookDirection() const noexcept;
+    // The frame the angles are measured in, and its Y axis (see the class).
+    [[nodiscard]] const math::Quat& frame() const noexcept { return m_frame; }
+    [[nodiscard]] math::Vec3 up() const noexcept;
+    // Orientation of something upright in the frame that faces where the view
+    // points (the yaw alone), and of the character's body (bodyYaw).
+    [[nodiscard]] math::Quat heading() const noexcept;
+    [[nodiscard]] math::Quat bodyOrientation() const noexcept;
 
     void addDistance(f32 delta) noexcept;
     void toggleShoulder() noexcept { m_shoulderSide = -m_shoulderSide; }
 
     // Drops all smoothing: the next update starts from the target as given
-    // (teleport, respawn, first frame).
+    // (teleport, respawn, first frame). The frame starts again too, from the
+    // world's by the shortest rotation to the target's up.
     void snap() noexcept { m_snap = true; }
 
     // Advances the camera by one frame. `filter` selects what the boom
@@ -114,10 +140,15 @@ public:
     [[nodiscard]] const CharacterCameraConfig& config() const noexcept { return m_config; }
 
 private:
+    [[nodiscard]] math::Vec3 toWorld(const math::Vec3& local) const noexcept { return m_upright ? local : m_frame.rotate(local); }
+    void carryFrame(const math::Vec3& up) noexcept;
+
     CharacterCameraConfig m_config;
     CameraView            m_view{CameraView::FirstPerson};
     f32                   m_yaw{0.0f};
     f32                   m_pitch{0.0f};
+    math::Quat            m_frame{math::Quat::identity()};
+    bool                  m_upright{true};      // m_frame is the identity: up is the world's +Y
     f32                   m_distance{3.6f};     // wanted boom length
     f32                   m_boom{1.0f};         // fraction of the wanted boom in use (obstruction, recovery)
     f32                   m_shoulderSide{1.0f};

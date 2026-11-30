@@ -44,16 +44,61 @@ void CharacterCamera::setLook(f32 yaw, f32 pitch) noexcept {
 }
 
 Vec3 CharacterCamera::moveForward() const noexcept {
-    return {std::sin(m_yaw), 0.0f, std::cos(m_yaw)};
+    return toWorld({std::sin(m_yaw), 0.0f, std::cos(m_yaw)});
 }
 
 Vec3 CharacterCamera::moveRight() const noexcept {
-    return {std::cos(m_yaw), 0.0f, -std::sin(m_yaw)};
+    return toWorld({std::cos(m_yaw), 0.0f, -std::sin(m_yaw)});
 }
 
 Vec3 CharacterCamera::lookDirection() const noexcept {
     const f32 c = std::cos(m_pitch);
-    return {std::sin(m_yaw) * c, -std::sin(m_pitch), std::cos(m_yaw) * c};
+    return toWorld({std::sin(m_yaw) * c, -std::sin(m_pitch), std::cos(m_yaw) * c});
+}
+
+Vec3 CharacterCamera::up() const noexcept {
+    return toWorld(Vec3::up());
+}
+
+math::Quat CharacterCamera::heading() const noexcept {
+    const math::Quat turn = math::Quat::fromAxisAngle(Vec3::up(), m_yaw);
+    return m_upright ? turn : (m_frame * turn).normalized();
+}
+
+math::Quat CharacterCamera::bodyOrientation() const noexcept {
+    const math::Quat turn = math::Quat::fromAxisAngle(Vec3::up(), m_bodyYaw);
+    return m_upright ? turn : (m_frame * turn).normalized();
+}
+
+// Carries the frame to a new up by the shortest rotation from the up it has.
+// The rotation is always measured from the frame as it is, so what rounding
+// leaves in one frame is taken out by the next: the frame's Y does not drift
+// away from the character's up.
+void CharacterCamera::carryFrame(const Vec3& up) noexcept {
+    const Vec3 current = m_upright ? Vec3::up() : m_frame.rotate(Vec3::up());
+    const Vec3 across  = Vec3::cross(current, up);
+    const f32 sine     = across.length();
+    const f32 cosine   = Vec3::dot(current, up);
+    if (sine > 1.0e-7f) {
+        m_frame   = (math::Quat::fromAxisAngle(across / sine, std::atan2(sine, cosine)) * m_frame).normalized();
+        m_upright = false;
+    } else if (cosine < 0.0f) {
+        // Reversed within one frame (a snap onto a ceiling): rolled over about
+        // where the view points on the ground plane, which stays ahead.
+        const Vec3 ahead = toWorld({std::sin(m_yaw), 0.0f, std::cos(m_yaw)});
+        m_frame          = (math::Quat::fromAxisAngle(ahead, math::kPi) * m_frame).normalized();
+        m_upright        = false;
+    }
+    if (!m_upright && up.x == 0.0f && up.y == 1.0f && up.z == 0.0f) {
+        // Upright in the world again. What is left of the frame is a turn
+        // about +Y: it goes into the angles, where it means the same thing.
+        const Vec3 ahead = m_frame.rotate({0.0f, 0.0f, 1.0f});
+        const f32 twist  = std::atan2(ahead.x, ahead.z);
+        m_yaw            = wrapAngle(m_yaw + twist);
+        m_bodyYaw        = wrapAngle(m_bodyYaw + twist);
+        m_frame          = math::Quat::identity();
+        m_upright        = true;
+    }
 }
 
 void CharacterCamera::addDistance(f32 delta) noexcept {
@@ -67,6 +112,19 @@ const CharacterCameraPose& CharacterCamera::update(const CharacterCameraTarget& 
     const f32 dt = (std::isfinite(frameDt) && frameDt > 0.0f) ? std::min(frameDt, 0.25f) : 0.0f;
     m_distance   = std::clamp(m_distance, m_config.minDistance, m_config.maxDistance);
     const bool thirdPerson = m_view == CameraView::ThirdPerson;
+
+    // The frame follows the character's up (v0.6.7B). With +Y up, as given,
+    // nothing here runs and the frame stays the identity.
+    if (m_snap) {
+        m_frame   = math::Quat::identity();
+        m_upright = true;
+    }
+    if (!(target.up.x == 0.0f && target.up.y == 1.0f && target.up.z == 0.0f) || !m_upright) {
+        const Vec3 unit = target.up.normalized();
+        if (std::isfinite(unit.x) && std::isfinite(unit.y) && std::isfinite(unit.z) && unit.lengthSquared() > 0.5f) {
+            carryFrame((unit.x == 0.0f && unit.y == 1.0f && unit.z == 0.0f) ? Vec3::up() : unit);
+        }
+    }
 
     // Posture, view blend and field of view ease towards their targets.
     const f32 eyeTarget   = target.crouching ? m_config.crouchingEyeHeight : m_config.standingEyeHeight;
@@ -97,7 +155,8 @@ const CharacterCameraPose& CharacterCamera::update(const CharacterCameraTarget& 
     if (blend < 0.5f) {
         m_bodyYaw = m_yaw;
     } else if (planarSpeed > 0.3f) {
-        const f32 wanted = std::atan2(planarVel.x, planarVel.z);
+        const Vec3 local = m_upright ? planarVel : m_frame.conjugate().rotate(planarVel); // bodyYaw is an angle of the frame
+        const f32 wanted = std::atan2(local.x, local.z);
         const f32 diff   = wrapAngle(wanted - m_bodyYaw);
         const f32 step   = m_config.bodyTurnRate * dt;
         m_bodyYaw        = wrapAngle(m_bodyYaw + std::clamp(diff, -step, step));
@@ -160,12 +219,15 @@ const CharacterCameraPose& CharacterCamera::update(const CharacterCameraTarget& 
     m_pose.viewBlend        = t;
     m_pose.obstructed       = obstructed;
     m_pose.characterVisible = t > 0.35f && boom > m_config.hideCharacterDistance;
+    m_pose.frame            = m_frame;
+    m_pose.up               = up();
     return m_pose;
 }
 
 void CharacterCamera::apply(Camera& camera) const noexcept {
     camera.setPerspective(m_pose.fovY, camera.aspectRatio(), camera.nearPlane(), camera.farPlane());
     camera.setPosition(m_pose.position);
+    camera.setFrame(m_pose.frame);
     camera.setOrientation(m_pose.pitch, m_pose.yaw);
 }
 
