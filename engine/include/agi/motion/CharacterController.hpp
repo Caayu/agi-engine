@@ -75,18 +75,28 @@ struct CharacterConfig {
     // Gravity frame (v0.6.7B). The character's up is the opposite of the
     // gravity it feels, whatever gives it that gravity (the world, a field,
     // its own): a floor, a wall and a ceiling are the same thing to it. When
-    // the direction of gravity changes the capsule turns to it, each tick by
-    //   clamp(angle * (1 - exp(-reorientGain * dt)), reorientMinRate * dt, reorientMaxRate * dt)
-    // so a turn starts at once, at a bounded rate, and eases in at its end
-    // (a half turn takes about half a second at the defaults). It pivots
-    // about the middle of the capsule in the air and about the centre of its
-    // lower cap on the ground, and a turn that would leave it inside static
-    // geometry is not made (events().reorientBlocked): it is tried again
-    // every tick. Off: up is only what setUpDirection() says.
+    // the direction of gravity changes the capsule turns to it as a body does
+    // (v0.6.7C-R2): from rest, gathering speed by no more than
+    // reorientAcceleration, never faster than reorientMaxRate, and slowing so
+    // as to arrive at rest (the speed is at most sqrt(2 * acceleration *
+    // angle left)). A quarter turn takes 0.24 s at the defaults, a half turn
+    // 0.41 s: it is the fastest such turn there is, so a body that has the
+    // time to come down on its feet does, and one that touches down first is
+    // out of line for as little as it can be. Until then the turn began at
+    // its full rate in one tick and ended at a crawl: 540 deg/s at once, the
+    // last six degrees at 60 deg/s, often on the ground.
+    // The gravity that is FELT changes as fast as whatever changes it (a
+    // field ends in one tick); it is the body that takes time to follow.
+    // It pivots about the middle of the capsule in the air (its middle goes
+    // on as gravity alone takes it), about the centre of its lower cap on the
+    // ground, and about that centre too when the feet already rest on
+    // something that holds its weight while the rest of it does not stand
+    // yet (it gets up from where its feet are). A turn that would leave it
+    // inside static geometry is not made (events().reorientBlocked): it is
+    // tried again every tick. Off: up is only what setUpDirection() says.
     bool alignToGravity{true};
-    f32  reorientMaxRate{math::radians(540.0f)}; // rad/s
-    f32  reorientGain{9.0f};                     // 1/s
-    f32  reorientMinRate{math::radians(60.0f)};  // rad/s: the turn ends instead of approaching for ever
+    f32  reorientMaxRate{math::radians(540.0f)};       // rad/s
+    f32  reorientAcceleration{math::radians(7200.0f)}; // rad/s^2; 0: none (the full rate at once)
     // Under less gravity than this (m/s^2, after gravityScale) the character
     // has no weight: nothing is ground to it, it keeps the frame it had and
     // can push off what is under its feet within groundSnapDistance (a jump).
@@ -265,6 +275,8 @@ public:
     // is blocked and with no weight.
     [[nodiscard]] bool isWeightless() const noexcept { return m_weightless; }
     [[nodiscard]] bool isAlignedToGravity() const noexcept { return m_aligned; }
+    // How fast the capsule is turning towards its gravity, rad/s (v0.6.7C-R2).
+    [[nodiscard]] f32 turnSpeed() const noexcept { return m_turnSpeed; }
     // Scales speeds and jump height until replaced (v0.6). The default
     // CharacterModifiers{} is the identity. The jump still takes off with the
     // speed that reaches the (scaled) height under the world's gravity, so a
@@ -431,6 +443,8 @@ private:
     bool       m_aligned{true};
     bool       m_hasDown{false}; // m_down is of an update that had weight (v0.6.7C-R1)
     f32        m_gravityStill{10.0f}; // s since the direction of gravity last changed (v0.6.7C-R1)
+    f32        m_turnSpeed{0.0f};     // rad/s the capsule is turning at (v0.6.7C-R2)
+    math::Vec3 m_turnAxis{};          // and about what: a turn the other way starts from rest
     math::Vec3 m_down{0.0f, -1.0f, 0.0f}; // unit, of the gravity felt in this update (kept while weightless)
     bool       m_touchingBelow{false};    // something within reach under the feet (push-off without weight)
     f32        m_recentImpact{0.0f};      // closing speed on something that is ground for gravity, met before the capsule had turned to it

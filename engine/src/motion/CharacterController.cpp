@@ -525,7 +525,8 @@ bool CharacterController::reorient(const CharacterInput& input, f32 dt) {
     const f32 weight = g.length();
     m_weightless     = !(weight > std::max(m_config.weightlessGravity, 0.0f));
     if (m_weightless) {
-        m_aligned = false; // no direction to be aligned with: the frame is kept
+        m_aligned   = false; // no direction to be aligned with: the frame is kept
+        m_turnSpeed = 0.0f;
         return false;
     }
     // Is the direction of gravity itself changing (v0.6.7C-R1)? In the fading
@@ -553,60 +554,92 @@ bool CharacterController::reorient(const CharacterInput& input, f32 dt) {
             m_up             = target;
             m_position       = about - m_up * height;
         }
-        m_aligned = true;
+        m_aligned   = true;
+        m_turnSpeed = 0.0f;
         return false;
     }
     m_aligned = false;
     if (!m_config.alignToGravity) {
+        m_turnSpeed = 0.0f;
         return false;
     }
+    // The turn of a body (v0.6.7C-R2): from the speed it has, faster by no
+    // more than the acceleration allows, never over the rate, and no faster
+    // than it can still stop from by the time it is there.
     const f32 angle   = std::atan2(sine, cosine);
-    const f32 maxStep = std::max(m_config.reorientMaxRate, 0.0f) * dt;
-    const f32 minStep = std::min(std::max(m_config.reorientMinRate, 0.0f) * dt, maxStep);
-    f32 step          = std::clamp(angle * (1.0f - std::exp(-std::max(m_config.reorientGain, 0.0f) * dt)), minStep, maxStep);
-    // The least rate is there to finish a turn towards a direction that
-    // stands still: the last half degree is made in one tick. Towards one
-    // that answers to the turn it is too much: standing in the edge of a
-    // field, the gravity read at the capsule's middle changed by more than
-    // the step that moved it, the other way, and the up went back and forth
-    // every tick for as long as the character stood there (measured: 470
-    // reversals in 4 s, never at rest). While gravity is changing direction
-    // (and for a quarter of a second after) no step is more than half of
-    // what is left: the turn closes in on it and comes to rest. Towards a
-    // gravity that stands still nothing changes.
+    const f32 maxRate = std::max(m_config.reorientMaxRate, 0.0f);
+    const f32 accel   = std::max(m_config.reorientAcceleration, 0.0f);
+    Vec3 axis{};
+    if (sine > 1.0e-4f) {
+        axis = across / sine;
+    } else {
+        // Reversed: about where it faces, or failing that about how it
+        // moves, or about whichever world axis lies most across up.
+        Vec3 about = horizontal(input.facing);
+        if (!isFinite(about) || about.lengthSquared() < 1.0e-6f) {
+            about = horizontal(m_velocity);
+        }
+        if (about.lengthSquared() < 1.0e-6f) {
+            about = horizontal(std::fabs(m_up.x) < 0.9f ? Vec3{1.0f, 0.0f, 0.0f} : Vec3{0.0f, 0.0f, 1.0f});
+        }
+        axis = about.normalized();
+    }
+    // The speed it has is about an axis: what of it goes the way now wanted
+    // is kept, and a turn the other way starts from rest (a direction that
+    // went past the body does not get the speed the body came with).
+    const f32 carried = m_turnSpeed * std::clamp(Vec3::dot(axis, m_turnAxis), 0.0f, 1.0f);
+    f32 speed         = maxRate;
+    if (accel > 0.0f) {
+        speed = std::min(speed, carried + accel * dt);
+        speed = std::min(speed, std::max(math::stoppingSpeed(angle, accel, dt), accel * dt)); // (at least a step's worth: the last one)
+    }
+    f32 step = speed * dt;
+    // Towards a direction that answers to the turn no step may be the last
+    // of the way: standing in the edge of a field, the gravity read at the
+    // capsule's middle changed by more than the step that moved it, the other
+    // way, and the up went back and forth every tick for as long as the
+    // character stood there (v0.6.7C-R1, measured: 470 reversals in 4 s, never
+    // at rest). While gravity is changing direction (and for a quarter of a
+    // second after) no step is more than half of what is left: the turn
+    // closes in on it and comes to rest.
     if (moving) {
         step = std::min(step, 0.5f * angle);
     }
     if (!(step > 0.0f) || !std::isfinite(step)) {
         return false;
     }
+    m_turnSpeed = std::min(step, angle) / dt;
+    m_turnAxis  = axis;
     Vec3 newUp = target;
     if (step < angle) {
-        Vec3 axis{};
-        if (sine > 1.0e-4f) {
-            axis = across / sine;
-        } else {
-            // Reversed: about where it faces, or failing that about how it
-            // moves, or about whichever world axis lies most across up.
-            Vec3 about = horizontal(input.facing);
-            if (!isFinite(about) || about.lengthSquared() < 1.0e-6f) {
-                about = horizontal(m_velocity);
-            }
-            if (about.lengthSquared() < 1.0e-6f) {
-                about = horizontal(std::fabs(m_up.x) < 0.9f ? Vec3{1.0f, 0.0f, 0.0f} : Vec3{0.0f, 0.0f, 1.0f});
-            }
-            axis = about.normalized();
-        }
         newUp = rotateAbout(m_up, axis, step).normalized();
         if (!isFinite(newUp) || newUp.lengthSquared() < 0.5f) {
             return false;
         }
     }
-    const f32 pivotHeight = m_grounded ? m_config.radius : 0.5f * m_height;
+    // What it turns about. On the ground, the centre of its lower cap; in the
+    // air, its middle. And the lower cap again when the feet already rest on
+    // something that holds its weight though the body does not stand yet
+    // (v0.6.7C-R2: lying low over a floor when gravity came back, it gets up
+    // from where its feet are, instead of turning about its middle into the
+    // floor and being pushed out of it).
+    f32 pivotHeight = m_grounded ? m_config.radius : 0.5f * m_height;
+    if (!m_grounded) {
+        const Vec3 feetCap = m_position + m_up * m_config.radius;
+        SweepHit under{};
+        if (sweep(Capsule::sphere(feetCap, m_config.radius * 0.98f), m_down, 0.03f + m_config.radius * 0.02f, under, {},
+                  kQueryStatic | kQueryKinematic) &&
+            Vec3::dot(under.normal, m_down) <= -(std::cos(m_config.maxSlopeAngle) - 1.0e-4f)) {
+            pivotHeight = m_config.radius;
+        }
+    }
     const Vec3 pivot      = m_position + m_up * pivotHeight;
     m_up                  = newUp;
     m_position            = pivot - m_up * pivotHeight;
     m_aligned             = step >= angle;
+    if (m_aligned) {
+        m_turnSpeed = 0.0f;
+    }
     m_events.reoriented   = true;
     return true;
 }
@@ -1239,9 +1272,10 @@ void CharacterController::update(const CharacterInput& input, f32 dt) {
     updateShape(input.crouch);
     depenetrate();
     if (turned && m_events.crushed) {
-        m_up       = startUp;
-        m_position = startFeet;
-        m_aligned  = false;
+        m_up        = startUp;
+        m_position  = startFeet;
+        m_aligned   = false;
+        m_turnSpeed = 0.0f; // held: it starts again from rest
         depenetrate();
         m_events.reoriented      = false;
         m_events.reorientBlocked = true;
