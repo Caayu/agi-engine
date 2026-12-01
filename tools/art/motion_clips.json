@@ -301,6 +301,33 @@
       "action": "Spell_Simple_Shoot"
     },
     {
+      "name": "Sword_Idle",
+      "source": "ual",
+      "action": "Sword_Idle",
+      "loop": true
+    },
+    {
+      "name": "Spell_Simple_Enter",
+      "source": "ual",
+      "action": "Spell_Simple_Enter"
+    },
+    {
+      "name": "Spell_Simple_Idle_Loop",
+      "source": "ual",
+      "action": "Spell_Simple_Idle_Loop",
+      "loop": true
+    },
+    {
+      "name": "Spell_Simple_Exit",
+      "source": "ual",
+      "action": "Spell_Simple_Exit"
+    },
+    {
+      "name": "Punch_Cross",
+      "source": "ual",
+      "action": "Punch_Cross"
+    },
+    {
       "name": "Jump_Start",
       "source": "ual",
       "action": "Jump_Start"
