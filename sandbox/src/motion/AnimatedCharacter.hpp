@@ -1,0 +1,100 @@
+#pragma once
+
+// AGI Motion in the game: one immutable CharacterAsset per file (skinned
+// data, GPU mesh, textures, the measured locomotion set), shared by every
+// AnimatedCharacter that uses it; an AnimatedCharacter is one character's
+// animator, palette and GPU instance. Movement is the gameplay's: update()
+// takes the controller's speed, the draw takes the controller's position.
+// Headless (no device) works for tests: the animation runs, nothing is drawn.
+
+#include "agi/assets/GltfSkinnedModel.hpp"
+#include "agi/motion/CharacterAnimator.hpp"
+#include "agi/renderer/SkinnedMesh.hpp"
+
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace agi {
+class GraphicsDevice;
+}
+
+namespace agi::sandbox {
+
+struct CharacterAssetConfig {
+    std::string idleClip{"Idle_Loop"};
+    std::vector<std::string> gaitClips{"Walk_Loop", "Jog_Fwd_Loop", "Sprint_Loop"};
+    // Optional: a clip shown by the gameplay's dodge progress. Empty in the
+    // village: the UAL roll lasts 1.47 s and the dodge 0.32 s (see the docs).
+    std::string dodgeClip{};
+    // Contact joint of each foot, first name found (game_engine, Rigify/UAL,
+    // Mixamo-like). The toe, not the ankle: it stays on the ground until the
+    // foot leaves it, so its backward slide is the gait's ground speed.
+    std::vector<std::string> leftFoot{"ball_l", "DEF-toe.L", "LeftToeBase", "mixamorig:LeftToeBase", "foot_l", "DEF-foot.L"};
+    std::vector<std::string> rightFoot{"ball_r", "DEF-toe.R", "RightToeBase", "mixamorig:RightToeBase", "foot_r", "DEF-foot.R"};
+};
+
+struct GaitReport {
+    std::string  name;
+    motion::GaitAnalysis analysis;
+};
+
+class CharacterAsset {
+public:
+    // device == nullptr: CPU only (tests). Fails with a message on any clip,
+    // joint or upload problem; never half-built.
+    [[nodiscard]] static std::shared_ptr<const CharacterAsset> load(GraphicsDevice* device,
+                                                                   const std::filesystem::path& path,
+                                                                   const CharacterAssetConfig& config,
+                                                                   std::string* error);
+
+    const SkinnedModelData&             data() const noexcept { return m_data; }
+    const motion::LocomotionSet&        locomotion() const noexcept { return m_set; }
+    const SkinnedMesh*                  gpuMesh() const noexcept { return m_gpu.get(); }
+    std::span<const Material>           materials() const noexcept { return m_materials; }
+    std::span<const GaitReport>         gaits() const noexcept { return m_gaits; }
+    f32                                 height() const noexcept { return m_height; }
+    // Turns the model's own front (found by analyseGait) onto the character's
+    // +Z, the front the gameplay uses. Identity for a glTF that faces +Z.
+    const math::Quat&                   modelToCharacter() const noexcept { return m_modelToCharacter; }
+    u64                                 gpuBytes() const noexcept;
+
+private:
+    SkinnedModelData                    m_data;
+    motion::LocomotionSet               m_set;
+    std::unique_ptr<SkinnedMesh>        m_gpu;
+    std::vector<std::shared_ptr<Texture2D>> m_textures;
+    std::vector<Material>               m_materials;
+    std::vector<GaitReport>             m_gaits;
+    f32                                 m_height{0.0f};
+    math::Quat                          m_modelToCharacter{};
+};
+
+class AnimatedCharacter {
+public:
+    AnimatedCharacter(std::shared_ptr<const CharacterAsset> asset, GraphicsDevice* device);
+
+    // Animation of this frame from the gameplay's state; palette and bounds follow.
+    bool update(const motion::AnimatorInput& input) noexcept;
+
+    // This frame's draw. path Gpu needs a device given at construction.
+    [[nodiscard]] SkinnedDraw draw(const Transform& world, SkinningPath path, bool castsShadow = true);
+
+    [[nodiscard]] const motion::CharacterAnimator& animator() const noexcept { return m_animator; }
+    [[nodiscard]] std::span<const math::Affine3x4> palette() const noexcept { return m_palette; }
+    [[nodiscard]] const motion::SkinBounds& bounds() const noexcept { return m_bounds; }
+    [[nodiscard]] const CharacterAsset& asset() const noexcept { return *m_asset; }
+    [[nodiscard]] bool gpuReady() const noexcept { return m_instance && m_instance->valid(); }
+    [[nodiscard]] usize cpuBytes() const noexcept;
+
+private:
+    std::shared_ptr<const CharacterAsset> m_asset;
+    motion::CharacterAnimator             m_animator;
+    std::vector<math::Affine3x4>          m_palette;
+    motion::SkinBounds                    m_bounds;
+    std::unique_ptr<SkinnedMeshInstance>  m_instance;
+    bool                                  m_paletteValid{false};
+};
+
+} // namespace agi::sandbox

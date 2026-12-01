@@ -1,0 +1,23 @@
+# AGI Motion: the player's animated body through the real input, in third person.
+# Standing (idle), running (4.6 m/s), sprinting (7.6 m/s), stopping, moving
+# sideways (seen from the side) and back towards the camera (seen from the
+# front), a dodge. The showcase circles ahead of the arrival (walk, jog,
+# sprint on one asset).
+#   agi_village --script docs/releases/evidence/agi-motion/roteiros/locomocao.txt --smoke-frames 480
+#               --screenshot OUT/locomocao.bmp --capture-every 1 --resolution 854 480
+pose 0.0 0.05 -24.0 0 6
+rate 30
+1 view third
+45 key W down
+105 key Shift down
+150 key Shift up
+165 key W up
+195 key D down
+240 key D up
+260 key A down
+305 key A up
+325 key S down
+365 key S up
+385 key W down
+400 key Alt tap
+430 key W up

@@ -76,6 +76,21 @@ agi_apply_optimization_policy(agi_motion_gpu_skinning_tests)
 add_test(NAME agi_motion_gpu_skinning_tests COMMAND agi_motion_gpu_skinning_tests)
 set_tests_properties(agi_motion_gpu_skinning_tests PROPERTIES SKIP_RETURN_CODE 77)
 
+# AGI Motion: locomotion runtime on the real character, headless (planted feet,
+# no jumps across ramps and dodges, independence, no allocation per update).
+add_executable(agi_motion_character_tests MotionCharacterTests.cpp)
+target_link_libraries(agi_motion_character_tests PRIVATE agi_animated_character agi_engine agi_project_warnings)
+target_compile_definitions(agi_motion_character_tests PRIVATE AGI_SOURCE_ROOT="${PROJECT_SOURCE_DIR}")
+agi_apply_optimization_policy(agi_motion_character_tests)
+add_test(NAME agi_motion_character_tests COMMAND agi_motion_character_tests)
+
+# AGI Motion: cost of each stage (sampling, blend, hierarchy, palette, CPU and GPU
+# skinning, upload, submission, memory). Timings: not a test.
+add_executable(agi_motion_skinning_bench MotionSkinningBench.cpp)
+target_link_libraries(agi_motion_skinning_bench PRIVATE agi_animated_character agi_engine agi_project_warnings)
+target_compile_definitions(agi_motion_skinning_bench PRIVATE AGI_SOURCE_ROOT="${PROJECT_SOURCE_DIR}")
+agi_apply_optimization_policy(agi_motion_skinning_bench)
+
 add_executable(agi_motion_compression_tests MotionCompressionTests.cpp)
 target_link_libraries(agi_motion_compression_tests PRIVATE agi_project_warnings)
 target_include_directories(agi_motion_compression_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/include)

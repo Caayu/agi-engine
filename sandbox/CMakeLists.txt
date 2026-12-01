@@ -40,6 +40,11 @@ agi_sandbox_library(agi_blade_lab src/lab/BladeLab.hpp src/lab/BladeLab.cpp)
 # own gravity. The village hosts it; agi_gravity_lab_tests plays it without a window.
 agi_sandbox_library(agi_gravity_lab src/lab/GravityLab.hpp src/lab/GravityLab.cpp)
 agi_sandbox_library(agi_player_ui src/ui/PlayerUi.hpp src/ui/PlayerUi.cpp)
+# AGI Motion: skinned characters in the game (asset, animator, draws) and the
+# village's hooks (the player's animated body, the showcase).
+agi_sandbox_library(agi_animated_character
+    src/motion/AnimatedCharacter.hpp src/motion/AnimatedCharacter.cpp
+    src/motion/VillageMotion.hpp src/motion/VillageMotion.cpp)
 target_link_libraries(agi_player_ui PUBLIC agi_arcana_game)
 
 add_executable(agi_sandbox
@@ -97,7 +102,7 @@ add_executable(agi_village
     src/arcana/ArcanaVisuals.hpp
     src/arcana/ArcanaVisuals.cpp
 )
-target_link_libraries(agi_village PRIVATE agi_visual_world agi_player_ui agi_arcana_game agi_collision_lab agi_blade_lab agi_gravity_lab agi_village_assets agi_demo_overlay agi_engine agi_project_warnings)
+target_link_libraries(agi_village PRIVATE agi_visual_world agi_player_ui agi_arcana_game agi_collision_lab agi_blade_lab agi_gravity_lab agi_animated_character agi_village_assets agi_demo_overlay agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_village)
 
 # The sandbox executables share one output directory. Copying the external HLSL

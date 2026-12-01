@@ -6,6 +6,7 @@
 #include "../lab/BladeLab.hpp"
 #include "../lab/GravityLab.hpp"
 #include "../lab/CollisionLab.hpp"
+#include "../motion/VillageMotion.hpp"
 #include "../physics_demo/DemoOverlay.hpp"
 #include "VillageAssetBuilder.hpp"
 #include "VillageProbe.hpp"
@@ -56,6 +57,12 @@ struct VillageOptions {
     math::Vec3            posePosition{};
     f32                   poseYawDegrees{0.0f};
     f32                   posePitchDegrees{0.0f};
+    // AGI Motion: the player's animated body (third person) and the showcase.
+    std::filesystem::path characterPath{};  // empty: assets/characters/villager.glb
+    bool                  animatedCharacter{true};
+    bool                  motionShowcase{true};
+    bool                  cpuSkinning{false};  // scalar reference path instead of the compute kernel
+    u32                   captureEvery{0};     // with --screenshot: also write <name>_NNNNN.bmp every N frames
 };
 
 // AGI Nordic Living Village (v0.5.2 Asset Foundation & Living Village; v0.5.3
@@ -195,6 +202,7 @@ private:
     void cycleGravity();
     void smokeScript();
     bool writeScreenshot();
+    bool writeScreenshot(const std::string& path);
     void updateOverlay(f32 dt);
     void resizeOverlay();
 
@@ -295,6 +303,7 @@ private:
     std::vector<BodyHandle> m_checkScratch;
     std::vector<std::shared_ptr<Mesh>> m_labMeshes; // capsules and hulls of the bench, in the order it makes them
     usize                              m_labMeshCursor{0};
+    sandbox::VillageMotion m_motion;
     EntityHandle          m_bodyEntity{};
     EntityHandle          m_visorEntity{};
     EntityHandle          m_reticleEntity{};

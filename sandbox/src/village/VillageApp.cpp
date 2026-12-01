@@ -634,6 +634,20 @@ bool VillageApp::onInit() {
         m_status = "roteiro --arcana-demo: bindings históricos da v0.6.3 (Tab, Z, I, J, dígitos)";
     }
     if (!m_uiRenderer.initialize(device(),m_uiCanvas)) return false;
+    // AGI Motion: the animated body replaces the capsule when the asset loads;
+    // a missing or rejected file leaves the capsule (the game does not depend on it).
+    {
+        sandbox::VillageMotionOptions motion{};
+        motion.characterPath = m_options.characterPath.empty()
+            ? (m_assetsDir.parent_path() / "characters" / "villager.glb") : m_options.characterPath;
+        motion.enabled  = m_options.animatedCharacter;
+        motion.showcase = m_options.motionShowcase;
+        motion.path     = m_options.cpuSkinning ? SkinningPath::Cpu : SkinningPath::Gpu;
+        std::string motionError;
+        if (motion.enabled && !m_motion.load(device(), motion, &motionError)) {
+            AGI_LOG_WARN("AGI Motion: animated character unavailable ({}); the player stays a capsule.", motionError);
+        }
+    }
     if (!m_options.uiCheck && m_options.smokeFrames==0) (void)m_playerUi.load(m_options.uiConfigPath);
     if (m_options.uiScale != 1.f) m_playerUi.setScale(m_options.uiScale);
     m_character = std::make_unique<CharacterController>(m_physics);
@@ -799,6 +813,8 @@ bool VillageApp::reloadVillageScene(bool resetLook) {
     m_holdWheel = 0.0f;
     m_simTime   = 0.0f;
     respawnAt(m_manifest.spawnPosition(), m_manifest.spawnYawDegrees(), m_manifest.spawnPitchDegrees(), resetLook);
+    // AGI Motion showcase: on the road ahead of the arrival, visual only (no body, no rule).
+    m_motion.placeShowcase(m_physics, m_character->queryFilter(kQueryStatic), m_manifest.spawnPosition() + Vec3{0.0f, 0.0f, 11.0f});
     return true;
 }
 
@@ -1017,7 +1033,12 @@ void VillageApp::onUpdate(f32 dt) {
     const CharacterCameraPose& pose =
         m_camera.update(target, m_physics, m_character->queryFilter(kQueryStatic | kQueryKinematic), m_playerUi.paused() ? 0.f : dt);
     m_camera.apply(m_scene.camera());
+    m_motion.beginFrame();
     updateCharacterVisual(target, pose, dt);
+    {
+        const f32 animationDt = (m_paused || m_playerUi.paused()) ? 0.0f : dt;
+        m_motion.updateShowcase(animationDt, m_physics, m_character->queryFilter(kQueryStatic));
+    }
     updateArcanaVisuals(target, pose, dt);
 
     if (Entity* e = m_scene.get(m_reticleEntity)) {
@@ -1072,7 +1093,7 @@ void VillageApp::onRender() {
     const auto t0   = Clock::now();
     const Vec3& fog = m_scene.environment().fogColor;
     if (!device().beginFrame({fog.x, fog.y, fog.z, 1.0f})) { window().requestClose(); return; }
-    renderer().renderScene(device(), m_scene, m_renderFeet);
+    renderer().renderScene(device(), m_scene, m_renderFeet, m_motion.draws());
     const auto uiStart=Clock::now();
     if (!m_uiRenderer.render(device(),m_uiCanvas)) { AGI_LOG_ERROR("UI submission failed"); m_checkFailed=true; window().requestClose(); }
     m_uiSubmitUs=elapsedUs(uiStart); m_uiSubmitTotal+=m_uiSubmitUs;
@@ -1081,6 +1102,13 @@ void VillageApp::onRender() {
     m_renderUs = elapsedUs(t0);
 
     ++m_frameCounter;
+    // A recording of a scripted run: frames at the run's own (simulated) pace.
+    if (m_options.captureEvery > 0u && !m_options.screenshotPath.empty() && m_frameCounter % m_options.captureEvery == 0u) {
+        const std::filesystem::path base{m_options.screenshotPath};
+        const std::string frame = (base.parent_path() / std::format("{}_{:05d}.bmp", base.stem().string(),
+                                                                     m_frameCounter / m_options.captureEvery)).string();
+        if (!writeScreenshot(frame)) AGI_LOG_ERROR("frame capture failed: {}", frame);
+    }
     if (m_options.smokeFrames > 0u && (m_frameCounter >= m_options.smokeFrames || m_demoDone ||
         (!m_options.perfCsv.empty() && m_perfElapsed>=m_options.perfSeconds))) {
         const auto uiStats=m_uiRenderer.stats();
@@ -2493,14 +2521,29 @@ void VillageApp::updateCharacterVisual(const CharacterCameraTarget& target, cons
     // v0.6.7B: the body stands along its own up, facing by an angle of the view's frame.
     const Quat facing  = m_camera.bodyOrientation();
     const Vec3 forward = facing.rotate({0.0f, 0.0f, 1.0f});
+    // AGI Motion: the animated body follows the controller (feet, up, speed,
+    // dodge) and the sword (facing while it acts); the capsule stays hidden
+    // behind it, and comes back if the asset is not there.
+    sandbox::PlayerMotionState motion{};
+    motion.feet          = target.feetPosition;
+    motion.up            = target.up;
+    motion.velocity      = target.velocity;
+    motion.bodyFacing    = facing;
+    motion.grounded      = target.grounded;
+    motion.dodging       = target.dodging;
+    motion.dodgeProgress = target.dodge;
+    motion.combat        = m_arcanaGame.fighter().phase() != combat::SwordPhase::Idle;
+    motion.visible       = pose.characterVisible;
+    motion.dt            = (m_paused || m_playerUi.paused()) ? 0.0f : dt;
+    const bool animated  = m_motion.updatePlayer(motion);
     if (Entity* e = m_scene.get(m_bodyEntity)) {
-        e->visible            = pose.characterVisible;
+        e->visible            = pose.characterVisible && !animated;
         e->transform.position = target.feetPosition + target.up * (0.5f * m_visualHeight);
         e->transform.rotation = facing;
         e->transform.scale    = {1.0f, m_visualHeight / 1.8f, 1.0f};
     }
     if (Entity* e = m_scene.get(m_visorEntity)) {
-        e->visible            = pose.characterVisible;
+        e->visible            = pose.characterVisible && !animated;
         e->transform.position = target.feetPosition + target.up * (m_visualHeight - 0.27f) + forward * 0.26f;
         e->transform.rotation = facing;
         e->transform.scale    = {0.40f, 0.12f, 0.24f};
@@ -3087,18 +3130,22 @@ void VillageApp::logArcanaDemo() const {
 }
 
 bool VillageApp::writeScreenshot() {
+    return writeScreenshot(m_options.screenshotPath);
+}
+
+bool VillageApp::writeScreenshot(const std::string& path) {
     std::vector<u32> pixels;
     u32 width = 0, height = 0;
     if (!device().readBackbufferRGBA8(pixels, width, height) || width == 0u || height == 0u) {
         return false;
     }
-    const std::filesystem::path shotPath{m_options.screenshotPath};
+    const std::filesystem::path shotPath{path};
     if (shotPath.has_parent_path()) {
         std::error_code ec;
         std::filesystem::create_directories(shotPath.parent_path(), ec);
     }
     std::FILE* file = nullptr;
-    if (fopen_s(&file, m_options.screenshotPath.c_str(), "wb") != 0 || file == nullptr) {
+    if (fopen_s(&file, path.c_str(), "wb") != 0 || file == nullptr) {
         return false;
     }
     const u32 rowBytes  = (width * 3u + 3u) & ~3u;
@@ -3202,6 +3249,7 @@ void VillageApp::updateOverlay(f32 dt) {
         statusLine);
 
     text += "\n" + m_gravityLab.describe(*m_character); // v0.6.7B
+    text += "\n" + m_motion.describe();                  // AGI Motion
     // v0.6.6: on the bench, what it is doing.
     if ((m_character->position() - m_collisionLab.origin()).lengthSquared() < 20.0f * 20.0f) {
         text += "\nBancada de colisão: " + m_collisionLab.statusLine(m_physics);

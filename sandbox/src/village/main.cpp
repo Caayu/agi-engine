@@ -22,6 +22,11 @@ void printUsage() {
         "  --perf-seconds N     duracao do roteiro (3 a 60, padrao 8); warmup separado na analise\n"
         "  --scene ARQ          carregar arquivo de cenario .scene customizado\n"
         "  --third-person       comecar em terceira pessoa (padrao: primeira pessoa)\n"
+        "  --character ARQ      personagem animado (GLB com pele e clipes; padrao: assets/characters/villager.glb)\n"
+        "  --no-character       sem personagem animado: o jogador volta a ser a capsula\n"
+        "  --no-motion-showcase sem a vitrine de personagens animados na estrada de chegada\n"
+        "  --cpu-skinning       deformar na CPU (referencia escalar) em vez do compute shader\n"
+        "  --capture-every N    com --screenshot ARQ: gravar tambem ARQ_NNNNN.bmp a cada N frames (gravacao)\n"
         "  --no-vsync           desativar VSync\n"
         "  --smoke-frames N     executar N frames roteirizados pelo vilarejo e sair\n"
         "  --screenshot ARQ     com --smoke-frames: gravar o ultimo frame em ARQ (BMP)\n"
@@ -71,6 +76,16 @@ int main(int argc, char** argv) {
             if (std::from_chars(value.data(),value.data()+value.size(),options.uiScale).ec!=std::errc{}) return 2;
         } else if (arg == "--scene" && i + 1 < argc) {
             options.scenePath = argv[++i];
+        } else if (arg == "--character" && i + 1 < argc) {
+            options.characterPath = argv[++i];
+        } else if (arg == "--no-character") {
+            options.animatedCharacter = false;
+        } else if (arg == "--no-motion-showcase") {
+            options.motionShowcase = false;
+        } else if (arg == "--capture-every" && i + 1 < argc && parseU32(argv[i + 1], options.captureEvery)) {
+            ++i;
+        } else if (arg == "--cpu-skinning") {
+            options.cpuSkinning = true;
         } else if (arg == "--third-person") {
             options.thirdPerson = true;
         } else if (arg == "--collision-debug") {

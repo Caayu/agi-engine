@@ -1,0 +1,164 @@
+#include "AnimatedCharacter.hpp"
+
+#include "agi/core/Log.hpp"
+#include "agi/renderer/GraphicsDevice.hpp"
+#include "agi/renderer/Texture2D.hpp"
+
+#include <format>
+
+namespace agi::sandbox {
+
+namespace {
+
+[[nodiscard]] i32 findAny(const SkinnedModelData& d, const std::vector<std::string>& names) {
+    for (const std::string& n : names)
+        if (const i32 j = d.findJoint(n); j >= 0) return j;
+    return -1;
+}
+
+} // namespace
+
+u64 CharacterAsset::gpuBytes() const noexcept {
+    u64 bytes = m_gpu ? m_gpu->gpuBytes() : 0;
+    for (const auto& t : m_textures)
+        if (t) bytes += static_cast<u64>(t->width()) * t->height() * 4u;
+    return bytes;
+}
+
+std::shared_ptr<const CharacterAsset> CharacterAsset::load(GraphicsDevice* device, const std::filesystem::path& path,
+                                                           const CharacterAssetConfig& config, std::string* error) {
+    auto fail = [&](std::string message) -> std::shared_ptr<const CharacterAsset> {
+        AGI_LOG_ERROR("{}", message);
+        if (error) *error = std::move(message);
+        return nullptr;
+    };
+    auto asset = std::make_shared<CharacterAsset>();
+    SkinnedImportOptions options{};
+    options.clips.push_back(config.idleClip);
+    for (const std::string& g : config.gaitClips) options.clips.push_back(g);
+    std::string importError;
+    // The dodge is optional: load it if the file has it.
+    {
+        SkinnedImportOptions withDodge = options;
+        if (!config.dodgeClip.empty()) withDodge.clips.push_back(config.dodgeClip);
+        if (!loadGltfSkinnedModel(path, asset->m_data, &importError, withDodge) &&
+            !loadGltfSkinnedModel(path, asset->m_data, &importError, options))
+            return fail(importError);
+    }
+    const SkinnedModelData& d = asset->m_data;
+    const i32 left = findAny(d, config.leftFoot), right = findAny(d, config.rightFoot);
+    if (left < 0 || right < 0) return fail(std::format("'{}': no foot joints among the configured names", path.string()));
+
+    motion::LocomotionSet& set = asset->m_set;
+    set.skeleton = &*d.skeleton;
+    set.idle = &d.clips[static_cast<usize>(d.findClip(config.idleClip))].clip;
+    for (const std::string& name : config.gaitClips) {
+        const motion::AnimationClip& clip = d.clips[static_cast<usize>(d.findClip(name))].clip;
+        const motion::GaitAnalysis a = motion::analyseGait(*d.skeleton, clip, d.skeletonRoot, static_cast<u32>(left),
+                                                           static_cast<u32>(right));
+        asset->m_gaits.push_back({name, a});
+        if (!a.ok) return fail(std::format("'{}': clip '{}' is not an in-place gait (planted foot does not slide back)",
+                                           path.string(), name));
+        set.gaits.push_back({&clip, a.groundSpeed, a.contactPhase});
+    }
+    // Every gait must agree on where the model faces (within 20 degrees).
+    {
+        math::Vec3 front = math::Vec3::zero();
+        for (const GaitReport& g : asset->m_gaits) front = front + g.analysis.forward;
+        front = front.normalized();
+        for (const GaitReport& g : asset->m_gaits)
+            if (math::Vec3::dot(g.analysis.forward, front) < std::cos(20.0f * 3.14159265f / 180.0f))
+                return fail(std::format("'{}': clip '{}' walks towards another front than the other gaits", path.string(), g.name));
+        asset->m_modelToCharacter = math::Quat::fromAxisAngle({0, 1, 0}, -std::atan2(front.x, front.z));
+    }
+    std::sort(set.gaits.begin(), set.gaits.end(),
+              [](const motion::GaitClip& x, const motion::GaitClip& y) { return x.groundSpeed < y.groundSpeed; });
+    if (const i32 dodge = d.findClip(config.dodgeClip); dodge >= 0) set.dodge = &d.clips[static_cast<usize>(dodge)].clip;
+    if (!set.valid()) return fail(std::format("'{}': gaits must have distinct, increasing ground speeds", path.string()));
+
+    // Standing height of the mesh as bound (for scaling checks and the HUD).
+    asset->m_height = d.bindBounds.max.y - d.bindBounds.min.y;
+
+    // Materials: the static importer's conversion (cut-out for MASK/BLEND or double-sided).
+    std::vector<std::shared_ptr<Texture2D>> textures(d.images.size());
+    if (device) {
+        for (usize i = 0; i < d.images.size(); ++i) {
+            const GltfImageData& img = d.images[i];
+            if (img.width == 0 || img.rgbaPixels.empty()) continue;
+            auto tex = std::make_shared<Texture2D>();
+            if (!tex->createRGBA8(*device, img.width, img.height, img.rgbaPixels.data()))
+                return fail(std::format("'{}': texture '{}' upload failed", path.string(), img.name));
+            textures[i] = std::move(tex);
+        }
+    }
+    for (const SkinnedSubmesh& sub : d.submeshes) {
+        Material m{};
+        if (sub.materialIndex >= 0) {
+            const GltfMaterialData& src = d.materials[static_cast<usize>(sub.materialIndex)];
+            m.baseColor = src.baseColor;
+            m.uvScale = src.uvScale;
+            m.specularStrength = src.specularStrength;
+            m.shininess = src.shininess;
+            m.alphaCutout = src.alphaMask || src.doubleSided;
+            if (src.baseColorImageIndex >= 0 && static_cast<usize>(src.baseColorImageIndex) < textures.size())
+                m.albedoTexture = textures[static_cast<usize>(src.baseColorImageIndex)];
+        }
+        asset->m_materials.push_back(std::move(m));
+    }
+    asset->m_textures = std::move(textures);
+
+    if (device) {
+        std::vector<SkinnedMeshRange> ranges;
+        for (const SkinnedSubmesh& s : d.submeshes) ranges.push_back({s.firstIndex, s.indexCount});
+        asset->m_gpu = std::make_unique<SkinnedMesh>();
+        if (!asset->m_gpu->upload(*device, d.vertices, d.influences, d.indices, ranges,
+                                  static_cast<u32>(d.skeleton->size())))
+            return fail(std::format("'{}': GPU upload failed", path.string()));
+    }
+    return asset;
+}
+
+AnimatedCharacter::AnimatedCharacter(std::shared_ptr<const CharacterAsset> asset, GraphicsDevice* device)
+    : m_asset(std::move(asset)), m_animator(m_asset->locomotion()), m_palette(m_asset->data().skeleton->size()) {
+    if (device && m_asset->gpuMesh()) {
+        m_instance = std::make_unique<SkinnedMeshInstance>();
+        if (!m_instance->create(*device, *m_asset->gpuMesh())) m_instance.reset();
+    }
+}
+
+usize AnimatedCharacter::cpuBytes() const noexcept {
+    return sizeof(*this) + m_animator.memoryBytes() + m_palette.capacity() * sizeof(math::Affine3x4);
+}
+
+bool AnimatedCharacter::update(const motion::AnimatorInput& input) noexcept {
+    const SkinnedModelData& d = m_asset->data();
+    if (!m_animator.update(input) && m_paletteValid) return false; // keep last frame's palette
+    motion::SkinBounds bounds;
+    if (!m_animator.pose().modelsValid() ||
+        !motion::buildSkinningPalette(*d.skeleton, m_animator.pose(), d.skeletonRoot, d.inverseBind, m_palette,
+                                      d.jointBounds, &bounds))
+        return false;
+    m_bounds = bounds;
+    m_paletteValid = true;
+    return true;
+}
+
+SkinnedDraw AnimatedCharacter::draw(const Transform& world, SkinningPath path, bool castsShadow) {
+    SkinnedDraw d{};
+    const SkinnedModelData& data = m_asset->data();
+    d.mesh = m_asset->gpuMesh();
+    d.instance = m_instance.get();
+    d.palette = m_palette;
+    d.cpuBindVertices = data.vertices;
+    d.cpuInfluences = data.influences;
+    d.materials = m_asset->materials();
+    d.transform = world;
+    d.transform.rotation = (world.rotation * m_asset->modelToCharacter()).normalized();
+    d.modelBounds = AABB{m_bounds.min, m_bounds.max};
+    d.path = path;
+    d.castsShadow = castsShadow;
+    d.visible = m_paletteValid && d.mesh != nullptr;
+    return d;
+}
+
+} // namespace agi::sandbox
