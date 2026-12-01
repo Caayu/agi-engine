@@ -262,9 +262,9 @@ usize CharacterAnimator::memoryBytes() const noexcept {
 
 u8 CharacterAnimator::lowerFoot() const noexcept {
     const LocomotionRig& rig = m_set->rig;
-    if (!rig.legs() || !m_output.modelsValid()) return 0;
+    if (!rig.legs() || !pose().modelsValid()) return 0;
     const math::Vec3 up = rig.skeletonToCharacter.conjugate().rotate({0, 1, 0});
-    const auto m = m_output.models();
+    const auto m = pose().models();
     return math::Vec3::dot(translationOf(m[static_cast<usize>(rig.toe[0])]), up) <=
                    math::Vec3::dot(translationOf(m[static_cast<usize>(rig.toe[1])]), up)
                ? 0
@@ -830,8 +830,24 @@ bool CharacterAnimator::contact(Pose& pose, const AnimatorInput& in, f32 speed, 
     const f32 drop = std::min(m_reachDrop + (in.grounded ? m_extraDrop : 0.0f), set.maxPelvisDrop);
     m_pelvisDrop = -drop;
     m_debug.pelvisDrop = m_pelvisDrop;
+    // The legs' joints as they are now; the pelvis drop moves both chains
+    // rigidly and the IK of one leg never moves the other, so the pose is
+    // evaluated once, at the end.
+    math::Vec3 joints[2][4];
+    {
+        const auto models = pose.models();
+        const math::Vec3 lowered = up * -drop;
+        for (usize s = 0; s < 2; ++s) {
+            joints[s][0] = translationOf(models[static_cast<usize>(rig.thigh[s])]) + lowered;
+            joints[s][1] = translationOf(models[static_cast<usize>(rig.calf[s])]) + lowered;
+            joints[s][2] = translationOf(models[static_cast<usize>(rig.foot[s])]) + lowered;
+            joints[s][3] = translationOf(models[static_cast<usize>(rig.toe[s])]) + lowered;
+        }
+    }
+    bool changed = false;
     if (rig.pelvis >= 0 && drop > 1.0e-5f) {
-        if (!movePelvis(pose, up * -drop) || !pose.evaluate(sk)) return false;
+        if (!movePelvis(pose, up * -drop)) return false;
+        changed = true;
     }
 
     // 4. Two-bone IK: the knee bends in its own plane to the reach, the thigh
@@ -839,11 +855,9 @@ bool CharacterAnimator::contact(Pose& pose, const AnimatorInput& in, f32 speed, 
     //    then follows the slope.
     for (usize s = 0; s < 2; ++s) {
         m_debug.reachShort[s] = 0.0f;
-        const auto models = pose.models();
         const u32 thigh = static_cast<u32>(rig.thigh[s]), calf = static_cast<u32>(rig.calf[s]),
                   foot = static_cast<u32>(rig.foot[s]);
-        const math::Vec3 hip = translationOf(models[thigh]), knee = translationOf(models[calf]),
-                         ankle = translationOf(models[foot]);
+        const math::Vec3 hip = joints[s][0], knee = joints[s][1], ankle = joints[s][2];
         if ((target[s] - ankle).lengthSquared() < 1.0e-10f && std::fabs(pitch[s]) < 1.0e-4f) continue;
         const f32 la = (knee - hip).length(), lb = (ankle - knee).length();
         if (la < 1.0e-4f || lb < 1.0e-4f) continue;
@@ -862,12 +876,12 @@ bool CharacterAnimator::contact(Pose& pose, const AnimatorInput& in, f32 speed, 
             !rotateJoint(sk, pose, foot, (swing * bend).conjugate()))
             return false;
         if (std::fabs(pitch[s]) > 1.0e-4f) {
-            const math::Vec3 sole = horizontal(translationOf(models[static_cast<usize>(rig.toe[s])]) - ankle, up);
+            const math::Vec3 sole = horizontal(joints[s][3] - ankle, up);
             if (sole.lengthSquared() > 1.0e-6f &&
                 !rotateJoint(sk, pose, foot, math::Quat::fromAxisAngle(math::Vec3::cross(sole, up).normalized(), pitch[s])))
                 return false;
         }
-        if (!pose.evaluate(sk)) return false;
+        changed = true;
         // A leg that cannot reach its lock lets the foot go (it lifts).
         if (m_feet[s].locked && m_debug.reachShort[s] > 0.03f) {
             m_feet[s].locked = false;
@@ -875,7 +889,7 @@ bool CharacterAnimator::contact(Pose& pose, const AnimatorInput& in, f32 speed, 
             m_feet[s].release = 1.0f;
         }
     }
-    return true;
+    return !changed || pose.evaluate(sk);
 }
 
 bool CharacterAnimator::update(const AnimatorInput& in) noexcept {
@@ -923,15 +937,19 @@ bool CharacterAnimator::update(const AnimatorInput& in) noexcept {
     }
     // Procedural layers on the pose that shows, into a scratch pose: the
     // published one changes only when every layer succeeded.
+    // The two poses take turns (an index, not a swap: moving a Pose moves its
+    // vectors, and a debug STL allocates a proxy for every moved container).
     const Pose& visual = m_transition.visual();
+    Pose& next = m_front == 0 ? m_scratch : m_output;
     for (usize j = 0; j < sk.size(); ++j)
-        if (!m_scratch.setLocal(j, visual.locals()[j])) { ++m_debug.failures; return false; }
-    if (!lean(m_scratch, in, in.dt) || !dodgeBody(m_scratch, in, in.dt) ||
-        !contact(m_scratch, in, in.grounded ? speed : 0.0f, in.dt) || !m_scratch.evaluate(sk)) {
+        if (!next.setLocal(j, visual.locals()[j])) { ++m_debug.failures; return false; }
+    if (!lean(next, in, in.dt) || !dodgeBody(next, in, in.dt) ||
+        !contact(next, in, in.grounded ? speed : 0.0f, in.dt) ||
+        (!next.modelsValid() && !next.evaluate(sk))) {
         ++m_debug.failures;
         return false;
     }
-    std::swap(m_output, m_scratch);
+    m_front ^= 1u;
     return true;
 }
 

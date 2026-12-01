@@ -316,7 +316,7 @@ public:
     bool update(const AnimatorInput& input) noexcept;
 
     // Evaluated pose (locals and models) of this frame.
-    [[nodiscard]] const Pose& pose() const noexcept { return m_output; }
+    [[nodiscard]] const Pose& pose() const noexcept { return m_front == 0 ? m_output : m_scratch; }
     [[nodiscard]] const AnimatorDebug& debug() const noexcept { return m_debug; }
     [[nodiscard]] usize memoryBytes() const noexcept;
 
@@ -369,6 +369,7 @@ private:
     Pose                 m_dodge;
     Pose                 m_output;
     Pose                 m_scratch;
+    u8                   m_front{0};           // which of m_output / m_scratch is published
     AnimationTransition  m_transition;
     f64                  m_idleTime{0.0};
     f64                  m_phase{0.0};
