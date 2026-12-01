@@ -1,0 +1,9 @@
+agi_motion_combat_tests --bench, preset dev, Ryzen 7 5800X, final M7 code (with the fingers round the handle); machine loaded by the user's processes (M7 document, section 11)
+1 character(s), us per frame (update + palette), 1200 frames interleaved:
+  locomotion only     min    30.2  median    33.7  p95    56.7
+  M7 action + grip    min    47.0  median    53.3  p95    85.8
+  added (median)      +19.6 us (+19.6 per character); allocations 0
+8 character(s), us per frame (update + palette), 1200 frames interleaved:
+  locomotion only     min   245.0  median   271.1  p95   456.8
+  M7 action + grip    min   397.1  median   439.4  p95   753.7
+  added (median)      +168.3 us (+21.0 per character); allocations 0

@@ -1,0 +1,66 @@
+M7 grip of the solid sword (60 Hz frames, 120 Hz ticks):
+  yard (spawn)               frames  306 held 100.0% short   0.0% (max 0.000 m, mean 0.000) released  0.0% none  0.0% | hand err 0.0009 m bone err 0.000000 m axis err 0.000000 rad elbow 32..139 deg step: wrist 0.304 handle 0.305 excess 0.022 m fingers 0.028..0.028 m
+  área aberta                frames  306 held  95.8% short   4.2% (max 0.036 m, mean 0.014) released  0.0% none  0.0% | hand err 0.0007 m bone err 0.000000 m axis err 0.000000 rad elbow 32..142 deg step: wrist 0.320 handle 0.304 excess 0.022 m fingers 0.028..0.028 m
+  parede próxima             frames  306 held  62.7% short  37.3% (max 0.080 m, mean 0.028) released  0.0% none  0.0% | hand err 0.0011 m bone err 0.000000 m axis err 0.000000 rad elbow 32..95 deg step: wrist 0.304 handle 0.305 excess 0.064 m fingers 0.028..0.028 m
+  corredor estreito          frames  306 held  97.4% short   2.6% (max 0.057 m, mean 0.020) released  0.0% none  0.0% | hand err 0.0004 m bone err 0.000000 m axis err 0.000000 rad elbow 32..95 deg step: wrist 0.223 handle 0.214 excess 0.066 m fingers 0.028..0.028 m
+  porta trancada             frames  306 held  56.2% short  43.8% (max 0.127 m, mean 0.030) released  0.0% none  0.0% | hand err 0.0009 m bone err 0.000000 m axis err 0.000000 rad elbow 32..144 deg step: wrist 0.449 handle 0.484 excess 0.136 m fingers 0.028..0.028 m
+  porta móvel                frames  306 held  82.7% short  17.3% (max 0.104 m, mean 0.046) released  0.0% none  0.0% | hand err 0.0014 m bone err 0.000000 m axis err 0.000000 rad elbow 32..135 deg step: wrist 0.323 handle 0.305 excess 0.110 m fingers 0.028..0.028 m
+  objetos dinâmicos          frames  306 held  99.3% short   0.7% (max 0.014 m, mean 0.012) released  0.0% none  0.0% | hand err 0.0006 m bone err 0.000000 m axis err 0.000000 rad elbow 32..144 deg step: wrist 0.304 handle 0.305 excess 0.024 m fingers 0.028..0.028 m
+  alvo atrás de uma barreira frames  306 held  78.8% short  21.2% (max 0.092 m, mean 0.034) released  0.0% none  0.0% | hand err 0.0011 m bone err 0.000000 m axis err 0.000000 rad elbow 32..134 deg step: wrist 0.314 handle 0.305 excess 0.060 m fingers 0.028..0.028 m
+  wall, 0.5 m                frames  306 held  77.1% short  22.9% (max 0.064 m, mean 0.050) released  0.0% none  0.0% | hand err 0.0013 m bone err 0.000000 m axis err 0.000000 rad elbow 32..84 deg step: wrist 0.318 handle 0.359 excess 0.026 m fingers 0.028..0.028 m
+  corridor, turned           frames  306 held  49.0% short  51.0% (max 0.109 m, mean 0.061) released  0.0% none  0.0% | hand err 0.0018 m bone err 0.000000 m axis err 0.000000 rad elbow 32..114 deg step: wrist 0.334 handle 0.367 excess 0.136 m fingers 0.028..0.028 m
+  all                        frames 3060 held  79.9% short  20.1% (max 0.127 m, mean 0.041) released  0.0% none  0.0% | hand err 0.0018 m bone err 0.000000 m axis err 0.000000 rad elbow 32..144 deg step: wrist 0.449 handle 0.484 excess 0.136 m fingers 0.028..0.028 m
+  closet with a block over the shoulder: feet (-0.00, -0.00, -0.00) from the closet, sword parada no contato (dir 0.11 -0.96 -0.24, grip 0.24), grip held (0 frames held while not in the hand)
+  block removed: sword parada no contato, grip held
+  gameplay with body:    1.46fbaap+2 1.5p-26 -1.8p+4 | 1.9p+6 1.9p+6 | 6 1 0
+  gameplay without body: 1.46fbaap+2 1.5p-26 -1.8p+4 | 1.9p+6 1.9p+6 | 6 1 0
+  clip swap, gameplay (Sword_Attack): 0p+0 1.5p-26 -1.8p+4 | 1.18p+6 | 3 0 0
+  clip swap, gameplay (Punch_Cross):  0p+0 1.5p-26 -1.8p+4 | 1.18p+6 | 3 0 0
+  clip swap: Sword_Attack on 81 frames, Punch_Cross on 81 (frames where only one shows: 0), chest differs up to 17 deg
+  casts in 4-tick frames: 3 seen for 3 cast
+  dodge in an attack: fighter recuperação, body recover (0 changes)
+  equipment: armed -> unarmed (sword on the back) -> armed; 36 frames, notInHandHeld 0
+  wrong rig: 'C:/Users/kaio-/workspace/agi-engine-motion-m7\tests\data\villager_wrong_rig.actions': action 'light_attack' (line 3): authored on rig 'mixamo', the asset is 'game_engine'
+  allocations in a routine (gameplay and body): 1
+  allocations in 120 body frames: 0
+agi_motion_combat_tests: all passed
+
+== --hand (fingers closed round the handle, M7 final)
+phalanges placed round the handle: 8
+hold 0.100 m from the wrist; axis in skeleton (-0.35 0.42 0.84)
+joint            along(m)  radius(m)  angle(deg)   [equipment frame: z along the grip, x edge, y flat]
+thumb_01_r         0.012      0.061         163
+thumb_02_r         0.019      0.030        -174
+thumb_03_r         0.011      0.022         -62
+index_01_r         0.037      0.022          48
+index_02_r         0.026      0.028         -21
+index_03_r         0.015      0.028         -75
+middle_01_r        0.007      0.032          43
+middle_02_r       -0.007      0.028         -35
+middle_03_r       -0.019      0.028         -99
+ring_01_r         -0.017      0.032          45
+ring_02_r         -0.030      0.028         -22
+ring_03_r         -0.041      0.028         -80
+pinky_01_r        -0.041      0.025          41
+pinky_02_r        -0.049      0.028         -13
+pinky_03_r        -0.055      0.028         -49
+
+== --hand raw (the grip clip's fingers alone, as before the fix)
+phalanges placed round the handle: 8
+hold 0.100 m from the wrist; axis in skeleton (-0.35 0.42 0.84)
+joint            along(m)  radius(m)  angle(deg)   [equipment frame: z along the grip, x edge, y flat]
+thumb_01_r         0.012      0.061         163
+thumb_02_r         0.019      0.030        -174
+thumb_03_r         0.011      0.022         -62
+index_01_r         0.037      0.022          48
+index_02_r         0.026      0.028         -21
+index_03_r         0.015      0.028         -75
+middle_01_r        0.007      0.032          43
+middle_02_r       -0.007      0.028         -35
+middle_03_r       -0.019      0.028         -99
+ring_01_r         -0.017      0.032          45
+ring_02_r         -0.030      0.028         -22
+ring_03_r         -0.041      0.028         -80
+pinky_01_r        -0.041      0.025          41
+pinky_02_r        -0.049      0.028         -13
+pinky_03_r        -0.055      0.028         -49
