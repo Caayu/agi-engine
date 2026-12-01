@@ -377,10 +377,13 @@ void PlayerUi::drawHud(ui::Canvas& c,const ArcanaGame& game,const PhysicsWorld& 
     // The game shows its keys while the player starts out; after that the HUD is the bars and
     // what just changed (the laboratory keeps everything on screen).
     const bool starting=m_playTime<45.f;
-    const bool hints=m_keyHints && !m_quiet && (!m_gameMode || starting);
+    // In the game the loadout's keys are never on screen (the pause menu lists them); the four
+    // corner keys are, while the player starts out.
+    const bool hints=m_keyHints && !m_quiet && !m_gameMode;
+    const bool cornerHints=m_keyHints && !m_quiet && (!m_gameMode || starting);
     const f32 left=28; f32 y=22;
     auto loadout=[&](std::string_view key,std::string_view name,f32 age) {
-        if (m_gameMode && !starting && age>=6.f) return;
+        if (m_gameMode && age>=6.f) return; // the game shows what is in the hands when it changes
         const f32 x=hints ? left+chip(c,left,y,key)+9 : left;
         label(c,x,y+kChipHeight*.5f-17*.68f,name,17,age<1.4f ? gold : ink);
         y+=27;
@@ -409,6 +412,8 @@ void PlayerUi::drawHud(ui::Canvas& c,const ArcanaGame& game,const PhysicsWorld& 
         const f32 x=left+chip(c,left,y,"Q")+9;
         label(c,x,y+kChipHeight*.5f-14*.68f,"Favoritos  ·  1 a 8 equipam",14,muted);
         y+=27;
+    }
+    if (cornerHints) {
         f32 right=w-28;
         auto corner=[&](std::string_view key,std::string_view text) {
             right-=c.textWidth(text,14); label(c,right,22+kChipHeight*.5f-14*.68f,text,14,muted);
