@@ -19,12 +19,28 @@ struct SceneManifest::HullShapes {
         ShapeBuild  build{};
     };
     std::vector<Entry> entries;
+    // Heightfields: one compound per block of cells (built once), and the
+    // hulls of its cells, destroyed after the compounds that hold them.
+    struct Block {
+        u32        field{0};
+        ShapeBuild build{};
+        math::Vec3 origin{};
+    };
+    bool               heightfieldsBuilt{false};
+    std::vector<Block> blocks;
+    std::vector<ShapeId> cellHulls;
     HullShapes() = default;
     HullShapes(const HullShapes&) = delete;
     HullShapes& operator=(const HullShapes&) = delete;
     ~HullShapes() {
         for (const Entry& e : entries) {
             CollisionShapes::destroy(e.build.id);
+        }
+        for (const Block& b : blocks) {
+            CollisionShapes::destroy(b.build.id);
+        }
+        for (const ShapeId id : cellHulls) {
+            CollisionShapes::destroy(id);
         }
     }
 };
@@ -141,7 +157,11 @@ bool SceneManifest::loadFromString(
     m_objects.clear();
     m_standaloneColliders.clear();
     m_waters.clear();
+    m_heightfields.clear();
+    m_extraPointLights.clear();
+    m_sounds.clear();
     m_hulls.reset(); // the shapes of the scene that was here
+    bool havePointLight = false;
 
     std::istringstream stream{std::string(text)};
     std::string line;
@@ -176,13 +196,114 @@ bool SceneManifest::loadFromString(
             m_directionalLight.direction    = (dir.lengthSquared() > 1.0e-6f) ? dir.normalized() : math::Vec3{-0.4f, -0.8f, 0.4f}.normalized();
             m_directionalLight.castsShadows = true;
         } else if (cmd == "point_light") {
-            if (!(ls >> m_pointLight.position.x >> m_pointLight.position.y >> m_pointLight.position.z
-                     >> m_pointLight.color.x >> m_pointLight.color.y >> m_pointLight.color.z
-                     >> m_pointLight.intensity >> m_pointLight.range)) {
+            // The first is the scene's point light; every further one is an extra light.
+            PointLight light{};
+            if (!(ls >> light.position.x >> light.position.y >> light.position.z
+                     >> light.color.x >> light.color.y >> light.color.z
+                     >> light.intensity >> light.range)) {
                 reportError(outError, std::format("Scene line {}: invalid 'point_light' directive.", lineNumber));
                 return false;
             }
-            m_pointLight.enabled = m_pointLight.intensity > 0.0f && m_pointLight.range > 0.0f;
+            light.enabled = light.intensity > 0.0f && light.range > 0.0f;
+            if (!havePointLight) {
+                m_pointLight   = light;
+                havePointLight = true;
+            } else {
+                m_extraPointLights.push_back(light);
+            }
+        } else if (cmd == "fog_height") {
+            if (!(ls >> m_environment.fogDensity >> m_environment.fogHeightFalloff >> m_environment.fogBaseHeight
+                     >> m_environment.fogSunScatter) || !(m_environment.fogDensity >= 0.0f) || !(m_environment.fogHeightFalloff > 0.0f)) {
+                reportError(outError, std::format("Scene line {}: 'fog_height density falloff base sun_scatter'.", lineNumber));
+                return false;
+            }
+        } else if (cmd == "ambient_zone") {
+            //   ambient_zone x0 y0 z0 x1 y1 z1 factor [soft]
+            EnvironmentSettings::AmbientZone zone{};
+            if (m_environment.ambientZoneCount >= EnvironmentSettings::kMaxAmbientZones ||
+                !(ls >> zone.min.x >> zone.min.y >> zone.min.z >> zone.max.x >> zone.max.y >> zone.max.z >> zone.factor)) {
+                reportError(outError, std::format("Scene line {}: 'ambient_zone x0 y0 z0 x1 y1 z1 factor [soft]', at most {}.", lineNumber,
+                                                  EnvironmentSettings::kMaxAmbientZones));
+                return false;
+            }
+            ls >> zone.soft;
+            m_environment.ambientZones[m_environment.ambientZoneCount++] = zone;
+        } else if (cmd == "sound") {
+            //   sound clip x y z radius volume
+            SceneSoundDesc sound{};
+            if (!(ls >> sound.clip >> sound.position.x >> sound.position.y >> sound.position.z >> sound.radius >> sound.volume) ||
+                !(sound.radius > 0.0f) || !(sound.volume >= 0.0f)) {
+                reportError(outError, std::format("Scene line {}: 'sound clip x y z radius volume'.", lineNumber));
+                return false;
+            }
+            m_sounds.push_back(std::move(sound));
+        } else if (cmd == "wind") {
+            if (!(ls >> m_environment.windStrength >> m_environment.windDirX >> m_environment.windDirZ)) {
+                reportError(outError, std::format("Scene line {}: 'wind strength dir_x dir_z'.", lineNumber));
+                return false;
+            }
+            const f32 len = std::sqrt(m_environment.windDirX * m_environment.windDirX + m_environment.windDirZ * m_environment.windDirZ);
+            if (len > 1.0e-4f) {
+                m_environment.windDirX /= len;
+                m_environment.windDirZ /= len;
+            }
+        } else if (cmd == "archetype_shading" || cmd == "archetype_wind") {
+            //   archetype_shading id lit|unlit|sky|splat|foliage [emissive] [macro_tiling]
+            //   archetype_wind    id sway
+            std::string id;
+            if (!(ls >> id)) {
+                reportError(outError, std::format("Scene line {}: invalid '{}' directive.", lineNumber, cmd));
+                return false;
+            }
+            auto it = m_archetypes.find(id);
+            if (it == m_archetypes.end()) {
+                reportError(outError, std::format("Scene line {}: unknown archetype '{}'.", lineNumber, id));
+                return false;
+            }
+            if (cmd == "archetype_wind") {
+                if (!(ls >> it->second.windSway) || !(it->second.windSway >= 0.0f)) {
+                    reportError(outError, std::format("Scene line {}: 'archetype_wind id sway'.", lineNumber));
+                    return false;
+                }
+            } else {
+                std::string mode;
+                ls >> mode;
+                if (mode == "lit") it->second.shading = Material::Shading::Lit;
+                else if (mode == "unlit") it->second.shading = Material::Shading::Unlit;
+                else if (mode == "sky") it->second.shading = Material::Shading::Sky;
+                else if (mode == "splat") it->second.shading = Material::Shading::Splat;
+                else if (mode == "foliage") it->second.shading = Material::Shading::Foliage;
+                else {
+                    reportError(outError, std::format("Scene line {}: shading is lit, unlit, sky, splat or foliage.", lineNumber));
+                    return false;
+                }
+                ls >> it->second.emissive >> it->second.macroTiling;
+            }
+        } else if (cmd == "heightfield") {
+            //   heightfield name file x0 z0 cell nx nz [material]
+            SceneHeightfieldDesc field{};
+            std::string file;
+            if (!(ls >> field.name >> file >> field.originX >> field.originZ >> field.cell >> field.nx >> field.nz) ||
+                !(field.cell > 0.05f) || field.nx == 0u || field.nz == 0u || field.nx > 4096u || field.nz > 4096u) {
+                reportError(outError, std::format("Scene line {}: 'heightfield name file x0 z0 cell nx nz [material]'.", lineNumber));
+                return false;
+            }
+            std::string matToken;
+            field.materialPreset = (ls >> matToken) ? parseMaterialPreset(matToken, SceneObjectRole::Static) : SceneMaterialPreset::Stone;
+            const usize count = static_cast<usize>(field.nx + 1u) * static_cast<usize>(field.nz + 1u);
+            field.heights.resize(count);
+            std::ifstream in(m_baseDir / file, std::ios::binary);
+            if (!in || !in.read(reinterpret_cast<char*>(field.heights.data()), static_cast<std::streamsize>(count * sizeof(f32)))) {
+                reportError(outError, std::format("Scene line {}: heightfield '{}' needs {} floats in '{}'.", lineNumber, field.name, count, file));
+                return false;
+            }
+            for (const f32 h : field.heights) {
+                if (!std::isfinite(h) || std::abs(h) > 1.0e5f) {
+                    reportError(outError, std::format("Scene line {}: heightfield '{}' has a height that is not finite.", lineNumber, field.name));
+                    return false;
+                }
+            }
+            m_heightfields.push_back(std::move(field));
         } else if (cmd == "ambient") {
             if (!(ls >> m_environment.skyColor.x >> m_environment.skyColor.y >> m_environment.skyColor.z
                      >> m_environment.groundColor.x >> m_environment.groundColor.y >> m_environment.groundColor.z
@@ -531,6 +652,104 @@ ShapeBuild SceneManifest::hullShape(std::string_view archetypeId, u32 colliderIn
     return build;
 }
 
+bool SceneHeightfieldDesc::contains(f32 x, f32 z) const noexcept {
+    return x >= originX && z >= originZ && x <= originX + cell * static_cast<f32>(nx) && z <= originZ + cell * static_cast<f32>(nz);
+}
+
+f32 SceneHeightfieldDesc::heightAt(f32 x, f32 z) const noexcept {
+    if (nx == 0u || nz == 0u || heights.empty()) {
+        return 0.0f;
+    }
+    const f32 gx = std::clamp((x - originX) / cell, 0.0f, static_cast<f32>(nx) - 1.0e-4f);
+    const f32 gz = std::clamp((z - originZ) / cell, 0.0f, static_cast<f32>(nz) - 1.0e-4f);
+    const u32 ix = static_cast<u32>(gx);
+    const u32 iz = static_cast<u32>(gz);
+    const f32 fx = gx - static_cast<f32>(ix);
+    const f32 fz = gz - static_cast<f32>(iz);
+    const usize row = static_cast<usize>(nx) + 1u;
+    const f32 h00 = heights[iz * row + ix];
+    const f32 h10 = heights[iz * row + ix + 1u];
+    const f32 h01 = heights[(iz + 1u) * row + ix];
+    const f32 h11 = heights[(iz + 1u) * row + ix + 1u];
+    // The upper surface of the cell's hull: the larger of the two splits (a
+    // convex roof is the maximum of its two planes).
+    const f32 a = (fx + fz <= 1.0f) ? h00 + (h10 - h00) * fx + (h01 - h00) * fz : h11 + (h01 - h11) * (1.0f - fx) + (h10 - h11) * (1.0f - fz);
+    const f32 b = (fx >= fz) ? h00 + (h10 - h00) * fx + (h11 - h10) * fz : h00 + (h01 - h00) * fz + (h11 - h01) * fx;
+    return std::max(a, b);
+}
+
+void SceneManifest::createHeightfieldBodies(PhysicsWorld& world, std::vector<SceneBodyInfo>* outBodies) const {
+    if (m_heightfields.empty()) {
+        return;
+    }
+    if (!m_hulls) {
+        m_hulls = std::make_shared<HullShapes>();
+    }
+    constexpr u32 kBlock = 4u; // 16 cells: the most children a compound holds
+    if (!m_hulls->heightfieldsBuilt) {
+        m_hulls->heightfieldsBuilt = true;
+        std::vector<CompoundChild> children;
+        for (u32 f = 0; f < static_cast<u32>(m_heightfields.size()); ++f) {
+            const SceneHeightfieldDesc& field = m_heightfields[f];
+            const usize row = static_cast<usize>(field.nx) + 1u;
+            for (u32 bz = 0; bz < field.nz; bz += kBlock) {
+                for (u32 bx = 0; bx < field.nx; bx += kBlock) {
+                    const math::Vec3 origin{field.originX + field.cell * static_cast<f32>(bx), 0.0f,
+                                            field.originZ + field.cell * static_cast<f32>(bz)};
+                    children.clear();
+                    for (u32 iz = bz; iz < std::min(bz + kBlock, field.nz); ++iz) {
+                        for (u32 ix = bx; ix < std::min(bx + kBlock, field.nx); ++ix) {
+                            const f32 x0 = field.cell * static_cast<f32>(ix - bx);
+                            const f32 z0 = field.cell * static_cast<f32>(iz - bz);
+                            const f32 x1 = x0 + field.cell;
+                            const f32 z1 = z0 + field.cell;
+                            const f32 h00 = field.heights[iz * row + ix];
+                            const f32 h10 = field.heights[iz * row + ix + 1u];
+                            const f32 h01 = field.heights[(iz + 1u) * row + ix];
+                            const f32 h11 = field.heights[(iz + 1u) * row + ix + 1u];
+                            const f32 floor = std::min(std::min(h00, h10), std::min(h01, h11)) - 1.5f;
+                            const math::Vec3 points[8] = {{x0, h00, z0}, {x1, h10, z0}, {x0, h01, z1}, {x1, h11, z1},
+                                                          {x0, floor, z0}, {x1, floor, z0}, {x0, floor, z1}, {x1, floor, z1}};
+                            const ShapeBuild hull = CollisionShapes::createHull(points);
+                            if (hull.id.isNull()) {
+                                continue;
+                            }
+                            m_hulls->cellHulls.push_back(hull.id);
+                            CompoundChild child{};
+                            child.collider = CollisionShapes::collider(hull.id);
+                            child.position = hull.centerOfMass;
+                            children.push_back(child);
+                        }
+                    }
+                    if (children.empty()) {
+                        continue;
+                    }
+                    const ShapeBuild block = CollisionShapes::createCompound(children);
+                    if (block.id.isNull()) {
+                        AGI_LOG_WARN("Heightfield '{}': block ({}, {}) does not build ({}).", field.name, bx, bz,
+                                     block.error != nullptr ? block.error : "no shape");
+                        continue;
+                    }
+                    m_hulls->blocks.push_back({f, block, origin});
+                }
+            }
+        }
+    }
+    for (const HullShapes::Block& block : m_hulls->blocks) {
+        const SceneHeightfieldDesc& field = m_heightfields[block.field];
+        const BodyHandle body = world.createBody(BodyType::Static, CollisionShapes::collider(block.build.id),
+                                                 resolvePhysicsMaterial(field.materialPreset), block.origin + block.build.centerOfMass,
+                                                 math::Quat::identity());
+        if (outBodies != nullptr) {
+            SceneBodyInfo info{};
+            info.body = body;
+            info.name = field.name;
+            info.role = SceneObjectRole::Static;
+            outBodies->push_back(std::move(info));
+        }
+    }
+}
+
 BodyHandle SceneManifest::createStandaloneBody(
     PhysicsWorld& world,
     const StandaloneColliderDesc& col,
@@ -614,6 +833,7 @@ bool SceneManifest::instantiatePhysicsOnly(
     for (const StandaloneColliderDesc& col : m_standaloneColliders) {
         createStandaloneBody(world, col, outBodies);
     }
+    createHeightfieldBodies(world, outBodies);
 
     std::unordered_map<std::string, AABB> fittedBounds; // archetypes without colliders
     for (const SceneObjectDesc& obj : m_objects) {
@@ -669,10 +889,12 @@ bool SceneManifest::instantiate(
         loadedModels.emplace(id, std::move(model));
     }
 
+    scene.extraPointLights() = m_extraPointLights;
     // 2. Standalone physics colliders (terrain slabs, invisible barriers, etc.)
     for (const StandaloneColliderDesc& col : m_standaloneColliders) {
         createStandaloneBody(world, col, outBodies);
     }
+    createHeightfieldBodies(world, outBodies);
 
     // 3. Instantiate scene objects (visual entities + static compound or dynamic colliders)
     for (const SceneObjectDesc& obj : m_objects) {
@@ -718,6 +940,16 @@ BodyHandle SceneManifest::instantiateObject(
         arch->tintColor,
         arch->uvScale
     );
+    if (arch->shading != Material::Shading::Lit || arch->windSway > 0.0f) {
+        for (const EntityHandle eh : createdEntities) {
+            if (Entity* e = scene.get(eh)) {
+                e->material.shading     = arch->shading;
+                e->material.emissive    = arch->emissive;
+                e->material.macroTiling = arch->macroTiling;
+                e->material.windSway    = arch->windSway;
+            }
+        }
+    }
 
     const BodyHandle body = createObjectBodies(world, obj, model.bounds, outBodies);
     const RigidBody* rb   = (obj.role == SceneObjectRole::Dynamic) ? world.getBody(body) : nullptr;

@@ -10,6 +10,7 @@
 #include "agi/physics/CollisionShapes.hpp"
 #include "agi/physics/PhysicsMaterial.hpp"
 #include "agi/physics/PhysicsWorld.hpp"
+#include "agi/renderer/Material.hpp"
 #include "agi/scene/Light.hpp"
 #include "agi/scene/Scene.hpp"
 #include "agi/scene/Transform.hpp"
@@ -62,6 +63,33 @@ struct SceneArchetypeDesc {
     math::Vec2                         uvScale{1.0f, 1.0f};
     bool                               castsShadow{true};
     std::vector<ArchetypeColliderDesc> colliders;
+    // Northern Valley: archetype_shading / archetype_wind (Material fields of every part).
+    Material::Shading                  shading{Material::Shading::Lit};
+    f32                                emissive{1.0f};
+    f32                                macroTiling{0.21f};
+    f32                                windSway{0.0f};
+};
+
+// Ground of uneven height (Northern Valley): a grid of (nx + 1) x (nz + 1)
+// heights, x fastest, read from a file of little-endian floats. Physics only:
+// what is drawn is a model of the same grid. Each cell is solid as the convex
+// hull of its four corners and of a floor 1.5 m under the lowest; the drawn
+// cell must split along the diagonal that makes it convex (the ridge), and
+// then what is drawn is what is solid. Cells are grouped 4 x 4 into static
+// compound bodies, all named after the heightfield.
+struct SceneHeightfieldDesc {
+    std::string         name;
+    SceneMaterialPreset materialPreset{SceneMaterialPreset::Stone};
+    f32                 originX{0.0f};
+    f32                 originZ{0.0f};
+    f32                 cell{1.0f};
+    u32                 nx{0};
+    u32                 nz{0};
+    std::vector<f32>    heights; // (nx + 1) * (nz + 1)
+
+    [[nodiscard]] bool contains(f32 x, f32 z) const noexcept;
+    // Height of the solid surface at (x, z) (clamped to the grid).
+    [[nodiscard]] f32 heightAt(f32 x, f32 z) const noexcept;
 };
 
 struct SceneObjectDesc {
@@ -95,6 +123,15 @@ struct SceneWaterDesc {
     f32         depth{2.0f};                // mm of water (= kg/m^2)
     f32         conductivity{0.25f};        // 0..1: how well this water carries charge
     f32         temperature{15.0f};         // deg C
+};
+
+// A sound of the place (Northern Valley): a loop heard within `radius` of a point,
+// louder towards it. Data only; whoever plays sounds reads it (the clip is a name).
+struct SceneSoundDesc {
+    std::string clip;
+    math::Vec3  position{0.0f, 0.0f, 0.0f};
+    f32         radius{10.0f};
+    f32         volume{1.0f};
 };
 
 // Runtime link between a dynamic PhysicsWorld body and its visual entities,
@@ -206,6 +243,11 @@ public:
     [[nodiscard]] const std::vector<SceneObjectDesc>& objects() const noexcept { return m_objects; }
     [[nodiscard]] const std::vector<StandaloneColliderDesc>& standaloneColliders() const noexcept { return m_standaloneColliders; }
     [[nodiscard]] const std::vector<SceneWaterDesc>& waters() const noexcept { return m_waters; }
+    [[nodiscard]] const std::vector<SceneHeightfieldDesc>& heightfields() const noexcept { return m_heightfields; }
+    [[nodiscard]] const std::vector<PointLight>& extraPointLights() const noexcept { return m_extraPointLights; }
+    [[nodiscard]] const std::vector<SceneSoundDesc>& sounds() const noexcept { return m_sounds; }
+    // Creates the bodies of every heightfield (shapes built once per manifest).
+    void createHeightfieldBodies(PhysicsWorld& world, std::vector<SceneBodyInfo>* outBodies = nullptr) const;
 
     [[nodiscard]] const SceneArchetypeDesc* findArchetype(std::string_view id) const noexcept;
 
@@ -232,6 +274,9 @@ private:
     std::vector<SceneObjectDesc>                        m_objects;
     std::vector<StandaloneColliderDesc>                 m_standaloneColliders;
     std::vector<SceneWaterDesc>                         m_waters;
+    std::vector<SceneHeightfieldDesc>                   m_heightfields;
+    std::vector<PointLight>                             m_extraPointLights;
+    std::vector<SceneSoundDesc>                         m_sounds;
 };
 
 } // namespace agi
