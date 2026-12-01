@@ -257,6 +257,7 @@ bool VillageMotion::updatePlayer(const PlayerMotionState& s) {
         m_grip.holdNominal = s.held.holdNominal;
         m_grip.holdMin = s.held.holdMin;
         m_grip.holdMax = s.held.holdMax;
+        m_grip.handleRadius = s.held.handleRadius;
     }
     in.grip = &m_grip;
     // M7: the action, by meaning, as the asset knows it.

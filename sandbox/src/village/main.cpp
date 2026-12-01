@@ -24,6 +24,7 @@ void printUsage() {
         "  --third-person       comecar em terceira pessoa (padrao: primeira pessoa)\n"
         "  --character ARQ      personagem animado (GLB com pele e clipes; padrao: assets/characters/villager.glb)\n"
         "  --character-actions ARQ  acoes do personagem (manifesto .actions; padrao: o .actions ao lado do GLB)\n"
+        "  --hand-camera AZ DIST    diagnostico: desenhar da camera que olha a mao direita (graus a partir da mira, metros)\n"
         "  --no-character       sem personagem animado: o jogador volta a ser a capsula\n"
         "  --no-motion-showcase sem a vitrine de personagens animados na estrada de chegada\n"
         "  --cpu-skinning       deformar na CPU (referencia escalar) em vez do compute shader\n"
@@ -82,6 +83,10 @@ int main(int argc, char** argv) {
             options.characterPath = argv[++i];
         } else if (arg == "--character-actions" && i + 1 < argc) {
             options.characterActions = argv[++i];
+        } else if (arg == "--hand-camera" && i + 2 < argc) {
+            options.handCamera         = true;
+            options.handCameraAzimuth  = static_cast<float>(std::atof(argv[++i]));
+            options.handCameraDistance = static_cast<float>(std::atof(argv[++i]));
         } else if (arg == "--no-character") {
             options.animatedCharacter = false;
         } else if (arg == "--no-motion-showcase") {

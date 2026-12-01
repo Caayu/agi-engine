@@ -56,6 +56,9 @@ struct CharacterAssetConfig {
     // thumb, first phalanges). Any missing: the hand holds nothing.
     std::vector<std::string> handJoints{"clavicle_r", "upperarm_r", "lowerarm_r", "hand_r"};
     std::vector<std::string> handMeasure{"index_01_r", "middle_01_r", "pinky_01_r", "thumb_01_r"};
+    // The phalanges that close on a grip (index, middle, ring, little; three each).
+    std::vector<std::string> gripFingers{"index_01_r",  "index_02_r",  "index_03_r",  "middle_01_r", "middle_02_r", "middle_03_r",
+                                         "ring_01_r",   "ring_02_r",   "ring_03_r",   "pinky_01_r",  "pinky_02_r",  "pinky_03_r"};
     // Which way the elbow goes when the animation's says nothing (character frame).
     math::Vec3 elbowHint{0.35f, -1.0f, -0.25f};
     // A clip whose dominant hand is closed on a grip (its fingers are used).

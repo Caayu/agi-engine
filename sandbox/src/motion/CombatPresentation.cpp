@@ -65,6 +65,7 @@ CombatFrame CombatPresentation::frame(const ArcanaGame& game, f32 alpha, f32 fix
             f.held.holdNominal = grip.nominal;
             f.held.holdMin = grip.min;
             f.held.holdMax = grip.max;
+            f.held.handleRadius = grip.radius;
         }
     }
     f.faceAim = f.held.active;

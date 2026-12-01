@@ -32,6 +32,7 @@ struct GripProfile {
     f32 nominal{-0.06f};
     f32 min{-0.14f};
     f32 max{-0.05f};
+    f32 radius{0.019f}; // of the handle (the drawn grip is 0.034 m across, square: its corners at 0.024)
 };
 [[nodiscard]] GripProfile gripProfileOf(inventory::VisualId visual) noexcept;
 

@@ -50,6 +50,8 @@ struct Stats {
     f32 maxStepExcess{0.0f};  // m the hand moved more than the handle did
     u32 notInHandHeld{0};     // frames the sword was not in the hand and the hand still held
     u32 actionMismatch{0};    // frames the body's action was not the gameplay's
+    f32 minFinger{1.0f};      // m, nearest finger joint (2nd, 3rd phalanx) to the grip axis while held
+    f32 maxFinger{0.0f};
 };
 
 f32 pointSegment(const Vec3& p, const Vec3& a, const Vec3& b) {
@@ -155,6 +157,21 @@ struct Body {
             if (g.state == motion::GripState::Held) s.maxHandError = std::max(s.maxHandError, d);
             const Vec3 axis = motion.equipment().heldRotation.rotate({0, 0, 1});
             s.maxAxisError = std::max(s.maxAxisError, std::atan2(Vec3::cross(axis, sword.direction).length(), Vec3::dot(axis, sword.direction)));
+            // The fingers close round the handle, outside it: every 2nd and 3rd
+            // phalanx at handle radius + finger radius from the hand's grip axis.
+            {
+                const Quat hr = motion::jointModelRotation(*c.asset().data().skeleton, pose, static_cast<u32>(h.hand));
+                const Vec3 centre = pose.models()[static_cast<usize>(h.hand)].transformPoint(h.holdPoint);
+                const Vec3 ax = (hr * h.holdRotation).rotate({0, 0, 1});
+                for (const auto& finger : h.fingers)
+                    for (usize k = 1; k < 3; ++k) {
+                        if (finger[k] < 0) continue;
+                        const Vec3 dv = jointAt(pose, finger[k]) - centre;
+                        const f32 r = (dv - ax * Vec3::dot(dv, ax)).length();
+                        s.minFinger = std::min(s.minFinger, r);
+                        s.maxFinger = std::max(s.maxFinger, r);
+                    }
+            }
             s.minElbow = std::min(s.minElbow, g.elbow);
             s.maxElbow = std::max(s.maxElbow, g.elbow);
             const Vec3 wrist = motion.skeletonToWorld(jointAt(pose, h.hand));
@@ -206,10 +223,10 @@ void press(Yard& y, Body* b, bool PlayerCommands::*command, Stats& s, const Play
 std::string line(const char* name, const Stats& s) {
     const f32 n = static_cast<f32>(std::max(s.frames, 1u));
     return std::format("  {:<26} frames {:4} held {:5.1f}% short {:5.1f}% (max {:.3f} m, mean {:.3f}) released {:4.1f}% none {:4.1f}% | "
-                       "hand err {:.4f} m bone err {:.6f} m axis err {:.6f} rad elbow {:.0f}..{:.0f} deg step: wrist {:.3f} handle {:.3f} excess {:.3f} m",
+                       "hand err {:.4f} m bone err {:.6f} m axis err {:.6f} rad elbow {:.0f}..{:.0f} deg step: wrist {:.3f} handle {:.3f} excess {:.3f} m fingers {:.3f}..{:.3f} m",
                        name, s.frames, 100.0f * s.held / n, 100.0f * s.shortGrip / n, s.maxShort,
                        s.shortGrip ? s.sumShort / static_cast<f32>(s.shortGrip) : 0.0f, 100.0f * s.released / n, 100.0f * s.none / n,
-                       s.maxHandError, s.maxBoneError, s.maxAxisError, s.minElbow * 57.2958f, s.maxElbow * 57.2958f, s.maxWristStep, s.maxSwordStep, s.maxStepExcess);
+                       s.maxHandError, s.maxBoneError, s.maxAxisError, s.minElbow * 57.2958f, s.maxElbow * 57.2958f, s.maxWristStep, s.maxSwordStep, s.maxStepExcess, s.minFinger, s.maxFinger);
 }
 
 // The script every scenario at one place runs: rest, light chain, heavy, guard
@@ -366,8 +383,61 @@ int benchLayers() {
     return 0;
 }
 
+// Where the fingers of the closed hand are around the hold: distance of every
+// finger joint from the grip axis and its angle round it (hand frame), for the
+// grip clip's fingers on the bind pose.
+int argc_ = 0;
+int handReport() {
+    VillageMotionOptions o{};
+    o.characterPath = kRoot / "assets" / "characters" / "villager.glb";
+    o.showcase = false;
+    VillageMotion m;
+    std::string error;
+    if (!m.loadHeadless(o, &error)) { std::cerr << error << '\n'; return 1; }
+    const CharacterAsset& a = m.player()->asset();
+    const SkinnedModelData& d = a.data();
+    const motion::Skeleton& sk = *d.skeleton;
+    const motion::ActionSet& set = a.actions();
+    motion::Pose pose(sk);
+    if (!pose.evaluate(sk)) return 1;
+    if (!set.gripPose.empty() && set.fingerMask)
+        (void)motion::PoseBlender::maskedTwo(sk, pose, set.gripPose[0], *set.fingerMask, 1.0f, pose);
+    if (!pose.evaluate(sk)) return 1;
+    const bool wrap = !(argc_ > 2); // --hand raw: the grip clip's fingers only
+    if (wrap) {
+        std::cout << std::format("phalanges placed round the handle: {}\n", motion::wrapFingers(sk, pose, set.hand, 0.019f, 1.0f));
+        if (!pose.evaluate(sk)) return 1;
+    }
+    const i32 h = set.hand.hand;
+    const math::Affine3x4& hm = pose.models()[static_cast<usize>(h)];
+    const Vec3 wrist = jointAt(pose, h);
+    const Quat hr = motion::jointModelRotation(sk, pose, static_cast<u32>(h));
+    const Vec3 hold = hm.transformPoint(set.hand.holdPoint);
+    const Quat eq = (hr * set.hand.holdRotation).normalized();
+    const Vec3 ax = eq.rotate({0, 0, 1}), ex = eq.rotate({1, 0, 0}), ey = eq.rotate({0, 1, 0});
+    std::cout << std::format("hold {:.3f} m from the wrist; axis in skeleton ({:.2f} {:.2f} {:.2f})\n", (hold - wrist).length(), ax.x, ax.y, ax.z);
+    std::cout << "joint            along(m)  radius(m)  angle(deg)   [equipment frame: z along the grip, x edge, y flat]\n";
+    for (const char* f : {"thumb", "index", "middle", "ring", "pinky"})
+        for (int k = 1; k <= 3; ++k) {
+            const std::string name = std::format("{}_0{}_r", f, k);
+            const i32 j = d.findJoint(name);
+            if (j < 0) continue;
+            const Vec3 p = jointAt(pose, j) - hold;
+            const f32 along = Vec3::dot(p, ax);
+            const Vec3 r = p - ax * along;
+            std::cout << std::format("{:<14} {:9.3f} {:10.3f} {:11.0f}\n", name, along, r.length(),
+                                     std::atan2(Vec3::dot(r, ey), Vec3::dot(r, ex)) * 57.2958f);
+        }
+    return 0;
+}
+
 int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) g_report |= std::strcmp(argv[i], "--report") == 0;
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp(argv[i], "--hand") == 0) {
+            argc_ = argc - i;
+            return handReport();
+        }
     for (int i = 1; i < argc; ++i)
         if (std::strcmp(argv[i], "--bench") == 0) return benchLayers();
     for (int i = 1; i + 1 < argc; ++i)
@@ -407,6 +477,8 @@ int main(int argc, char** argv) {
         AGI_EXPECT(s.actionMismatch == 0u);
         // The elbow never folds tighter than the arm allows (GripSettings: 0.55 rad).
         AGI_EXPECT(s.minElbow >= 0.55f - 0.01f);
+        // Fingers on the handle's surface: 0.019 + 0.009 m, within 1 mm (none inside the grip).
+        AGI_EXPECT(s.minFinger >= 0.027f && s.maxFinger <= 0.029f);
         // In the open (nothing near), the sword is in reach: measured 1.6 % of
         // frames short by at most 8 mm (the heavy cut passing by the shoulder).
         if (p.feet.x == yard.manifest.spawnPosition().x && p.feet.z == yard.manifest.spawnPosition().z) {
@@ -428,6 +500,8 @@ int main(int argc, char** argv) {
         total.maxWristStep = std::max(total.maxWristStep, s.maxWristStep);
         total.maxSwordStep = std::max(total.maxSwordStep, s.maxSwordStep);
         total.maxStepExcess = std::max(total.maxStepExcess, s.maxStepExcess);
+        total.minFinger = std::min(total.minFinger, s.minFinger);
+        total.maxFinger = std::max(total.maxFinger, s.maxFinger);
     }
     report(line("all", total));
 

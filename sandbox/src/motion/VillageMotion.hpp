@@ -54,6 +54,7 @@ struct HeldPiece {
     f32 holdNominal{-0.075f};
     f32 holdMin{-0.17f};
     f32 holdMax{-0.04f};
+    f32 handleRadius{0.019f};
 };
 
 // What the gameplay's action is this frame (the gameplay's own clock).

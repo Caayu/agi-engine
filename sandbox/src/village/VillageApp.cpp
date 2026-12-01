@@ -1097,7 +1097,23 @@ void VillageApp::onRender() {
     const auto t0   = Clock::now();
     const Vec3& fog = m_scene.environment().fogColor;
     if (!device().beginFrame({fog.x, fog.y, fog.z, 1.0f})) { window().requestClose(); return; }
+    // M7 diagnostic (--hand-camera): this frame drawn from a camera on the
+    // player's right hand; the game's camera is put back right after.
+    Camera gameCamera = m_scene.camera();
+    if (m_options.handCamera && m_motion.ready()) {
+        const i32 hand = m_motion.player()->asset().actions().hand.hand;
+        Vec3 at{};
+        if (hand >= 0 && m_motion.playerJointWorld(static_cast<u32>(hand), at)) {
+            const Vec3 up = m_character->up();
+            Vec3 ahead    = m_camera.lookDirection() - up * Vec3::dot(m_camera.lookDirection(), up);
+            ahead         = ahead.lengthSquared() > 1.0e-6f ? ahead.normalized() : Vec3::unitZ();
+            const Vec3 from = Quat::fromAxisAngle(up, math::radians(m_options.handCameraAzimuth)).rotate(ahead);
+            m_scene.camera().setPosition(at + from * m_options.handCameraDistance + up * 0.08f);
+            m_scene.camera().lookAt(at);
+        }
+    }
     renderer().renderScene(device(), m_scene, m_renderFeet, m_motion.draws());
+    m_scene.camera() = gameCamera;
     const auto uiStart=Clock::now();
     if (!m_uiRenderer.render(device(),m_uiCanvas)) { AGI_LOG_ERROR("UI submission failed"); m_checkFailed=true; window().requestClose(); }
     m_uiSubmitUs=elapsedUs(uiStart); m_uiSubmitTotal+=m_uiSubmitUs;

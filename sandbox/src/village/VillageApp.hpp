@@ -61,6 +61,12 @@ struct VillageOptions {
     // AGI Motion: the player's animated body (third person) and the showcase.
     std::filesystem::path characterPath{};  // empty: assets/characters/villager.glb
     std::filesystem::path characterActions{}; // M7: empty: the character's own .actions
+    // M7 diagnostic: draw the frame from a camera looking at the player's right
+    // hand (azimuth from the aim, degrees; distance, m). Drawing only: the game's
+    // camera, the aim and every rule are what they would be without it.
+    bool handCamera{false};
+    f32  handCameraAzimuth{90.0f};
+    f32  handCameraDistance{0.8f};
     bool                  animatedCharacter{true};
     bool                  motionShowcase{true};
     bool                  cpuSkinning{false};  // scalar reference path instead of the compute kernel

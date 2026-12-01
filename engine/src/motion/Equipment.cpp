@@ -104,6 +104,82 @@ bool measureHandHold(const Skeleton& sk, const Pose& pose, const HandMeasureJoin
     return finite(rig.holdPoint);
 }
 
+u32 wrapFingers(const Skeleton& sk, Pose& pose, const HandRig& rig, f32 handleRadius, f32 weight) noexcept {
+    const usize n = sk.size();
+    weight = std::isfinite(weight) ? std::clamp(weight, 0.0f, 1.0f) : 0.0f;
+    if (weight <= 0.0f || rig.hand < 0 || static_cast<usize>(rig.hand) >= n || !pose.modelsValid() || !(handleRadius > 0.0f)) return 0;
+    const math::Affine3x4& hm = pose.models()[static_cast<usize>(rig.hand)];
+    const math::Quat handRot = jointModelRotation(sk, pose, static_cast<u32>(rig.hand));
+    const math::Vec3 centre = hm.transformPoint(rig.holdPoint);
+    const math::Vec3 axis = (handRot * rig.holdRotation).rotate({0.0f, 0.0f, 1.0f}).normalized();
+    const f32 radius = handleRadius + rig.fingerRadius;
+    // 2D coordinates in the plane across the axis.
+    math::Vec3 ex = math::Vec3::cross(axis, {0.0f, 1.0f, 0.0f});
+    if (ex.lengthSquared() < 1.0e-6f) ex = math::Vec3::cross(axis, {1.0f, 0.0f, 0.0f});
+    ex = ex.normalized();
+    const math::Vec3 ey = math::Vec3::cross(axis, ex);
+    const auto flat = [&](const math::Vec3& p) {
+        const math::Vec3 d = p - centre;
+        return std::array<f32, 2>{math::Vec3::dot(d, ex), math::Vec3::dot(d, ey)};
+    };
+    const auto cross2 = [](const std::array<f32, 2>& a, const std::array<f32, 2>& b) { return a[0] * b[1] - a[1] * b[0]; };
+    // Every finger joint where it is now, read before anything turns (turning a
+    // joint invalidates the models; the fingers are separate subtrees of the hand).
+    math::Vec3 at[4][3]{};
+    bool usable[4]{};
+    for (usize i = 0; i < 4; ++i) {
+        const std::array<i32, 3>& f = rig.fingers[i];
+        usable[i] = f[0] >= 0 && f[1] >= 0 && f[2] >= 0 && static_cast<usize>(f[0]) < n && static_cast<usize>(f[1]) < n &&
+                    static_cast<usize>(f[2]) < n;
+        if (usable[i])
+            for (usize k = 0; k < 3; ++k) at[i][k] = translationOf(pose.models()[static_cast<usize>(f[k])]);
+    }
+    u32 placed = 0;
+    for (usize i = 0; i < 4; ++i) {
+        if (!usable[i]) continue;
+        const std::array<i32, 3>& f = rig.fingers[i];
+        math::Vec3 p[3] = {at[i][0], at[i][1], at[i][2]};
+        // The way the finger curls about the axis: from the knuckle to the next joint.
+        const std::array<f32, 2> k0 = flat(p[0]), k1 = flat(p[1]);
+        const f32 sense = cross2(k0, k1) >= 0.0f ? 1.0f : -1.0f;
+        f32 lastTurn = 0.0f;
+        for (usize k = 0; k < 2; ++k) {
+            const std::array<f32, 2> a = flat(p[k]), c = flat(p[k + 1]);
+            const f32 la = std::sqrt(a[0] * a[0] + a[1] * a[1]);
+            const std::array<f32, 2> v{c[0] - a[0], c[1] - a[1]};
+            const f32 lv = std::sqrt(v[0] * v[0] + v[1] * v[1]);
+            if (la < 1.0e-5f || lv < 1.0e-5f) break;
+            // Where the child would be on the circle: |a + w| = radius with |w| = lv.
+            const f32 cosPhi = (radius * radius - la * la - lv * lv) / (2.0f * la * lv);
+            if (cosPhi < -1.0f || cosPhi > 1.0f) break;
+            const f32 phi = std::acos(cosPhi);              // angle between a and w
+            const f32 base = std::atan2(a[1], a[0]);
+            // Of the two places, the one further round in the finger's own sense.
+            const f32 cand[2] = {base + phi, base - phi};
+            f32 best = cand[0];
+            f32 bestScore = -1.0e9f;
+            for (const f32 ang : cand) {
+                const std::array<f32, 2> w{lv * std::cos(ang), lv * std::sin(ang)};
+                const f32 score = sense * cross2(a, w);
+                if (score > bestScore) { bestScore = score; best = ang; }
+            }
+            const f32 now = std::atan2(v[1], v[0]);
+            f32 turn = std::remainder(best - now, 6.2831853f) * weight;
+            lastTurn = turn;
+            // The turn is about +axis (ex x ey = axis): applied to the joint, its children follow.
+            const math::Quat q = math::Quat::fromAxisAngle(axis, turn);
+            if (!rotateJointInModel(sk, pose, static_cast<u32>(f[k]), q)) return placed;
+            for (usize j = k + 1; j < 3; ++j) p[j] = p[k] + q.rotate(p[j] - p[k]);
+            ++placed;
+        }
+        // The last phalanx follows the middle one's curl.
+        if (std::fabs(lastTurn) > 0.0f &&
+            !rotateJointInModel(sk, pose, static_cast<u32>(f[2]), math::Quat::fromAxisAngle(axis, lastTurn * 0.8f)))
+            return placed;
+    }
+    return placed;
+}
+
 GripResult solveHandGrip(const Skeleton& sk, Pose& pose, const HandRig& rig, const GripRequest& request, f32 weight,
                          const GripSettings& settings, const GripContinuity& continuity) noexcept {
     GripResult r{};

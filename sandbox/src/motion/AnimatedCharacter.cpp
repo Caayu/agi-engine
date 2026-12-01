@@ -97,6 +97,9 @@ void buildEquipment(const SkinnedModelData& d, const CharacterAssetConfig& confi
         const motion::HandMeasureJoints m{d.findJoint(config.handMeasure[0]), d.findJoint(config.handMeasure[1]),
                                           d.findJoint(config.handMeasure[2]), d.findJoint(config.handMeasure[3])};
         hand.elbowHint = rig.skeletonToCharacter.conjugate().rotate(config.elbowHint.normalized());
+        if (config.gripFingers.size() == 12)
+            for (usize f = 0; f < 4; ++f)
+                for (usize k = 0; k < 3; ++k) hand.fingers[f][k] = d.findJoint(config.gripFingers[f * 3 + k]);
         motion::Pose bind(sk);
         if (!hand.valid() || !bind.evaluate(sk) || !motion::measureHandHold(sk, bind, m, hand)) {
             AGI_LOG_WARN("AGI Motion: the dominant hand's joints are missing or degenerate; nothing is held");

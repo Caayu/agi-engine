@@ -62,8 +62,21 @@ struct HandRig {
     // Which way the elbow goes when the animation's own elbow says nothing
     // (skeleton space; for an arm: down, a little out).
     math::Vec3 elbowHint{0.0f, -1.0f, 0.0f};
+    // The four fingers that close on a grip (index, middle, ring, little), three
+    // phalanges each, from the knuckle out. -1: that finger is left as animated.
+    std::array<std::array<i32, 3>, 4> fingers{{{-1, -1, -1}, {-1, -1, -1}, {-1, -1, -1}, {-1, -1, -1}}};
+    f32 fingerRadius{0.009f}; // m, from a finger joint's centre to the skin
     [[nodiscard]] bool valid() const noexcept { return clavicle >= 0 && upper >= 0 && lower >= 0 && hand >= 0; }
 };
+
+// Closes the fingers round a handle of `handleRadius` whose axis is the hand's
+// own hold (holdPoint, holdRotation +Z): each phalanx turns about that axis so
+// the next joint lies on the circle of handleRadius + fingerRadius, going on in
+// the way the finger already curls (no bone changes length; the last phalanx
+// follows the one before). `weight` blends from the pose as it is. Models must
+// be valid; they are not on return (the caller evaluates). Never allocates.
+// Returns the number of phalanges placed (0: nothing to do or no solution).
+u32 wrapFingers(const Skeleton& skeleton, Pose& pose, const HandRig& rig, f32 handleRadius, f32 weight) noexcept;
 
 // The hold of a hand, measured on the rig from its finger joints in the given
 // pose (normally the bind pose): the knuckle line (index to little finger),
@@ -95,6 +108,7 @@ struct GripRequest {
     f32        holdNominal{-0.075f};
     f32        holdMin{-0.17f};
     f32        holdMax{-0.04f};
+    f32        handleRadius{0.019f};       // m, of the handle where the fingers close
 };
 
 struct GripSettings {

@@ -992,6 +992,9 @@ bool CharacterAnimator::applyGrip(Pose& pose, const AnimatorInput& in, f32 dt) n
     if (!set.gripPose.empty() && set.fingerMask &&
         PoseBlender::maskedTwo(sk, pose, set.gripPose[0], *set.fingerMask, m_gripWeight, pose) != BlendError::None)
         return false;
+    // ...and round the handle itself (its radius is the piece's).
+    if (!pose.modelsValid() && !pose.evaluate(sk)) return false;
+    (void)wrapFingers(sk, pose, set.hand, m_lastGrip.handleRadius, m_gripWeight);
     m_debug.grip = r;
     return true;
 }
