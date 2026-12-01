@@ -31,7 +31,7 @@ using Microsoft::WRL::ComPtr;
 inline constexpr u32   kFrameCount             = 2;
 inline constexpr u32   kMaxRtvDescriptors      = 8;
 inline constexpr u32   kMaxDsvDescriptors      = 8;
-inline constexpr u32   kMaxSrvDescriptors      = 256;
+inline constexpr u32   kMaxSrvDescriptors      = 1024; // v0.7: textured NPCs and props (was 256)
 inline constexpr usize kDefaultFrameArenaBytes = 512u * 1024u; // 512 KB initial page per frame-in-flight
 inline constexpr u64   kPendingOpenFrameFence  = std::numeric_limits<u64>::max();
 inline constexpr u32   kQueriesPerGpuPass      = 2u;

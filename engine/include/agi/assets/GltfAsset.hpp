@@ -46,6 +46,8 @@ struct GltfMaterialData {
     f32         roughnessFactor{0.65f};
     f32         specularStrength{0.20f};
     f32         shininess{24.0f};
+    bool        alphaMask{false};   // alphaMode MASK or BLEND: drawn as a cut-out
+    bool        doubleSided{false};
 };
 
 struct GltfPrimitiveData {
