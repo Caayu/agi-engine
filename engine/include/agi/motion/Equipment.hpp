@@ -98,7 +98,7 @@ struct GripRequest {
 };
 
 struct GripSettings {
-    TwoBoneSettings arm{};
+    TwoBoneSettings arm{0.999f, 0.55f}; // never straight, never folded tighter than 31 degrees
     f32 maxClavicle{0.30f};     // rad the clavicle may turn towards a target beyond the arm
     f32 heldTolerance{0.002f};  // m between the hold and the handle that still counts as held
 };
@@ -118,10 +118,22 @@ struct GripResult {
     EquipmentFrame held{};
 };
 
+// Continuity of the hand from one frame to the next (skeleton space): the
+// hand's roll about the held piece is carried from where it was (the shortest
+// turn that puts the grip along the new axis) and pulled towards the
+// animation's by `follow` (0: carried only, 1: the animation's), so a clip
+// that spins its own wrist does not spin the hand on the sword.
+struct GripContinuity {
+    bool       valid{false};
+    math::Quat hand{math::Quat::identity()};
+    f32        follow{1.0f};
+};
+
 // Brings the hand to the request with `weight` (0: the animated arm, 1: the
 // grip). The pose's models must be valid; they are valid again on return.
 // Returns state None (and changes nothing) for an inactive request or weight 0.
 [[nodiscard]] GripResult solveHandGrip(const Skeleton& skeleton, Pose& pose, const HandRig& rig, const GripRequest& request,
-                                       f32 weight, const GripSettings& settings = {}) noexcept;
+                                       f32 weight, const GripSettings& settings = {},
+                                       const GripContinuity& continuity = {}) noexcept;
 
 } // namespace agi::motion

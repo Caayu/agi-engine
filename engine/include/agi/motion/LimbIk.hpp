@@ -30,13 +30,17 @@ struct TwoBoneSettings {
     // Of the limb's length (upper + lower bone) the chain may straighten to: a
     // fully straight limb has no bend plane and snaps when it bends again.
     f32 maxExtension{0.999f};
+    // The tightest the middle joint may fold (interior angle, rad): an elbow
+    // does not close past ~30 degrees. A target nearer than that is a
+    // shortfall too (the limb stays at this bend), never a fold through the bone.
+    f32 minBend{0.0f};
 };
 
 struct TwoBoneResult {
     bool applied{false};    // false: degenerate chain or input, the pose is untouched
     f32  length{0.0f};      // m, upper + lower bone
     f32  wanted{0.0f};      // m, from the upper joint to the target
-    f32  shortfall{0.0f};   // m the end joint stays short of the target (limb at maxExtension)
+    f32  shortfall{0.0f};   // m the end joint stays short of the target (limb at maxExtension or at minBend)
     f32  bend{0.0f};        // rad, interior angle at the middle joint after the solve (pi: straight)
 };
 

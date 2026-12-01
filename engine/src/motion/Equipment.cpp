@@ -105,7 +105,7 @@ bool measureHandHold(const Skeleton& sk, const Pose& pose, const HandMeasureJoin
 }
 
 GripResult solveHandGrip(const Skeleton& sk, Pose& pose, const HandRig& rig, const GripRequest& request, f32 weight,
-                         const GripSettings& settings) noexcept {
+                         const GripSettings& settings, const GripContinuity& continuity) noexcept {
     GripResult r{};
     weight = std::isfinite(weight) ? std::clamp(weight, 0.0f, 1.0f) : 0.0f;
     if (!request.active || weight <= 0.0f || !rig.valid() || !pose.modelsValid() || !finite(request.origin) ||
@@ -121,8 +121,19 @@ GripResult solveHandGrip(const Skeleton& sk, Pose& pose, const HandRig& rig, con
     // The hand turned by the shortest arc from the animation's so that its
     // grip lies along the piece: the roll about the axis stays the arm's.
     const math::Quat handAnimated = jointModelRotation(sk, pose, hand);
-    const math::Vec3 gripAxis = (handAnimated * rig.holdRotation).rotate({0.0f, 0.0f, 1.0f});
-    const math::Quat handHeld = (rotationBetween(gripAxis, axis) * handAnimated).normalized();
+    const auto aligned = [&](const math::Quat& from) {
+        const math::Vec3 g = (from * rig.holdRotation).rotate({0.0f, 0.0f, 1.0f});
+        return (rotationBetween(g, axis) * from).normalized();
+    };
+    math::Quat handHeld = aligned(handAnimated);
+    if (continuity.valid) {
+        // Carried from the last frame, pulled towards the animation's roll;
+        // both already hold the grip along the axis, so the blend does too
+        // (a turn about the axis), then it is aligned again for rounding.
+        const math::Quat carried = aligned(continuity.hand);
+        const f32 f = std::isfinite(continuity.follow) ? std::clamp(continuity.follow, 0.0f, 1.0f) : 1.0f;
+        handHeld = aligned(math::Quat::slerp(carried, handHeld, f).normalized());
+    }
     const math::Vec3 holdOffset = handHeld.rotate(rig.holdPoint);
     const math::Vec3 base = request.origin - holdOffset; // wrist target for the hold at 0
 
@@ -133,12 +144,22 @@ GripResult solveHandGrip(const Skeleton& sk, Pose& pose, const HandRig& rig, con
     const f32 lb = (wristAnimated - translationOf(models0[lower])).length();
     r.armLength = la + lb;
     const f32 maxReach = r.armLength * settings.arm.maxExtension;
-    // Where on the handle: the nominal hold if the arm reaches it, else the
-    // point of the handle nearest the shoulder.
+    const f32 bendFloor = std::clamp(settings.arm.minBend, 0.0f, 3.0f);
+    const f32 minReach = std::sqrt(std::max(0.0f, la * la + lb * lb - 2.0f * la * lb * std::cos(bendFloor)));
+    // Where on the handle: the nominal hold if the arm reaches it. Too far:
+    // the point of the handle nearest the shoulder. Too near (the elbow would
+    // fold past its tightest bend): slid away from the shoulder by the deficit
+    // times how much the handle points away from it. Both move continuously
+    // with the sword (no jump from one end of the handle to the other).
     const auto pick = [&](const math::Vec3& s) {
         const math::Vec3 nominal = base + axis * request.holdNominal;
-        if ((nominal - s).length() <= maxReach) return request.holdNominal;
-        return std::clamp(math::Vec3::dot(s - base, axis), request.holdMin, request.holdMax);
+        const f32 dn = (nominal - s).length();
+        if (dn > maxReach) return std::clamp(math::Vec3::dot(s - base, axis), request.holdMin, request.holdMax);
+        if (dn < minReach && dn > 1.0e-5f) {
+            const f32 away = math::Vec3::dot(axis, (nominal - s) * (1.0f / dn));
+            return std::clamp(request.holdNominal + (minReach - dn) * away, request.holdMin, request.holdMax);
+        }
+        return request.holdNominal;
     };
     f32 hold = pick(shoulder);
     math::Vec3 wrist = base + axis * hold;

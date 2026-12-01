@@ -12,6 +12,7 @@
 
 #include "agi/core/MemoryStats.hpp"
 #include "agi/motion/ActionLayer.hpp"
+#include "agi/motion/ActionManifest.hpp"
 #include "agi/motion/Equipment.hpp"
 #include "agi/motion/LimbIk.hpp"
 
@@ -121,6 +122,19 @@ int main() {
         EXPECT(std::fabs((at(p, ha) - at(p, up)).length() - (la + lb) * 0.999f) < 1.0e-4f);
         const Vec3 dirHand = (at(p, ha) - at(p, up)).normalized(), dirTarget = (target - at(p, up)).normalized();
         EXPECT(Vec3::dot(dirHand, dirTarget) > 0.9999f);
+    }
+    // 2b. Nearer than the tightest bend: the elbow stops at minBend, the
+    //     shortfall says how much nearer the target was; no bone shortened.
+    {
+        Pose p = bind;
+        TwoBoneSettings s{};
+        s.minBend = 0.55f;
+        const Vec3 target = at(p, up) + Vec3{0.02f, -0.05f, 0.05f};
+        const TwoBoneResult r = solveTwoBone(sk, p, {up, lo, ha}, target, at(p, lo) + Vec3{0, -1, 0}, s);
+        EXPECT(r.applied);
+        EXPECT(r.bend >= 0.55f - 1.0e-3f);
+        EXPECT(r.shortfall > 0.05f);
+        EXPECT(std::fabs(boneLength(p, up, lo) - la) < 1.0e-5f && std::fabs(boneLength(p, lo, ha) - lb) < 1.0e-5f);
     }
     // 3. An orientation for the end joint is kept exactly; a broken chain is refused untouched.
     {
@@ -271,6 +285,37 @@ int main() {
             EXPECT(!actionClipTime(bad, ActionPhase::Enter, 0.5f, 0.0f, t));
         }
     }
+    // 10b. The manifest: a complete block is read; every missing or wrong
+    //      field refuses the whole file with its line.
+    {
+        const char* good =
+            "# a comment\n"
+            "action guard\n  clip Sword_Idle\n  rig game_engine\n  duration 1.5\n  mode loop\n"
+            "  window hold 0.0 1.5\n  override off_arm\n  additive torso\n  reference Idle_Loop 0.25\n"
+            "  additive_weight 0.6\n  equipment one_handed_blade\n  source \"a library, take 3\"\n  license CC0-1.0\nend\n";
+        std::vector<ActionClipSpec> specs;
+        std::string why;
+        EXPECT(parseActionManifest(good, specs, &why));
+        EXPECT(specs.size() == 1u && specs[0].action == "guard" && specs[0].loop && specs[0].referenceClip == "Idle_Loop" &&
+               specs[0].referenceTime == 0.25f && specs[0].additiveWeight == 0.6f && specs[0].source == "a library, take 3" &&
+               specs[0].windows[static_cast<usize>(ActionPhase::Hold)].end == 1.5f && specs[0].overrideRegion == "off_arm");
+        const char* bad[] = {
+            "action a\n  clip C\n  rig r\n  duration 1\n  window active 0 1\n  source s\nend\n",               // no license
+            "action a\n  clip C\n  rig r\n  duration 1\n  window active 0 2\n  source s\n  license L\nend\n",   // window past the clip
+            "action a\n  clip C\n  rig r\n  duration 1\n  colour red\n",                                          // unknown key
+            "action a\n  clip C\n  rig r\n  duration 1\n  window active 0 1\n  source s\n  license L\n",        // no end
+            "action a\n  clip C\n  rig r\n  duration 1\n  override legs\n",                                       // unknown region
+            "  clip C\n",                                                                                            // outside a block
+        };
+        for (const char* text : bad) {
+            specs.assign(1, {});
+            why.clear();
+            EXPECT(!parseActionManifest(text, specs, &why));
+            EXPECT(why.find("line") != std::string::npos);
+            EXPECT(specs.size() == 1u); // nothing kept from a refused file
+        }
+    }
+
     // 11. Nothing allocates in the solvers.
     {
         Pose p = bind;

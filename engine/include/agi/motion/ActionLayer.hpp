@@ -65,6 +65,8 @@ struct ActionClip {
     const JointMask* overrideMask{nullptr}; // joints the clip replaces (null: none)
     const JointMask* additiveMask{nullptr}; // joints the clip adds its change to (null: none)
     f32 referenceTime{0.0f};                // clip time the additive change is measured from
+    const AnimationClip* referenceClip{nullptr}; // measured from another clip (a standing idle); null: this one
+    f32 additiveWeight{1.0f};               // share of the clip's change that is added (a capture's spin may be too much)
     f32 holdRate{1.0f};                     // Hold windows loop at this rate of the clip
 };
 
@@ -83,6 +85,7 @@ struct ActionSet {
     const AnimationClip* gripClip{nullptr}; // a clip whose fingers hold a grip (closed hand)
     f32 gripClipTime{0.0f};
     f32 gripRelease{0.10f};                 // s, the arm goes back to the animation (holding begins at once)
+    f32 gripRollFollow{6.0f};               // 1/s, the held hand's roll is pulled towards the animation's at this rate
 
     // Prepared by finalize() (allocates, load time).
     std::vector<Pose> references;           // one per action (bind pose if it has no clip)

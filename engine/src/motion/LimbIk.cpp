@@ -78,8 +78,10 @@ TwoBoneResult solveTwoBone(const Skeleton& sk, Pose& pose, const TwoBoneChain& c
     const math::Vec3 u = toTarget * (1.0f / r.wanted);
     // Never further than the limb straightened to maxExtension, never folded
     // closer than its two bones allow.
-    const f32 d = std::clamp(r.wanted, std::fabs(la - lb) + 1.0e-3f, r.length * settings.maxExtension);
-    r.shortfall = std::max(0.0f, r.wanted - d);
+    const f32 bendFloor = std::clamp(settings.minBend, 0.0f, 3.0f);
+    const f32 nearest = std::max(std::fabs(la - lb) + 1.0e-3f, std::sqrt(std::max(0.0f, la * la + lb * lb - 2.0f * la * lb * std::cos(bendFloor))));
+    const f32 d = std::clamp(r.wanted, nearest, r.length * settings.maxExtension);
+    r.shortfall = std::fabs(r.wanted - d);
 
     // The bend plane: through the upper joint, the target and the pole.
     math::Vec3 side = (pole - a) - u * math::Vec3::dot(pole - a, u);

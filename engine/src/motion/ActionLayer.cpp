@@ -41,8 +41,9 @@ bool ActionSet::finalize() {
     references.reserve(actions.size());
     for (const ActionClip& a : actions) {
         Pose ref(sk);
-        if (a.clip) {
-            if (a.clip->sample(sk, ref, a.referenceTime, TimeMode::Clamp) != SampleError::None || !ref.evaluate(sk)) return false;
+        const AnimationClip* source = a.referenceClip ? a.referenceClip : a.clip;
+        if (source) {
+            if (source->sample(sk, ref, a.referenceTime, TimeMode::Clamp) != SampleError::None || !ref.evaluate(sk)) return false;
         } else if (!ref.evaluate(sk)) {
             return false;
         }
@@ -63,6 +64,8 @@ bool ActionSet::valid() const noexcept {
     for (const ActionClip& a : actions) {
         if (!fits(a.overrideMask) || !fits(a.additiveMask)) return false;
         if (a.clip && a.clip->skeletonId() != skeleton->id()) return false;
+        if (a.referenceClip && a.referenceClip->skeletonId() != skeleton->id()) return false;
+        if (!(a.additiveWeight >= 0.0f) || a.additiveWeight > 1.0f) return false;
         for (const ClipWindow& w : a.windows)
             if (w.valid() && a.clip && w.end > a.clip->duration() + 1.0e-4f) return false;
     }

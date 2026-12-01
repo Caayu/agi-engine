@@ -431,6 +431,7 @@ private:
     u32                  m_actionInstance{0};
     f32                  m_gripWeight{0.0f};
     GripRequest          m_lastGrip{};
+    GripContinuity       m_gripCarry{};        // the hand of the last frame (skeleton space)
     AnimatorDebug        m_debug{};
 };
 

@@ -934,7 +934,7 @@ bool CharacterAnimator::applyAction(Pose& pose, const AnimatorInput& in, f32 dt)
             const auto ref = set.references[shown].locals();
             const auto clip = m_action.locals();
             for (usize j = 0; j < sk.size(); ++j) {
-                const f32 w = weights[j];
+                const f32 w = weights[j] * a.additiveWeight;
                 if (w <= 0.0f) continue;
                 LocalTransform local = pose.locals()[j];
                 const math::Quat added = (local.rotation * ref[j].rotation.conjugate() * clip[j].rotation).normalized();
@@ -971,11 +971,17 @@ bool CharacterAnimator::applyGrip(Pose& pose, const AnimatorInput& in, f32 dt) n
     } else {
         m_gripWeight = std::max(0.0f, m_gripWeight - dt / std::max(set.gripRelease, 1.0e-3f));
     }
+    if (m_gripWeight <= 0.0f || in.resetContact) m_gripCarry.valid = false;
     if (m_gripWeight <= 0.0f) {
         m_debug.grip = {};
         return true;
     }
-    GripResult r = solveHandGrip(sk, pose, set.hand, m_lastGrip, m_gripWeight, set.grip);
+    m_gripCarry.follow = 1.0f - std::exp(-std::max(set.gripRollFollow, 0.0f) * dt);
+    GripResult r = solveHandGrip(sk, pose, set.hand, m_lastGrip, m_gripWeight, set.grip, m_gripCarry);
+    if (r.state != GripState::None) {
+        m_gripCarry.hand = jointModelRotation(sk, pose, static_cast<u32>(set.hand.hand));
+        m_gripCarry.valid = true;
+    }
     if (r.state == GripState::None) {
         ++m_debug.gripFailures;
         m_debug.grip = {};
