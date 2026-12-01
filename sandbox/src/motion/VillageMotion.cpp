@@ -73,7 +73,9 @@ bool VillageMotion::loadWith(GraphicsDevice* device, const VillageMotionOptions&
     m_device = device;
     if (!options.enabled) return false;
     const auto t0 = Clock::now();
-    m_asset = CharacterAsset::load(device, options.characterPath, CharacterAssetConfig{}, error);
+    CharacterAssetConfig config{};
+    config.proceduralLayers = !options.raw;
+    m_asset = CharacterAsset::load(device, options.characterPath, config, error);
     if (!m_asset) return false;
     m_player = std::make_unique<AnimatedCharacter>(m_asset, device);
     m_toe[0] = m_asset->locomotion().rig.toe[0];

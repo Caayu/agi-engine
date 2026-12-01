@@ -150,6 +150,11 @@ std::shared_ptr<const CharacterAsset> CharacterAsset::load(GraphicsDevice* devic
             }
         }
     }
+    if (!config.proceduralLayers) {
+        set.footLock = false;
+        set.leanPerAccel = 0.0f;
+        set.maxWarp = 0.0f;
+    }
     set.finalize();
     if (!set.valid()) return fail(std::format("'{}': gaits must have distinct, increasing ground speeds", path.string()));
 

@@ -645,6 +645,7 @@ bool VillageApp::onInit() {
         motion.enabled  = m_options.animatedCharacter;
         motion.showcase = m_options.motionShowcase;
         motion.path     = m_options.cpuSkinning ? SkinningPath::Cpu : SkinningPath::Gpu;
+        motion.raw      = m_options.motionRaw;
         std::string motionError;
         if (motion.enabled && !m_motion.load(device(), motion, &motionError)) {
             AGI_LOG_WARN("AGI Motion: animated character unavailable ({}); the player stays a capsule.", motionError);

@@ -21,6 +21,7 @@ struct VillageMotionOptions {
     bool enabled{true};
     bool showcase{true};
     SkinningPath path{SkinningPath::Gpu};
+    bool raw{false}; // diagnosis: clips without the procedural layers (CharacterAssetConfig::proceduralLayers)
 };
 
 // What the player's gameplay looks like this frame (all from the controller,

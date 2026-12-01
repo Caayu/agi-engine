@@ -39,6 +39,9 @@ struct CharacterAssetConfig {
     // village: the UAL roll lasts 1.47 s and the dodge 0.32 s (see the docs);
     // the animator's procedural dodge shows instead.
     std::string dodgeClip{};
+    // Diagnosis only (agi_village --motion-raw): the clips as authored, with no
+    // lean, no warping and no foot contact on top.
+    bool proceduralLayers{true};
     // M6, optional: captured jumps (CMU), each measured by analyseJump. The
     // running one and its mirror take off from opposite feet.
     std::string jumpStandClip{"Jump_Stand"};

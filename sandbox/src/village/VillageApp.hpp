@@ -62,6 +62,7 @@ struct VillageOptions {
     bool                  animatedCharacter{true};
     bool                  motionShowcase{true};
     bool                  cpuSkinning{false};  // scalar reference path instead of the compute kernel
+    bool                  motionRaw{false};    // diagnosis: the character's clips without procedural layers
     u32                   captureEvery{0};     // with --screenshot: also write <name>_NNNNN.bmp every N frames
     bool                  d3d12Validation{false}; // Debug Layer + GPU-based validation, errors reported at the end
 };
