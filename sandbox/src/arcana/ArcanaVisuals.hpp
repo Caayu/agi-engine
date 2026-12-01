@@ -43,6 +43,12 @@ namespace agi::sandbox {
 class ArcanaVisuals {
 public:
     void initialize(std::shared_ptr<Mesh> unitCube) noexcept { m_shapes.initialize(std::move(unitCube)); }
+    // First Playable: how the sword looks. A model whose guard is at its origin and
+    // whose blade runs along +Z at combat::BladeShape's default dimensions
+    // (assets/village/art/sword.gltf); it is drawn at the fighter's pose, scaled to
+    // the shape in use, so what is drawn is still what collides. Parts named steel_*
+    // take the colour of the sword kind. Null: the boxes of v0.6.
+    void setSwordModel(std::shared_ptr<const ModelAsset> model) noexcept { m_swordModel = std::move(model); m_swordParts.clear(); }
     // After Scene::clearEntities().
     void reset() noexcept;
 
@@ -90,6 +96,8 @@ private:
     void drawBursts(Scene& scene, f32 frameDt);
 
     ShapeBatch         m_shapes;
+    std::shared_ptr<const ModelAsset> m_swordModel;
+    std::vector<EntityHandle>         m_swordParts; // one per part of the model, made at the first draw after a reset
     std::vector<Burst> m_bursts;
     f32                m_time{0.0f};
     // The tip of the sword through the attack being looked at (F3): where it

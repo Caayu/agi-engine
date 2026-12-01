@@ -13,8 +13,9 @@ namespace agi::sandbox {
 // yard, what each one cares about, which groups there are, the law of the
 // village, who owns what the .scene places, and who talks to whom when the
 // bench asks for a round of conversation. Names, values, laws and numbers are
-// provisional and none of it is canon. The people are representations for
-// trying the system (a box with a face), not characters of the game.
+// provisional and none of it is canon. The people of the yard are
+// representations for trying the system (a box with a face); since the First
+// Playable five inhabitants of the village share the same rules.
 //
 // Ids are for ever: saves name characters and groups by them. Do not renumber
 // or reuse. The player is progression's kPlayerCharacter (1).
@@ -27,6 +28,13 @@ inline constexpr identity::CharacterId Bjorn  = 105; // the smith: owns the good
 inline constexpr identity::CharacterId Hilda  = 106; // hurt: somebody to help
 inline constexpr identity::CharacterId Sigrid = 107; // would see Tove, but for the house
 inline constexpr identity::CharacterId Tove   = 108; // stands with her back to the yard
+// The inhabitants of the village (First Playable, v0.7.1): characters with
+// conversations (assets/village/dialogue/vilarejo.dlg), not bench pieces.
+inline constexpr identity::CharacterId Eirik    = 109; // the smith, at the forge west of the square
+inline constexpr identity::CharacterId Ragnhild = 110; // keeps the inn in the great hall
+inline constexpr identity::CharacterId Torvald  = 111; // of the Jarl's guard, at the south road; hurt
+inline constexpr identity::CharacterId Solveig  = 112; // the herbalist, in the garden east of the square
+inline constexpr identity::CharacterId Halvard  = 113; // studies the runes, by the north terrace
 } // namespace person
 
 namespace group {

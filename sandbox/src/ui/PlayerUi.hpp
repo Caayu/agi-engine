@@ -21,7 +21,9 @@ struct MagicOption { SelectionId id; Ability ability; std::string_view name, des
 // Equipment is the quick weapons page (X); Inventory is everything carried (I).
 // Both list items of the inventory and are drawn by the same code. Social
 // (v0.6.5) is the laboratory's view of who knows what.
-enum class UiPage : u8 { None, Magic, Favorites, Equipment, Laboratory, Pause, Inventory, Social };
+// Dialogue (First Playable) is a conversation with a person of the village: the
+// world stays drawn behind it and no tick runs while it is open, like every menu.
+enum class UiPage : u8 { None, Magic, Favorites, Equipment, Laboratory, Pause, Inventory, Social, Dialogue };
 enum class LabAction : u8 {
     None, Gate, Square, Longhouse, Arena, Circle, Elements, Progression,
     Teach, Train, Resonance, Vestige, Heal, Restore, Drain, Reset,
@@ -56,6 +58,10 @@ public:
     void advance(f32 dt, const ArcanaGame& game) noexcept;
     void draw(ui::Canvas& canvas, const ArcanaGame& game, const PhysicsWorld& world);
     void open(UiPage page) noexcept;
+    // E on a person with a conversation (VillageApp): opens it in the game and shows it. False: nothing to say.
+    bool openDialogue(ArcanaGame& game, identity::CharacterId who);
+    // Where the last draw put the choices of the conversation (tests of layout and of the mouse).
+    [[nodiscard]] std::span<const ui::Rect> dialogueRects() const noexcept { return {m_dialogueRows.data(), m_dialogueCount}; }
     [[nodiscard]] UiPage page() const noexcept { return m_page; }
     [[nodiscard]] bool paused() const noexcept { return m_page != UiPage::None; }
     [[nodiscard]] LabAction takeLabAction() noexcept;
@@ -102,6 +108,8 @@ private:
     void drawPage(ui::Canvas& canvas, const ArcanaGame& game);
     void drawInventory(ui::Canvas& canvas, const ArcanaGame& game);
     void drawSocial(ui::Canvas& canvas, const ArcanaGame& game);
+    void drawDialogue(ui::Canvas& canvas, const ArcanaGame& game);
+    bool updateDialogue(const InputSystem& input, ArcanaGame& game, bool enabled);
     void drawSlots(ui::Canvas& canvas, f32 x, f32 y, SelectionId focused);
     void drawButton(ui::Canvas& canvas, ui::Rect rect, std::string_view label);
     enum Action : u16 { Magic, Favorites, Equipment, Laboratory, Back, Up, Down, Left, Right, Accept, Favorite, ScaleUp, ScaleDown, Quiet, Inventory, Drop,
@@ -128,6 +136,8 @@ private:
     f32 m_mouseX{}, m_mouseY{};
     i32 m_rebind{-1};
     std::string_view m_notice{};
+    std::array<ui::Rect, DialogueSession::kMaxChoices> m_dialogueRows{};
+    usize m_dialogueCount{};
 
     // HUD presentation state (advance): what is drawn of each resource, never the resource.
     std::array<f32,3> m_barShown{1,1,1}, m_barAlpha{1,1,1}, m_barIdle{}, m_barLast{};

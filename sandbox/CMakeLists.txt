@@ -13,6 +13,8 @@ agi_sandbox_library(agi_village_assets src/village/VillageAssetBuilder.hpp src/v
 agi_sandbox_library(agi_visual_world src/village/VisualWorld.hpp src/village/VisualWorld.cpp)
 agi_sandbox_library(agi_playground_level src/playground/PlaygroundLevel.hpp src/playground/PlaygroundLevel.cpp)
 agi_sandbox_library(agi_demo_overlay src/physics_demo/DemoOverlay.hpp src/physics_demo/DemoOverlay.cpp)
+# First Playable: authored conversations (the book, its conditions, one session). No game types.
+agi_sandbox_library(agi_dialogue src/dialogue/Dialogue.hpp src/dialogue/Dialogue.cpp)
 agi_sandbox_library(agi_arcana_game
     src/arcana/ArcanaGame.hpp
     src/arcana/ArcanaGame.cpp
@@ -28,7 +30,10 @@ agi_sandbox_library(agi_arcana_game
     src/social/SocialText.cpp
     src/social/SocialBench.hpp
     src/social/SocialBench.cpp
+    src/dialogue/VillageDialogue.hpp
+    src/dialogue/VillageDialogue.cpp
 )
+target_link_libraries(agi_arcana_game PUBLIC agi_dialogue)
 # v0.6.6: the Collision Integrity Lab, a bench built from the physics' public
 # API only. The village hosts it; agi_collision_lab_tests runs it without a window.
 agi_sandbox_library(agi_collision_lab src/lab/CollisionLab.hpp src/lab/CollisionLab.cpp)

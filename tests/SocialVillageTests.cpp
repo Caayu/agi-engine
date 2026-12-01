@@ -103,7 +103,8 @@ void testScene() {
         AGI_EXPECT(lying != nullptr && social(y).ownerOf(lying->id) == person::Bjorn);
         owned += lying != nullptr ? 1u : 0u;
     }
-    AGI_EXPECT(owned == 3u && social(y).properties().size() == 3u);
+    // Since the First Playable the smith of the village, Eirik, owns his five pieces at the forge.
+    AGI_EXPECT(owned == 3u && social(y).properties().size() == 8u);
     AGI_EXPECT(social(y).events().empty());
     // Facing as the .scene says (a person's nose looks along its yaw).
     AGI_EXPECT(near(personOf(y, person::Leif).forward, Vec3{0.0f, 0.0f, 1.0f}, 0.01f));
@@ -475,7 +476,7 @@ void testPersistence() {
     AGI_EXPECT(personOf(y, person::Leif).combatant != oldLeif && society(y).characterOf(personOf(y, person::Leif).combatant) == person::Leif);
     AGI_EXPECT(opinionOf(y, person::Ingrid) == ingrid && social(y).events().size() >= 2u);
     AGI_EXPECT(social(y).ownerOf(axe) == person::Bjorn && social(y).property(axe)->takenBy == kPlayerCharacter);
-    AGI_EXPECT(social(y).properties().size() == 4u); // the axe carried, and the scene's three new records
+    AGI_EXPECT(social(y).properties().size() == 9u); // the axe carried, and the scene's eight new records (Bjorn's three, Eirik's five)
     AGI_EXPECT(near(healthOf(y, person::Hilda), 35.0f, 0.01f));
     // The new combatants answer for what they do: a blow is still the player's, on Leif.
     standBefore(y, person::Leif);

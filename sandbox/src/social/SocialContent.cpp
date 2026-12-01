@@ -13,6 +13,8 @@ constexpr Values kGossipValues{0.8f, 0.8f, 1.0f, 0.4f, 0.6f};
 constexpr Values kOutlawValues{0.4f, 0.2f, 0.3f, -1.0f, 1.0f};
 constexpr Values kSmithValues{0.8f, 1.6f, 0.8f, 0.6f, 0.5f};
 constexpr Values kHealerValues{1.0f, 0.8f, 1.4f, 0.5f, 0.5f};
+constexpr Values kInnkeeperValues{0.9f, 1.1f, 1.1f, 0.6f, 0.7f};
+constexpr Values kScholarValues{1.0f, 0.8f, 1.0f, 0.8f, 0.4f};
 
 constexpr PersonInfo kPeople[] = {
     {person::Ingrid, "social_person_ingrid", "Ingrid", "guarda", {group::Village, group::Guard}, kGuardValues, 18.0f, 10.0f, 1.0f},
@@ -23,6 +25,12 @@ constexpr PersonInfo kPeople[] = {
     {person::Hilda, "social_person_hilda", "Hilda", "aldeã ferida", {group::Village, 0}, kHealerValues, 18.0f, 10.0f, 0.35f},
     {person::Sigrid, "social_person_sigrid", "Sigrid", "aldeã", {group::Village, 0}, kVillagerValues, 18.0f, 10.0f, 1.0f},
     {person::Tove, "social_person_tove", "Tove", "aldeã", {group::Village, 0}, kVillagerValues, 18.0f, 10.0f, 1.0f},
+    // The village (First Playable). Torvald came back from the north road with a wound.
+    {person::Eirik, "social_person_eirik", "Eirik", "ferreiro", {group::Village, 0}, kSmithValues, 18.0f, 10.0f, 1.0f},
+    {person::Ragnhild, "social_person_ragnhild", "Ragnhild", "estalajadeira", {group::Village, 0}, kInnkeeperValues, 18.0f, 10.0f, 1.0f},
+    {person::Torvald, "social_person_torvald", "Torvald", "guarda do Jarl", {group::Village, group::Guard}, kGuardValues, 18.0f, 10.0f, 0.6f},
+    {person::Solveig, "social_person_solveig", "Solveig", "herbalista", {group::Village, 0}, kHealerValues, 18.0f, 10.0f, 1.0f},
+    {person::Halvard, "social_person_halvard", "Halvard", "estudioso das runas", {group::Village, 0}, kScholarValues, 18.0f, 10.0f, 1.0f},
 };
 
 // Bjorn's goods: two in front of him, one behind his back.
@@ -30,6 +38,13 @@ constexpr OwnedObject kOwned[] = {
     {"item_iron_axe_2", person::Bjorn},
     {"item_dagger_2", person::Bjorn},
     {"item_iron_helm_2", person::Bjorn},
+    // Eirik's work, laid out in front of the forge (First Playable). The anvil and
+    // the ingots stay nobody's: they are the inventory bench's weights.
+    {"item_iron_axe_1", person::Eirik},
+    {"item_iron_mace_1", person::Eirik},
+    {"item_iron_helm_1", person::Eirik},
+    {"item_iron_cuirass_1", person::Eirik},
+    {"item_iron_gauntlets_1", person::Eirik},
 };
 
 // Who talks to whom on the bench, in this order: what the witnesses saw

@@ -3,6 +3,7 @@
 #include "../social/SocialBench.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <format>
@@ -622,6 +623,12 @@ bool VillageApp::onInit() {
     m_collisionView.initialize(m_cubeMesh);
     m_collisionView.setEnabled(m_options.collisionDebug);
     m_arcanaVisuals.initialize(m_cubeMesh);
+    {   // First Playable: the sword as a model of its own dimensions (boxes if it is missing).
+        std::string swordError;
+        auto sword = m_assetCache.loadModel(device(), m_assetsDir / "art" / "sword.gltf", &swordError);
+        if (!sword) AGI_LOG_WARN("Modelo da espada indisponível ({}): desenhada em caixas.", swordError);
+        m_arcanaVisuals.setSwordModel(std::move(sword));
+    }
     setupInput();
     // An item the player drops gets the model its definition names, by the scene's own path.
     m_arcanaGame.setItemSpawner([this](const sandbox::ItemDrop& drop) { return spawnDroppedItem(drop); });
@@ -687,6 +694,24 @@ bool VillageApp::onInit() {
         }
         if (m_options.uiPage=="equipment" || m_options.uiPage=="absorber") m_playerUi.open(sandbox::UiPage::Equipment);
         if (m_options.uiPage=="lab") m_playerUi.open(sandbox::UiPage::Laboratory);
+        // First Playable: dialogue-<person>[-pocao][-N...]: a conversation opened by the real
+        // UI and answered N (1-based) in order; "pocao" puts a healing potion in the bag first.
+        if (m_options.uiPage.rfind("dialogue-",0)==0) {
+            std::string_view rest=std::string_view{m_options.uiPage}.substr(9);
+            std::vector<std::string_view> parts;
+            while (!rest.empty()) { const usize dash=rest.find('-'); parts.push_back(rest.substr(0,dash)); rest=dash==std::string_view::npos?std::string_view{}:rest.substr(dash+1); }
+            const sandbox::DialogueSpeaker* speaker=parts.empty()?nullptr:m_arcanaGame.dialogue().book().find(parts[0]);
+            for (usize i=1;i<parts.size();++i) if (parts[i]=="pocao") (void)m_arcanaGame.inventory().add(sandbox::kPlayerHolder, sandbox::item::HealthPotion);
+            if (speaker!=nullptr && m_playerUi.openDialogue(m_arcanaGame,speaker->id)) {
+                for (usize i=1;i<parts.size();++i) {
+                    u32 n=0; std::from_chars(parts[i].data(),parts[i].data()+parts[i].size(),n);
+                    if (n>0) (void)m_arcanaGame.chooseDialogue(n-1);
+                }
+                if (!m_arcanaGame.dialogue().session().isOpen()) (void)m_playerUi.openDialogue(m_arcanaGame,speaker->id);
+            }
+            AGI_LOG_INFO("VILLAGE DIALOGUE: {} open={} line='{}'", parts.empty()?std::string_view{}:parts[0],
+                         m_arcanaGame.dialogue().session().isOpen(), m_arcanaGame.dialogue().session().line().substr(0,80));
+        }
         if (m_options.uiPage=="pause") m_playerUi.open(sandbox::UiPage::Pause);
         if (m_options.uiPage=="inventory" || m_options.uiPage=="armor" || m_options.uiPage=="legacy") {
             // The bench kit in the bag, some of it on, and for the object with a history a few things found out.
@@ -751,6 +776,7 @@ void VillageApp::onShutdown() {
     m_uiRenderer.shutdown(); // before the device: its resources retire by fence
     m_overlay.destroy();
     m_character.reset();
+    m_arcanaVisuals.setSwordModel(nullptr); // its meshes go with the cache, before the device
     m_assetCache.clear();
 }
 
@@ -796,6 +822,12 @@ bool VillageApp::reloadVillageScene(bool resetLook) {
     // is back at rest, and the yard's fixtures are found again in the new scene.
     // Nor does any state of matter: the world it described was cleared.
     m_arcanaGame.bind(m_bodyInfos, m_manifest.waters());
+    // First Playable: the conversations are data next to the scene; a reload re-reads them too.
+    {
+        std::string dialogueError;
+        if (!m_arcanaGame.dialogue().load(m_assetsDir, &dialogueError)) AGI_LOG_WARN("Conversas do vilarejo: {}", dialogueError);
+        else AGI_LOG_INFO("Conversas do vilarejo: {} pessoas.", m_arcanaGame.dialogue().book().speakers().size());
+    }
     m_holdWheel = 0.0f;
     m_simTime   = 0.0f;
     respawnAt(m_manifest.spawnPosition(), m_manifest.spawnYawDegrees(), m_manifest.spawnPitchDegrees(), resetLook);
@@ -2532,7 +2564,11 @@ sandbox::PlayerCommands VillageApp::gatherArcanaCommands() {
         if (!m_options.arcanaDemo.empty() || m_arcanaGame.aimedStation()) c.useStation=true;
         else if (m_arcanaGame.isHolding()) c.throwObject=true;
         else if (m_arcanaGame.aimedItem() != inventory::kNoItem) c.takeItem=true; // v0.6.4: the same key picks up
-        else if (m_arcanaGame.aimedPerson() != identity::kNoCharacter) c.interact=true; // v0.6.5: and talks, gives back, helps
+        else if (const auto who=m_arcanaGame.aimedPerson(); who != identity::kNoCharacter) {
+            // First Playable: a person with something to say opens a conversation (giving back
+            // and healing are choices in it); the yard's persons answer as before (v0.6.5).
+            if (!m_arcanaGame.dialogue().available(who) || !m_playerUi.openDialogue(m_arcanaGame, who)) c.interact=true;
+        }
         else pushAimedBody();
     }
     c.benchNextProfile = pressed(BenchProfile);

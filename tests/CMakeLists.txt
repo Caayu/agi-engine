@@ -277,6 +277,21 @@ target_link_libraries(agi_social_village_tests PRIVATE agi_arcana_game agi_playg
 agi_apply_optimization_policy(agi_social_village_tests)
 add_test(NAME agi_social_village_tests COMMAND agi_social_village_tests WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 
+# First Playable (v0.7.1): authored conversations. The format, its refusals,
+# conditions, a session, and the real book of the village (speakers are
+# persons of the society, every node reachable, Latin-1 only, short choices).
+add_executable(agi_dialogue_tests DialogueTests.cpp)
+target_link_libraries(agi_dialogue_tests PRIVATE agi_arcana_game agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_dialogue_tests)
+add_test(NAME agi_dialogue_tests COMMAND agi_dialogue_tests WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+# The conversations played in the village: a potion handed over to the hurt
+# guard is a real help and changes what he says; the smith knows a theft he saw
+# and takes his axe back through the conversation; talking alone is no act.
+add_executable(agi_dialogue_village_tests DialogueVillageTests.cpp)
+target_link_libraries(agi_dialogue_village_tests PRIVATE agi_arcana_game agi_playground_level agi_village_assets agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_dialogue_village_tests)
+add_test(NAME agi_dialogue_village_tests COMMAND agi_dialogue_village_tests WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+
 # v0.6.6A Gravity & Stability: levitation at the edge of a gravity field (the
 # bounce across an inverted field's edge, reproduced and settled), ending a
 # field, sleep that needs support, isGrounded/isSupported and the seam guard
@@ -484,7 +499,7 @@ set_property(TEST
     agi_village_collision_tests agi_arcana_village_tests agi_rpg_village_tests
     agi_elements_village_tests agi_progression_village_tests
     agi_inventory_village_tests agi_social_village_tests agi_ui_tests agi_village_ui_check
-    agi_gravity_lab_tests agi_dodge_village_tests
+    agi_gravity_lab_tests agi_dodge_village_tests agi_dialogue_village_tests
     APPEND PROPERTY LABELS village)
 set_property(TEST agi_ui_tests agi_village_ui_check agi_input_tap_tests APPEND PROPERTY LABELS ui)
 # Under one second in Release: the quick loop while editing rules.
@@ -493,5 +508,5 @@ set_property(TEST
     agi_golden_physics_tests agi_kinematic_contact_tests agi_character_tests
     agi_input_camera_tests agi_arcana_tests agi_sword_combat_tests
     agi_contact_impact_tests agi_rpg_core_tests agi_elements_tests
-    agi_progression_tests agi_inventory_tests agi_social_tests agi_gravity_frame_tests agi_dodge_tests
+    agi_progression_tests agi_inventory_tests agi_social_tests agi_gravity_frame_tests agi_dodge_tests agi_dialogue_tests
     APPEND PROPERTY LABELS fast)

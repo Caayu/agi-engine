@@ -2403,6 +2403,7 @@ void ArcanaGame::tick(const PlayerCommands& commandsIn, const AimFrame& aimIn, C
         takeAimedItem();
     }
     if (commands.interact && !isDefeated()) {
+        m_dialogue.close(); // E on a person outside a conversation: the society answers alone
         const SocialOutcome outcome = m_society.interact(m_society.aimedPerson(aim.eye, aim.direction));
         if (outcome.handChanged) {
             m_swordPending = false;
@@ -3923,6 +3924,22 @@ std::string ArcanaGame::describeMatter(const PhysicsWorld& world) const {
         text += " · não queima";
     }
     return text;
+}
+
+bool ArcanaGame::chooseDialogue(usize index) {
+    const DialogueSession& session = m_dialogue.session();
+    if (!session.isOpen() || index >= session.choiceCount()) {
+        return false;
+    }
+    if (session.choice(index).hand) {
+        const SocialOutcome outcome = m_society.interact(session.speaker()->id);
+        if (outcome.handChanged) {
+            m_swordPending = false;
+            refreshWeapon();
+        }
+        say(outcome.text);
+    }
+    return m_dialogue.choose(index);
 }
 
 } // namespace agi::sandbox

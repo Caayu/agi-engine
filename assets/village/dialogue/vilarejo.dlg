@@ -1,0 +1,298 @@
+# Conversas do vilarejo (First Playable, v0.7.1). Conteúdo provisório, não é cânone.
+# Formato: sandbox/src/dialogue/Dialogue.hpp. Cada pessoa é a mesma identidade
+# do mundo social (id = CharacterId); as condições leem o que ela realmente sabe.
+#
+#   fala [cond] texto        a primeira fala cuja condição vale é a dita
+#   + texto                  continua a fala anterior (novo parágrafo)
+#   opcao [cond] texto -> nó|fim {marca:x desmarca:y}
+#
+# Condições: flag:x  visitou:pessoa  sabe:roubo|agressao|morte|dano|devolucao|ajuda
+#            ferido  crimes  opiniao<x  opiniao>x  tem:chave_de_item   ('!' nega)
+#            pode_devolver  pode_curar   (o que a sociedade aceitaria das mãos do jogador)
+# Efeito acao:entregar: devolve o que é da pessoa ou, se não houver, dá algo que cura
+# (VillageSociety::interact). O acontecimento é registrado antes da próxima fala.
+
+# ---------------------------------------------------------------------------
+pessoa eirik
+id 109
+nome Eirik
+oficio ferreiro
+
+no inicio
+fala [sabe:roubo] Você tem coragem de voltar aqui depois de meter a mão na minha bancada. Fale rápido, e de longe.
+fala [sabe:agressao] Já me contaram como você trata as pessoas deste vale. Se veio arrumar briga, a bigorna é mais dura que você.
+fala [visitou:eirik] De volta à forja? O fogo continua aceso, e eu continuo sem tempo para conversa fiada. Diga.
+fala Cuidado com as fagulhas. Eu sou Eirik; se precisa de aço, de ferradura ou de alguém que conserte o que você quebrou, veio ao lugar certo.
+opcao Como é o seu ofício por aqui? -> oficio
+opcao [tem:old_sword] Encontrei esta espada velha no salão. Reconhece? -> espada_velha
+opcao [pode_devolver] Tome. Isto é seu. {acao:entregar} -> devolvido
+opcao [sabe:roubo !pode_devolver] Sobre o que sumiu da sua bancada... -> roubo
+opcao O que acontece neste vilarejo? -> vilarejo
+opcao [!flag:eirik.ferro] Precisa de alguma coisa? -> ferro
+opcao Até mais, Eirik. -> fim
+
+no oficio
+fala Martelo, fole e paciência. E runa, claro. Carvão sozinho não chega ao calor que o aço de veio pede; sem a runa de brasa gravada na fornalha, o ferro trinca na têmpera.
++ Meu pai dizia que um ferreiro sem mana é só um homem batendo em metal. Ele nasceu com pouca e trabalhou o dobro. Eu tive mais sorte.
+opcao Todo mundo aqui usa runas assim? -> runas
+opcao Voltemos ao começo. -> inicio
+
+no runas
+fala Do poço à lareira da Ragnhild, tudo neste vale tem um traço de magia. As pedras de vigia na estrada mantêm os lobos longe, a runa da fornalha segura o calor, a Solveig põe essência nos unguentos.
++ Quem nasce com a centelha trabalha; quem não nasce, paga quem tem. É assim desde antes do meu avô. Se é justo, pergunte ao Halvard. Eu só bato no ferro.
+opcao Entendi. -> inicio
+
+no espada_velha
+fala Deixe-me ver... Por Thor, isso é trabalho do meu avô, Hrafn. Olhe a marca no talão: um corvo de três penas. Ele forjou meia dúzia dessas para a guarda do Jarl, antes da grande nevasca.
++ O aço está cansado, mas a alma da lâmina é boa. Cuide dela. Um dia, se me trouxer ferro decente, eu a devolvo ao fio que ela merece.
+opcao Vou cuidar dela. {marca:eirik.espada_vista} -> inicio
+opcao Até mais. {marca:eirik.espada_vista} -> fim
+
+no roubo
+fala [crimes] O Torvald já sabe. Você vai acertar as contas com a lei, não comigo. Mas se devolver o que levou, eu deixo de olhar torto. Talvez.
+fala Devolva o que levou. Coloque na minha mão e a gente finge que foi engano. Da próxima vez, eu chamo a guarda.
+opcao Está bem. -> inicio
+opcao Não sei do que está falando. -> fim
+
+no devolvido
+fala [sabe:devolucao] Hum. Pelo menos teve a decência de trazer de volta. Não vou esquecer o que fez, mas também não vou esquecer isto.
+fala Hum. Está bem.
+opcao Não vai se repetir. -> inicio
+opcao Até mais. -> fim
+
+no vilarejo
+fala Calmo demais para o meu gosto. Os lenhadores sumiram na trilha do norte faz três dias, e o Torvald voltou de lá mancando. Ninguém fala nisso na taverna, mas todo mundo pensa.
+opcao Lenhadores sumidos? -> lenhadores
+opcao Voltemos ao começo. -> inicio
+
+no lenhadores
+fala Arne e Gunnar. Bons homens, cheiravam a resina e a cerveja. Saíram para o corte perto da cumeeira e não voltaram. A guarda achou os machados, mais nada.
++ Se quer saber mais, fale com o Torvald, na estrada do sul. Ele viu alguma coisa e não quis me contar.
+opcao Vou falar com ele. {marca:ouviu.lenhadores} -> inicio
+
+no ferro
+fala Preciso de ferro de pântano, do bom, daquele que vem do brejo além do moinho. O de mercador vem cheio de escória. Se um dia passar por lá, traga o que conseguir carregar.
++ Não posso pagar muito agora, mas pago com trabalho. Uma lâmina afiada vale mais que moeda quando a neve chega.
+opcao Vou ficar de olho. {marca:eirik.ferro} -> inicio
+opcao Não prometo nada. {marca:eirik.ferro} -> inicio
+
+# ---------------------------------------------------------------------------
+pessoa ragnhild
+id 110
+nome Ragnhild
+oficio estalajadeira do Salão da Lareira
+
+no inicio
+fala [opiniao<-0.25] Hum. Pode se sentar, o banco é de todo mundo. Mas aqui dentro ninguém levanta a mão para ninguém, entendeu? Nem você.
+fala [sabe:agressao] Eu vi o que você fez. No meu salão, briga se resolve no lado de fora, de preferência na neve.
+fala [visitou:ragnhild] Voltou! Sente-se perto do fogo, que o vento hoje está de arrancar telha. O que vai ser?
+fala Bem-vindo ao Salão da Lareira! Eu sou Ragnhild. Tem hidromel, tem ensopado de cordeiro e tem lugar perto do fogo. Primeira vez no vale, não é? Dá para ver pela cara de frio.
+opcao Que lugar é este? -> salao
+opcao O que se ouve por aqui? -> boatos
+opcao [visitou:halvard] Conheci o Halvard. -> halvard
+opcao [visitou:eirik] O ferreiro não é de muita conversa. -> eirik
+opcao Obrigado, Ragnhild. -> fim
+
+no salao
+fala Este era o salão do Jarl, antes de ele se mudar para a fortaleza do fiorde. Agora é de quem paga a bebida. A lareira nunca apaga: tem uma runa de brasa gravada na pedra do fundo, de antes da minha avó.
++ Dizem que, se ela apagar, o inverno entra e não sai mais. Eu não acredito nessas coisas, mas não deixo ninguém jogar água nela, também.
+opcao E a senhora, sempre morou aqui? -> ragnhild
+opcao Voltemos. -> inicio
+
+no ragnhild
+fala Nasci aqui, casei aqui e enterrei o meu Olaf aqui. Ele era caçador; o inverno levou. Fiquei com o salão e com as histórias de todo mundo, que é o que sobra para uma estalajadeira.
++ Não tenho mana que valha alguma coisa, sabe? Mal acendo uma vela. Mas tenho ouvido bom e memória melhor ainda.
+opcao Sinto muito pelo Olaf. -> inicio
+opcao Voltemos. -> inicio
+
+no boatos
+fala Ah, boato não falta. Escolha o seu: tem o dos lenhadores sumidos, o dos nobres comprando pedras de mana na feira do fiorde e o da luz azul na cumeeira norte.
+opcao Os lenhadores sumidos. -> boato_lenhadores
+opcao Nobres comprando pedras de mana? -> boato_nobres
+opcao Luz azul na cumeeira? -> boato_luz
+opcao Chega de boato. -> inicio
+
+no boato_lenhadores
+fala Arne e Gunnar saíram para a cumeeira e só voltaram os machados. A mulher do Arne não dorme. O Torvald foi atrás e voltou com a perna aberta. Ele diz que foi lobo. Lobo não deixa pegada de bota.
+opcao Pegada de bota? {marca:ouviu.lenhadores} -> boatos
+
+no boato_nobres
+fala Um mercador do fiorde jurou para mim, com três canecas na cabeça, que gente de capa fina anda comprando pedra de mana carregada, pagando o triplo. E que pergunta quem no vale nasceu com mana forte.
++ Pergunta estranha, não acha? Ninguém compra centelha dos outros. Ou não devia.
+opcao Muito estranho. {marca:ouviu.nobres} -> boatos
+
+no boato_luz
+fala Os pastores dizem que, nas noites sem lua, uma luz azul pisca lá no alto da cumeeira norte, onde fica o santuário velho. O Halvard sobe lá às vezes com os livros dele. Ninguém mais tem coragem.
+opcao Santuário velho? {marca:ouviu.santuario} -> boatos
+
+no halvard
+fala O Halvard! Ele vem aqui toda noite, pede uma caneca e não bebe, de tanto que fala de runa. Boa alma. Mas cuidado: se der corda, ele explica a criação do mundo até a lareira virar cinza.
+opcao Vou lembrar disso. -> inicio
+
+no eirik
+fala O Eirik? É um urso de coração mole. Grita com todo mundo e depois conserta a enxada da viúva sem cobrar. Só não mexa nas coisas dele: ele conta cada prego.
+opcao Anotado. -> inicio
+
+# ---------------------------------------------------------------------------
+pessoa torvald
+id 111
+nome Torvald
+oficio guarda do Jarl
+
+no inicio
+fala [crimes] Pare aí. Pela lei do vilarejo você tem contas a acertar. Não me obrigue a mancar atrás de você.
+fala [sabe:ajuda] Você de novo. A perna já aguenta o peso, graças àquele frasco. Fico lhe devendo, forasteiro, e eu pago as minhas dívidas.
+fala [ferido] Alto. Forasteiro na estrada do sul... Não repare se eu não me levantar direito; a perna ainda está aberta. Diga o que quer no vale.
+fala Alto, forasteiro. Torvald, da guarda do Jarl. Diga o que quer no vale e siga em paz.
+opcao [ferido] O que aconteceu com a sua perna? -> perna
+opcao [pode_curar] Tome, beba isto. É uma poção de cura. {acao:entregar} -> curado
+opcao [sabe:ajuda] O que você viu na trilha do norte? -> trilha
+opcao [!sabe:ajuda !ferido] O que você viu na trilha do norte? -> trilha
+opcao [crimes] O que eu fiz de errado? -> crimes
+opcao O que é preciso saber para ficar aqui? -> regras
+opcao Até mais, guarda. -> fim
+
+no perna
+fala [flag:ouviu.lenhadores] Já lhe contaram dos lenhadores, então. Fui atrás deles. Alguma coisa me pegou na trilha da cumeeira; a Solveig costurou o que pôde, mas sem um remédio forte isso não fecha.
++ Se tiver uma poção de cura com você, eu não recuso. Prometo que a guarda não esquece quem ajuda.
+fala Fui atrás de dois lenhadores sumidos na trilha da cumeeira. Alguma coisa me pegou por trás. A Solveig costurou o que pôde, mas sem um remédio forte isso não fecha.
++ Se tiver uma poção de cura com você, eu não recuso. Prometo que a guarda não esquece quem ajuda.
+opcao [pode_curar] Tome, beba isto. {acao:entregar} -> curado
+opcao Vou ver o que posso fazer. -> inicio
+opcao Que coisa te pegou? -> trilha_ferido
+
+no curado
+fala [sabe:ajuda] Por Odin... queima como hidromel ruim, mas já sinto a perna esquentar. Obrigado, forasteiro. A guarda do Jarl não esquece quem ajuda, e eu muito menos.
++ Você merece saber o que vi lá em cima. Mas não aqui, no meio da estrada.
+fala Obrigado.
+opcao O que você viu na trilha? -> trilha
+opcao Descanse essa perna. -> fim
+
+no trilha_ferido
+fala Não sei. E é isso que me tira o sono. Bicho não usa corda. Mais não digo de pé no meio da estrada, para qualquer um ouvir.
+opcao Entendo. -> inicio
+
+no trilha
+fala [sabe:ajuda] Você me ajudou, então lhe devo a verdade. Não foi lobo. Eram homens, quatro ou cinco, de capa escura e botas boas. Um tinha um broche de corvo de prata, brasão de casa nobre do fiorde. Arrastavam alguém amarrado para o alto da cumeeira, para o santuário velho.
++ E as pedras de vigia da trilha estavam apagadas, frias como gelo. Alguém bebeu a mana delas. Não conte isso na taverna. Fale com o Halvard: se alguém entende aquelas runas, é ele.
+fala Lobos, forasteiro. Lobos grandes. É o que a guarda diz, e é o que basta para você.
+opcao [sabe:ajuda] Eu vou investigar o santuário. {marca:gancho.estrada_norte} -> promessa
+opcao [!sabe:ajuda] Se você diz. -> inicio
+opcao Vamos falar de outra coisa. -> inicio
+
+no promessa
+fala Não sozinho, ouviu? Quando a neve der trégua, eu mesmo vou com você, se a perna deixar. Até lá, junte suprimentos, afie essa lâmina e escute o velho Halvard.
+opcao Combinado. -> inicio
+
+no crimes
+fala A lei do vale é curta: não se bate em quem não te bateu, não se pega o que é dos outros e não se quebra o que não é seu. Alguém viu você passar dessa linha e a palavra chegou à guarda.
++ Ainda não há um juiz para multas neste lugar, mas eu tenho boa memória. Ande direito daqui em diante.
+opcao Vou andar direito. -> inicio
+
+no regras
+fala Três coisas. Não mexa no que é dos outros, a ferraria do Eirik tem dono e ele conta cada prego. Não saia pela trilha do norte depois do escurecer. E respeite as pedras de vigia: são elas que mantêm o inverno do lado de fora.
+opcao Pedras de vigia? -> pedras
+opcao Obrigado. -> inicio
+
+no pedras
+fala Pedras com runas, nas entradas do vale. Os antigos encheram de mana e elas seguram os lobos e a geada braba. Uma vez por ano o vilarejo inteiro põe um pouco de centelha nelas. Até quem tem pouca.
+opcao Entendi. -> inicio
+
+# ---------------------------------------------------------------------------
+pessoa solveig
+id 112
+nome Solveig
+oficio herbalista
+
+no inicio
+fala [sabe:agressao] Machucar gente dá trabalho para mim e tristeza para todo mundo. Se veio buscar unguento para quem você feriu, ao menos está no caminho certo.
+fala [visitou:solveig] Ah, você de novo. Cuidado com o canteiro de angélica, por favor, que ela não gosta de bota.
+fala Venha, venha, não fique aí no vento. Sou Solveig. Cuido das ervas, dos cortes, das febres e, de vez em quando, de corações partidos, que esses também têm remédio, só que mais demorado.
+opcao O que a senhora faz com as ervas? -> ervas
+opcao [tem:health_potion] Tenho uma poção de cura. É boa? -> pocao
+opcao Notícias de alguém doente no vale? -> doentes
+opcao [flag:ouviu.lenhadores] Ouvi falar dos lenhadores sumidos. -> lenhadores
+opcao Até logo, Solveig. -> fim
+
+no ervas
+fala Erva sozinha é só chá. O que cura é a erva com a essência certa: um fio de mana, posto com calma, na hora da lua certa. Milefólio para o sangue, angélica para o frio do peito, musgo-de-geada para as feridas que não fecham.
++ O musgo-de-geada só cresce nas grutas acima da cachoeira. Faz tempo que ninguém sobe para buscar.
+opcao Musgo-de-geada? {marca:solveig.musgo} -> musgo
+opcao Voltemos. -> inicio
+
+no musgo
+fala Uma plantinha azulada que guarda o frio da montanha. Com ela, a perna do Torvald fecharia em dois dias. Sem ela, faço o que posso. Se um dia passar pelas grutas, traga um punhado. Eu saberei pagar.
+opcao Se eu passar por lá, trago. -> inicio
+
+no pocao
+fala Deixe-me cheirar... Sim, é boa. Mel, raiz-forte e essência bem posta. Guarde para um ferimento sério. Ou para alguém que precise mais que você.
++ O Torvald, por exemplo. Aquele teimoso não quer gastar as poções da guarda com ele mesmo.
+opcao Vou pensar nisso. -> inicio
+
+no doentes
+fala Doentes, poucos, graças aos deuses. Mas tem uma coisa que me preocupa mais que febre. A filha do moleiro voltou da floresta fria no outono, sem um arranhão, mas sem a centelha. Nenhuma mana. Como se alguém tivesse bebido dela.
++ Ela não lembra de nada. Eu nunca vi isso em quarenta anos de ofício.
+opcao Isso já aconteceu antes? {marca:ouviu.centelha} -> centelha
+opcao Voltemos. -> inicio
+
+no centelha
+fala Nas histórias da minha avó, sim. Diziam que nos tempos antigos havia quem soubesse tirar a mana de uma pessoa como se tira leite de cabra, até o fim. Eram rituais proibidos, feitos em santuários de deuses esquecidos.
++ Histórias para assustar criança, eu pensava. Agora já não sei.
+opcao Vou ficar atento. -> inicio
+
+no lenhadores
+fala Costurei a perna do Torvald na mesma noite. Aquilo não era mordida, era corte limpo. Ele mandou eu ficar quieta e eu fiquei. Mas você perguntou, e eu sou velha demais para mentir bem.
+opcao Obrigado pela confiança. -> inicio
+
+# ---------------------------------------------------------------------------
+pessoa halvard
+id 113
+nome Halvard
+oficio estudioso das runas
+
+no inicio
+fala [flag:gancho.estrada_norte] Torvald falou com você, não falou? Dá para ver no seu rosto. Sente-se. Precisamos conversar sobre a cumeeira.
+fala [visitou:halvard] Ah, o forasteiro curioso! Volte, volte. Eu estava justamente comparando duas inscrições que discordam entre si, o que é sempre o começo de alguma coisa interessante.
+fala Hm? Ah, perdão, estava longe. Halvard, ao seu dispor. Estudo runas, pedras velhas e as coisas que os velhos esqueceram de esquecer. Você tem cara de quem também faz perguntas.
+opcao O que é a magia, afinal? -> magia
+opcao E o Círculo de pedras a leste? -> circulo
+opcao [flag:ouviu.santuario] O que é o santuário da cumeeira? -> santuario
+opcao [flag:gancho.estrada_norte] Torvald viu homens levando alguém para o santuário. -> gancho
+opcao [flag:ouviu.centelha] A Solveig falou de alguém que perdeu a centelha. -> centelha
+opcao Até mais, Halvard. -> fim
+
+no magia
+fala A pergunta que derruba professores! Os antigos diziam que a magia é a força das entidades primordiais, a mesma que ergueu montanhas e cavou os fiordes. Muitas delas se desfizeram para que o mundo existisse. O que chamamos de mana seria o que restou desse sacrifício.
++ O vale inteiro vive disso, sabe? Runa na fornalha, runa na lareira, runa nas pedras de vigia. Dizem que cada um nasce com a centelha que tem e morre com ela. Eu tenho minhas dúvidas, mas guarde isso entre nós.
+opcao Por que duvida? -> duvida
+opcao Voltemos. -> inicio
+
+no duvida
+fala Porque já li, em tábuas mais velhas que o Jarl, que a centelha pode crescer. Ou ser tomada. Se pode ser tomada, alguém pode querer tomá-la. É o tipo de pensamento que um velho deveria guardar na gaveta.
+opcao Fica entre nós. -> inicio
+
+no circulo
+fala O Círculo Rúnico, sim! Pedras de ensino. Os aprendizes do vale vão lá treinar: erguer pedras com a mente, chamar o fogo, sentir o peso do mundo. É onde se aprende que a magia tem custo e que o corpo cobra a conta.
++ Se quiser praticar, vá até lá. Mas comece devagar: ninguém nasce sabendo segurar um barril no ar.
+opcao Vou dar uma olhada. -> inicio
+
+no santuario
+fala Você ouviu falar da luz azul, imagino. Há um santuário na cumeeira norte, mais velho que qualquer deus que o vale adore. O lintel tem runas que não são nórdicas, nem de nenhum alfabeto que eu conheça. Ninguém lembra a quem foi dedicado.
++ Os pastores chamam de santuário de um deus morto. Eu não tenho tanta certeza de que esteja morto. Nem de que seja deus.
+opcao O que quer dizer com isso? -> santuario2
+opcao Voltemos. -> inicio
+
+no santuario2
+fala Que há coisas mais velhas que os nossos deuses, e que muitas foram adoradas por engano. Algumas, talvez, de propósito. Mais do que isso eu não sei. Ainda.
+opcao Entendo. -> inicio
+
+no gancho
+fala Então é pior do que eu temia. Pedras de vigia apagadas, gente levada para o alto, nobres comprando mana... Alguém está usando o santuário para um ritual que não devia existir. Tirar a centelha de uma pessoa até o fim.
++ Eu sou velho e de pernas fracas, mas conheço aquelas runas melhor que ninguém. Quando a neve der trégua, quero ir até lá com você e com o Torvald. Prepare-se. Ainda não, mas logo.
+opcao Pode contar comigo. {marca:gancho.santuario} -> fim
+opcao Preciso pensar. -> inicio
+
+no centelha
+fala A filha do moleiro, sim. Fui vê-la. Nenhum ferimento, nenhuma febre e nenhuma mana, nem o fiozinho que até um bebê tem. Eu disse à Solveig que era doença rara. Menti.
++ O que se faz com a mana de alguém, quando se tira toda? Essa é a pergunta que não me deixa dormir.
+opcao Também quero saber. -> inicio

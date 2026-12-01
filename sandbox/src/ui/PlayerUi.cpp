@@ -278,6 +278,7 @@ bool PlayerUi::update(const InputSystem& input,const GamepadState& pad,f32 dt,Ar
         }
         return true;
     }
+    if (m_page==UiPage::Dialogue) return updateDialogue(input,game,enabled);
     if (press(Back)) open(was ? UiPage::None : UiPage::Pause);
     else if (press(Magic)) open(m_page==UiPage::Magic ? UiPage::None : UiPage::Magic);
     else if (press(Favorites)) open(m_page==UiPage::Favorites ? UiPage::None : UiPage::Favorites);
@@ -445,6 +446,13 @@ void PlayerUi::drawHud(ui::Canvas& c,const ArcanaGame& game,const PhysicsWorld& 
         if (m_keyHints) { const Hint revive[]{{"F10","Laboratório: reiniciar experimentos"}}; prompt(c,cx,h*.34f+52,revive); }
     } else if (game.aimedStation()) {
         if (m_keyHints) { const Hint use[]{{"E","Usar estação"}}; prompt(c,cx,below,use); }
+    } else if (const auto talker=game.aimedPerson(); talker!=identity::kNoCharacter && game.dialogue().available(talker)) {
+        // An inhabitant (First Playable): a name and a trade, as one sees a person; E talks.
+        const auto* speaker=game.dialogue().book().find(talker);
+        std::snprintf(buf,sizeof(buf),"%.*s  ·  %.*s",static_cast<int>(speaker->name.size()),speaker->name.data(),
+                      static_cast<int>(speaker->occupation.size()),speaker->occupation.data());
+        centred(c,cx,below,buf,17,ink);
+        if (m_keyHints) { const Hint talk[]{{"E","Conversar"}}; prompt(c,cx,below+26,talk); }
     } else if (const auto who=game.aimedPerson(); who!=identity::kNoCharacter) {
         // A person of the social yard (v0.6.5): who, how they are, and what E would do. Asked, never decided here.
         const auto& society=game.society();
@@ -915,7 +923,87 @@ void PlayerUi::draw(ui::Canvas& c,const ArcanaGame& game,const PhysicsWorld& wor
     if (m_page==UiPage::Favorites) drawFavorites(c,game);
     else if (m_page==UiPage::Equipment || m_page==UiPage::Inventory) drawInventory(c,game);
     else if (m_page==UiPage::Social) drawSocial(c,game);
+    else if (m_page==UiPage::Dialogue) drawDialogue(c,game);
     else drawPage(c,game);
+}
+
+// ---- Conversation (First Playable) ------------------------------------------------------
+bool PlayerUi::openDialogue(ArcanaGame& game, identity::CharacterId who) {
+    if (!game.openDialogue(who)) return false;
+    open(UiPage::Dialogue);
+    return true;
+}
+bool PlayerUi::updateDialogue(const InputSystem& input,ArcanaGame& game,bool enabled) {
+    auto press=[&](Action a) { return m_input.wasPressed(a); };
+    const DialogueSession& session=game.dialogue().session();
+    if (!session.isOpen()) { open(UiPage::None); return true; }
+    // Leaving is always one key away, whatever the choices say.
+    if (press(Back)) { game.dialogue().close(); open(UiPage::None); return true; }
+    const i32 count=static_cast<i32>(session.choiceCount());
+    if (count>0 && press(Up)) m_focus=(m_focus+count-1)%count;
+    if (count>0 && press(Down)) m_focus=(m_focus+1)%count;
+    m_focus=std::clamp(m_focus,0,std::max(0,count-1));
+    i32 pick=-1;
+    for (u16 i=0;i<8;++i) if (press(static_cast<Action>(Slot0+i)) && i<count) pick=i;
+    if (press(Accept) && count>0) pick=m_focus;
+    const auto mouse=input.mousePosition(); const f32 mx=mouse.x/m_drawScale,my=mouse.y/m_drawScale;
+    const bool moved=input.mouseDelta().lengthSquared()>0;
+    for (usize i=0;i<m_dialogueCount && enabled;++i) if (m_dialogueRows[i].contains(mx,my)) {
+        if (moved) m_focus=static_cast<i32>(i);
+        if (input.wasMouseButtonPressed(MouseButton::Left)) pick=static_cast<i32>(i);
+    }
+    if (pick>=0 && game.chooseDialogue(static_cast<usize>(pick))) {
+        m_focus=0;
+        if (!game.dialogue().session().isOpen()) open(UiPage::None);
+    }
+    return true;
+}
+void PlayerUi::drawDialogue(ui::Canvas& c,const ArcanaGame& game) {
+    m_dialogueCount=0;
+    const DialogueSession& session=game.dialogue().session();
+    if (!session.isOpen()) return;
+    const f32 w=c.width(),h=c.height();
+    const DialogueSpeaker& who=*session.speaker();
+    // The world stays in view: only the lower part darkens under the panel.
+    for (int i=0;i<12;++i) c.rect({0,h*.52f+i*h*.04f,w,h*.04f},{.004f,.008f,.012f,.05f*static_cast<f32>(i)});
+    const f32 pw=std::min(980.f,w-80), px=(w-pw)*.5f;
+    const f32 textW=pw-72;
+    const f32 lineH=c.wrappedHeight(textW,session.line(),19,h*.45f);
+    const usize count=session.choiceCount();
+    constexpr f32 rowH=30;
+    const f32 ph=std::min(h-60,96+lineH+22+static_cast<f32>(count)*rowH+44);
+    const f32 py=h-ph-28;
+    c.rect({px,py,pw,ph},{.02f,.03f,.038f,.93f});
+    c.frame({px,py,pw,ph},1,fade(gold,.55f));
+    c.rect({px+1,py+1,pw-2,3},fade(gold,.35f));
+    // Who: the name, what they do.
+    label(c,px+34,py+20,who.name,28,gold);
+    const f32 nameW=c.textWidth(who.name,28);
+    label(c,px+34+nameW+14,py+31,who.occupation,16,muted);
+    c.rect({px+34,py+62,pw-68,1},fade(gold,.4f));
+    // What they say now.
+    c.wrappedText({px+36,py+78,textW,lineH+4},session.line(),19,ink);
+    // What can be answered.
+    f32 y=py+78+lineH+22;
+    char num[4]{};
+    for (usize i=0;i<count;++i) {
+        const bool focused=static_cast<i32>(i)==m_focus;
+        const Rect row{px+26,y,pw-52,rowH-2};
+        if (focused) { c.rect(row,{.15f,.18f,.20f,.95f}); c.rect({row.x,row.y,3,row.h},gold); }
+        std::snprintf(num,sizeof(num),"%u",static_cast<unsigned>(i+1));
+        chip(c,row.x+12,row.y+4,num,focused?1.f:.75f);
+        const auto& option=session.choice(i);
+        const Vec4 tone=option.target=="fim" ? (focused?ink:muted) : (focused?ink:Vec4{.80f,.80f,.75f,1});
+        label(c,row.x+46,row.y+4,option.text,18,tone);
+        if (option.hand) label(c,row.x+row.w-12-c.textWidth("entregar",13),row.y+7,"entregar",13,gold);
+        if (m_dialogueCount<m_dialogueRows.size()) m_dialogueRows[m_dialogueCount++]=row;
+        y+=rowH;
+    }
+    // How to leave and answer, in the keys that work.
+    if (m_keyHints) {
+        const Hint keys[]{{"1-8","Responder"},{"Enter","Confirmar"},{"Esc","Encerrar conversa"}};
+        prompt(c,w*.5f,py+ph-34,keys,14);
+    }
 }
 bool PlayerUi::save(const std::filesystem::path& file) const {
     std::error_code ec; std::filesystem::create_directories(file.parent_path(),ec);

@@ -120,6 +120,7 @@ constexpr Vec3 kSpokes[8] = {{0.58f, 0.58f, 0.58f},  {-0.58f, 0.58f, 0.58f},  {0
 
 void ArcanaVisuals::reset() noexcept {
     m_shapes.reset();
+    m_swordParts.clear(); // the entities went with the scene
     m_bursts.clear();
 }
 
@@ -141,12 +142,54 @@ void ArcanaVisuals::drawSword(Scene& scene, const ArcanaGame& game, const View& 
     const f32 charge      = game.charge() / std::max(game.absorberCapacity(), 1.0f);
     const Vec4 color      = swordColor(game.sword(), charge);
     const bool striking   = fighter.phase() == combat::SwordPhase::Active;
+    if (m_swordModel) {
+        // The model at the guard, its blade along the pose's direction. Its blade
+        // is authored at the default shape: scaled to the shape in use, along and across.
+        constexpr combat::BladeShape authored{};
+        const Vec3 bladeScale{shape.halfWidth / authored.halfWidth, shape.halfThickness / authored.halfThickness, shape.length / authored.length};
+        const auto& parts = m_swordModel->parts;
+        if (m_swordParts.size() != parts.size()) {
+            m_swordParts.clear();
+            for (usize i = 0; i < parts.size(); ++i) {
+                const EntityHandle h = scene.createEntity("player_sword_part");
+                if (Entity* e = scene.get(h)) {
+                    e->mesh        = parts[i].mesh;
+                    e->material    = parts[i].material;
+                    e->castsShadow = false;
+                }
+                m_swordParts.push_back(h);
+            }
+        }
+        const Vec4 blade = striking ? mix(color, kWhite, 0.35f) : color;
+        for (usize i = 0; i < parts.size(); ++i) {
+            Entity* e = scene.get(m_swordParts[i]);
+            if (e == nullptr) continue;
+            const ModelPart& part = parts[i];
+            const bool isBlade    = part.name.find("blade") != std::string::npos;
+            const bool isSteel    = part.name.rfind("steel_", 0) == 0;
+            Transform at{};
+            at.position  = guard;
+            at.rotation  = rotation;
+            at.scale     = isBlade ? bladeScale : Vec3{1.0f, 1.0f, 1.0f};
+            e->transform = decomposeMatrixToTransform(at.worldMatrix() * part.localMatrix);
+            e->visible   = true;
+            if (isSteel) {
+                // Steel by the kind's colour: the blade a little darker than the box was
+                // (it has faces that catch the sun now), the fittings darker still.
+                const Vec4 tone       = isBlade ? blade : dim(color, 0.55f);
+                const f32 level       = isBlade ? 0.72f : 1.0f;
+                e->material.baseColor = {tone.x * level, tone.y * level, tone.z * level, 1.0f};
+            }
+        }
+    }
     // Blade, cross-guard, grip and pommel. The blade's length is the sword's, whatever the arm does.
+    if (!m_swordModel) {
     m_shapes.solidBox(scene, guard + dir * (0.5f * shape.length), rotation, {shape.halfWidth, shape.halfThickness, 0.5f * shape.length},
                       striking ? mix(color, kWhite, 0.35f) : color, 0.9f);
     m_shapes.solidBox(scene, guard, rotation, {shape.guardHalfWidth, shape.guardHalfThickness, 0.016f}, dim(color, 0.55f), 0.4f);
     m_shapes.solidBox(scene, guard - dir * 0.10f, rotation, {0.017f, 0.017f, 0.09f}, {0.24f, 0.17f, 0.11f, 1.0f});
     m_shapes.solidBox(scene, guard - dir * (shape.hiltLength - 0.028f), rotation, {0.028f, 0.028f, 0.028f}, dim(color, 0.7f), 0.4f);
+    }
     if (game.sword() == Sword::Absorber) {
         // Five pips along the blade: the charge, a fifth each.
         for (u32 i = 0; i < 5u; ++i) {
@@ -932,6 +975,9 @@ void ArcanaVisuals::update(Scene& scene, ArcanaGame& game, const PhysicsWorld& w
     game.clearFeedback();
 
     m_shapes.begin(view.eye);
+    for (const EntityHandle h : m_swordParts) {
+        if (Entity* e = scene.get(h)) e->visible = false; // drawSword shows them when the sword is drawn
+    }
     drawSword(scene, game, view);
     drawTelekinesis(scene, game, world, view);
     drawFields(scene, game, world);

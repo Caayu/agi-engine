@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../dialogue/VillageDialogue.hpp"
 #include "../social/VillageSociety.hpp"
 #include "InventoryContent.hpp"
 #include "ProgressionContent.hpp"
@@ -694,6 +695,18 @@ public:
     // The person the crosshair is on, within reach (kNoCharacter: none). A ray: ask it when it is needed.
     [[nodiscard]] identity::CharacterId aimedPerson() const noexcept { return m_society.aimedPerson(m_aim.eye, m_aim.direction); }
 
+    // ---- Conversations (First Playable) --------------------------------------------
+    // The book is loaded by whoever knows the assets (VillageApp, tests). Talking
+    // reads the society and the inventory and changes neither.
+    [[nodiscard]] VillageDialogue& dialogue() noexcept { return m_dialogue; }
+    [[nodiscard]] const VillageDialogue& dialogue() const noexcept { return m_dialogue; }
+    // Opens a conversation with that person (VillageApp, on E). False: nobody to talk to.
+    bool openDialogue(identity::CharacterId who) { return !isDefeated() && m_dialogue.open(who); }
+    // Takes a choice of the open conversation. One that hands something over
+    // does it through the society first (give back, else heal: what E did
+    // before v0.7.1), so the next line already knows. False: no such choice.
+    bool chooseDialogue(usize index);
+
     // ---- State for the HUD and the effects ------------------------------------
     [[nodiscard]] Ability ability() const noexcept { return m_ability; }
     [[nodiscard]] FieldVariant fieldVariant() const noexcept { return m_variant; }
@@ -878,6 +891,7 @@ private:
     progression::ProgressionWorld m_progression; // after m_rpg: it writes the player's permanent values there
     inventory::InventoryWorld     m_inventory;   // after m_rpg: it writes what the player wears there
     VillageSociety                m_society;     // after m_rpg and m_inventory: it plays persons there and hands things over
+    VillageDialogue               m_dialogue{m_society, m_inventory, kPlayerHolder}; // after m_society: it reads it (First Playable)
 
     // Inventory & equipment (v0.6.4)
     ItemSpawner             m_itemSpawner;
