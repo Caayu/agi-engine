@@ -138,6 +138,11 @@ void ArcanaVisuals::reset() noexcept {
 // fighter has a solid pose (before its first tick) it is the pose asked for,
 // at the shoulder the view gives.
 void ArcanaVisuals::drawSword(Scene& scene, const ArcanaGame& game, const View& view) {
+    // Empty hands (the Northern Valley starts with the sword at the belt): no blade is drawn.
+    // There is no arm model yet (AGI Motion), so a blow of the fist is not drawn either.
+    if (!game.armed()) {
+        return;
+    }
     const combat::SwordFighter& fighter = game.fighter();
     const combat::BladeShape shape      = fighter.config().bladeShape();
     const combat::BladePose pose        = fighter.hasSolidPose()

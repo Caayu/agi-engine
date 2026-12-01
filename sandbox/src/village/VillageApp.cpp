@@ -569,6 +569,12 @@ void VillageApp::setupInput() {
         key(GravityAim,Key::G); key(GravityRelease,Key::H); key(GravityStrength,Key::N); key(GravitySurface,Key::J);
         for (Action a : {ToggleOverlay,ToggleCulling,ToggleColliders}) m_input.clearAction(a);
         key(ToggleOverlay,Key::F1); key(ToggleCulling,Key::F2); key(ToggleColliders,Key::F3);
+        // The Northern Valley: the bench gravity keys, the diagnostics and the reload are the
+        // laboratory's (--lab), not the game's.
+        if (!m_options.lab) {
+            for (Action a : {GravityAim,GravityRelease,GravityStrength,GravitySurface,ToggleOverlay,ToggleCulling,ToggleColliders,ReloadScene})
+                m_input.clearAction(a);
+        }
     }
 }
 
@@ -614,9 +620,16 @@ bool VillageApp::onInit() {
         return false;
     }
 
-    m_sceneFilePath = m_options.scenePath.empty()
-        ? (m_assetsDir / "nordic_village.scene")
-        : m_options.scenePath;
+    m_sceneFilePath = !m_options.scenePath.empty() ? m_options.scenePath
+        : m_options.lab ? (m_assetsDir / "nordic_village.scene")
+                        : (m_assetsDir.parent_path() / "valley" / "northern_valley.scene");
+    m_playerUi.setGameMode(!m_options.lab);
+    if (!m_options.lab) {
+        m_status.clear(); // the game opens on the world, not on a list of keys
+        // A traveller walks with the sword at the belt, not in the fist: X draws it (the steel
+        // sword is still the first of the weapons menu). The scene's bind reads the hand again.
+        (void)m_arcanaGame.inventory().unequip(sandbox::kPlayerHolder, inventory::EquipSlot::MainHand);
+    }
 
     m_physics.config().fixedDeltaTime = kFixedDt;
     renderer().setFrustumCullingEnabled(true);
@@ -805,12 +818,15 @@ bool VillageApp::reloadVillageScene(bool resetLook) {
     m_runtimeSpawnCount = 0;
 
     Camera& cam = m_scene.camera();
-    cam.setPerspective(m_camera.config().firstPersonFov, window().aspectRatio(), 0.06f, 650.0f);
+    // The valley is seen to its mountains (sky dome at 1500 m).
+    cam.setPerspective(m_camera.config().firstPersonFov, window().aspectRatio(), 0.06f, m_options.lab ? 650.0f : 1800.0f);
 
     if (!m_manifest.instantiate(device(), m_scene, m_physics, m_assetCache, m_dynamicLinks, &err, &m_bodyInfos)) {
         AGI_LOG_ERROR("Failed to instantiate scene '{}': {}", m_sceneFilePath.string(), err);
         return false;
     }
+    // The benches exist in both modes (nothing of the engine is taken away); in the game's
+    // world they stand 2.4 km under the valley, beyond the far plane and out of every path.
     buildCollisionLab(); // v0.6.6: on its own platform, away from everything of the scene
     buildBladeLab();     // v0.6.7A: and the blade bench on another
     buildGravityLab();   // v0.6.7B: and the gravity bench on a third
@@ -830,6 +846,13 @@ bool VillageApp::reloadVillageScene(bool resetLook) {
     }
     m_holdWheel = 0.0f;
     m_simTime   = 0.0f;
+    m_skyDome   = m_scene.findHandleByName("sky_dome");
+    // The valley's sounds start with its first load (silent in the laboratory, and when there is no device).
+    static bool ambienceTried = false;
+    if (!m_options.lab && !ambienceTried) {
+        ambienceTried = true;
+        (void)m_ambience.start(m_sceneFilePath.parent_path() / "sound", m_manifest);
+    }
     respawnAt(m_manifest.spawnPosition(), m_manifest.spawnYawDegrees(), m_manifest.spawnPitchDegrees(), resetLook);
     return true;
 }
@@ -955,6 +978,7 @@ void VillageApp::respawnAt(const Vec3& feet, f32 yawDeg, f32 pitchDeg, bool appl
 
 void VillageApp::onUpdate(f32 dt) {
     if (m_probe.active()) dt = m_probe.frameDt(m_frameCounter); // a script chooses its frame times
+    m_frameDt = dt;
     if (!m_options.perfCsv.empty()) perfCollect();
     if (m_frameCap > 0u) {
         std::this_thread::sleep_until(m_frameStart + std::chrono::duration_cast<Clock::duration>(
@@ -1006,7 +1030,7 @@ void VillageApp::onUpdate(f32 dt) {
     if (!blocked && !legacy && (!smoke || m_options.uiCheck) && !window().isCursorCaptured()) window().setCursorCaptured(true);
     m_input.update(input(),pad,dt,enabled&&!blocked);
     if (!blocked) handleFrameActions(dt);
-    else if (input().wasKeyPressed(Key::F1)) {
+    else if (m_options.lab && input().wasKeyPressed(Key::F1)) {
         m_overlayMode=(m_overlayMode+1u)%3u; m_overlay.setVisible(m_overlayMode!=2u); resizeOverlay();
     }
     handleLaboratory(m_playerUi.takeLabAction());
@@ -1104,6 +1128,12 @@ void VillageApp::onRender() {
     const auto t0   = Clock::now();
     const Vec3& fog = m_scene.environment().fogColor;
     if (!device().beginFrame({fog.x, fog.y, fog.z, 1.0f})) { window().requestClose(); return; }
+    m_scene.environment().time = m_simTime; // the wind in the grass and the trees
+    m_ambience.update(m_frameDt, m_scene.camera().position(), m_paused || m_playerUi.paused());
+    if (!m_options.lab) {
+        // The sky dome goes with the eye: it is the horizon, never a place.
+        if (Entity* sky = m_skyDome.isNull() ? nullptr : m_scene.get(m_skyDome)) sky->transform.position = m_scene.camera().position();
+    }
     renderer().renderScene(device(), m_scene, m_renderFeet);
     const auto uiStart=Clock::now();
     if (!m_uiRenderer.render(device(),m_uiCanvas)) { AGI_LOG_ERROR("UI submission failed"); m_checkFailed=true; window().requestClose(); }
@@ -1300,6 +1330,12 @@ void VillageApp::handleFrameActions(f32 dt) {
     if (m_input.wasPressed(Respawn)) {
         respawnAt(m_manifest.spawnPosition(), m_manifest.spawnYawDegrees(), m_manifest.spawnPitchDegrees(), false);
         say("respawn na entrada do vilarejo");
+    }
+    // The game (not the laboratory): fallen, the player wakes where the road comes out of the
+    // forest, the world as it was (the bench's reset, without its words).
+    if (!m_options.lab && m_arcanaGame.isDefeated() && input().wasKeyPressed(Key::Enter)) {
+        handleLaboratory(sandbox::LabAction::Reset);
+        respawnAt(m_manifest.spawnPosition(), m_manifest.spawnYawDegrees(), m_manifest.spawnPitchDegrees(), true);
     }
     if (m_input.wasPressed(ReloadScene)) {
         if (reloadVillageScene(false)) {
@@ -2140,6 +2176,36 @@ void VillageApp::handleLaboratory(sandbox::LabAction action) {
     }
 }
 
+// A step every stride the feet cover on the ground, by what is under them: boards (anything of
+// wood: floors, the landing), stone, or the valley's earth. Read after the physics step.
+void VillageApp::footsteps(f32 dt) {
+    if (m_options.lab || !m_character || !m_character->isGrounded()) {
+        m_strideLeft = std::min(m_strideLeft, 0.25f); // the first step after landing comes soon
+        return;
+    }
+    Vec3 v = m_character->velocity() - m_character->groundVelocity();
+    v.y = 0.0f;
+    const f32 speed = v.length();
+    if (speed < 0.4f) {
+        return;
+    }
+    m_strideLeft -= speed * dt;
+    if (m_strideLeft > 0.0f) {
+        return;
+    }
+    m_strideLeft += 0.5f + 0.14f * speed; // longer strides when running
+    ValleyAmbience::Surface surface = ValleyAmbience::Surface::Earth;
+    if (const RigidBody* ground = m_physics.getBody(m_character->groundBody())) {
+        const auto info = std::find_if(m_bodyInfos.begin(), m_bodyInfos.end(),
+                                       [&](const SceneBodyInfo& i) { return i.body == m_character->groundBody(); });
+        const bool terrain = info != m_bodyInfos.end() && info->name.rfind("terrain", 0) == 0;
+        if (!terrain) {
+            surface = ground->material.substance == Substance::Wood ? ValleyAmbience::Surface::Wood : ValleyAmbience::Surface::Stone;
+        }
+    }
+    m_ambience.step(surface, std::clamp(speed / 4.5f, 0.35f, 1.0f) * (m_crouchToggled ? 0.5f : 1.0f));
+}
+
 void VillageApp::simulate(f32 frameDt) {
     m_ticksThisFrame = 0;
     if (m_paused || m_playerUi.paused() || m_uiConsumed || !std::isfinite(frameDt)) {
@@ -2200,6 +2266,7 @@ void VillageApp::tick(f32 dt) {
     m_collisionLab.tick(m_physics, dt); // v0.6.6: the bench's mechanisms and counters; a handful of reads when idle
     const auto t1 = Clock::now();
     m_physics.stepFixed(dt);
+    footsteps(dt);
     const f64 physicsUs = elapsedUs(t1);
     m_physicsUsAccum += physicsUs;
     m_totalPhysicsUs += physicsUs;
@@ -2237,7 +2304,7 @@ void VillageApp::tick(f32 dt) {
             m_status = "saiu dos limites: de volta à bancada de gravidade, com a gravidade do mundo";
         } else {
             respawnAt(m_manifest.spawnPosition(), m_manifest.spawnYawDegrees(), m_manifest.spawnPitchDegrees(), false);
-            m_status = "saiu dos limites: respawn";
+            if (m_options.lab) m_status = "saiu dos limites: respawn";
         }
         m_statusTimer = 3.5f;
     }
@@ -2426,7 +2493,7 @@ void VillageApp::addCollisionLabVisual(BodyHandle bodyHandle, const Vec4& color,
 
 void VillageApp::buildCollisionLab() {
     m_labMeshCursor = 0;
-    m_collisionLab.build(m_physics, kCollisionLabOrigin);
+    m_collisionLab.build(m_physics, kCollisionLabOrigin + labOffset());
     for (const BodyHandle handle : m_collisionLab.bodies()) {
         const RigidBody* body = m_physics.getBody(handle);
         if (body == nullptr) {
@@ -2446,7 +2513,7 @@ void VillageApp::buildCollisionLab() {
 // of its own. Drawn like it: stone grey for what stands still, wood for what
 // moves, flesh for the dummies, a darker wood for the leaves of the doors.
 void VillageApp::buildBladeLab() {
-    m_bladeLab.build(m_physics, kBladeLabOrigin);
+    m_bladeLab.build(m_physics, kBladeLabOrigin + labOffset());
     for (const BodyHandle handle : m_bladeLab.bodies()) {
         const RigidBody* body = m_physics.getBody(handle);
         if (body == nullptr) {
@@ -2468,7 +2535,7 @@ void VillageApp::buildBladeLab() {
 // bench gives it: the six surfaces of the hall differ, so whoever stands on
 // one always knows which it is.
 void VillageApp::buildGravityLab() {
-    m_gravityLab.build(m_physics, kGravityLabOrigin);
+    m_gravityLab.build(m_physics, kGravityLabOrigin + labOffset());
     for (const BodyHandle handle : m_gravityLab.bodies()) {
         // What stands still casts no shadow: the hall is a closed room and the
         // renderer has one light, the sun. With its walls and ceiling casting,

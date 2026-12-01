@@ -95,6 +95,7 @@ add_executable(agi_village
     src/village/VillagePerf.cpp
     src/village/VillageProbe.hpp
     src/village/VillageProbe.cpp
+    src/village/ValleyAmbience.cpp
     src/common/CollisionDebugView.hpp
     src/common/CollisionDebugView.cpp
     src/common/ShapeBatch.hpp

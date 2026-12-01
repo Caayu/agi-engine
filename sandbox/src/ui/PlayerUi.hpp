@@ -89,6 +89,11 @@ public:
     void setContext(std::string_view text) noexcept;
     // False where the keys on screen would be wrong (the historical --arcana-demo bindings).
     void setKeyHints(bool shown) noexcept { m_keyHints = shown; }
+    // The Northern Valley: the game, not the laboratory. No F10, no laboratory in the pause menu,
+    // and the keys and the loadout are shown while the player starts and when something changes,
+    // not for ever (the world is what is seen).
+    void setGameMode(bool on) noexcept { m_gameMode = on; }
+    [[nodiscard]] bool gameMode() const noexcept { return m_gameMode; }
 
     // The HUD's three bars. Where one is drawn on a canvas of this logical
     // size, how full it is drawn and how opaque: read by tests, never by rules.
@@ -129,6 +134,8 @@ private:
     LabAction m_lab{LabAction::None};
     f32 m_scale{1};
     bool m_quiet{}, m_dirty{}, m_keyHints{true};
+    bool m_gameMode{false};
+    f32  m_playTime{0};
     ui::Rect m_list{};
     f32 m_drawScale{1}, m_tabWidth{180}, m_rowHeight{40};
     ui::Rect m_equipButton{}, m_favoriteButton{}, m_backButton{};

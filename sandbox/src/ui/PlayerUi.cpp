@@ -238,7 +238,7 @@ void PlayerUi::rebuild(const ArcanaGame& game) noexcept {
     }
     else if (m_page==UiPage::Laboratory) m_count=static_cast<i32>(std::size(labs));
     else if (m_page==UiPage::Social) m_count=static_cast<i32>(game.society().people().size());
-    else if (m_page==UiPage::Pause) m_count=7;
+    else if (m_page==UiPage::Pause) m_count=m_gameMode ? 6 : 7; // the game's pause has no laboratory
     else for (const auto& o : options) {
         if (!game.abilityEntry(o.ability,o.id.variant).known) continue;
         if ((m_page==UiPage::Favorites || m_category==5) && !favorite(o.id)) continue;
@@ -257,8 +257,9 @@ void PlayerUi::select(ArcanaGame& game) {
     if (m_page==UiPage::Laboratory) { m_lab=labs[m_focus].action; open(UiPage::None); return; }
     if (m_page==UiPage::Pause) {
         constexpr UiPage pages[]{UiPage::None,UiPage::Magic,UiPage::Favorites,UiPage::Equipment,UiPage::Inventory,UiPage::Laboratory,UiPage::None};
-        if (m_focus==6) m_lab=LabAction::Quit;
-        open(pages[m_focus]); return;
+        const i32 entry=(m_gameMode && m_focus>=5) ? m_focus+1 : m_focus;
+        if (entry==6) m_lab=LabAction::Quit;
+        open(pages[entry]); return;
     }
     const auto& o=*m_rows[m_focus];
     m_notice=game.equipAbility(o.ability,o.id.variant) ? "Magia equipada. Feche o menu e use F para conjurar." : "Técnica desconhecida.";
@@ -284,7 +285,7 @@ bool PlayerUi::update(const InputSystem& input,const GamepadState& pad,f32 dt,Ar
     else if (press(Favorites)) open(m_page==UiPage::Favorites ? UiPage::None : UiPage::Favorites);
     else if (press(Equipment)) open(m_page==UiPage::Equipment ? UiPage::None : UiPage::Equipment);
     else if (press(Inventory)) open(m_page==UiPage::Inventory ? UiPage::None : UiPage::Inventory);
-    else if (press(Laboratory)) open(m_page==UiPage::Laboratory ? UiPage::None : UiPage::Laboratory);
+    else if (!m_gameMode && press(Laboratory)) open(m_page==UiPage::Laboratory ? UiPage::None : UiPage::Laboratory);
     if (!paused()) {
         if (!was) for (u16 i=0;i<8;++i) if (press(static_cast<Action>(Slot0+i))) activate(i,game);
         return was;
@@ -362,6 +363,7 @@ void PlayerUi::advance(f32 dt, const ArcanaGame& game) noexcept {
     m_swordAge = !m_barInit ? 1000 : weaponNow==m_lastWeapon ? m_swordAge+dt : 0; m_lastWeapon=weaponNow;
     m_barInit=true;
     m_statusAge += dt;
+    m_playTime  += dt;
 }
 void PlayerUi::drawHud(ui::Canvas& c,const ArcanaGame& game,const PhysicsWorld& world) {
     const f32 w=c.width(),h=c.height();
@@ -372,9 +374,13 @@ void PlayerUi::drawHud(ui::Canvas& c,const ArcanaGame& game,const PhysicsWorld& 
         bar(c,barRect(resource,w,h),m_barShown[i],anchors[i],barColors[i],m_barAlpha[i],game.refusalAge(resource));
     }
     // What is in the hands, beside the key that changes it.
-    const bool hints=m_keyHints && !m_quiet;
+    // The game shows its keys while the player starts out; after that the HUD is the bars and
+    // what just changed (the laboratory keeps everything on screen).
+    const bool starting=m_playTime<45.f;
+    const bool hints=m_keyHints && !m_quiet && (!m_gameMode || starting);
     const f32 left=28; f32 y=22;
     auto loadout=[&](std::string_view key,std::string_view name,f32 age) {
+        if (m_gameMode && !starting && age>=6.f) return;
         const f32 x=hints ? left+chip(c,left,y,key)+9 : left;
         label(c,x,y+kChipHeight*.5f-17*.68f,name,17,age<1.4f ? gold : ink);
         y+=27;
@@ -408,7 +414,8 @@ void PlayerUi::drawHud(ui::Canvas& c,const ArcanaGame& game,const PhysicsWorld& 
             right-=c.textWidth(text,14); label(c,right,22+kChipHeight*.5f-14*.68f,text,14,muted);
             right-=7+chipWidth(c,key); chip(c,right,22,key); right-=20;
         };
-        corner("F10","Laboratório"); corner("Esc","Pausa"); corner("I","Inventário"); corner("Alt","Esquiva"); // v0.6.7D
+        if (!m_gameMode) corner("F10","Laboratório");
+        corner("Esc","Pausa"); corner("I","Inventário"); corner("Alt","Esquiva"); // v0.6.7D
     }
     // Carrying more than the body takes: said for as long as it lasts.
     if (game.inventory().burdened(kPlayerHolder)) {
@@ -443,7 +450,8 @@ void PlayerUi::drawHud(ui::Canvas& c,const ArcanaGame& game,const PhysicsWorld& 
     const f32 below=cy+34;
     if (game.isDefeated()) {
         centred(c,cx,h*.34f,"Derrotado",30,{.87f,.30f,.27f,1});
-        if (m_keyHints) { const Hint revive[]{{"F10","Laboratório: reiniciar experimentos"}}; prompt(c,cx,h*.34f+52,revive); }
+        if (m_gameMode) { const Hint revive[]{{"Enter","Despertar"}}; prompt(c,cx,h*.34f+52,revive); }
+        else if (m_keyHints) { const Hint revive[]{{"F10","Laboratório: reiniciar experimentos"}}; prompt(c,cx,h*.34f+52,revive); }
     } else if (game.aimedStation()) {
         if (m_keyHints) { const Hint use[]{{"E","Usar estação"}}; prompt(c,cx,below,use); }
     } else if (const auto talker=game.aimedPerson(); talker!=identity::kNoCharacter && game.dialogue().available(talker)) {
@@ -614,7 +622,7 @@ void PlayerUi::drawPage(ui::Canvas& c,const ArcanaGame& game) {
         bool isEquipped=false, fav=false;
         SelectionId id{};
         if (m_page==UiPage::Laboratory) name=labs[row].label;
-        else if (m_page==UiPage::Pause) { constexpr std::string_view labels[]{"Retomar","Magia","Favoritos","Armas e artefatos","Inventário","Laboratório","Sair do jogo"}; name=labels[row]; }
+        else if (m_page==UiPage::Pause) { constexpr std::string_view labels[]{"Retomar","Magia","Favoritos","Armas e artefatos","Inventário","Laboratório","Sair do jogo"}; name=labels[(m_gameMode && row>=5) ? row+1 : row]; }
         else { const auto& o=*m_rows[row]; name=o.name; id=o.id; isEquipped=eq && eq->id==o.id; fav=favorite(o.id); }
         const u32 sigil=(m_page==UiPage::Magic)?m_rows[row]->id.definition:static_cast<u32>(row);
         icon(c,48,y+12,sigil,15,focused?gold:muted);
@@ -669,7 +677,7 @@ void PlayerUi::drawPage(ui::Canvas& c,const ArcanaGame& game) {
         c.text(dx,top+80*detailStep,"Teleportes, recursos, perfis e ajustes de bancada.\nFerramentas de experimentação, não do jogador.\n\nOs perfis substituem a progressão atual.\nSalve antes de trocar de perfil.\n\nO estado social mostra o que cada pessoa sabe:\nisso é bancada, o jogador não saberia.\n\nEnter / clique executa e retoma o jogo.\nF1 abre o diagnóstico sem pausar.",18,muted);
     } else if (m_page==UiPage::Pause) {
         c.text(dx,top+20*detailStep,"THE NORTHERN VALLEY",25,gold);
-        c.text(dx,top+85*detailStep,"WASD  Movimento       Mouse  Câmera\nEspaço  Salto       Shift  Corrida       Alt  Esquiva\nCtrl  Agachar       V  Primeira / terceira pessoa\n\nE  Interagir, conversar / arremessar objeto seguro\nF  Conjurar       R  Encerrar manifestação\nMouse esquerdo  Ataque       Direito  Defesa\nMouse do meio  Ataque forte\n\nM  Magia       Q  Favoritos       X  Armas\nI  Inventário       E  Pegar item na mira\nF10  Laboratório       F1  Diagnóstico",18,muted);
+        c.text(dx,top+85*detailStep,std::string("WASD  Movimento       Mouse  Câmera\nEspaço  Salto       Shift  Corrida       Alt  Esquiva\nCtrl  Agachar       V  Primeira / terceira pessoa\n\nE  Interagir, conversar / arremessar objeto seguro\nF  Conjurar       R  Encerrar manifestação\nMouse esquerdo  Ataque       Direito  Defesa\nMouse do meio  Ataque forte\n\nM  Magia       Q  Favoritos       X  Armas\nI  Inventário       E  Pegar item na mira")+std::string(m_gameMode ? "" : "\nF10  Laboratório       F1  Diagnóstico"),18,muted);
     }
     c.resetClip();
     constexpr std::string_view accept[]{"","Equipar","Equipar","Equipar","Executar","Abrir"};

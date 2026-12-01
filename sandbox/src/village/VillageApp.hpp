@@ -9,6 +9,7 @@
 #include "../physics_demo/DemoOverlay.hpp"
 #include "VillageAssetBuilder.hpp"
 #include "VillageProbe.hpp"
+#include "ValleyAmbience.hpp"
 #include "../ui/PlayerUi.hpp"
 #include "agi/Engine.hpp"
 
@@ -52,6 +53,10 @@ struct VillageOptions {
     std::string           scriptPath{};
     std::string           probeLog{};
     std::string           tickLog{};   // v0.6.7C-R2: one row per fixed tick (VillageProbe.hpp, ProbeTick)
+    // The Northern Valley (default): the game's world, without benches, laboratory or debug views.
+    // Lab mode (--lab, and every bench script, capture and check made for it): the bench village
+    // (nordic_village.scene) with every laboratory, F10, F1, F3 and the bench keys, as before.
+    bool                  lab{false};
     bool                  hasPose{false};
     math::Vec3            posePosition{};
     f32                   poseYawDegrees{0.0f};
@@ -164,6 +169,8 @@ private:
     // v0.6.7B: the gravity bench (sandbox/src/lab/GravityLab) and the keys of
     // the player's own gravity, taken by the fixed tick like every command.
     void buildGravityLab();
+    // Where the benches stand: as built in the laboratory, 2.4 km under the valley in the game.
+    [[nodiscard]] math::Vec3 labOffset() const noexcept { return m_options.lab ? math::Vec3{} : math::Vec3{0.0f, -2400.0f, 0.0f}; }
     void gravityCommands();
     void addCollisionLabVisual(BodyHandle body, const math::Vec4& color, bool castsShadow = true);
     [[nodiscard]] std::shared_ptr<Mesh> collisionLabMesh(const Collider& collider);
@@ -296,6 +303,11 @@ private:
     std::vector<std::shared_ptr<Mesh>> m_labMeshes; // capsules and hulls of the bench, in the order it makes them
     usize                              m_labMeshCursor{0};
     EntityHandle          m_bodyEntity{};
+    EntityHandle          m_skyDome{}; // the valley's sky, kept centred on the eye
+    ValleyAmbience        m_ambience;  // the valley's sounds (game mode)
+    f32                   m_strideLeft{0.0f};
+    f32                   m_frameDt{0.0f};
+    void                  footsteps(f32 dt);
     EntityHandle          m_visorEntity{};
     EntityHandle          m_reticleEntity{};
     f32                   m_visualHeight{1.8f};

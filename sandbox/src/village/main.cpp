@@ -20,6 +20,8 @@ void printUsage() {
         "  --perf-csv PREFIX    exportar instrumentos existentes em PREFIX.{frames,gpu,memory}.csv\n"
         "  --perf-scenario NOME walk, magic (elements-e), physics (gravity), menus, gravity (bancada de gravidade); tempo real\n"
         "  --perf-seconds N     duracao do roteiro (3 a 60, padrao 8); warmup separado na analise\n"
+        "  --lab                modo laboratorio: vilarejo de bancadas, F10, F1, F3 e teclas de bancada\n"
+        "  --game               mundo do jogo (padrao), mesmo com uma captura que pediria o laboratorio\n"
         "  --scene ARQ          carregar arquivo de cenario .scene customizado\n"
         "  --third-person       comecar em terceira pessoa (padrao: primeira pessoa)\n"
         "  --no-vsync           desativar VSync\n"
@@ -49,6 +51,7 @@ void printUsage() {
 
 int main(int argc, char** argv) {
     agi::village::VillageOptions options{};
+    int labFlag = -1; // -1: decided by what was asked for below
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg{argv[i]};
         if (arg == "--perf-csv" && i+1<argc) {
@@ -71,6 +74,10 @@ int main(int argc, char** argv) {
             if (std::from_chars(value.data(),value.data()+value.size(),options.uiScale).ec!=std::errc{}) return 2;
         } else if (arg == "--scene" && i + 1 < argc) {
             options.scenePath = argv[++i];
+        } else if (arg == "--lab") {
+            labFlag = 1;
+        } else if (arg == "--game") {
+            labFlag = 0;
         } else if (arg == "--third-person") {
             options.thirdPerson = true;
         } else if (arg == "--collision-debug") {
@@ -135,6 +142,10 @@ int main(int argc, char** argv) {
             options.demoEndTime=static_cast<float>(options.perfSeconds)+10.f;
         }
     }
+    // The bench scripts, checks, captures and measurements were made for the bench village.
+    options.lab = labFlag >= 0 ? labFlag == 1
+                               : (!options.arcanaDemo.empty() || options.uiCheck || !options.perfCsv.empty() ||
+                                  (!options.uiPage.empty() && options.uiPage.rfind("valley", 0) != 0));
     agi::village::VillageApp app{options};
     const int result=app.run();
     return result!=0 ? result : app.uiCheckFailed() ? 1 : 0;
