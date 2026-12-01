@@ -19,7 +19,9 @@ widgets, layout automático, temas, animação declarativa, fonte própria,
 texto fora do Latin-1, ícones desenhados (os sigilos são retângulos),
 remapeamento geral de teclas, itens em favoritos e atalhos. As páginas de
 inventário e de armas (v0.6.4, `drawInventory`) seguem as regras de `agi-inventory`. O painel de `F1` (`DemoOverlay`,
-uma janela Win32) é diagnóstico e não faz parte desta camada.
+uma janela Win32) é diagnóstico e não faz parte desta camada. A página de
+conversa (`UiPage::Dialogue`, First Playable) desenha `ArcanaGame::dialogue()` e
+escolhe por `ArcanaGame::chooseDialogue`; nada de regra de diálogo na UI.
 
 ## Como está montado
 

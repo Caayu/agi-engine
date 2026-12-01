@@ -58,8 +58,10 @@ fence daquele slot.
   converta falha de upload em sucesso.
 - **Guarda de geração no hot path:** compare o ID de geração do device, não
   `weak_ptr::lock()` por draw (custou +78% na submissão de 2.000 entidades).
-- **Limites fixos:** 256 SRVs, 8 RTVs, 8 DSVs (`D3D12Internal.hpp`). O vilarejo
-  usa 44 texturas, mais uma do atlas da UI. Estourar um limite é falha explícita, não corrupção.
+- **Limites fixos:** 1024 SRVs (256 até a v0.6.7D), 8 RTVs, 8 DSVs (`D3D12Internal.hpp`).
+  **Recorte alfa** (First Playable): `Material::alphaCutout` troca para PSOs de dupla
+  face com `clip()` no forward (`PSMainCutout`) e na sombra (`PSCutout`); o laço só
+  troca de PSO quando o material muda. Estourar um limite é falha explícita, não corrupção.
 - Wrappers (`Mesh`, `Texture2D`, `ShadowMap`, `Renderer`) não sobrevivem a um
   reinício do device: recrie-os.
 

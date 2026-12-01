@@ -22,7 +22,9 @@ comentários de `engine/include/agi/social/Social.hpp` e
 | Pessoas, grupos, lei, donos, conversas | `sandbox/src/social/SocialContent.cpp` | o registro e o mundo social |
 | Ganchos | `sandbox/src/arcana/ArcanaGame.cpp` (`resolve`, `updateSword`, `takeAimedItem`, `interact`) | chama `VillageSociety`, nada mais |
 
-**Não existem:** IA de NPC, diálogo, facções além dos três grupos de exemplo,
+Conversas (First Playable) são de `sandbox/src/dialogue` e só leem esta camada
+(`VillageDialogue`); os cinco habitantes (ids 109–113) estão em `SocialContent`.
+**Não existem:** IA de NPC, facções além dos três grupos de exemplo,
 missões, economia, audição real (o contrato existe; `Perception::hearing` é 0
 no vilarejo), save do mundo (o inventário dos NPCs e o chão não são salvos).
 

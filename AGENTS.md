@@ -259,6 +259,17 @@ qualquer taxa de ticks, colide como andar); custo, buffer, quebra da espada
 fino com a câmera livre e volta criticamente amortecido; parede continua no
 mesmo quadro. `agi_dodge_tests`, `agi_dodge_village_tests`; regra e roteiro de
 teste: [v0.6.7D](docs/V0_6_7D_DODGE_AND_CAMERA.md).
+First Playable — Living Village (nome candidato v0.7.1; branch `feat/first-playable-living-village`,
+fora da main, aguarda playtest): o vilarejo vestido com arte fotográfica CC0 (`assets/village/art`,
+`ph`; pipeline offline em `tools/art`, licenças em `assets/LICENSES.md` §5–6) e cinco habitantes
+(ids 109–113, `people/npc_*.glb`, estáticos em pose; sem animação até o AGI Motion). `E` numa pessoa
+com livro abre a conversa (`assets/village/dialogue/vilarejo.dlg`, `sandbox/src/dialogue`): pausa como
+menu; `1`–`8`/setas/`Enter` respondem, `Esc` encerra; respostas **entregar** devolvem ou curam pela
+`VillageSociety`. Condições leem só o que a pessoa sabe (`SocialWorld`), a lei, ferimento, inventário e a
+memória da conversa; conversar não é ato. `agi_dialogue_tests`, `agi_dialogue_village_tests`;
+`--ui-page dialogue-<pessoa>[-pocao][-N]` captura. Materiais com recorte alfa (`Material::alphaCutout`)
+e 1024 SRVs no renderer. Regras e limites: [First Playable](docs/V0_7_1_FIRST_PLAYABLE_LIVING_VILLAGE.md).
+Compile só pela ferramenta PowerShell: ninja chamado de dentro do Bash grava objetos sem dependências.
 Sensação de movimentação, câmera e combate só se valida jogando: não declare playtest.
 Os presets antigos (`msvc-x64`, `cmake --build --preset release`, `ctest --preset
 release`) continuam válidos. O build serial de 2026-11-27 vinha de um MSBuild

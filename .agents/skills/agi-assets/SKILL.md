@@ -14,6 +14,9 @@ Caminhos relativos à raiz do repositório. Visão geral do que a fundação ent
 `engine/include/agi/assets/`, `engine/src/assets/`, `assets/`,
 `sandbox/src/village/VillageAssetBuilder.*`. O que existe: importador
 glTF/GLB estático, cache de recursos, cenário declarativo em texto.
+Desde o First Playable a cor base pode ter recorte alfa (glTF `MASK`/`BLEND` ou
+`doubleSided` → `Material::alphaCutout`); arte nova do vilarejo vem de
+`tools/art` (Blender offline, licenças em `assets/LICENSES.md` §5–6).
 **Não existem:** skinning, animação, mapas além de `baseColor`, formato binário
 próprio (`.agimesh` e afins são só recomendação de uma avaliação), editor,
 streaming, LOD, geração de colisor por malha. Não os descreva como disponíveis;
@@ -113,7 +116,8 @@ referenciadas como `baseColorTexture` são decodificadas e enviadas.
   mão esquerda. A conversão está em `GltfAsset.cpp`; não reconverta fora dele.
 - **Recarregar não vaza:** N recargas voltam às mesmas contagens de entidades,
   corpos, vínculos, malhas e texturas GPU (`agi_village --reload-check N`).
-- **256 SRVs no total.** O vilarejo da v0.5.3 usa 44 texturas e 64 malhas GPU.
+- **1024 SRVs no total** (256 até a v0.6.7D). O vilarejo do First Playable usa
+  bem mais de 256 texturas com NPCs e props fotográficos; prefira 512 px para props pequenos.
 
 ## Erros conhecidos
 
