@@ -1,0 +1,16 @@
+# Against the long south wall of house_sw: walk into it, sprint along it, turn the view fast, jump.
+pose -13.0 0.05 -22.0 0 3
+rate 120
+20 key W down
+200 turn 360 0 60
+280 turn 0 -60 30
+320 turn 0 120 40
+380 key Space tap
+420 key A down
+420 key Shift down
+560 key A up
+560 key D down
+700 key D up
+700 key Shift up
+720 turn -720 0 120
+860 key W up

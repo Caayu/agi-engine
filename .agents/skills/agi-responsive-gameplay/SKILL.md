@@ -57,8 +57,36 @@ o personagem usa são de `agi-physics`.
   com `move` já em espaço de mundo.
 - **A cápsula é cinemática e movida por consultas;** o solver nunca a move.
   Corpos dinâmicos a sentem por quatro esferas cinemáticas de proxy.
-- **Nada assume `+Y` nem gravidade constante** no controlador: use `up()` e
-  `gravity()`. A vista da câmera ainda assume `+Y` (limitação registrada).
+- **Nada assume `+Y` nem gravidade constante**, no controlador nem na câmera
+  (v0.6.7B): use `up()` e `gravity()`; na câmera, `moveForward()`,
+  `moveRight()`, `lookDirection()`, `frame()` e `bodyOrientation()`. Guinada
+  e arfagem são ângulos do referencial da câmera, não do mundo: quem precisa
+  de uma direção pede a direção, não a reconstrói de `yaw()`.
+- **O `up` é o oposto da gravidade sentida (v0.6.7B).** Três camadas, um dono
+  cada: própria (`setPersonalGravity`), do lugar (`setGravityOverride`, dos
+  campos), do mundo. A gravidade sentida muda na hora; o eixo gira para ela
+  como um corpo (v0.6.7C-R2): velocidade e aceleração limitadas
+  (`reorientMaxRate`, `reorientAcceleration`), chegando em repouso
+  (`math::stoppingSpeed`), em torno do meio da cápsula no ar, do centro da
+  calota de baixo no chão e também quando os pés já repousam em algo que
+  sustenta o peso. Um giro que deixaria a cápsula dentro de algo estático não
+  é feito (`events().reorientBlocked`). Parede e teto não são casos: não
+  escreva um.
+- **Corpo, vista e comandos são três coisas (v0.6.7C-R2).** O `up` do corpo
+  (`target.up`) põe os olhos. O `up` da vista segue o do corpo com limites
+  próprios (`viewTurnMaxRate`, `viewTurnAcceleration`; taxa 0: rígida). Guinada
+  e arfagem são do jogador e entram inteiras no frame em que são pedidas:
+  nunca suavize, atrase ou "compense" o olhar por causa de um giro automático.
+  Quem precisa do `up` da simulação lê `CharacterController::up()`, não
+  `CharacterCamera::up()`. `agi_gravity_continuity_tests` mede tudo isso.
+- **Chão é o que sustenta o peso (v0.6.7B):** andável para a cápsula e, durante
+  um giro, para a gravidade (`supports`). Sem peso
+  (`CharacterConfig::weightlessGravity`) nada é chão; o salto vira um empurrão
+  no que está sob os pés ao alcance de `groundSnapDistance`.
+- **Trocar a gravidade não move nem freia o personagem.** Muda a aceleração.
+  Nenhum caminho teleporta, encaixa ou corrige pose; a velocidade que ele tem
+  atravessa a troca (um roteiro que troca a gravidade durante uma queda de
+  4 cm leva essa queda adiante: é o comportamento certo).
 - **Empurrão de corpo cinemático não atravessa parede (v0.6.6):**
   `CharacterController::depenetrate` varre contra os estáticos o deslocamento
   que um cinemático impõe; se não há para onde ir, o personagem fica e
@@ -75,6 +103,38 @@ o personagem usa são de `agi-physics`.
   por decisão da aplicação.
 - **Paridade 1ª/3ª pessoa:** uma direção de olhar serve às duas vistas; alternar
   preserva orientação e base de movimento.
+- **O near plane inteiro fica fora do que é sólido (v0.6.7C-R1).** O olho e o
+  pivô da terceira pessoa são alcançados do eixo da cápsula por uma esfera que
+  contém o near plane (`CharacterCameraConfig::viewGuard`, `nearPlane`,
+  `aspectRatio`; o alvo leva `height` e `radius` da cápsula). Proteger o ponto
+  do olho não é proteger o retângulo: os cantos estão a 17 cm do olho a 66° e a
+  26 cm a 100°. O que precisa sair sai no quadro; o que vai precisar (0,12 s à
+  frente, até onde o corpo chega) começa a descer antes. Em campo aberto a
+  câmera é bit a bit a de antes, e o olhar nunca é suavizado.
+- **Um instante só (v0.6.7C-R1, revisto na R2).** O tick recebe a direção da
+  vista, exata (o que está sob a mira), com os olhos e o `up` do corpo; depois
+  de `CharacterController::update` quem ainda usa a mira refaz olhos e `up`
+  do corpo como ele está (`ArcanaGame::lateTick`). A direção não é levada ao
+  `up` do corpo. Nada do tick lê a taxa de renderização.
+- **Gravidade que responde ao giro (v0.6.7C-R1).** Na borda de um campo a
+  gravidade lida no meio da cápsula muda quando a cápsula gira. Enquanto a
+  direção da gravidade muda (e por 0,25 s), nenhum passo do giro passa de
+  metade do que falta; contra uma gravidade parada nada mudou. Não leia a
+  gravidade no pivô do giro: troca uma oscilação por outra (medido).
+- **A esquiva é um movimento do controlador (v0.6.7D).** `dodge(direção)` é
+  aceita só com `canDodge()` e começa no update seguinte, já no pico: nada
+  acelera até ela. Cada tick anda a integral exata do perfil
+  (`dodgeDistanceAt`), então a distância não depende da taxa de ticks; ela
+  passa por `slideGround`/`slideAir` como andar (parede, degrau, borda, corpo
+  dinâmico) e entrega a velocidade de saída ao andar. Salto, impulso acima de
+  `dodgeInterruptSpeed`, teleporte e perda de peso a encerram. Custo, buffer e
+  o que ela faz à espada são do jogo (`ArcanaGame::updateDodge`), nunca do
+  controlador.
+- **O boom não pula por coisa fina (v0.6.7D).** Parede, ou câmera encostada em
+  algo, entra no mesmo quadro; um oclusor de até `thinOccluder` de
+  profundidade com a câmera livre fica até `occlusionTolerance`; a volta é
+  criticamente amortecida (`distanceRecoveryRate`). `testThirdPersonBoomComfort`
+  mede poste, parede que pisca e câmera dentro de algo.
 - **Efeito externo entra pela interface de influência**
   (`addForce`, `addImpulse`, `addVelocity`, `setVelocity`,
   `setGravityOverride`, `setUpDirection`, `setModifiers`), por tick fixo. Não
@@ -142,6 +202,15 @@ o personagem usa são de `agi-physics`.
   ganharam o colisor do modelo: mudança de cenário pede reteste do personagem.
 - Usar `capsuleCast` do mundo para o movimento: devolve só o primeiro contato
   (distância 0) quando o personagem já encosta em algo.
+- Reconstruir uma direção a partir da guinada (`{sin(yaw), 0, cos(yaw)}`):
+  só vale de pé no mundo. Em `ArcanaGame` havia quatro (pivô da espada, corpo
+  seguro, item largado, visual do corpo); saíram na v0.6.7B.
+- Tomar o que está sob a cápsula por chão enquanto a gravidade aponta para
+  outro lado: o personagem ficava preso ao piso sob gravidade lateral e
+  "andava" sem peso. A pergunta é quem sustenta o peso.
+- Mirar com `G` e estranhar para onde a gravidade foi: ela vai para a normal
+  da face atingida, de qualquer corpo. A face de baixo de um alvo preso à
+  parede manda a gravidade para o teto.
 - Supor que a altura do salto é constante sob `setGravityOverride`: `jump()`
   decola com a velocidade da gravidade do mundo, então um campo de meia
   gravidade dobra o salto (1,15 → 2,30 m, medido). É decisão registrada da
@@ -157,8 +226,14 @@ backlog e só importa com dezenas de personagens.
 
 ## Validação
 
+- Esquiva (v0.6.7D): `agi_dodge_tests` e `agi_dodge_village_tests` (`--report`).
 - `agi_character_tests`, `agi_input_camera_tests`, `agi_playground_level_tests`,
   `agi_village_level_tests`, `agi_kinematic_contact_tests`.
+- Referencial gravitacional (v0.6.7B): `agi_gravity_frame_tests` e
+  `agi_gravity_lab_tests` (`--report` imprime as medições). Uma mudança no
+  controlador tem de deixar a caminhada sob a gravidade do mundo igual bit a
+  bit: `agi_character_bench` imprime onde o personagem termina; compare com a
+  árvore anterior.
 - Input: `agi_input_tap_tests` leva eventos pelo laço real (um toque = um
   comando de 15 a 240 FPS, foco, troca de fonte); `--report` lista os perdidos.
 - Independência de taxa: os testes rodam o tick em 60/120/240 Hz (ápice do
@@ -166,6 +241,8 @@ backlog e só importa com dezenas de personagens.
   1/61 s alternados. Uma regra nova de movimento precisa do mesmo tipo de prova.
 - Smoke sem pessoa: `agi_playground --smoke-frames 600 --screenshot arq.bmp`
   (roteiro pelo caminho real de input) nas duas vistas (`--third-person`).
+- **Gravidade lateral reprovada e congelada** (2026-11-30): não a corrija nem a
+  avance sem o responsável reabrir (`docs/GRAVITY_LATERAL_STATUS.md`).
 - **Playtest humano não é substituível.** O relato diz explicitamente "nenhum
   playtest humano" e o que precisa ser sentido jogando. Latência
   *input-to-motion* nunca foi medida neste projeto: não cite um número.
@@ -184,5 +261,6 @@ backlog e só importa com dezenas de personagens.
 - `engine/include/agi/motion/CharacterController.hpp` (ordem por tick, contrato), `CharacterCamera.hpp`
 - `engine/include/agi/input/InputMap.hpp`, `engine/include/agi/platform/Input.hpp`, `Gamepad.hpp`, `Window.hpp`; `tests/InputTapTests.cpp`
 - `sandbox/src/playground/PlaygroundApp.cpp`, `sandbox/src/village/VillageApp.cpp`, `sandbox/src/common/CollisionDebugView.hpp`
+- `docs/V0_6_7B_DIRECTIONAL_GRAVITY.md` (a regra, o giro, a câmera, limites), `sandbox/src/lab/GravityLab.hpp` (a bancada: como escolher a gravidade de um personagem só com a API pública)
 - `docs/V0_5_CHARACTER_AND_PLAYGROUND.md`, `docs/ARCANA_READINESS.md` (seções A, C, G)
 - `docs/vision/GAME_DESIGN.md` (Pilar 1: resposta e paridade 1ª/3ª pessoa)

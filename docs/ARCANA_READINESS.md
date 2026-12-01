@@ -93,10 +93,17 @@ depois de um tick.
   medido 1,15 m sem campo, 2,30 m a meia gravidade, 0,575 m ao dobro
   (`agi_arcana_tests`). A proposta anterior, usar `gravity()`, manteria a
   altura e mudaria só a duração; **fica para o responsável confirmar jogando.**
-- Limites conhecidos: a `CharacterCamera` recebe `up` no alvo mas a vista
-  ainda assume `+Y`; `ArcanaWorld` muda a gravidade do personagem, não o seu
-  `up` (num campo invertido ele sobe, não anda no teto); no chão a gravidade
-  lateral não o move (só no ar); o Playground só alterna gravidades verticais.
+- ***v0.6.7B* (referencial gravitacional):** os três limites que estavam aqui
+  deixaram de existir. O `up` do personagem segue a gravidade que ele sente
+  (`CharacterConfig::alignToGravity`), a `CharacterCamera` leva o seu
+  referencial junto, e chão é o que sustenta o peso: num campo invertido ele
+  anda no teto, num lateral cai para a parede e anda nela, sem peso deriva.
+  Há uma terceira camada, a gravidade **própria** (`setPersonalGravity`), que
+  vence a do lugar e a do mundo e tem outro dono: `ArcanaWorld` continua dono
+  só de `setGravityOverride`. Regra, giro, limites e medições em
+  [v0.6.7B](V0_6_7B_DIRECTIONAL_GRAVITY.md).
+- Limites conhecidos: o Playground só alterna gravidades verticais; só o
+  jogador tem referencial (não há NPC com controlador).
 
 ## D. Eventos de contato e impacto
 
@@ -199,11 +206,12 @@ critério mudaria comportamento validado.
 | `CharacterController::jump` | Módulo da gravidade do mundo | A altura do salto muda com o campo local (decisão da v0.6, seção C) | Se o responsável preferir altura constante: `gravity()` (uma linha) |
 | `ArcanaWorld::fieldGravityAt`, `ArcanaWorld::reflect` (*v0.6*) | `Vec3::up()` como eixo de desempate: repulsão exatamente no centro do campo; envergadura de um corte refletido | Nenhum fora desses casos degenerados | Junto com gravidade arbitrária do personagem |
 | `ArcanaGame::fieldCenter`, emissores e raias (*v0.6*) | Campos e raias montados sobre o chão em `+Y` | É conteúdo do vilarejo | Ao criar cenário com outro "para baixo" |
-| `CharacterCamera` / `Camera` (`lookAtLH` com `Vec3::up()`) | Horizonte do mundo | Com `up` do personagem inclinado a câmera não rola junto | Quando a gravidade do jogador puder mudar de direção em jogo |
+| `CharacterCamera` / `Camera` (`lookAtLH` com `Vec3::up()`) | **Resolvido na `v0.6.7B`:** a vista tem um referencial levado com o `up` do personagem (`CharacterCamera::frame`, `Camera::setFrame`); com `+Y` é a identidade | — | — |
 | `Capsule::upright` | Constrói no eixo `Y` | Só um construtor de conveniência; o controlador usa `m_up` | Não precisa |
 | Normais de fallback (`Vec3::up()` em contatos degenerados) | Eixo arbitrário quando dois centros coincidem | Nenhum | Não precisa |
 | Critério de sono | **Resolvido na `v0.6.6`:** exige suporte contra a gravidade do corpo e as forças do passo (seção B) | — | — |
-| `ElementWorld` (queda d'água), `CharacterCamera` | Continuam com `+Y` | Fora da física; a câmera é da `v0.6.7` | Junto com a reorientação do jogador |
+| `ElementWorld` (queda d'água) | Continua com `+Y` | Água conjurada cai para o chão do mundo mesmo junto de quem anda numa parede | Quando houver água em cenário com outro "para baixo" |
+| `ArcanaGame::swordFrame`, corpo seguro, item largado (guinada em `+Y`) | **Resolvido na `v0.6.7B`:** a guinada é um ângulo de `AimFrame::frame` | — | — |
 | `PlaygroundLevel`, `PlaygroundApp` (`cycleGravity`, respawn, HUD) | Nível construído com `Y` para cima; gravidades só verticais | É conteúdo, não engine | Ao criar a bancada de gravidade local |
 | Renderer (`computeLightViewProj`) | `up` de referência da luz | Sem relação com a física | Não precisa |
 

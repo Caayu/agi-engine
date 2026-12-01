@@ -33,6 +33,9 @@ recuperável no caminho crítico e qualidade perceptível por milissegundo.
 - Magia/física: roteiro existente `elements-e`, fogo, gelo, raio, água e
   vento sobre a poça e os alvos, sete conjurações, com reposição de mana da
   bancada. É carga evolutiva de um conjurador; não representa dezenas de NPCs.
+  Complemento `--perf-scenario gravity` (v0.6.7B): o salão da bancada de
+  gravidade com a gravidade do jogador mudando sozinha a cada 2,5 s,
+  correndo, olhando em volta e atacando ([medições](releases/evidence/v0.6.7B/README.md#frame-times)).
   Complemento `--perf-scenario physics`: roteiro existente `gravity`, campo
   invertido sobre as caixas. Elementos não exigia contatos na janela medida;
   o complemento tem até 10 corpos acordados, 9 sob campo e 16 pontos de contato.

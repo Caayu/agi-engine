@@ -109,7 +109,7 @@ roda o roteiro de uma mecânica pelo caminho real de input e sai;
 `agi_arcana_village_tests` joga o mesmo `ArcanaGame` sem janela. Com Arcana, a
 ordem por tick é: plataformas cinemáticas, `ArcanaGame::tick`,
 `CharacterController::update`, `PhysicsWorld::stepFixed` e, desde a v0.6.7A,
-`ArcanaGame::lateTick`.
+`ArcanaGame::lateTick` (desde a v0.6.7B, `GravityLab::tick` abre o tick do vilarejo).
 RPG Core (v0.6.1): o jogador, cinco alvos e os emissores são combatentes de
 `rpg::RpgWorld` (vida, mana, stamina, atributos, efeitos); todo dano passa por
 `RpgWorld::applyDamage`. `F7`/`F8`/`F9`, `N` e `M` são a bancada; `0` reinicia
@@ -196,6 +196,69 @@ volume, contato e caminho) fica em `sandbox/src/lab/BladeLab`;
 parede pelo botão real. **Gate da v0.6.7, cumprido e no CTest:**
 `agi_blade_clearance_tests --gate`. Método, provas, tolerâncias, limites e o
 que está em aberto: [a lâmina e o que é sólido](docs/V0_6_7_BLADE_COLLISION.md).
+Directional Gravity (v0.6.7B): o `up` do personagem é o oposto da gravidade que
+ele sente, e ela tem três camadas com um dono cada: própria
+(`CharacterController::setPersonalGravity`), do lugar (`setGravityOverride`,
+dos campos de `ArcanaWorld`), do mundo. O eixo da cápsula gira para ela com taxa
+limitada e só se couber; chão é o que sustenta o peso; sem peso não há chão;
+trocar a gravidade nunca move nem freia o personagem. `CharacterCamera` leva o
+referencial junto (`frame()`): nada lê `+Y` para saber onde é "em cima". Com a
+gravidade do mundo a caminhada é bit a bit a de antes. No jogo normal `G` manda
+a gravidade para a superfície na mira, `H` devolve a do mundo, `N` troca a
+intensidade, `J` faz a gravidade seguir o chão. A *Bancada de gravidade* (as
+oito primeiras linhas do `F10`) fica em `sandbox/src/lab/GravityLab`;
+`agi_gravity_frame_tests` e `agi_gravity_lab_tests` jogam as regras sem janela,
+`agi_village --ui-check` anda e ataca na parede pelas teclas reais,
+`agi_character_bench` mede o tick do personagem entre duas versões. Regra,
+limites e divergências do roadmap: [gravidade direcional](docs/V0_6_7B_DIRECTIONAL_GRAVITY.md).
+Gravity Reorientation (v0.6.7C): a magia que escolhe a gravidade própria.
+`ArcanaWorld::castGravityShift` cria a manifestação (uma por conjurador) e
+`ArcanaWorld::update` escreve `setPersonalGravity` enquanto ela vive e retira
+só o que escreveu; o que acontece ao corpo é do controlador. No jogo é
+`Ability::Reorientation` (menu `M`, categoria Gravidade; chegar à bancada de
+gravidade a equipa): `F` conjura na superfície firme da mira, `R` encerra,
+custo em `CombatRules::reorientMana` e `reorientManaPerSecond`. Nullifier e
+Absorber em guarda a retiram como retiram o aprimoramento; o Reflector não.
+Bancada (`G`/`H`/`N`/`J`) e magia nunca escrevem a gravidade ao mesmo tempo.
+`agi_gravity_shift_tests` e `agi_reorientation_village_tests` jogam as regras
+sem janela. Regras e limites: [reorientação gravitacional](docs/V0_6_7C_GRAVITY_REORIENTATION.md).
+World Collision Hardening (v0.6.7C-R1, correção sobre a v0.6.7; aguarda
+playtest): o que é sólido é a superfície que se desenha. Colisor de construção
+é declarado peça a peça no `.scene` (caixas giradas, `archetype_hull`,
+`archetype_cone`, `archetype_model_hull`) e `agi_village_surface_tests` mede
+cada arquétipo por raios contra os triângulos do modelo: ao editar colisores
+ou modelos, rode-o. Uma coisa de vários corpos é um alvo, uma estação e um
+condutor só. A espada tem três situações com nome: na mão (`bladeInHand`),
+colada ao corpo (`BladeStatus::Withdrawn`: livre, não golpeia) e sem pose
+(`Obstructed`: não é pose livre); `agi_blade_recovery_tests`. A mira que a
+espada usa tem os olhos e o `up` do instante em que o personagem está
+(`ArcanaGame::lateTick`); a câmera protege o near plane inteiro
+(`CharacterCameraConfig::viewGuard`); `agi_world_integration_tests` joga tudo
+junto. `agi_village --script ARQ --probe-log SAIDA.csv` reproduz uma cena pelas
+teclas reais e mede espada e olhos contra o sólido e o desenhado. Causas,
+medidas e limites: [v0.6.7C-R1](docs/V0_6_7C_R1_WORLD_COLLISION.md).
+Gravity Continuity (v0.6.7C-R2, correção sobre a v0.6.7; na main desde 2026-11-30; gravidade
+lateral reprovada, ver *Aprovação de gameplay*):
+gravidade sentida, orientação do corpo, orientação da vista e comandos do
+jogador são quatro coisas. A gravidade muda na hora; o corpo gira para ela com
+aceleração e velocidade limitadas e chega em repouso
+(`CharacterConfig::reorientAcceleration`, `math::stoppingSpeed`), em torno dos
+pés quando eles já se apoiam; a vista segue o `up` do corpo com limites
+próprios (`CharacterCameraConfig::viewTurnMaxRate`, `viewTurnAcceleration`);
+guinada e arfagem nunca são suavizadas. A mira do tick é a direção da vista,
+exata, com os olhos e o `up` do corpo. `agi_gravity_continuity_tests` mede a
+troca como o executável a roda; `agi_village --script ARQ --tick-log T.csv`
+grava cada tick. Causa, medidas e limites:
+[v0.6.7C-R2](docs/V0_6_7C_R2_GRAVITY_CONTINUITY.md).
+Dodge & Camera (v0.6.7D, na main com R1 e R2 desde 2026-11-30; aguarda playtest): `Alt` esquiva
+na direção de `WASD` (sem direção, para trás). O movimento é do controlador
+(`CharacterController::dodge`: pico no tick do comando, distância igual a
+qualquer taxa de ticks, colide como andar); custo, buffer, quebra da espada
+(`SwordFighter::interrupt`) e ataque guardado para a última passada são de
+`ArcanaGame::updateDodge`. O boom da 3ª pessoa tolera por 0,12 s um oclusor
+fino com a câmera livre e volta criticamente amortecido; parede continua no
+mesmo quadro. `agi_dodge_tests`, `agi_dodge_village_tests`; regra e roteiro de
+teste: [v0.6.7D](docs/V0_6_7D_DODGE_AND_CAMERA.md).
 Sensação de movimentação, câmera e combate só se valida jogando: não declare playtest.
 Os presets antigos (`msvc-x64`, `cmake --build --preset release`, `ctest --preset
 release`) continuam válidos. O build serial de 2026-11-27 vinha de um MSBuild
@@ -241,6 +304,24 @@ O objetivo é cortar trabalho repetido, não qualidade.
   Zero em Distribution significa contador desativado, não zero alocações.
   Separe medição, extrapolação, hipótese e proposta. Não atribua causalidade a
   uma única execução; siga [metodologia](docs/BENCHMARK_METHODOLOGY.md).
+
+## Aprovação de gameplay (obrigatória)
+
+**Testes automatizados aprovados são necessários, mas não suficientes para
+aprovar funcionalidades de gameplay.** Toda funcionalidade de gameplay passa pela
+validação manual do responsável pelo projeto no executável real, e a IA não tem
+autoridade para substituí-la. Compilar, passar em todos os testes, não ter erros
+de GPU, ter bons benchmarks, estar na `main` ou ter capturas automáticas que
+parecem corretas não aprova nada. Uma reprovação humana explícita prevalece. Ver
+[o princípio](docs/ENGINE_PRINCIPLES.md#aprovação-de-gameplay--princípio-obrigatório).
+
+**Gravidade lateral: REPROVADA em 2026-11-30, congelada por tempo
+indeterminado.** Não corrigir, remover, reverter nem avançar sem que o
+responsável reabra: [status](docs/GRAVITY_LATERAL_STATUS.md). Magias elementais,
+interações entre elementos, arco e flechas, projéteis, armas corpo a corpo,
+armas com magia e fluidez e impacto do combate são áreas de interesse em
+planejamento conduzido pelo responsável: não defina escopo, arquitetura,
+prioridade, release ou mecânica, nem implemente, sem pedido.
 
 ## Entrega e commits
 

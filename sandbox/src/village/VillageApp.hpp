@@ -4,9 +4,11 @@
 #include "../arcana/ArcanaVisuals.hpp"
 #include "../common/CollisionDebugView.hpp"
 #include "../lab/BladeLab.hpp"
+#include "../lab/GravityLab.hpp"
 #include "../lab/CollisionLab.hpp"
 #include "../physics_demo/DemoOverlay.hpp"
 #include "VillageAssetBuilder.hpp"
+#include "VillageProbe.hpp"
 #include "../ui/PlayerUi.hpp"
 #include "agi/Engine.hpp"
 
@@ -45,6 +47,11 @@ struct VillageOptions {
     // Where the bench keys save and load the player's progression (v0.6.3).
     // Empty: build/saves/village_progression.agisave under the working directory.
     std::string           progressionPath{};
+    // v0.6.7C-R1: a script played through the real input (VillageProbe.hpp) and
+    // where its frame-by-frame measurements are written.
+    std::string           scriptPath{};
+    std::string           probeLog{};
+    std::string           tickLog{};   // v0.6.7C-R2: one row per fixed tick (VillageProbe.hpp, ProbeTick)
     bool                  hasPose{false};
     math::Vec3            posePosition{};
     f32                   poseYawDegrees{0.0f};
@@ -113,10 +120,13 @@ private:
         math::Vec3 feet{};
         math::Vec3 velocity{};
         math::Vec3 ownVelocity{};
+        math::Vec3 up{0.0f, 1.0f, 0.0f}; // v0.6.7B: the character's, whatever its gravity
         f32        height{1.8f};
         bool       crouching{false};
         bool       grounded{false};
         bool       sprinting{false};
+        bool       dodging{false}; // v0.6.7D
+        f32        dodge{0.0f};    // 0..1 through the dodge
     };
 
     struct PreviousBodyPose {
@@ -130,7 +140,10 @@ private:
     void handleLaboratory(sandbox::LabAction action);
     void uiCheckScript();
     void uiCaptureScript();
-    [[nodiscard]] bool uiCaptureScripted() const noexcept { return m_options.uiPage == "hud" || m_options.uiPage == "progress" || m_options.uiPage == "absorber" || m_options.uiPage == "pickup" || m_options.uiPage == "social" || m_options.uiPage.starts_with("blade"); }
+    void probeScript();
+    void probeRecord(const CharacterCameraPose& pose);
+    void probeTick(const CharacterInput& input, const math::Vec3& upBefore, f32 dt);
+    [[nodiscard]] bool uiCaptureScripted() const noexcept { return m_options.uiPage == "hud" || m_options.uiPage == "progress" || m_options.uiPage == "absorber" || m_options.uiPage == "pickup" || m_options.uiPage == "social" || m_options.uiPage.starts_with("blade") || m_options.uiPage.starts_with("gravlab"); }
     void setupPlayerVisuals();
     bool reloadVillageScene(bool resetLook);
     [[nodiscard]] bool checkReloads(u32 count);
@@ -148,7 +161,11 @@ private:
     // something to be drawn with and calls its tick.
     void buildCollisionLab();
     void buildBladeLab();
-    void addCollisionLabVisual(BodyHandle body, const math::Vec4& color);
+    // v0.6.7B: the gravity bench (sandbox/src/lab/GravityLab) and the keys of
+    // the player's own gravity, taken by the fixed tick like every command.
+    void buildGravityLab();
+    void gravityCommands();
+    void addCollisionLabVisual(BodyHandle body, const math::Vec4& color, bool castsShadow = true);
     [[nodiscard]] std::shared_ptr<Mesh> collisionLabMesh(const Collider& collider);
     void updateCharacterVisual(const CharacterCameraTarget& target, const CharacterCameraPose& pose, f32 dt);
 
@@ -214,6 +231,7 @@ private:
     sandbox::CollisionDebugView          m_collisionView{};
     sandbox::ArcanaGame                  m_arcanaGame{m_physics}; // after m_physics: it keeps a reference
     sandbox::ArcanaVisuals               m_arcanaVisuals{};
+    VillageProbe                         m_probe{};
     u32                                  m_runtimeSpawnCount{0};
 
     // Input
@@ -259,6 +277,17 @@ private:
     u32                   m_bladeStation{0};
     u32                   m_bladeStops{0};      // cuts that ended on something, since the start
     u32                   m_bladeStrikes{0};    // bodies struck, since the start
+    // v0.6.7B: the gravity bench, the station the laboratory goes to next,
+    // how long ago the player was last there (where a fall out of the world
+    // sends it back to), and what --ui-check measured there.
+    sandbox::GravityLab   m_gravityLab{};
+    u32                   m_gravityStation{0};
+    f32                   m_gravityBenchAge{1.0e9f};
+    math::Vec3            m_checkGravityStart{};
+    f32                   m_checkGravityYaw{0.0f};
+    f32                   m_checkGravityTurn{0.0f};  // largest turn of the view in one frame, radians
+    math::Vec3            m_checkGravityLook{};
+    bool                  m_checkGravityAir{false};
     u32                   m_checkBladeStops{0};
     u32                   m_checkBladeStrikes{0};
     f32                   m_checkBladeDepth{0.0f};

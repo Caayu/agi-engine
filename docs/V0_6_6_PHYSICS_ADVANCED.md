@@ -290,7 +290,7 @@ profundidade difere em 0,7 mm no máximo quando escolhem o mesmo eixo.
 | CCD por subpassos (raio característico) | sim | raio | raio interno do casco | maior raio interno entre os filhos |
 | Resistência ao rolamento | esfera | sim (rola como esfera do mesmo raio) | não | não |
 | Personagem anda sobre / é barrado por | sim | sim; **um tronco redondo não é degrau** (o degrau exige topo andável) | sim (rampa de casco: 0,438 m em x = 7, esperado 0,40 mais a cápsula) | sim, com a ressalva abaixo |
-| Colisor em `.scene` | sim | **não** | **não** | **não** |
+| Colisor em `.scene` | sim | **não** | sim, desde a `v0.6.7C-R1` (`archetype_hull`, `archetype_cone`, `archetype_model_hull`) | **não** |
 | `CollisionDebugView` (`F3`) | sim | 6.6F | 6.6F | 6.6F |
 
 **Ressalvas.**

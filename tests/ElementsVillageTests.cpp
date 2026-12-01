@@ -51,7 +51,24 @@ using rpg::Stat;
 [[nodiscard]] const rpg::Combatant& fixture(const Yard& y, std::string_view name) { return *y.game.rpg().get(y.target(name)->combatant); }
 [[nodiscard]] f32 healthOf(const Yard& y, std::string_view name) { return fixture(y, name).resource(Resource::Health); }
 [[nodiscard]] ObjectView matter(const Yard& y, std::string_view name) { return y.game.elements().inspect(y.find(name)); }
-[[nodiscard]] Vec3 centerOf(const Yard& y, std::string_view name) { return y.body(name).position; }
+// The middle of an object of the scene. One body: where it is. Several (since
+// v0.6.7C-R1 a standing stone is a plinth, a slab and a pointed top): the
+// middle of them all, which is where the middle of its one box used to be.
+[[nodiscard]] Vec3 centerOf(const Yard& y, std::string_view name) {
+    Vec3 low{}, high{};
+    u32 count = 0;
+    for (const SceneBodyInfo& info : y.bodies) {
+        const RigidBody* body = info.name == name ? y.world.getBody(info.body) : nullptr;
+        if (body == nullptr) {
+            continue;
+        }
+        const AABB box = body->collider.computeWorldAABB(body->position, body->rotation);
+        low  = count == 0u ? box.min : Vec3{std::min(low.x, box.min.x), std::min(low.y, box.min.y), std::min(low.z, box.min.z)};
+        high = count == 0u ? box.max : Vec3{std::max(high.x, box.max.x), std::max(high.y, box.max.y), std::max(high.z, box.max.z)};
+        ++count;
+    }
+    return count == 1u ? y.body(name).position : (low + high) * 0.5f;
+}
 [[nodiscard]] const ElementWorld& elementsOf(const Yard& y) { return y.game.elements(); }
 // Elemental manifestations alive (the yard's levitator always holds its crate: that one is not counted).
 [[nodiscard]] u32 elemental(const Yard& y) {

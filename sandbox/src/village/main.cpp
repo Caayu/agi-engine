@@ -18,7 +18,7 @@ void printUsage() {
     std::puts(
         "agi_village [opcoes]\n"
         "  --perf-csv PREFIX    exportar instrumentos existentes em PREFIX.{frames,gpu,memory}.csv\n"
-        "  --perf-scenario NOME walk, magic (elements-e), physics (gravity), menus; tempo real\n"
+        "  --perf-scenario NOME walk, magic (elements-e), physics (gravity), menus, gravity (bancada de gravidade); tempo real\n"
         "  --perf-seconds N     duracao do roteiro (3 a 60, padrao 8); warmup separado na analise\n"
         "  --scene ARQ          carregar arquivo de cenario .scene customizado\n"
         "  --third-person       comecar em terceira pessoa (padrao: primeira pessoa)\n"
@@ -58,7 +58,7 @@ int main(int argc, char** argv) {
         } else if (arg == "--perf-seconds" && i+1<argc && parseU32(argv[i+1],options.perfSeconds)) {
             ++i;
         } else if (arg == "--ui-check") {
-            options.uiCheck=true; options.smokeFrames=840; options.vsync=false; // 270 until v0.6.5; then the collision bench (to 640) and the blade bench
+            options.uiCheck=true; options.smokeFrames=1800; options.vsync=false; // 270 until v0.6.5; then the collision bench, the blade bench (to 990) and the gravity bench
         } else if (arg == "--resolution" && i+2<argc && parseU32(argv[i+1],options.width) && parseU32(argv[i+2],options.height)) {
             i+=2;
             if (options.width<640 || options.height<480 || options.width>7680 || options.height>4320) return 2;
@@ -93,6 +93,12 @@ int main(int argc, char** argv) {
                 printUsage();
                 return 2;
             }
+        } else if (arg == "--script" && i + 1 < argc) {
+            options.scriptPath = argv[++i];
+        } else if (arg == "--probe-log" && i + 1 < argc) {
+            options.probeLog = argv[++i];
+        } else if (arg == "--tick-log" && i + 1 < argc) {
+            options.tickLog = argv[++i];
         } else if (arg == "--pose" && i + 5 < argc) {
             float v[5]{};
             bool ok = true;
@@ -121,7 +127,8 @@ int main(int argc, char** argv) {
     if (!options.perfCsv.empty()) {
         if (options.perfSeconds<3 || options.perfSeconds>60 || options.uiCheck || options.hasPose ||
             !options.uiPage.empty() || !options.arcanaDemo.empty() ||
-            (options.perfScenario!="walk" && options.perfScenario!="magic" && options.perfScenario!="physics" && options.perfScenario!="menus")) return 2;
+            (options.perfScenario!="walk" && options.perfScenario!="magic" && options.perfScenario!="physics" && options.perfScenario!="menus" &&
+             options.perfScenario!="gravity")) return 2;
         options.smokeFrames=1000000; // safety ceiling; elapsed wall time normally stops capture
         if (options.perfScenario=="magic" || options.perfScenario=="physics") {
             options.arcanaDemo=options.perfScenario=="physics" ? "gravity" : "elements-e";

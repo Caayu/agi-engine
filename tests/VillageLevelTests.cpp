@@ -321,7 +321,11 @@ void testObstaclesAreTheOnesThatAreDrawn() {
         VillageRun r;
         r.place({-37.0f, 2.05f, -4.0f});
         r.walk({-1.0f, 0.0f, 0.0f}, 360);
-        AGI_EXPECT(r.pos().x < -39.5f && r.pos().x > -39.9f); // the wall of the tower, not the sails 1 m before it
+        // The wall of the tower, not the sails 1 m before it. The tower is
+        // drawn 2.30 m wide at the ground and since v0.6.7C-R1 that is where
+        // it is solid (it was an octagon 1.94 m across the flats: the
+        // character stopped 0.3 m inside the wall that is drawn).
+        AGI_EXPECT(r.pos().x < -39.15f && r.pos().x > -39.55f);
         AGI_EXPECT(r.lastBlocker == "west_mill_tower");
     }
     {   // A market stall is 1.65 m wide: 2.5 m beside it the way is free

@@ -22,10 +22,22 @@ void Camera::setOrientation(f32 pitchRad, f32 yawRad) noexcept {
     m_yaw   = yawRad;
 }
 
+void Camera::setFrame(const math::Quat& frame) noexcept {
+    m_worldFrame = frame.x == 0.0f && frame.y == 0.0f && frame.z == 0.0f && frame.w == 1.0f;
+    m_frame      = m_worldFrame ? math::Quat::identity() : frame.normalized();
+}
+
+math::Vec3 Camera::referenceUp() const noexcept {
+    return m_worldFrame ? math::Vec3::up() : m_frame.rotate(math::Vec3::up());
+}
+
 void Camera::lookAt(const math::Vec3& target) noexcept {
-    const math::Vec3 dir = (target - m_position).normalized();
+    math::Vec3 dir = (target - m_position).normalized();
     if (dir.lengthSquared() < 1.0e-6f) {
         return;
+    }
+    if (!m_worldFrame) {
+        dir = m_frame.conjugate().rotate(dir); // pitch and yaw are angles of the frame
     }
     // forward = (sin(yaw)*cos(pitch), -sin(pitch), cos(yaw)*cos(pitch))
     m_pitch = std::asin(math::clamp(-dir.y, -1.0f, 1.0f));
@@ -35,15 +47,16 @@ void Camera::lookAt(const math::Vec3& target) noexcept {
 
 math::Vec3 Camera::forward() const noexcept {
     const f32 cosPitch = std::cos(m_pitch);
-    return math::Vec3{
+    const math::Vec3 local = math::Vec3{
         std::sin(m_yaw) * cosPitch,
         -std::sin(m_pitch),
         std::cos(m_yaw) * cosPitch
     }.normalized();
+    return m_worldFrame ? local : m_frame.rotate(local).normalized();
 }
 
 math::Vec3 Camera::right() const noexcept {
-    return math::Vec3::cross(math::Vec3::up(), forward()).normalized();
+    return math::Vec3::cross(referenceUp(), forward()).normalized();
 }
 
 math::Vec3 Camera::up() const noexcept {
@@ -51,7 +64,7 @@ math::Vec3 Camera::up() const noexcept {
 }
 
 math::Mat4 Camera::viewMatrix() const noexcept {
-    return math::Mat4::lookAtLH(m_position, m_position + forward(), math::Vec3::up());
+    return math::Mat4::lookAtLH(m_position, m_position + forward(), referenceUp());
 }
 
 math::Mat4 Camera::projectionMatrix() const noexcept {

@@ -1,0 +1,7 @@
+# The recording of 2026-11-30 15:39, 18 to 22.5 s: a sideways field in front of house_sw, the player stands low on its gable wall until the field expires (14 s).
+pose -4.0 0.05 -17.0 -90 3
+rate 120
+2 ability 1 4
+60 key F tap
+150 key W down
+290 key W up

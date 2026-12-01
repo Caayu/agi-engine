@@ -23,6 +23,7 @@ constexpr f32 kSmoothedSnap            = 0.02f;  // ground snaps larger than thi
 constexpr f32 kMaxStepOffset           = 0.60f;
 constexpr f32 kStuckJumpTime           = 0.25f;  // wedged in the air this long: a jump is allowed
 constexpr f32 kMinEdgeUp               = 0.02f;  // contact normals flatter than this are not under the feet
+constexpr f32 kRecentImpactTime        = 0.30f;  // a landing this soon after meeting the ground mid-turn is that impact
 
 [[nodiscard]] bool isFinite(const Vec3& v) noexcept {
     return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
@@ -108,7 +109,115 @@ void CharacterController::teleport(const Vec3& feetPosition, bool resetVelocity)
     m_stuckTimer      = 0.0f;
     m_stepOffset      = 0.0f;
     m_steepNormal     = Vec3::zero();
+    m_touchingBelow   = false;
+    m_recentImpact    = 0.0f;
+    m_recentImpactAge = 1.0e9f;
     m_teleported      = true;
+    cancelDodge(); // placed, not dashed there
+}
+
+// ---------------------------------------------------------------------------
+// Dodge (v0.6.7D)
+// ---------------------------------------------------------------------------
+// The profile: full speed for dodgeBurst of the duration, then down to the
+// exit speed by 1 - smoothstep (no jerk where the fall begins or where it
+// ends). The peak is what makes the whole cover dodgeDistance.
+f32 CharacterController::dodgePeakSpeed() const noexcept {
+    const f32 duration = std::max(m_config.dodgeDuration, 1.0e-3f);
+    const f32 average  = std::max(m_config.dodgeDistance, 0.0f) / duration;
+    const f32 burst    = std::clamp(m_config.dodgeBurst, 0.0f, 0.95f);
+    const f32 exit     = std::clamp(m_config.dodgeExitSpeed, 0.0f, average);
+    return (average - exit * 0.5f * (1.0f - burst)) / (0.5f * (1.0f + burst));
+}
+
+f32 CharacterController::dodgeDistanceAt(f32 t) const noexcept {
+    const f32 duration = std::max(m_config.dodgeDuration, 1.0e-3f);
+    const f32 average  = std::max(m_config.dodgeDistance, 0.0f) / duration;
+    const f32 burst    = std::clamp(m_config.dodgeBurst, 0.0f, 0.95f);
+    const f32 exit     = std::clamp(m_config.dodgeExitSpeed, 0.0f, average);
+    const f32 peak     = dodgePeakSpeed();
+    const f32 u        = std::clamp(std::isfinite(t) ? t / duration : 0.0f, 0.0f, 1.0f);
+    if (u <= burst) {
+        return peak * u * duration;
+    }
+    const f32 s    = (u - burst) / (1.0f - burst);
+    const f32 s3   = s * s * s;
+    const f32 fall = exit * s + (peak - exit) * (s - (s3 - 0.5f * s3 * s)); // integral of exit + (peak - exit)(1 - smoothstep)
+    return peak * burst * duration + (1.0f - burst) * duration * fall;
+}
+
+f32 CharacterController::dodgeProgress() const noexcept {
+    return m_dodging ? std::clamp(m_dodgeTime / std::max(m_config.dodgeDuration, 1.0e-3f), 0.0f, 1.0f) : 0.0f;
+}
+
+bool CharacterController::canDodge() const noexcept {
+    return !m_weightless && !m_dodgeRequested && (m_grounded || m_coyoteTimer > 0.0f) &&
+           (!m_dodging || m_dodgeTime >= m_config.dodgeChainTime) && m_config.dodgeDuration > 0.0f &&
+           m_config.dodgeDistance > 0.0f;
+}
+
+bool CharacterController::dodge(const Vec3& direction) noexcept {
+    if (!canDodge() || !isFinite(direction)) {
+        return false;
+    }
+    const Vec3 across = horizontal(direction);
+    const f32 length  = across.length();
+    if (!(length > 1.0e-3f)) {
+        return false;
+    }
+    m_dodgeRequested = true;
+    m_dodgeDir       = across / length;
+    return true;
+}
+
+void CharacterController::cancelDodge() noexcept {
+    if (m_dodging || m_dodgeRequested) {
+        m_dodgeCutPending = m_dodging;
+    }
+    m_dodging        = false;
+    m_dodgeRequested = false;
+    m_dodgeTime      = 0.0f;
+}
+
+void CharacterController::endDodge(bool interrupted) noexcept {
+    if (!m_dodging) {
+        return;
+    }
+    m_dodging                 = false;
+    m_dodgeTime               = 0.0f;
+    m_events.dodgeEnded       = true;
+    m_events.dodgeInterrupted = interrupted;
+    if (!interrupted) {
+        // Ran its course: what is handed on is at most the exit speed, along
+        // where it was going (the last tick moved at the average of the tick).
+        const f32 exit   = std::max(m_config.dodgeExitSpeed, 0.0f) * m_modifiers.speedScale;
+        const Vec3 along = horizontal(m_velocity);
+        const f32 speed  = along.length();
+        if (speed > exit && speed > 1.0e-6f) {
+            m_velocity = m_velocity - along + along * (exit / speed);
+        }
+    }
+}
+
+Vec3 CharacterController::dodgeVelocity(const CharacterInput& input, f32 dt) {
+    if (m_dodgeTime < m_config.dodgeSteerTime) {
+        const Vec3 wish = horizontal(input.move);
+        if (isFinite(wish) && wish.lengthSquared() > 0.04f) {
+            m_dodgeDir = wish.normalized(); // the direction given a moment late is the one meant
+        }
+    }
+    Vec3 dir        = horizontal(m_dodgeDir); // across up as it is now (the frame may have turned)
+    const f32 len   = dir.length();
+    if (!(len > 1.0e-4f)) {
+        return Vec3::zero();
+    }
+    dir                = dir / len;
+    const f32 duration = std::max(m_config.dodgeDuration, 1.0e-3f);
+    const f32 from     = m_dodgeTime;
+    const f32 to       = std::min(from + dt, duration);
+    const f32 rest     = std::max(dt - (to - from), 0.0f); // past the end inside this tick: at the exit speed
+    const f32 distance = dodgeDistanceAt(to) - dodgeDistanceAt(from) + std::max(m_config.dodgeExitSpeed, 0.0f) * rest;
+    return dir * (distance * m_modifiers.speedScale / dt);
 }
 
 void CharacterController::addImpulse(const Vec3& impulse) noexcept {
@@ -123,8 +232,29 @@ void CharacterController::setVelocity(const Vec3& velocity) noexcept {
     m_pendingVelocity     = Vec3::zero();
 }
 
+// The character's own gravity first, then where it is (the override a field
+// writes), then the world's. Without a gravity of its own this is the
+// expression of v0.5 to v0.6.7A, value for value.
+Vec3 CharacterController::rawGravity() const noexcept {
+    if (m_hasPersonalGravity) {
+        return m_personalGravity;
+    }
+    return m_hasGravityOverride ? m_gravityOverride : m_world->config().gravity;
+}
+
 Vec3 CharacterController::gravity() const noexcept {
+    return rawGravity() * m_config.gravityScale;
+}
+
+Vec3 CharacterController::ambientGravity() const noexcept {
     return (m_hasGravityOverride ? m_gravityOverride : m_world->config().gravity) * m_config.gravityScale;
+}
+
+void CharacterController::setPersonalGravity(const Vec3& gravity) noexcept {
+    if (isFinite(gravity)) {
+        m_personalGravity    = gravity;
+        m_hasPersonalGravity = true;
+    }
 }
 
 void CharacterController::setModifiers(const CharacterModifiers& modifiers) noexcept {
@@ -481,6 +611,161 @@ void CharacterController::depenetrate() {
 }
 
 // ---------------------------------------------------------------------------
+// Gravity frame (v0.6.7B)
+// ---------------------------------------------------------------------------
+// Reads the gravity the character feels in this update and turns the capsule's
+// up towards its opposite. True when up changed.
+//
+// The turn is the shortest one, about the axis across the two directions.
+// When gravity reverses exactly every axis across up is as short: the turn is
+// made about where the character faces, so it rolls over and goes on facing
+// what it faced (a turn about its side would leave it looking backwards).
+//
+// In the air the capsule pivots about its middle. On the ground it pivots
+// about the centre of its lower cap: a sphere turning about its own centre
+// does not move, so the contact with the ground is the one it had, and what
+// the turn changes is only how steep that ground is to the character.
+bool CharacterController::reorient(const CharacterInput& input, f32 dt) {
+    const Vec3 g     = gravity();
+    const f32 weight = g.length();
+    m_weightless     = !(weight > std::max(m_config.weightlessGravity, 0.0f));
+    if (m_weightless) {
+        m_aligned   = false; // no direction to be aligned with: the frame is kept
+        m_turnSpeed = 0.0f;
+        return false;
+    }
+    // Is the direction of gravity itself changing (v0.6.7C-R1)? In the fading
+    // edge of a field it depends on where the capsule's middle is, and the
+    // turn below moves the middle.
+    // For a quarter of a second after it last did, it is taken as answering.
+    const Vec3 down = g / weight;
+    if (m_hasDown && Vec3::cross(m_down, down).lengthSquared() > 1.0e-12f) {
+        m_gravityStill = 0.0f;
+    } else {
+        m_gravityStill = std::min(m_gravityStill + dt, 10.0f);
+    }
+    const bool moving = m_gravityStill < 0.25f;
+    m_down            = down;
+    m_hasDown         = true;
+    const Vec3 target = m_down * -1.0f;
+    const Vec3 across = Vec3::cross(m_up, target);
+    const f32 sine    = across.length();
+    const f32 cosine  = Vec3::dot(m_up, target);
+    if (sine < 1.0e-6f && cosine > 0.0f) {
+        if (moving && (m_up.x != target.x || m_up.y != target.y || m_up.z != target.z)) {
+            // Closed in on it by halves (below): the last millionth of a radian, so that up is the opposite of gravity to the bit.
+            const f32 height = m_grounded ? m_config.radius : 0.5f * m_height;
+            const Vec3 about = m_position + m_up * height;
+            m_up             = target;
+            m_position       = about - m_up * height;
+        }
+        m_aligned   = true;
+        m_turnSpeed = 0.0f;
+        return false;
+    }
+    m_aligned = false;
+    if (!m_config.alignToGravity) {
+        m_turnSpeed = 0.0f;
+        return false;
+    }
+    // The turn of a body (v0.6.7C-R2): from the speed it has, faster by no
+    // more than the acceleration allows, never over the rate, and no faster
+    // than it can still stop from by the time it is there.
+    const f32 angle   = std::atan2(sine, cosine);
+    const f32 maxRate = std::max(m_config.reorientMaxRate, 0.0f);
+    const f32 accel   = std::max(m_config.reorientAcceleration, 0.0f);
+    Vec3 axis{};
+    if (sine > 1.0e-4f) {
+        axis = across / sine;
+    } else {
+        // Reversed: about where it faces, or failing that about how it
+        // moves, or about whichever world axis lies most across up.
+        Vec3 about = horizontal(input.facing);
+        if (!isFinite(about) || about.lengthSquared() < 1.0e-6f) {
+            about = horizontal(m_velocity);
+        }
+        if (about.lengthSquared() < 1.0e-6f) {
+            about = horizontal(std::fabs(m_up.x) < 0.9f ? Vec3{1.0f, 0.0f, 0.0f} : Vec3{0.0f, 0.0f, 1.0f});
+        }
+        axis = about.normalized();
+    }
+    // The speed it has is about an axis: what of it goes the way now wanted
+    // is kept, and a turn the other way starts from rest (a direction that
+    // went past the body does not get the speed the body came with).
+    const f32 carried = m_turnSpeed * std::clamp(Vec3::dot(axis, m_turnAxis), 0.0f, 1.0f);
+    f32 speed         = maxRate;
+    if (accel > 0.0f) {
+        speed = std::min(speed, carried + accel * dt);
+        speed = std::min(speed, std::max(math::stoppingSpeed(angle, accel, dt), accel * dt)); // (at least a step's worth: the last one)
+    }
+    f32 step = speed * dt;
+    // Towards a direction that answers to the turn no step may be the last
+    // of the way: standing in the edge of a field, the gravity read at the
+    // capsule's middle changed by more than the step that moved it, the other
+    // way, and the up went back and forth every tick for as long as the
+    // character stood there (v0.6.7C-R1, measured: 470 reversals in 4 s, never
+    // at rest). While gravity is changing direction (and for a quarter of a
+    // second after) no step is more than half of what is left: the turn
+    // closes in on it and comes to rest.
+    if (moving) {
+        step = std::min(step, 0.5f * angle);
+    }
+    if (!(step > 0.0f) || !std::isfinite(step)) {
+        return false;
+    }
+    m_turnSpeed = std::min(step, angle) / dt;
+    m_turnAxis  = axis;
+    Vec3 newUp = target;
+    if (step < angle) {
+        newUp = rotateAbout(m_up, axis, step).normalized();
+        if (!isFinite(newUp) || newUp.lengthSquared() < 0.5f) {
+            return false;
+        }
+    }
+    // What it turns about. On the ground, the centre of its lower cap; in the
+    // air, its middle. And the lower cap again when the feet already rest on
+    // something that holds its weight though the body does not stand yet
+    // (v0.6.7C-R2: lying low over a floor when gravity came back, it gets up
+    // from where its feet are, instead of turning about its middle into the
+    // floor and being pushed out of it).
+    f32 pivotHeight = m_grounded ? m_config.radius : 0.5f * m_height;
+    if (!m_grounded) {
+        const Vec3 feetCap = m_position + m_up * m_config.radius;
+        SweepHit under{};
+        if (sweep(Capsule::sphere(feetCap, m_config.radius * 0.98f), m_down, 0.03f + m_config.radius * 0.02f, under, {},
+                  kQueryStatic | kQueryKinematic) &&
+            Vec3::dot(under.normal, m_down) <= -(std::cos(m_config.maxSlopeAngle) - 1.0e-4f)) {
+            pivotHeight = m_config.radius;
+        }
+    }
+    const Vec3 pivot      = m_position + m_up * pivotHeight;
+    m_up                  = newUp;
+    m_position            = pivot - m_up * pivotHeight;
+    m_aligned             = step >= angle;
+    if (m_aligned) {
+        m_turnSpeed = 0.0f;
+    }
+    m_events.reoriented   = true;
+    return true;
+}
+
+// Whether a surface with this normal carries the character: it has weight,
+// and the surface is ground for the gravity it feels as well as for the
+// capsule (isWalkableNormal). The two are one question whenever up is opposite
+// to gravity, which is always except while the capsule is turning; then a
+// floor that gravity has just left is no longer stood on, and a wall that
+// gravity now presses on is, as soon as the capsule has turned enough.
+bool CharacterController::supports(const Vec3& groundNormal) const noexcept {
+    if (m_weightless) {
+        return false;
+    }
+    if (m_aligned) {
+        return true;
+    }
+    return Vec3::dot(groundNormal, m_down) <= -(std::cos(m_config.maxSlopeAngle) - 1.0e-4f);
+}
+
+// ---------------------------------------------------------------------------
 // Ground
 // ---------------------------------------------------------------------------
 // Moves with the body under the feet by the displacement that body will have
@@ -536,7 +821,14 @@ void CharacterController::land(const GroundProbe& ground, f32 impactSpeed) {
         }
     }
     const Vec3 relative   = m_velocity - groundVelocity;
-    const f32 speed       = std::max(impactSpeed, -Vec3::dot(relative, m_up));
+    f32 speed             = std::max(impactSpeed, -Vec3::dot(relative, m_up));
+    if (m_recentImpactAge < kRecentImpactTime) {
+        // It met this ground while still turning to it: the capsule slid on
+        // it as on a wall and the speed it arrived with was spent there.
+        speed = std::max(speed, m_recentImpact);
+    }
+    m_recentImpact        = 0.0f;
+    m_recentImpactAge     = 1.0e9f;
     m_events.landed       = true;
     m_events.landingSpeed = std::max(speed, 0.0f);
     m_velocity            = horizontal(relative);
@@ -566,6 +858,18 @@ void CharacterController::jump() {
             body->applyImpulseAtPoint(m_up * -std::min(reduced * speed, body->mass * 3.0f), m_groundPoint); // push-off
         }
     }
+    if (m_dodging || m_dodgeRequested) {
+        // A jump cuts a dodge short (v0.6.7D) and takes off with what a
+        // running jump would: the dash itself is not carried into the air.
+        m_dodgeRequested = false;
+        endDodge(true);
+        const f32 limit  = std::max(m_config.sprintSpeed, m_config.dodgeExitSpeed) * m_modifiers.speedScale;
+        const Vec3 along = horizontal(m_velocity);
+        const f32 dashed = along.length();
+        if (dashed > limit && dashed > 1.0e-6f) {
+            m_velocity = m_velocity - along + along * (limit / dashed);
+        }
+    }
     const Vec3 world = m_grounded ? m_velocity + m_baseVelocity : m_velocity;
     // On the ground the jump adds to the ground's own vertical motion; in the
     // air (coyote time) it replaces whatever fall has started.
@@ -587,6 +891,10 @@ void CharacterController::jump() {
 void CharacterController::applyExternalVelocity(f32 dt) {
     const Vec3 delta = m_pendingVelocity + m_pendingForce * (dt / std::max(m_config.mass, 1.0e-4f));
     const bool any   = m_hasVelocityOverride || delta.lengthSquared() > 0.0f;
+    if (m_dodging && any && (m_hasVelocityOverride || !isFinite(delta) ||
+                             delta.lengthSquared() > m_config.dodgeInterruptSpeed * m_config.dodgeInterruptSpeed)) {
+        endDodge(true); // struck or set from outside: the dodge is over and what was given stands
+    }
     if (any && isFinite(delta) && (!m_hasVelocityOverride || isFinite(m_velocityOverride))) {
         const Vec3 world  = (m_hasVelocityOverride ? m_velocityOverride : velocity()) + delta;
         const Vec3 change = world - velocity();
@@ -646,6 +954,15 @@ Vec3 CharacterController::updateAirVelocity(const CharacterInput& input, f32 dt)
         }
     }
     Vec3 after = before + acceleration * dt;
+    if (m_dodging) {
+        // Over an edge the dodge goes on across up as it would on the ground;
+        // gravity has the rest. No steering on top of it.
+        const Vec3 across = dodgeVelocity(input, dt);
+        const f32 rise0   = Vec3::dot(before, m_up);
+        const f32 rise1   = Vec3::dot(after, m_up);
+        m_velocity        = across + m_up * rise1;
+        return across + m_up * (0.5f * (rise0 + rise1));
+    }
 
     Vec3 wish      = horizontal(input.move);
     const f32 push = wish.length();
@@ -859,6 +1176,13 @@ CharacterController::SlideResult CharacterController::slideAir(Vec3& feet, const
                 break;
             }
         }
+        if (!m_aligned && !m_weightless && !dynamic) {
+            // Ground for gravity, met before the capsule has turned to it.
+            const f32 closing = -Vec3::dot(v, hit.normal);
+            if (closing > result.supportImpact && supports(hit.normal)) {
+                result.supportImpact = closing;
+            }
+        }
         if (Vec3::dot(v, m_up) <= 0.0f && upDot > kMinEdgeUp) {
             const Surface surface = classifySurface(hit);
             if (surface.walkable) {
@@ -962,16 +1286,19 @@ void CharacterController::applyGroundLoad() {
         return;
     }
     // The real weight (unscaled gravity), consumed by the next physics step.
-    const Vec3 weight = (m_hasGravityOverride ? m_gravityOverride : m_world->config().gravity) * m_config.mass;
+    const Vec3 weight = rawGravity() * m_config.mass;
     if (isFinite(weight)) {
         body->applyForceAtPoint(weight, m_groundPoint);
     }
 }
 
-Vec3 CharacterController::proxyPoint(usize index, const Vec3& feet, f32 height) const noexcept {
-    const Capsule capsule = capsuleAt(feet, height);
-    const f32 t           = static_cast<f32>(index) / static_cast<f32>(kProxyCount - 1u);
-    return capsule.pointA + (capsule.pointB - capsule.pointA) * t;
+Vec3 CharacterController::proxyPoint(usize index, const Vec3& feet, f32 height, const Vec3& up) const noexcept {
+    const f32 r   = m_config.radius;
+    const f32 h   = std::max(height, 2.0f * r);
+    const Vec3 a  = feet + up * r; // the capsule's axis, as capsuleAt() makes it
+    const Vec3 b  = feet + up * (h - r);
+    const f32 t   = static_cast<f32>(index) / static_cast<f32>(kProxyCount - 1u);
+    return a + (b - a) * t;
 }
 
 void CharacterController::removeProxies() noexcept {
@@ -1012,7 +1339,7 @@ void CharacterController::ensureProxies() {
     const CollisionFilter filter{kCharacterCollisionCategory, m_config.collisionMask & ~kCharacterCollisionCategory};
     for (usize i = 0; i < kProxyCount; ++i) {
         m_proxies[i] = m_world->createBody(BodyType::Kinematic, Collider::makeSphere(radius), material,
-                                           proxyPoint(i, m_position, m_height));
+                                           proxyPoint(i, m_position, m_height, m_up));
         m_world->setCollisionFilter(m_proxies[i], filter);
     }
     m_teleported = true; // placed where the character is, not swept there
@@ -1020,7 +1347,7 @@ void CharacterController::ensureProxies() {
 
 // The proxies start the physics step where the character was and carry the
 // velocity that takes them to where it is now, so the solver sees the motion.
-void CharacterController::syncProxies(const Vec3& startFeet, f32 startHeight, f32 dt) {
+void CharacterController::syncProxies(const Vec3& startFeet, f32 startHeight, const Vec3& startUp, f32 dt) {
     if (!m_config.collisionProxy) {
         return;
     }
@@ -1030,8 +1357,8 @@ void CharacterController::syncProxies(const Vec3& startFeet, f32 startHeight, f3
         if (body == nullptr) {
             continue;
         }
-        const Vec3 from     = proxyPoint(i, startFeet, startHeight);
-        const Vec3 to       = proxyPoint(i, m_position, m_height);
+        const Vec3 from     = proxyPoint(i, startFeet, startHeight, startUp); // a turn of the capsule is motion too
+        const Vec3 to       = proxyPoint(i, m_position, m_height, m_up);
         const Vec3 velocity = (to - from) / dt;
         if (m_teleported || !isFinite(velocity) || velocity.lengthSquared() > kMaxProxySpeed * kMaxProxySpeed) {
             body->position       = to;
@@ -1053,6 +1380,11 @@ void CharacterController::update(const CharacterInput& input, f32 dt) {
     }
     m_events            = CharacterEvents{};
     m_events.teleported = m_teleported;
+    if (m_dodgeCutPending) {
+        m_events.dodgeEnded       = true;
+        m_events.dodgeInterrupted = true;
+        m_dodgeCutPending         = false;
+    }
     m_debug             = CharacterDebugInfo{};
     m_sweepCount        = 0;
     m_groundYawDelta    = 0.0f;
@@ -1061,22 +1393,41 @@ void CharacterController::update(const CharacterInput& input, f32 dt) {
 
     const Vec3 startFeet  = m_position;
     const f32 startHeight = m_height;
+    const Vec3 startUp    = m_up;
 
     m_jumpBufferTimer = input.jumpPressed ? m_config.jumpBufferTime : std::max(m_jumpBufferTimer - dt, 0.0f);
     m_coyoteTimer     = std::max(m_coyoteTimer - dt, 0.0f);
+    m_recentImpactAge = std::min(m_recentImpactAge + dt, 1.0e9f);
 
+    // The gravity of this tick and the frame it gives (v0.6.7B). A turn is a
+    // move like any other: static geometry has the last word. If the capsule
+    // as turned cannot be taken out of what it then overlaps, the turn is not
+    // made and the character stays as it was, to try again next tick.
+    const bool turned = reorient(input, dt);
     updateShape(input.crouch);
     depenetrate();
+    if (turned && m_events.crushed) {
+        m_up        = startUp;
+        m_position  = startFeet;
+        m_aligned   = false;
+        m_turnSpeed = 0.0f; // held: it starts again from rest
+        depenetrate();
+        m_events.reoriented      = false;
+        m_events.reorientBlocked = true;
+    }
 
-    // Ground as the physics step left it. Gravity pointing away from the
-    // ground (or along up) cannot hold the character on it.
-    const Vec3 g            = gravity();
-    const bool gravityHolds = Vec3::dot(g, m_up) <= 1.0e-5f;
-    const f32 snapDistance  = std::max(m_config.groundSnapDistance, kGroundTolerance);
+    // Ground as the physics step left it. Only what carries the character's
+    // weight is ground (supports): gravity pointing away from a surface, or
+    // along it, or no gravity at all, cannot hold the character on it.
+    const f32 snapDistance = std::max(m_config.groundSnapDistance, kGroundTolerance);
     {
         const bool wasGrounded   = m_grounded;
-        const GroundProbe ground = probeGround(m_position, wasGrounded ? snapDistance : kGroundTolerance, 0.0f);
-        bool grounded = ground.hit && ground.walkable && gravityHolds &&
+        // Without weight the probe reaches as far as legs do: what is within
+        // that reach under the feet can be pushed off.
+        const f32 reach          = (wasGrounded || m_weightless) ? snapDistance : kGroundTolerance;
+        const GroundProbe ground = probeGround(m_position, reach, 0.0f);
+        m_touchingBelow          = ground.hit && ground.distance <= (m_weightless ? snapDistance : kGroundTolerance);
+        bool grounded = ground.hit && ground.walkable && supports(ground.normal) &&
                         ground.distance <= (wasGrounded ? snapDistance : kGroundTolerance);
         if (grounded && !wasGrounded) {
             Vec3 groundVelocity{};
@@ -1103,9 +1454,31 @@ void CharacterController::update(const CharacterInput& input, f32 dt) {
         }
     }
 
+    // A dodge needs weight: it is the legs pushing off what holds it (v0.6.7D).
+    if (m_weightless) {
+        endDodge(true);
+        m_dodgeRequested = false;
+    }
+
     applyExternalVelocity(dt);
 
-    if (m_jumpBufferTimer > 0.0f && (m_grounded || m_coyoteTimer > 0.0f || m_stuckTimer > kStuckJumpTime)) {
+    // v0.6.7D: the dodge asked for begins here, at full speed in this tick.
+    if (m_dodgeRequested) {
+        m_dodgeRequested = false;
+        if (m_dodging) {
+            endDodge(false); // chained: the one before hands over its exit speed
+            m_events.dodgeEnded = true;
+        }
+        m_dodging       = true;
+        m_dodgeTime     = 0.0f;
+        m_events.dodged = true;
+    }
+
+    // Without weight there is no ground, but legs still push off what the
+    // feet touch. A jump pressed with a dodge waits one tick (the buffer
+    // keeps it): the dodge is under way, and the jump then cuts it short.
+    if (m_jumpBufferTimer > 0.0f && !m_events.dodged &&
+        (m_grounded || m_coyoteTimer > 0.0f || m_stuckTimer > kStuckJumpTime || (m_weightless && m_touchingBelow))) {
         jump();
     }
 
@@ -1113,7 +1486,11 @@ void CharacterController::update(const CharacterInput& input, f32 dt) {
     bool airLanded      = false;
     m_steepNormal       = m_grounded ? Vec3::zero() : m_steepNormal;
     if (m_grounded) {
-        updateGroundVelocity(input, dt);
+        if (m_dodging) {
+            m_velocity = dodgeVelocity(input, dt); // not eased in: the dash is at its speed in the tick it is asked
+        } else {
+            updateGroundVelocity(input, dt);
+        }
         const Vec3 intended = m_velocity;
         Vec3 feet           = m_position;
         SlideResult walked  = slideGround(feet, intended, m_groundNormal, dt, true);
@@ -1133,6 +1510,10 @@ void CharacterController::update(const CharacterInput& input, f32 dt) {
         const Vec3 moveVelocity = updateAirVelocity(input, dt); // m_velocity is now the end-of-tick velocity
         const Vec3 endVelocity  = m_velocity;
         const SlideResult flown = slideAir(m_position, moveVelocity, dt);
+        if (flown.supportImpact > 0.0f) {
+            m_recentImpact    = m_recentImpactAge < kRecentImpactTime ? std::max(m_recentImpact, flown.supportImpact) : flown.supportImpact;
+            m_recentImpactAge = 0.0f;
+        }
         if (flown.landed) {
             airLanded       = true;
             airLandingSpeed = flown.landingSpeed;
@@ -1144,11 +1525,18 @@ void CharacterController::update(const CharacterInput& input, f32 dt) {
         }
         m_steepNormal = flown.steepNormal;
     }
+    if (m_dodging) {
+        m_dodgeTime += dt;
+        if (m_dodgeTime >= std::max(m_config.dodgeDuration, 1.0e-3f) - 1.0e-6f) {
+            endDodge(false);
+        }
+    }
 
     // Ground where it will be after the physics step that follows.
     {
-        const GroundProbe ground = probeGround(m_position, m_grounded ? snapDistance : kGroundTolerance, dt);
-        bool grounded = ground.hit && ground.walkable && gravityHolds &&
+        const GroundProbe ground = probeGround(m_position, (m_grounded || m_weightless) ? snapDistance : kGroundTolerance, dt);
+        m_touchingBelow          = ground.hit && ground.distance <= (m_weightless ? snapDistance : kGroundTolerance);
+        bool grounded = ground.hit && ground.walkable && supports(ground.normal) &&
                         ground.distance <= (m_grounded ? snapDistance : kGroundTolerance);
         if (grounded && !m_grounded && !airLanded) {
             Vec3 groundVelocity{};
@@ -1179,10 +1567,12 @@ void CharacterController::update(const CharacterInput& input, f32 dt) {
     }
 
     applyGroundLoad();
-    syncProxies(startFeet, startHeight, dt);
+    syncProxies(startFeet, startHeight, startUp, dt);
 
     // A character wedged where it can neither stand nor fall may jump out.
-    if (!m_grounded && (m_position - startFeet).lengthSquared() < 1.0e-8f) {
+    // Floating still without weight is not being wedged: there it pushes off
+    // what its feet touch, or nothing.
+    if (!m_grounded && !m_weightless && (m_position - startFeet).lengthSquared() < 1.0e-8f) {
         m_stuckTimer += dt;
     } else {
         m_stuckTimer = 0.0f;
@@ -1208,6 +1598,10 @@ void CharacterController::update(const CharacterInput& input, f32 dt) {
 }
 
 void CharacterController::updateMoveState(const CharacterInput& input) {
+    if (m_dodging) {
+        m_moveState = CharacterMoveState::Dodging;
+        return;
+    }
     if (!m_grounded) {
         if (m_steepNormal.lengthSquared() > 0.0f) {
             m_moveState = CharacterMoveState::Sliding;

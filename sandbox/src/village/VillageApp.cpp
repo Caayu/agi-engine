@@ -38,6 +38,10 @@ enum Action : u16 {
     TeleportElements, NextElement, BenchEmitter,
     // v0.6.3 Organic Progression
     UseStation, TeleportProgress, BenchProfile, SaveProgress, LoadProgress,
+    // v0.6.7B the player's own gravity (bench): towards the aimed surface, the world's back, strength, follow the ground
+    GravityAim, GravityRelease, GravityStrength, GravitySurface,
+    // v0.6.7D the dodge
+    Dodge,
     ActionCount
 };
 
@@ -483,6 +487,7 @@ void VillageApp::setupInput() {
     key(CrouchToggle, Key::C);        pad(CrouchToggle, GamepadButton::B);
     key(ToggleView, Key::V);          pad(ToggleView, GamepadButton::Y);
     key(SwapShoulder, Key::Q);        pad(SwapShoulder, GamepadButton::RightThumb);
+    key(Dodge, Key::Alt);             // v0.6.7D: under the thumb, beside the jump (the window keeps Alt from the system menu)
 
     // v0.6: the mouse buttons are the sword. Pushing stays on E (and throws a
     // body held by telekinesis), spawning a barrel on 1.
@@ -559,6 +564,8 @@ void VillageApp::setupInput() {
         m_input.clearAction(UseStation); key(UseStation,Key::E); pad(UseStation,GamepadButton::X);
         m_input.clearAction(Push);
         pad(CastArcana,GamepadButton::RightShoulder);
+        // v0.6.7B: the player's own gravity. Four letters the normal game left free.
+        key(GravityAim,Key::G); key(GravityRelease,Key::H); key(GravityStrength,Key::N); key(GravitySurface,Key::J);
         for (Action a : {ToggleOverlay,ToggleCulling,ToggleColliders}) m_input.clearAction(a);
         key(ToggleOverlay,Key::F1); key(ToggleCulling,Key::F2); key(ToggleColliders,Key::F3);
     }
@@ -641,11 +648,24 @@ bool VillageApp::onInit() {
         return false;
     }
 
+    if (!m_options.scriptPath.empty()) {
+        std::string scriptError;
+        if (!m_probe.load(m_options.scriptPath, &scriptError)) {
+            AGI_LOG_ERROR("{}", scriptError);
+            return false;
+        }
+        if (m_probe.hasPose()) {
+            m_options.hasPose          = true;
+            m_options.posePosition     = m_probe.posePosition();
+            m_options.poseYawDegrees   = m_probe.poseYaw();
+            m_options.posePitchDegrees = m_probe.posePitch();
+        }
+    }
     if (m_options.hasPose) {
         respawnAt(m_options.posePosition, m_options.poseYawDegrees, m_options.posePitchDegrees, true);
         // A still for a capture. With a person at the keyboard, or a capture
         // that plays a script, the pose is only where the game starts.
-        m_paused = m_options.smokeFrames > 0u && !uiCaptureScripted();
+        m_paused = m_options.smokeFrames > 0u && !uiCaptureScripted() && !m_probe.active();
     }
 
     if (m_options.smokeFrames == 0u) {
@@ -767,6 +787,7 @@ bool VillageApp::reloadVillageScene(bool resetLook) {
     }
     buildCollisionLab(); // v0.6.6: on its own platform, away from everything of the scene
     buildBladeLab();     // v0.6.7A: and the blade bench on another
+    buildGravityLab();   // v0.6.7B: and the gravity bench on a third
     m_collisionView.setBodyInfos(m_bodyInfos);
 
     setupPlayerVisuals();
@@ -877,6 +898,18 @@ void VillageApp::resizeOverlay() {
 }
 
 void VillageApp::respawnAt(const Vec3& feet, f32 yawDeg, f32 pitchDeg, bool applyLook) {
+    // v0.6.7B: the player's own gravity does not travel, and it arrives
+    // standing as the world's gravity has it (upright already: nothing is done).
+    m_gravityLab.release(*m_character);
+    (void)m_arcanaGame.endReorientation(); // v0.6.7C: nor does a reorientation: it is ended as its caster would end it
+    const Vec3 worldGravity = m_physics.config().gravity;
+    if (worldGravity.lengthSquared() > 1.0e-4f) {
+        const Vec3 up  = worldGravity.normalized() * -1.0f;
+        const Vec3 now = m_character->up();
+        if (up.x != now.x || up.y != now.y || up.z != now.z) {
+            m_character->setUpDirection(up);
+        }
+    }
     m_character->teleport(feet + Vec3{0.0f, 0.02f, 0.0f});
     m_crouchToggled = false;
     m_sprintToggled = false;
@@ -889,6 +922,7 @@ void VillageApp::respawnAt(const Vec3& feet, f32 yawDeg, f32 pitchDeg, bool appl
 }
 
 void VillageApp::onUpdate(f32 dt) {
+    if (m_probe.active()) dt = m_probe.frameDt(m_frameCounter); // a script chooses its frame times
     if (!m_options.perfCsv.empty()) perfCollect();
     if (m_frameCap > 0u) {
         std::this_thread::sleep_until(m_frameStart + std::chrono::duration_cast<Clock::duration>(
@@ -914,6 +948,8 @@ void VillageApp::onUpdate(f32 dt) {
         perfScript(dt);
     } else if (m_options.uiCheck) {
         uiCheckScript();
+    } else if (smoke && m_probe.active()) {
+        probeScript();
     } else if (smoke && !m_options.arcanaDemo.empty()) {
         arcanaDemoScript();
     } else if (smoke && uiCaptureScripted()) {
@@ -946,7 +982,10 @@ void VillageApp::onUpdate(f32 dt) {
         return;
     }
 
-    simulate(m_options.uiCheck ? 1.f/60.f : dt);
+    // The check runs two ticks a frame whatever the machine; the view, which
+    // has a pace of its own since v0.6.7C-R2, is given the same frame.
+    if (m_options.uiCheck) dt = 1.f/60.f;
+    simulate(dt);
 
     const f32 alpha = (m_paused || m_playerUi.paused() || m_uiConsumed) ? 1.0f : std::clamp(m_accumulator / kFixedDt, 0.0f, 1.0f);
     m_renderAlpha   = alpha;
@@ -954,11 +993,25 @@ void VillageApp::onUpdate(f32 dt) {
 
     CharacterCameraTarget target{};
     target.feetPosition = m_previous.feet + (m_current.feet - m_previous.feet) * alpha;
-    target.up           = m_character->up();
+    // v0.6.7B: up is interpolated like the position, so a turn of the capsule
+    // is as smooth as its motion at any frame rate. Unchanged between two
+    // ticks (always, upright) it is the tick's own value, bit for bit.
+    const bool upTurned = m_previous.up.x != m_current.up.x || m_previous.up.y != m_current.up.y || m_previous.up.z != m_current.up.z;
+    target.up           = upTurned ? (m_previous.up + (m_current.up - m_previous.up) * alpha).normalized() : m_current.up;
     target.velocity     = m_current.ownVelocity;
     target.crouching    = m_current.crouching;
     target.grounded     = m_current.grounded;
     target.sprinting    = m_current.sprinting;
+    // v0.6.7D: how far into a dodge, interpolated like the position.
+    target.dodging      = m_current.dodging;
+    target.dodge        = !m_current.dodging ? 0.0f
+                        : m_current.dodge >= m_previous.dodge ? m_previous.dodge + (m_current.dodge - m_previous.dodge) * alpha
+                        : m_current.dodge; // a new dodge chained to the last: from its own start
+    // v0.6.7C-R1: the capsule as it is, and the near plane as it is drawn, for the view's guard.
+    target.height       = m_current.height;
+    target.radius       = m_character->radius();
+    m_camera.config().nearPlane   = m_scene.camera().nearPlane();
+    m_camera.config().aspectRatio = m_scene.camera().aspectRatio();
     m_renderFeet        = target.feetPosition;
 
     const CharacterCameraPose& pose =
@@ -986,6 +1039,15 @@ void VillageApp::onUpdate(f32 dt) {
         m_collisionView.path(m_collisionLab.trail()); // where the bench's last shot has been
     }
     m_collisionView.update(m_scene, m_physics, viewer, dt);
+    if (m_probe.active()) probeRecord(pose);
+
+    // v0.6.7B: whose gravity the player has, on the HUD for as long as it is not simply the world's.
+    if (m_gravityLab.mode() != sandbox::GravityLab::Mode::World || !m_character->isAlignedToGravity() ||
+        (m_character->ambientGravity() - m_physics.config().gravity * m_character->config().gravityScale).lengthSquared() > 1.0e-6f) {
+        m_playerUi.setContext(m_gravityLab.describe(*m_character));
+    } else {
+        m_playerUi.setContext({});
+    }
 
     m_statusTimer = std::max(m_statusTimer - dt, 0.0f);
     m_updateUs    = elapsedUs(t0);
@@ -1026,6 +1088,12 @@ void VillageApp::onRender() {
         if (m_options.uiCheck) AGI_LOG_INFO("UI CHECK {}: pause over a sustained telekinesis, resume, new input, menu to menu, focus loss, resize, collision bench and blade bench through the laboratory",m_checkFailed?"FAILED":"PASSED");
         AGI_LOG_INFO("UI GPU: {:.2f} us, {} asynchronous samples",m_uiGpuTotal/static_cast<f64>(std::max<u64>(1,m_uiGpuSamples)),m_uiGpuSamples);
         AGI_LOG_INFO("UI: build {:.2f} us, submit {:.2f} us, {} draws, {} vertices, {} bytes upload, atlas 4194304 bytes",m_uiBuildTotal/m_frameCounter,m_uiSubmitTotal/m_frameCounter,uiStats.draws,uiStats.vertices,uiStats.uploadBytes);
+        if (m_probe.active()) {
+            AGI_LOG_INFO("{}", m_probe.tickSummary());
+            if (!m_options.tickLog.empty() && !m_probe.writeTicks(m_options.tickLog)) AGI_LOG_ERROR("tick log not written: {}", m_options.tickLog);
+            AGI_LOG_INFO("{}", m_probe.summary());
+            if (!m_options.probeLog.empty() && !m_probe.write(m_options.probeLog)) AGI_LOG_ERROR("probe log not written: {}", m_options.probeLog);
+        }
         const bool shot = m_options.screenshotPath.empty() || writeScreenshot();
         const Vec3 p    = m_character->position();
         const f64 ticks = static_cast<f64>(std::max<u64>(m_totalTicks, 1u));
@@ -1036,6 +1104,9 @@ void VillageApp::onRender() {
                      rs.drawCalls, rs.culledDraws, m_physics.bodyCount());
         AGI_LOG_INFO("VILLAGE SMOKE timings: physics {:.1f} us, character {:.1f} us, arcana and combat {:.1f} us (mean of {} ticks)",
                      m_totalPhysicsUs / ticks, m_totalCharacterUs / ticks, m_totalArcanaUs / ticks, m_totalTicks);
+        AGI_LOG_INFO("VILLAGE DODGE: {} dodge(s) paid for, stamina {:.0f} (last refused for want of it {:.2f} s ago), sword {}",
+                     m_arcanaGame.dodges(), m_arcanaGame.rpg().resource(m_arcanaGame.player(), rpg::Resource::Stamina),
+                     m_arcanaGame.refusalAge(rpg::Resource::Stamina), combat::swordPhaseName(m_arcanaGame.fighter().phase())); // v0.6.7D
         if (!m_options.arcanaDemo.empty()) {
             logArcanaDemo();
         }
@@ -1044,6 +1115,14 @@ void VillageApp::onRender() {
                          m_collisionView.bodiesDrawn(), m_collisionView.linesDrawn(),
                          m_collisionView.aimedLabel().empty() ? std::string("nothing") : m_collisionView.aimedLabel(),
                          m_collisionView.blockingLabel().empty() ? std::string("nothing") : m_collisionView.blockingLabel());
+        }
+        if (m_options.uiPage.starts_with("gravlab")) {
+            // Where gravity left the player at the gravity bench in this run (v0.6.7B).
+            const Vec3 up = m_character->up();
+            const Vec3 at = m_character->position() - m_gravityLab.origin();
+            AGI_LOG_INFO("VILLAGE GRAVITY BENCH: {} | up ({:.3f}, {:.3f}, {:.3f}) | feet at ({:.2f}, {:.2f}, {:.2f}) of the bench | {} | {} cut(s) ended on something, {} bodies struck",
+                         m_gravityLab.describe(*m_character), up.x, up.y, up.z, at.x, at.y, at.z,
+                         characterMoveStateName(m_character->moveState()), m_bladeStops, m_bladeStrikes);
         }
         if (m_options.uiPage.starts_with("blade")) {
             // What the sword did at the blade bench in this run (v0.6.7A).
@@ -1389,28 +1468,30 @@ void VillageApp::uiCheckScript() {
         }
         if (f == start + 2u * (row + 1u)) tap(Key::Enter);
     };
-    //    (Since v0.6.7A the blade bench has the first four rows: these are rows 4 to 8.)
+    //    (Since v0.6.7A the blade bench has four rows above these, and since
+    //    v0.6.7B the gravity bench eight above those: these are rows 12 to 16.
+    //    A row further down the list is two frames later for each row.)
     if (f == 280) m_checkLabLocked = m_collisionLab.doorLocked();
-    labRow(270, 4);
+    labRow(270, 12);
     if (f == 271) require(m_playerUi.page() == UiPage::Laboratory, "F10 opens the laboratory again");
-    if (f == 284) {
+    if (f == 300) {
         const Vec3 d = m_character->position() - m_collisionLab.arrival();
         require(!m_playerUi.paused(), "a row of the laboratory closes the menu");
-        require(std::hypot(d.x, d.z) < 0.5f && std::fabs(d.y) < 1.0f, "the fifth row of the laboratory is the collision bench");
+        require(std::hypot(d.x, d.z) < 0.5f && std::fabs(d.y) < 1.0f, "the thirteenth row of the laboratory is the collision bench");
     }
-    if (f == 288) tap(Key::F3);
-    if (f == 292) {
+    if (f == 304) tap(Key::F3);
+    if (f == 308) {
         require(m_collisionView.enabled(), "F3 shows the colliders");
         require(m_collisionView.jointsDrawn() > 0u && m_collisionView.sensorsDrawn() > 0u, "at the bench F3 draws joints and sensors");
     }
-    labRow(294, 5); // the swept shot
-    if (f == 370) require(lab.shotsFired == 1u && lab.shotsStopped == 1u && lab.shotsPassed == 0u, "the swept shot stops at the thin plate");
-    labRow(372, 6); // the shot with substeps
-    if (f == 450) require(lab.shotsFired == 2u && lab.shotsPassed == 1u, "the shot with substeps passes through the thin plate");
-    labRow(452, 7); // the lock of the third door
-    if (f == 470) require(m_collisionLab.doorLocked() != m_checkLabLocked, "the laboratory locks and unlocks the third door");
-    labRow(472, 8); // the lever of the gate
-    if (f == 636) require(m_collisionLab.gateHeight(m_physics) > 1.0f, "the lever thrown from the laboratory raises the gate");
+    labRow(310, 13); // the swept shot
+    if (f == 402) require(lab.shotsFired == 1u && lab.shotsStopped == 1u && lab.shotsPassed == 0u, "the swept shot stops at the thin plate");
+    labRow(404, 14); // the shot with substeps
+    if (f == 498) require(lab.shotsFired == 2u && lab.shotsPassed == 1u, "the shot with substeps passes through the thin plate");
+    labRow(500, 15); // the lock of the third door
+    if (f == 536) require(m_collisionLab.doorLocked() != m_checkLabLocked, "the laboratory locks and unlocks the third door");
+    labRow(538, 16); // the lever of the gate
+    if (f == 718) require(m_collisionLab.gateHeight(m_physics) > 1.0f, "the lever thrown from the laboratory raises the gate");
 
     // 8. The blade bench through the laboratory (v0.6.7A): the first row takes
     //    the player there, the second to its stations one after the other.
@@ -1431,40 +1512,168 @@ void VillageApp::uiCheckScript() {
         }
         return depth;
     };
-    labRow(640, 0);
-    if (f == 646) {
+    //    (Rows 8, 9 and 11 since the gravity bench took the first eight.)
+    labRow(720, 8);
+    if (f == 742) {
         const Vec3 d = m_character->position() - m_bladeLab.arrival();
-        require(std::hypot(d.x, d.z) < 0.5f && std::fabs(d.y) < 1.0f, "the first row of the laboratory is the blade bench");
+        require(std::hypot(d.x, d.z) < 0.5f && std::fabs(d.y) < 1.0f, "the ninth row of the laboratory is the blade bench");
     }
-    labRow(648, 1); // the open yard
-    labRow(656, 1); // the wall
-    if (f == 664) {
+    labRow(744, 9); // the open yard
+    labRow(768, 9); // the wall
+    if (f == 792) {
         const Vec3 d = m_character->position() - m_bladeLab.stand(sandbox::BladeLab::Station::Wall);
-        require(std::hypot(d.x, d.z) < 0.5f, "the second row of the laboratory goes from station to station of the blade bench");
+        require(std::hypot(d.x, d.z) < 0.5f, "the tenth row of the laboratory goes from station to station of the blade bench");
         m_checkBladeDepth = 0.0f;
         m_checkBladeGaveWay = false;
     }
-    if (f >= 670 && f < 800 && sword.hasSolidPose()) {
+    if (f >= 798 && f < 928 && sword.hasSolidPose()) {
         m_checkBladeDepth    = std::max(m_checkBladeDepth, drawnDepth());
         m_checkBladeGaveWay |= sword.solid().status() != combat::BladeStatus::Free;
     }
-    if (f == 700) {
+    if (f == 828) {
         require(sword.hasSolidPose(), "the game keeps a solid sword");
         require(m_checkBladeGaveWay, "a metre from the wall the sword at rest gives way to it");
         m_checkBladeStops   = m_bladeStops;
         m_checkBladeStrikes = m_bladeStrikes;
         input().onMouseButtonChanged(MouseButton::Left, true); // a light attack, by the real button
     }
-    if (f == 702) input().onMouseButtonChanged(MouseButton::Left, false);
-    if (f == 800) {
+    if (f == 830) input().onMouseButtonChanged(MouseButton::Left, false);
+    if (f == 928) {
         require(m_bladeStops + m_bladeStrikes > m_checkBladeStops + m_checkBladeStrikes, "the wall answers the blow: the cut ends on it or the sword pressed against it strikes it");
         require(m_checkBladeDepth == 0.0f, "at no frame is the blade that is drawn in the wall");
         require(sword.phase() == combat::SwordPhase::Idle, "the attack is over");
     }
-    labRow(802, 3); // the solid sword off: the bench's comparison
-    if (f == 816) require(!sword.config().solidBlade, "the laboratory turns the solid sword off");
-    labRow(818, 3);
-    if (f == 832) require(sword.config().solidBlade, "and on again");
+    labRow(930, 11); // the solid sword off: the bench's comparison
+    if (f == 958) require(!sword.config().solidBlade, "the laboratory turns the solid sword off");
+    labRow(960, 11);
+    if (f == 988) require(sword.config().solidBlade, "and on again");
+
+    // 9. The gravity bench through the laboratory and the real keys (v0.6.7B).
+    //    The first row takes the player into the hall. G with the east wall
+    //    under the crosshair sends the player's gravity to it: it falls there,
+    //    turns and stands on the wall, and the view turns with it and with
+    //    nothing else (the yaw is not touched, no frame jumps). There W walks
+    //    up the wall, the sword swung by the real button stays out of what is
+    //    solid, H gives the world's gravity back and the view is the one it
+    //    was. N and J answer, and no frame of all this is airborne for ever.
+    const Vec3 hallEast = m_gravityLab.hallCenter() + Vec3{sandbox::GravityLab::kHallHalf.x, 0.0f, 0.0f};
+    auto viewTurn = [&] { // how far the view turned since the frame before
+        const Vec3 look = m_camera.lookDirection();
+        const f32 turn  = std::atan2(Vec3::cross(m_checkGravityLook, look).length(), Vec3::dot(m_checkGravityLook, look));
+        m_checkGravityLook = look;
+        return turn;
+    };
+    labRow(990, 0);
+    if (f == 996) {
+        const Vec3 d = m_character->position() - m_gravityLab.arrival();
+        require(std::hypot(d.x, d.z) < 0.5f && std::fabs(d.y) < 1.0f, "the first row of the laboratory is the gravity bench");
+        m_camera.setLook(math::radians(90.0f), 0.0f); // the east wall ahead, 7 m away
+    }
+    if (f == 1000) {
+        m_checkGravityYaw  = m_camera.yaw();
+        m_checkGravityLook = m_camera.lookDirection();
+        m_checkGravityTurn = 0.0f;
+        tap(Key::G);
+    }
+    if (f > 1000 && f <= 1380) m_checkGravityTurn = std::max(m_checkGravityTurn, viewTurn());
+    if (f == 1004) {
+        require(m_character->hasPersonalGravity() && m_gravityLab.mode() == sandbox::GravityLab::Mode::Chosen, "G gives the player a gravity of its own");
+        require(!m_character->isGrounded(), "the floor no longer holds it");
+    }
+    if (f == 1130) {
+        const Vec3 up = m_character->up();
+        require(m_character->isGrounded() && m_character->isAlignedToGravity(), "it stands on the wall it aimed at");
+        require(std::fabs(up.x + 1.0f) < 1.0e-4f && std::fabs(up.y) < 1.0e-3f && std::fabs(up.z) < 1.0e-3f, "its up is the wall's normal");
+        require(std::fabs(m_character->position().x - hallEast.x) < 0.01f, "its feet are on the wall");
+        require(m_camera.yaw() == m_checkGravityYaw, "the turn of the body did not touch the yaw");
+        require(std::fabs(Vec3::dot(m_camera.up(), up) - 1.0f) < 1.0e-4f, "the view stands as the body stands");
+        m_checkGravityStart = m_character->position();
+        m_checkGravityAir   = false;
+        key(Key::W, true);
+    }
+    if (f > 1130 && f <= 1160) m_checkGravityAir |= !m_character->isGrounded();
+    if (f == 1160) {
+        key(Key::W, false);
+        const Vec3 moved = m_character->position() - m_checkGravityStart;
+        require(!m_checkGravityAir, "it walks on the wall without leaving it");
+        require(moved.length() > 1.0f && Vec3::dot(moved.normalized(), m_camera.moveForward()) > 0.99f, "W on the wall goes where the view points");
+        require(std::fabs(moved.x) < 0.01f, "and along the wall, not off it");
+        m_checkBladeDepth = 0.0f;
+        input().onMouseButtonChanged(MouseButton::Left, true); // a light attack standing on the wall
+    }
+    if (f == 1162) input().onMouseButtonChanged(MouseButton::Left, false);
+    if (f >= 1160 && f < 1250 && sword.hasSolidPose()) m_checkBladeDepth = std::max(m_checkBladeDepth, drawnDepth());
+    if (f == 1250) {
+        require(m_checkBladeDepth == 0.0f, "on the wall, at no frame is the blade that is drawn in anything");
+        require(sword.phase() == combat::SwordPhase::Idle, "the attack made on the wall is over");
+        tap(Key::N); // the next strength: 0.3 g
+    }
+    if (f == 1254) require(std::fabs(m_gravityLab.strength() - 0.3f) < 1.0e-3f && m_character->isGrounded(), "N weakens the player's gravity and it stays on the wall");
+    if (f == 1256) tap(Key::J);
+    if (f == 1260) require(m_gravityLab.mode() == sandbox::GravityLab::Mode::Surface, "J makes gravity follow the ground");
+    if (f == 1262) tap(Key::H);
+    if (f == 1266) require(!m_character->hasPersonalGravity() && m_gravityLab.mode() == sandbox::GravityLab::Mode::World, "H gives the world's gravity back");
+    if (f == 1380) {
+        const Vec3 up = m_character->up();
+        require(m_character->isGrounded() && up.x == 0.0f && up.y == 1.0f && up.z == 0.0f, "it stands on the floor again, upright to the last bit");
+        require(m_camera.frame().w == 1.0f && m_camera.frame().x == 0.0f && m_camera.frame().y == 0.0f && m_camera.frame().z == 0.0f, "and the view's frame is the world's again");
+        // Two ticks a frame: the view turns no faster than the capsule does.
+        require(m_checkGravityTurn <= 2.0f * m_character->config().reorientMaxRate * kFixedDt + 1.0e-3f, "at no frame did the view jump");
+        require(m_gravityLab.zonesActive(), "the zones of the bench exist while the player is there");
+    }
+    labRow(1384, 1); // the next station: the ring
+    if (f == 1392) {
+        const Vec3 d = m_character->position() - m_gravityLab.stand(sandbox::GravityLab::Station::Ring);
+        require(std::hypot(d.x, d.z) < 0.5f, "the second row of the laboratory goes from station to station of the gravity bench");
+    }
+    labRow(1396, 17); // the village's entrance: away from the bench
+    if (f == 1470) require(!m_gravityLab.zonesActive(), "and nothing of the bench is left running when the player is away");
+
+    // 10. The reorientation as a spell (v0.6.7C), by the real keys. The
+    //     bench's first row equips it. F with the east wall under the
+    //     crosshair is paid for, makes a manifestation and puts the player on
+    //     that wall; keeping it costs mana; R ends it and the player comes
+    //     back upright under the gravity that is left. Without mana, F is
+    //     refused and costs nothing.
+    const f32 castCost = m_arcanaGame.abilityEntry(sandbox::Ability::Reorientation).cost;
+    labRow(1474, 0);
+    if (f == 1482) {
+        require(m_arcanaGame.ability() == sandbox::Ability::Reorientation, "arriving at the gravity bench equips the reorientation");
+        m_camera.setLook(math::radians(90.0f), 0.0f);
+    }
+    if (f == 1520) {
+        m_checkMana = mana();
+        require(m_checkMana > castCost + 10.0f, "there is mana to cast it");
+        tap(Key::F);
+    }
+    if (f == 1524) {
+        require(m_arcanaGame.isReoriented() && m_character->hasPersonalGravity(), "F casts it: a manifestation, and the player's own gravity");
+        require(m_gravityLab.mode() == sandbox::GravityLab::Mode::World, "the bench is not the one holding that gravity");
+        require(mana() < m_checkMana - castCost + 1.0f && mana() > m_checkMana - castCost - 1.0f, "it was paid for once");
+        require(!m_character->isGrounded(), "and the floor lets go");
+    }
+    if (f == 1650) {
+        const Vec3 up = m_character->up();
+        require(m_character->isGrounded() && m_character->isAlignedToGravity() && std::fabs(up.x + 1.0f) < 1.0e-4f, "it stands on the wall the spell chose");
+        require(std::fabs(m_character->position().x - hallEast.x) < 0.01f, "its feet on that wall");
+        require(mana() < m_checkMana - castCost - 1.0f, "and keeping it costs mana");
+        tap(Key::R);
+    }
+    if (f == 1654) require(!m_arcanaGame.isReoriented() && !m_character->hasPersonalGravity(), "R ends it and gives the gravity back");
+    if (f == 1770) {
+        const Vec3 up = m_character->up();
+        require(m_character->isGrounded() && up.x == 0.0f && up.y == 1.0f && up.z == 0.0f, "back on the floor, upright");
+        handleLaboratory(sandbox::LabAction::Drain);
+    }
+    if (f == 1776) {
+        m_checkMana = mana();
+        m_camera.setLook(math::radians(90.0f), 0.0f);
+        tap(Key::F);
+    }
+    if (f == 1782) {
+        require(!m_arcanaGame.isReoriented() && !m_character->hasPersonalGravity() && m_character->isGrounded(), "without mana the cast is refused");
+        require(mana() >= m_checkMana && m_arcanaGame.refusalAge(rpg::Resource::Mana) < 0.5f, "it costs nothing, and the refusal is said");
+    }
 }
 
 // Captures that need the game to have done something (--ui-page hud,
@@ -1502,6 +1711,58 @@ void VillageApp::uiCaptureScript() {
             if (f == 40u) input().onMouseButtonChanged(button, true);
             if (f == 42u) input().onMouseButtonChanged(button, false);
         }
+    } else if (m_options.uiPage.starts_with("gravlab")) {
+        // v0.6.7B, the gravity bench by the laboratory's own commands and the
+        // real keys. "gravlab": the arrival. "gravlab-N": station N (0 hall,
+        // 1 ring, 2 weightless, 3 light, 4 heavy, 5 sideways, 6 inverted).
+        // Then, in any combination: "-east" / "-north" / "-up" turn the view
+        // (to the east wall, the north wall, the ceiling) and press G at
+        // frame 40; "-follow" presses J at frame 40; "-walk" holds W from
+        // frame 44 on; "-walklate" holds W from frame 200 for half a second;
+        // "-light" attacks by the mouse button 60 frames before the end;
+        // "-third" is the third-person view.
+        const std::string& page = m_options.uiPage;
+        const auto has          = [&](const char* suffix) { return page.find(suffix) != std::string::npos; };
+        if (f == 2u) {
+            handleLaboratory(sandbox::LabAction::GravityBench);
+            if (page.size() > 8u && page[8] >= '0' && page[8] <= '6') {
+                m_gravityStation = static_cast<u32>(page[8] - '0');
+                handleLaboratory(sandbox::LabAction::GravityStation);
+            }
+            if (has("-third")) m_camera.setView(CameraView::ThirdPerson);
+        }
+        if (f == 8u) {
+            if (has("-east")) m_camera.setLook(math::radians(90.0f), 0.0f);
+            if (has("-north")) m_camera.setLook(0.0f, 0.0f);
+            if (has("-up")) m_camera.setLook(m_camera.yaw(), math::radians(-84.0f));
+        }
+        // (Frame 40, not sooner: the arrival is a fall of 4 cm, and a gravity
+        // changed during it keeps the speed of that fall, as it should.)
+        // "-cast" (v0.6.7C): the spell instead of the bench's key. F, with the
+        // Reorientation the arrival equipped; "-end" then ends it with R, 150 frames later.
+        if (f == 40u && (has("-east") || has("-north") || has("-up"))) {
+            const Key key = has("-cast") ? Key::F : Key::G;
+            input().onKeyStateChanged(static_cast<u16>(key), true);
+            input().onKeyStateChanged(static_cast<u16>(key), false);
+        }
+        if (f == 190u && has("-cast") && has("-end")) {
+            input().onKeyStateChanged(static_cast<u16>(Key::R), true);
+            input().onKeyStateChanged(static_cast<u16>(Key::R), false);
+        }
+        if (f == 40u && has("-follow")) {
+            input().onKeyStateChanged(static_cast<u16>(Key::J), true);
+            input().onKeyStateChanged(static_cast<u16>(Key::J), false);
+        }
+        if (has("-walklate")) {
+            if (f == 200u) input().onKeyStateChanged(static_cast<u16>(Key::W), true);
+            if (f == 230u) input().onKeyStateChanged(static_cast<u16>(Key::W), false);
+        } else if (has("-walk") && f == 44u) {
+            input().onKeyStateChanged(static_cast<u16>(Key::W), true);
+        }
+        if (has("-light") && m_options.smokeFrames > 70u) {
+            if (f == m_options.smokeFrames - 60u) input().onMouseButtonChanged(MouseButton::Left, true);
+            if (f == m_options.smokeFrames - 58u) input().onMouseButtonChanged(MouseButton::Left, false);
+        }
     } else if (m_options.uiPage == "pickup") {
         // Nothing to do: the pose puts an item of the scene under the crosshair and the game ticks.
     } else if (m_options.uiPage == "social") {
@@ -1520,6 +1781,109 @@ void VillageApp::uiCaptureScript() {
             input().onKeyStateChanged(static_cast<u16>(Key::E), false);
         }
     }
+}
+
+// v0.6.7C-R1: a script of VillageProbe, through the same input a person uses.
+void VillageApp::probeScript() {
+    for (const ProbeEvent& e : m_probe.eventsAt(m_frameCounter)) {
+        using K = ProbeEvent::Kind;
+        const auto button = [&] { return e.code == 0 ? MouseButton::Left : (e.code == 1 ? MouseButton::Right : MouseButton::Middle); };
+        switch (e.kind) {
+            case K::KeyDown:   input().onKeyStateChanged(e.code, true); break;
+            case K::KeyUp:     input().onKeyStateChanged(e.code, false); break;
+            case K::MouseDown: input().onMouseButtonChanged(button(), true); break;
+            case K::MouseUp:   input().onMouseButtonChanged(button(), false); break;
+            case K::Look:      m_camera.setLook(math::radians(e.a), math::radians(e.b)); break;
+            case K::Turn:      m_camera.addLook(math::radians(e.a), math::radians(e.b)); break;
+            case K::Ability:   (void)m_arcanaGame.equipAbility(static_cast<sandbox::Ability>(e.number), static_cast<u8>(e.frames)); break;
+            case K::View:      m_camera.setView(e.number == 1 ? CameraView::ThirdPerson : CameraView::FirstPerson); break;
+            case K::Colliders: m_collisionView.setEnabled(e.number != 0); break;
+        }
+    }
+}
+
+// One row of the probe's tick log (v0.6.7C-R2): the simulation as this tick left it.
+void VillageApp::probeTick(const CharacterInput& input, const Vec3& upBefore, f32 dt) {
+    ProbeTick t{};
+    t.tick     = static_cast<u32>(m_totalTicks);
+    t.time     = m_simTime;
+    t.feet     = m_character->position();
+    t.up       = m_character->up();
+    t.velocity = m_character->velocity();
+    t.gravity  = m_character->gravity();
+    const f32 weight = t.gravity.length();
+    t.wantedUp = weight > 1.0e-4f ? t.gravity * (-1.0f / weight) : t.up;
+    t.upError  = std::acos(std::clamp(Vec3::dot(t.up, t.wantedUp), -1.0f, 1.0f));
+    t.turnSpeed = std::acos(std::clamp(Vec3::dot(t.up, upBefore), -1.0f, 1.0f)) / dt;
+    const bool own   = m_character->hasPersonalGravity();
+    const bool field = (m_character->ambientGravity() - m_physics.config().gravity * m_character->config().gravityScale).lengthSquared() > 1.0e-6f;
+    t.source = own ? 'p' : (field ? 'f' : 'w');
+    const arcana::ArcanaWorld::FieldInfluence influence = m_arcanaGame.arcana().fieldInfluenceAt(m_character->center());
+    t.fieldSerial = influence.serial;
+    t.fields      = influence.fields;
+    t.fieldDepth  = influence.depth;
+    t.fieldWeight = influence.weight;
+    t.grounded        = m_character->isGrounded();
+    t.weightless      = m_character->isWeightless();
+    t.aligned         = m_character->isAlignedToGravity();
+    t.reoriented      = m_character->events().reoriented;
+    t.reorientBlocked = m_character->events().reorientBlocked;
+    t.crushed         = m_character->events().crushed;
+    t.landed          = m_character->events().landed;
+    t.landingSpeed    = m_character->events().landingSpeed;
+    t.groundNormal    = t.grounded ? m_character->groundNormal() : Vec3::zero();
+    t.ground          = t.grounded ? std::string{m_arcanaGame.bodyName(m_character->groundBody())} : std::string{};
+    t.eye        = t.feet + t.up * std::max(m_character->height() - 0.16f, 0.3f);
+    t.cameraEye  = m_camera.pose().position;
+    t.cameraLook = m_camera.lookDirection();
+    t.cameraUp   = m_camera.up();
+    t.yaw        = m_camera.yaw();
+    t.pitch      = m_camera.pitch();
+    t.move       = input.move;
+    t.jump       = input.jumpPressed;
+    t.crouch     = input.crouch;
+    t.moveState  = static_cast<u8>(m_character->moveState());
+    t.health     = m_arcanaGame.rpg().resource(m_arcanaGame.player(), rpg::Resource::Health);
+    m_probe.recordTick(t);
+}
+
+// One row of the probe's log: the frame as it is about to be drawn.
+void VillageApp::probeRecord(const CharacterCameraPose& pose) {
+    const sandbox::ArcanaGame& game = m_arcanaGame;
+    ProbeSample s{};
+    s.frame      = m_frameCounter;
+    s.time       = m_simTime;
+    s.alpha      = m_renderAlpha;
+    s.ticks      = m_ticksThisFrame;
+    s.feet       = m_character->position();
+    s.up         = m_character->up();
+    s.velocity   = m_character->velocity();
+    s.gravity    = m_character->gravity();
+    s.grounded   = m_character->isGrounded();
+    s.weightless = m_character->isWeightless();
+    s.aligned    = m_character->isAlignedToGravity();
+    s.personal   = m_character->hasPersonalGravity();
+    s.field      = (m_character->ambientGravity() - m_physics.config().gravity * m_character->config().gravityScale).lengthSquared() > 1.0e-6f;
+    s.reoriented      = m_character->events().reoriented;
+    s.reorientBlocked = m_character->events().reorientBlocked;
+    s.crushed         = m_character->events().crushed;
+    s.eye        = pose.position;
+    s.look       = m_camera.lookDirection();
+    s.cameraUp   = m_camera.up();
+    s.frameDt    = m_probe.frameDt(m_frameCounter);
+    s.health     = game.rpg().resource(game.player(), rpg::Resource::Health);
+    const combat::SwordFighter& sword = game.fighter();
+    s.bladeValid = sword.hasSolidPose();
+    std::array<Capsule, 2> solids{};
+    if (s.bladeValid) {
+        s.bladeStatus   = sword.solid().status();
+        s.bladeSnapped  = sword.solid().snapped();
+        s.bladeReported = sword.solid().penetration();
+        s.blade         = sword.renderPose(m_renderAlpha);
+        solids          = sword.solid().solids(s.blade);
+    }
+    m_probe.measure(s, m_manifest, m_physics, m_character->queryFilter(), sword.solid().shape(), solids);
+    m_probe.record(s);
 }
 
 void VillageApp::handleLaboratory(sandbox::LabAction action) {
@@ -1573,6 +1937,60 @@ void VillageApp::handleLaboratory(sandbox::LabAction action) {
     case L::BladeReset:
         m_bladeLab.reset(m_physics);
         say("bancada da lâmina: portas, alvos e objetos de volta ao lugar");
+        break;
+    // v0.6.7B: the gravity bench (sandbox/src/lab/GravityLab) and the player's own gravity.
+    case L::GravityBench:
+        m_gravityStation = 1;
+        travel(m_gravityLab.arrival(), sandbox::GravityLab::kArrivalYawDeg, sandbox::GravityLab::kArrivalPitchDeg,
+               m_arcanaGame.equipAbility(sandbox::Ability::Reorientation)
+                   ? "bancada de gravidade: Reorientação equipada (F conjura na superfície da mira, R encerra). G e H: o mesmo sem custo, de bancada"
+                   : "bancada de gravidade: G manda a gravidade para a superfície na mira, H devolve a do mundo (este perfil não conhece a Reorientação)");
+        break;
+    case L::GravityStation: {
+        const auto station = static_cast<sandbox::GravityLab::Station>(m_gravityStation % sandbox::GravityLab::kStations);
+        m_gravityStation   = (m_gravityStation + 1u) % static_cast<u32>(sandbox::GravityLab::kStations);
+        travel(m_gravityLab.stand(station), sandbox::GravityLab::standYawDeg(station), 2.0f,
+               std::format("gravidade: {}", sandbox::GravityLab::stationName(station)));
+        break;
+    }
+    case L::GravityAim: {
+        (void)m_arcanaGame.endReorientation(); // the bench takes the player's gravity: the spell lets go of it first
+        const sandbox::AimFrame aim = aimFrame();
+        if (m_gravityLab.aimAtSurface(m_physics, *m_character, aim.eye, aim.direction)) {
+            say(std::format("gravidade própria: {} · {:.1f} g (H devolve a do mundo)", sandbox::GravityLab::directionName(m_gravityLab.down()), m_gravityLab.strength()));
+        } else {
+            say("gravidade: nenhuma superfície na mira");
+        }
+        break;
+    }
+    case L::GravityRelease:
+        (void)m_arcanaGame.endReorientation(); // H is "back to the world's gravity", whoever had changed it
+        m_gravityLab.release(*m_character);
+        say("gravidade: a do mundo");
+        break;
+    case L::GravityStrength:
+        (void)m_arcanaGame.endReorientation();
+        m_gravityLab.nextStrength(*m_character);
+        say(std::format("gravidade própria: {:.1f} g, para {}", m_gravityLab.strength(), sandbox::GravityLab::directionName(m_gravityLab.down())));
+        break;
+    case L::GravitySurface: {
+        const bool on = m_gravityLab.mode() != sandbox::GravityLab::Mode::Surface;
+        (void)m_arcanaGame.endReorientation();
+        m_gravityLab.setSurfaceMode(*m_character, on);
+        say(on ? "gravidade segue o chão: LIGADA (ande por rampas e curvas: o que você pisa é o seu chão)"
+               : "gravidade segue o chão: DESLIGADA (fica a que você tinha; H devolve a do mundo)");
+        break;
+    }
+    case L::GravitySequence: {
+        const bool on = m_gravityLab.mode() != sandbox::GravityLab::Mode::Sequence;
+        (void)m_arcanaGame.endReorientation();
+        m_gravityLab.setSequence(*m_character, on);
+        say(on ? "gravidade em sequência: muda sozinha a cada 2,5 s (H encerra)" : "gravidade em sequência: encerrada (fica a que você tinha)");
+        break;
+    }
+    case L::GravityReset:
+        m_gravityLab.reset(m_physics);
+        say("bancada de gravidade: alvos e caixotes de volta ao lugar");
         break;
     case L::BladeSolid: {
         bool& solid = m_arcanaGame.fighter().config().solidBlade;
@@ -1722,6 +2140,15 @@ void VillageApp::tick(f32 dt) {
             pushAimedBody();
         }
     }
+    // v0.6.7B: the gravity bench first (its zones are fields the game's tick
+    // then applies; the player's own gravity is what the character then feels).
+    // v0.6.7C: one writer of the player's own gravity at a time. A
+    // reorientation cast while the bench had it takes it from the bench.
+    if (m_arcanaGame.isReoriented() && m_gravityLab.mode() != sandbox::GravityLab::Mode::World) {
+        m_gravityLab.release(*m_character);
+    }
+    gravityCommands();
+    m_gravityLab.tick(&m_arcanaGame.arcana(), *m_character, dt);
     m_arcanaGame.tick(commands, aimFrame(), *m_character, dt);
     m_bladeStops   += m_arcanaGame.fighter().events().bladeStopped ? 1u : 0u;
     m_bladeStrikes += static_cast<u32>(m_arcanaGame.fighter().hits().size());
@@ -1730,6 +2157,7 @@ void VillageApp::tick(f32 dt) {
     m_totalArcanaUs += arcanaUs;
 
     const CharacterInput in = gatherCharacterInput();
+    const Vec3 upBefore     = m_character->up();
     const auto t0           = Clock::now();
     m_character->update(in, dt);
     const f64 characterUs = elapsedUs(t0);
@@ -1752,6 +2180,7 @@ void VillageApp::tick(f32 dt) {
     m_simTime += dt;
     ++m_ticksAccum;
     ++m_totalTicks;
+    if (m_probe.active()) probeTick(in, upBefore, dt);
 
     m_current      = snapshot();
     m_maxSpeedSeen = std::max(m_maxSpeedSeen, m_current.velocity.length());
@@ -1759,11 +2188,40 @@ void VillageApp::tick(f32 dt) {
         m_previous = m_current;
         m_camera.snap();
     }
-    if (m_character->position().y < -25.0f) {
-        respawnAt(m_manifest.spawnPosition(), m_manifest.spawnYawDegrees(), m_manifest.spawnPitchDegrees(), false);
-        m_status      = "saiu dos limites: respawn";
+    // At the gravity bench a fall hurts as it does anywhere (it is the same
+    // rule, in every direction), and health comes back by itself: the bench
+    // is for trying gravity, not for dying of it.
+    if (m_gravityBenchAge == 0.0f && !m_arcanaGame.isDefeated()) {
+        m_arcanaGame.rpg().restore(m_arcanaGame.player(), rpg::Resource::Health, 40.0f * dt);
+    }
+    // Out of the world, which since v0.6.7B has no "below" of its own: the
+    // player can fall towards any side. Back to the gravity bench if that is
+    // where it fell from, to the village's entrance otherwise.
+    m_gravityBenchAge = m_gravityLab.contains(m_character->center()) ? 0.0f : std::min(m_gravityBenchAge + dt, 1.0e9f);
+    const Vec3 where  = m_character->position();
+    if (where.y < -25.0f || where.y > 320.0f || std::fabs(where.x) > 420.0f || std::fabs(where.z) > 420.0f) {
+        if (m_gravityBenchAge < 30.0f) {
+            respawnAt(m_gravityLab.arrival(), sandbox::GravityLab::kArrivalYawDeg, sandbox::GravityLab::kArrivalPitchDeg, true);
+            m_status = "saiu dos limites: de volta à bancada de gravidade, com a gravidade do mundo";
+        } else {
+            respawnAt(m_manifest.spawnPosition(), m_manifest.spawnYawDegrees(), m_manifest.spawnPitchDegrees(), false);
+            m_status = "saiu dos limites: respawn";
+        }
         m_statusTimer = 3.5f;
     }
+}
+
+// The keys of the player's own gravity (v0.6.7B): one press, one tick, like
+// every other command of the game. They do what the laboratory's rows do.
+void VillageApp::gravityCommands() {
+    if (!m_options.arcanaDemo.empty()) {
+        return; // the historical bindings have other uses for these letters
+    }
+    auto pressed = [this](Action action) { return m_input.consumePress(action, kPressWindow) && m_gameplayInput && !m_arcanaGame.isDefeated(); };
+    if (pressed(GravityAim)) handleLaboratory(sandbox::LabAction::GravityAim);
+    if (pressed(GravityRelease)) handleLaboratory(sandbox::LabAction::GravityRelease);
+    if (pressed(GravityStrength)) handleLaboratory(sandbox::LabAction::GravityStrength);
+    if (pressed(GravitySurface)) handleLaboratory(sandbox::LabAction::GravitySurface);
 }
 
 CharacterInput VillageApp::gatherCharacterInput() {
@@ -1786,6 +2244,7 @@ CharacterInput VillageApp::gatherCharacterInput() {
     }
     const bool forwards = m_camera.view() == CameraView::ThirdPerson || y > 0.3f;
     in.move        = move;
+    in.facing      = m_camera.lookDirection(); // which way to roll over when gravity reverses exactly: what is ahead stays ahead
     in.sprint      = (m_input.isDown(Sprint) || m_sprintToggled) && forwards && m_arcanaGame.canSprint();
     in.crouch      = m_input.isDown(CrouchHold) || m_crouchToggled;
     in.jumpHeld    = m_input.isDown(Jump);
@@ -1798,10 +2257,13 @@ VillageApp::CharacterSnapshot VillageApp::snapshot() const {
     s.feet        = m_character->position() + m_character->up() * m_character->stepSmoothingOffset();
     s.velocity    = m_character->velocity();
     s.ownVelocity = m_character->relativeVelocity();
+    s.up          = m_character->up();
     s.height      = m_character->height();
     s.crouching   = m_character->isCrouching();
     s.grounded    = m_character->isGrounded();
     s.sprinting   = m_character->moveState() == CharacterMoveState::Sprinting;
+    s.dodging     = m_character->isDodging();
+    s.dodge       = m_character->dodgeProgress();
     return s;
 }
 
@@ -1831,6 +2293,9 @@ namespace {
 // anything the scene places.
 constexpr Vec3 kCollisionLabOrigin{0.0f, 40.0f, -160.0f};
 constexpr Vec3 kBladeLabOrigin{60.0f, 40.0f, -160.0f};
+// The gravity bench (v0.6.7B): 100 m long, south of the other two and well
+// clear of them (its floor reaches from z = -260 to -228, theirs end at -172).
+constexpr Vec3 kGravityLabOrigin{0.0f, 40.0f, -250.0f};
 
 // A hull as a mesh: each face a fan, both ways round so the winding does not matter.
 [[nodiscard]] MeshData hullMeshData(const ConvexHull& hull) {
@@ -1888,7 +2353,7 @@ std::shared_ptr<Mesh> VillageApp::collisionLabMesh(const Collider& collider) {
 // Something to draw a body of the bench with: one entity for a convex
 // collider, one per child for a compound. A body that moves is followed like
 // every other dynamic visual of the village.
-void VillageApp::addCollisionLabVisual(BodyHandle bodyHandle, const Vec4& color) {
+void VillageApp::addCollisionLabVisual(BodyHandle bodyHandle, const Vec4& color, bool castsShadow) {
     const RigidBody* body = m_physics.getBody(bodyHandle);
     if (body == nullptr) {
         return;
@@ -1908,6 +2373,7 @@ void VillageApp::addCollisionLabVisual(BodyHandle bodyHandle, const Vec4& color)
         if (Entity* e = m_scene.get(handle)) {
             e->mesh               = mesh;
             e->material.baseColor = color;
+            e->castsShadow        = castsShadow;
             e->transform.position = body->position + body->rotation.rotate(localPosition);
             e->transform.rotation = body->rotation * localRotation;
             e->transform.scale    = scale;
@@ -1966,6 +2432,20 @@ void VillageApp::buildBladeLab() {
     }
 }
 
+// The gravity bench (v0.6.7B). Every body is drawn with the colour the
+// bench gives it: the six surfaces of the hall differ, so whoever stands on
+// one always knows which it is.
+void VillageApp::buildGravityLab() {
+    m_gravityLab.build(m_physics, kGravityLabOrigin);
+    for (const BodyHandle handle : m_gravityLab.bodies()) {
+        // What stands still casts no shadow: the hall is a closed room and the
+        // renderer has one light, the sun. With its walls and ceiling casting,
+        // everything inside would be drawn in their shadow.
+        const RigidBody* body = m_physics.getBody(handle);
+        addCollisionLabVisual(handle, m_gravityLab.tint(handle), body != nullptr && body->type != BodyType::Static);
+    }
+}
+
 void VillageApp::syncAndInterpolateDynamicVisuals(f32 alpha) {
     bool gone = false;
     for (const DynamicVisualLink& link : m_dynamicLinks) {
@@ -2010,8 +2490,9 @@ void VillageApp::syncAndInterpolateDynamicVisuals(f32 alpha) {
 void VillageApp::updateCharacterVisual(const CharacterCameraTarget& target, const CharacterCameraPose& pose, f32 dt) {
     const f32 blend = 1.0f - std::exp(-14.0f * std::max(dt, 0.0f));
     m_visualHeight += (m_current.height - m_visualHeight) * blend;
-    const Quat facing  = Quat::fromAxisAngle({0.0f, 1.0f, 0.0f}, pose.bodyYaw);
-    const Vec3 forward = {std::sin(pose.bodyYaw), 0.0f, std::cos(pose.bodyYaw)};
+    // v0.6.7B: the body stands along its own up, facing by an angle of the view's frame.
+    const Quat facing  = m_camera.bodyOrientation();
+    const Vec3 forward = facing.rotate({0.0f, 0.0f, 1.0f});
     if (Entity* e = m_scene.get(m_bodyEntity)) {
         e->visible            = pose.characterVisible;
         e->transform.position = target.feetPosition + target.up * (0.5f * m_visualHeight);
@@ -2055,6 +2536,12 @@ sandbox::PlayerCommands VillageApp::gatherArcanaCommands() {
         else pushAimedBody();
     }
     c.benchNextProfile = pressed(BenchProfile);
+    // v0.6.7D: the dodge goes where the movement keys point now (none: a step back).
+    c.dodge = pressed(Dodge);
+    if (c.dodge) {
+        const Vec3 wish = m_camera.moveRight() * m_input.axis(MoveX) + m_camera.moveForward() * m_input.axis(MoveY);
+        c.dodgeDirection = wish.lengthSquared() > 0.04f ? wish : Vec3::zero();
+    }
     c.guardHeld       = m_gameplayInput && m_input.isDown(Guard);
     c.rotateYaw       = m_input.axis(RotateYaw);
     c.rotatePitch     = m_input.axis(RotatePitch);
@@ -2071,8 +2558,15 @@ sandbox::AimFrame VillageApp::aimFrame() const {
     aim.up          = m_character->up();
     aim.eye         = m_character->position() + aim.up * std::max(m_character->height() - 0.16f, 0.3f);
     aim.yaw         = m_camera.yaw();
+    aim.frame       = m_camera.frame(); // v0.6.7B: the yaw is an angle of this frame
     const Vec3 look = m_camera.lookDirection();
     aim.direction   = look;
+    // v0.6.7C-R2: three things, each from where it belongs. The eyes and the
+    // up are the simulation's (the body, now). The direction is the VIEW's,
+    // exactly: what is under the crosshair is what a ray, a cast and the
+    // sword are aimed at, also while the view's frame is still on its way to
+    // the body's up. (The R1 carried the look to the body's up; with a view
+    // that follows the body at its own pace that would aim beside the crosshair.)
     if (m_camera.pose().viewBlend > 0.5f) {
         const Vec3 eye       = m_scene.camera().position();
         const RaycastHit hit = m_physics.raycast(eye, look, 60.0f, m_character->queryFilter());
@@ -2673,7 +3167,7 @@ void VillageApp::updateOverlay(f32 dt) {
 
     const Vec3 p                = m_character->position();
     const Vec3 v                = m_character->velocity();
-    const f32 horizSpeed        = std::hypot(v.x, v.z);
+    const f32 horizSpeed        = (v - m_character->up() * Vec3::dot(v, m_character->up())).length(); // across the character's up
     const RenderStats& rs       = renderer().lastFrameStats();
     const PhysicsStepStats& ps  = m_physics.lastStepStats();
     const AssetCacheStats& cs   = m_assetCache.stats();
@@ -2707,6 +3201,7 @@ void VillageApp::updateOverlay(f32 dt) {
         m_arcanaGame.describe(m_physics),
         statusLine);
 
+    text += "\n" + m_gravityLab.describe(*m_character); // v0.6.7B
     // v0.6.6: on the bench, what it is doing.
     if ((m_character->position() - m_collisionLab.origin()).lengthSquared() < 20.0f * 20.0f) {
         text += "\nBancada de colisão: " + m_collisionLab.statusLine(m_physics);
@@ -2726,6 +3221,7 @@ void VillageApp::updateOverlay(f32 dt) {
         text += "\nWASD mover | mouse olhar | Espaço salto | Shift corrida | Ctrl agachar | V câmera"
                 "\nM magia | Q favoritos | X armas | 1-8 atalhos | E interagir / arremessar"
                 "\nF conjurar | R encerrar | roda distância | setas rotação | botões: leve / defesa / forte"
+                "\nG gravidade para a superfície na mira | H gravidade do mundo | N intensidade | J seguir o chão"
                 "\nEsc pausa | F10 laboratório (teleportes, recursos, perfis, efeitos, save e recarga)"
                 "\nMenus: setas / roda navegar | Enter / clique equipar | F favorito | 1-8 associar | +/- escala";
     }

@@ -128,6 +128,12 @@ struct SwordFrame {
     math::Vec3 origin{};                    // the sword arm's shoulder
     math::Vec3 forward{0.0f, 0.0f, 1.0f};   // unit aim direction
     math::Vec3 up{0.0f, 1.0f, 0.0f};        // the wielder's up
+    // The wielder's own body (v0.6.7C-R1): a capsule from `feet` along
+    // `up`. Where the sword is withdrawn to when no pose in the hand is clear
+    // (BladeRequest::bodyFeet). A height of 0: the wielder has none to offer.
+    math::Vec3 feet{};
+    f32        bodyHeight{0.0f};
+    f32        bodyRadius{0.0f};
 };
 
 struct MeleeHit {
@@ -156,6 +162,12 @@ struct SwordEvents {
     // contact. bladeContact says what was met, where and how fast.
     bool         bladeStopped{false};
     BladeContact bladeContact{};
+    // v0.6.7C-R1: there is no room for the sword (it is withdrawn against
+    // the body, or has nowhere to be). An attack that was in its active
+    // window ended without striking (bladeWithdrawn); a command that reached
+    // its moment was refused for that reason (commandRefused and noRoom).
+    bool         bladeWithdrawn{false};
+    bool         noRoom{false};
     AttackKind attack{AttackKind::None}; // the attack the flags above refer to
     AttackKind refused{AttackKind::None}; // the attack commandRefused refers to
 };
@@ -198,6 +210,13 @@ public:
 
     // Back to Idle with nothing remembered (respawn, scene reload).
     void reset() noexcept;
+    // v0.6.7D: the wielder broke off what the sword was doing (a dodge). An
+    // attack in its windup or its active window gives way to its recovery,
+    // from the pose the clock had it at (as a cut stopped by something solid
+    // does: the solid sword is carried from where it is, never placed); the
+    // guard drops; a recovery goes on. Nothing remembered is kept. True if an
+    // attack or the guard was broken off. Call it before update().
+    bool interrupt() noexcept;
 
     [[nodiscard]] SwordPhase phase() const noexcept { return m_phase; }
     [[nodiscard]] AttackKind attack() const noexcept { return m_attack; }
@@ -237,6 +256,9 @@ public:
     // on the path that was swept. Valid once hasSolidPose().
     [[nodiscard]] BladePose renderPose(f32 alpha) const noexcept { return m_resolver.poseAt(alpha); }
     [[nodiscard]] bool hasSolidPose() const noexcept { return m_config.solidBlade && m_resolver.valid(); }
+    // The sword can strike (v0.6.7C-R1): it is in the hand. False while it is
+    // withdrawn against the body or has nowhere to be; always true without the solid sword.
+    [[nodiscard]] bool canStrike() const noexcept { return !hasSolidPose() || m_resolver.inHand(); }
     // A pose relative to the aim, in the world; and back.
     [[nodiscard]] BladePose worldPose(const SwordFrame& frame, const SwordPose& pose) const noexcept;
     [[nodiscard]] SwordPose relativePose(const SwordFrame& frame, const BladePose& pose) const noexcept;

@@ -7,6 +7,7 @@
 #include "agi/math/Vec3.hpp"
 #include "agi/math/Vec4.hpp"
 #include "agi/physics/Collider.hpp"
+#include "agi/physics/CollisionShapes.hpp"
 #include "agi/physics/PhysicsMaterial.hpp"
 #include "agi/physics/PhysicsWorld.hpp"
 #include "agi/scene/Light.hpp"
@@ -14,6 +15,7 @@
 #include "agi/scene/Transform.hpp"
 
 #include <filesystem>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
@@ -37,13 +39,18 @@ enum class SceneMaterialPreset : u8 {
     Flesh  = 5  // v0.6.2: a living body, or a fixture standing for one
 };
 
-// A simplified box or sphere collider in an archetype's local model space.
+// A simplified collider in an archetype's local model space: a box, a sphere
+// or (v0.6.7C-R1) a convex hull, for what a box cannot be: the slope of a
+// roof's gable, a round tower, a boulder.
 struct ArchetypeColliderDesc {
     ColliderType type{ColliderType::Box};
     math::Vec3   localOffset{0.0f, 0.0f, 0.0f};
     math::Quat   localRotation{math::Quat::identity()};
     math::Vec3   halfExtents{0.5f, 0.5f, 0.5f};
     f32          radius{0.5f};
+    // Hull: its points in model space (archetype_hull, archetype_cone,
+    // archetype_model_hull). The shape is built once per scale it is used at.
+    std::vector<math::Vec3> points;
 };
 
 // Reusable asset archetype mapping a logical ID to a glTF/GLB file, default
@@ -202,7 +209,18 @@ public:
 
     [[nodiscard]] const SceneArchetypeDesc* findArchetype(std::string_view id) const noexcept;
 
+    // The shape of a hull collider of an archetype at a scale, built the
+    // first time it is asked for and kept while this manifest (or a copy of
+    // it) lives. `centerOfMass` is in the scaled model space: the body goes
+    // at position + rotation.rotate(centerOfMass). Null id: it does not build.
+    [[nodiscard]] ShapeBuild hullShape(std::string_view archetypeId, u32 colliderIndex, const math::Vec3& scale) const;
+
 private:
+    // The hull shapes this manifest made. Shared by its copies; destroyed
+    // with the last of them (a body left with one collides with nothing).
+    struct HullShapes;
+    mutable std::shared_ptr<HullShapes> m_hulls;
+
     std::filesystem::path                               m_baseDir{};
     math::Vec3                                          m_spawnPosition{0.0f, 0.0f, 0.0f};
     f32                                                 m_spawnYawDeg{0.0f};

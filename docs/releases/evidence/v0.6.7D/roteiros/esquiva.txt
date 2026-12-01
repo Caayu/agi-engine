@@ -1,0 +1,24 @@
+# v0.6.7D: dodges through the real keys, on the open ground of the progression bench, in third person.
+# agi_village --script docs\releases\evidence\v0.6.7D\roteiros\esquiva.txt --smoke-frames 960 --third-person
+# Expected at the end (log line VILLAGE DODGE): 6 dodges paid for, nothing refused.
+pose 57.6 2.45 0.0 0 5
+rate 120
+1 view third
+40 key Alt tap           # no direction held: a step back
+68 key Alt tap           # pressed before the chain point (0.24 s): it waits for it and chains
+200 key A down
+201 key Alt tap          # left
+250 key A up
+330 key W down
+331 key Alt tap          # forward
+338 mouse L tap          # a light attack asked during it: it leaves from the dodge's last stride
+400 key W up
+480 mouse R down         # guard
+540 key S down
+541 key Alt tap          # back: the guard drops for the dodge and comes back after it
+590 key S up
+660 mouse R up
+780 mouse M tap          # a heavy attack...
+792 key A down
+793 key Alt tap          # ...broken off in its windup by a dodge to the left
+840 key A up

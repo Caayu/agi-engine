@@ -38,6 +38,25 @@ Estes dezessete pilares unificam as diretrizes criativas, científicas e de enge
 
 ---
 
+## Aprovação de gameplay — princípio obrigatório
+
+Decisão do responsável pelo projeto, 2026-11-30.
+
+**Testes automatizados aprovados são necessários, mas não suficientes para a
+aprovação de funcionalidades de gameplay.** Toda funcionalidade de gameplay deverá
+passar pela validação manual do responsável pelo projeto no executável real. A IA
+não possui autoridade para substituir essa aprovação.
+
+Não se declara uma funcionalidade aprovada apenas porque o código compila, todos
+os testes passam, não há erros de GPU, os benchmarks são bons, a implementação
+está integrada à `main` ou as capturas automatizadas parecem corretas. Uma
+reprovação humana explícita prevalece sobre esses indicadores.
+
+Primeiro caso: a [gravidade lateral](GRAVITY_LATERAL_STATUS.md), implementada,
+integrada, com testes aprovados e **reprovada**.
+
+---
+
 ## 2. Filosofia Operacional de Desenvolvimento
 
 O projeto evolui por **entregas pequenas, integradas e experimentáveis**. A prioridade imediata após a fundação tecnológica (`v0.1`–`v0.5.3`) é construir um **RPG funcional** (`v0.6.x` *RPG Foundation* $\rightarrow$ `v0.7.x` *First Playable*), evitando desenvolver eternamente a engine antes do jogo.

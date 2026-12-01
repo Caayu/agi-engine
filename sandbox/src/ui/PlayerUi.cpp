@@ -37,7 +37,8 @@ constexpr MagicOption options[] = {
     {magic(108),Ability::Wind,"Vento","Empurra os corpos numa coluna de vento.",3},
     {magic(109),Ability::Singularity,"Singularidade","Uma atração intensa, ampla e breve.\nExige controle e uma grande reserva de mana.",2},
     {magic(110,0),Ability::AnchoredZone,"Zona ancorada: fogo","Mantém uma fonte de calor no ponto escolhido.",3},
-    {magic(110,1),Ability::AnchoredZone,"Zona ancorada: frio","Mantém uma fonte de frio no ponto escolhido.",3}
+    {magic(110,1),Ability::AnchoredZone,"Zona ancorada: frio","Mantém uma fonte de frio no ponto escolhido.",3},
+    {magic(111),Ability::Reorientation,"Reorientação gravitacional","Sua gravidade passa a apontar para a superfície na mira:\nvocê cai até ela e anda nela. Custa mana enquanto durar.",2}
 };
 constexpr std::string_view categories[]{"Todas","Manipulação","Gravidade","Elementos","Aprimoramentos","Favoritos"};
 struct LabItem { std::string_view label; LabAction action; };
@@ -45,6 +46,14 @@ struct LabItem { std::string_view label; LabAction action; };
 // try goes at the top, where opening the page shows it. (v0.6.6 first put the
 // collision bench last, five screens down, and the owner could not find it.)
 constexpr LabItem labs[]{
+    {"Bancada de gravidade (v0.6.7B): ir até lá",LabAction::GravityBench},
+    {"Gravidade: próxima estação (sete)",LabAction::GravityStation},
+    {"Gravidade: para a superfície na mira (G)",LabAction::GravityAim},
+    {"Gravidade: voltar à do mundo (H)",LabAction::GravityRelease},
+    {"Gravidade: próxima intensidade (N)",LabAction::GravityStrength},
+    {"Gravidade: seguir o chão liga/desliga (J)",LabAction::GravitySurface},
+    {"Gravidade: mudar sozinha a cada 2,5 s",LabAction::GravitySequence},
+    {"Gravidade: repor alvos e caixotes",LabAction::GravityReset},
     {"Bancada da lâmina (v0.6.7A): ir até lá",LabAction::BladeBench},
     {"Lâmina: próxima estação (sete)",LabAction::BladeStation},
     {"Lâmina: repor portas, alvos e objetos",LabAction::BladeReset},
@@ -209,6 +218,12 @@ void PlayerUi::setStatus(std::string_view text) noexcept {
     std::memcpy(m_status.data(), text.data(), length);
     m_statusLength = length;
     m_statusAge = 0;
+}
+void PlayerUi::setContext(std::string_view text) noexcept {
+    usize length = std::min(text.size(), m_context.size());
+    while (length > 0 && length < text.size() && (static_cast<u8>(text[length]) & 0xC0u) == 0x80u) --length;
+    std::memcpy(m_context.data(), text.data(), length);
+    m_contextLength = length;
 }
 void PlayerUi::rebuild(const ArcanaGame& game) noexcept {
     m_count=0;
@@ -392,7 +407,7 @@ void PlayerUi::drawHud(ui::Canvas& c,const ArcanaGame& game,const PhysicsWorld& 
             right-=c.textWidth(text,14); label(c,right,22+kChipHeight*.5f-14*.68f,text,14,muted);
             right-=7+chipWidth(c,key); chip(c,right,22,key); right-=20;
         };
-        corner("F10","Laboratório"); corner("Esc","Pausa"); corner("I","Inventário");
+        corner("F10","Laboratório"); corner("Esc","Pausa"); corner("I","Inventário"); corner("Alt","Esquiva"); // v0.6.7D
     }
     // Carrying more than the body takes: said for as long as it lasts.
     if (game.inventory().burdened(kPlayerHolder)) {
@@ -401,6 +416,7 @@ void PlayerUi::drawHud(ui::Canvas& c,const ArcanaGame& game,const PhysicsWorld& 
     }
     // What is being sustained or is running out, under the loadout.
     y+=6;
+    if (m_contextLength) { label(c,left,y,std::string_view{m_context.data(),m_contextLength},15,gold); y+=23; }
     if (game.isHolding()) {
         const auto* held=game.arcana().get(game.hold());
         std::snprintf(buf,sizeof(buf),"Telecinese  ·  %.1f mana/s",game.holdManaPerSecond(held?held->load:0));
@@ -414,7 +430,8 @@ void PlayerUi::drawHud(ui::Canvas& c,const ArcanaGame& game,const PhysicsWorld& 
     for (const auto& manifestation:game.arcana().manifestations()) {
         if (manifestation.owner!=game.playerCaster() || manifestation.duration<=0 || y>=h*.45f) continue;
         const char* name=manifestation.kind==arcana::ManifestationKind::GravityField?"Campo gravitacional":
-            manifestation.kind==arcana::ManifestationKind::Enhancement?"Aprimoramento":"Manifestação";
+            manifestation.kind==arcana::ManifestationKind::Enhancement?"Aprimoramento":
+            manifestation.kind==arcana::ManifestationKind::GravityShift?"Reorientação":"Manifestação";
         std::snprintf(buf,sizeof(buf),"%s  ·  %.1f s",name,std::max(0.f,manifestation.duration-manifestation.age));
         label(c,left,y,buf,15,gold); y+=23;
     }
@@ -644,7 +661,7 @@ void PlayerUi::drawPage(ui::Canvas& c,const ArcanaGame& game) {
         c.text(dx,top+80*detailStep,"Teleportes, recursos, perfis e ajustes de bancada.\nFerramentas de experimentação, não do jogador.\n\nOs perfis substituem a progressão atual.\nSalve antes de trocar de perfil.\n\nO estado social mostra o que cada pessoa sabe:\nisso é bancada, o jogador não saberia.\n\nEnter / clique executa e retoma o jogo.\nF1 abre o diagnóstico sem pausar.",18,muted);
     } else if (m_page==UiPage::Pause) {
         c.text(dx,top+20*detailStep,"THE NORTHERN VALLEY",25,gold);
-        c.text(dx,top+85*detailStep,"WASD  Movimento       Mouse  Câmera\nEspaço  Salto       Shift  Corrida\nCtrl  Agachar       V  Primeira / terceira pessoa\n\nE  Interagir, conversar / arremessar objeto seguro\nF  Conjurar       R  Encerrar manifestação\nMouse esquerdo  Ataque       Direito  Defesa\nMouse do meio  Ataque forte\n\nM  Magia       Q  Favoritos       X  Armas\nI  Inventário       E  Pegar item na mira\nF10  Laboratório       F1  Diagnóstico",18,muted);
+        c.text(dx,top+85*detailStep,"WASD  Movimento       Mouse  Câmera\nEspaço  Salto       Shift  Corrida       Alt  Esquiva\nCtrl  Agachar       V  Primeira / terceira pessoa\n\nE  Interagir, conversar / arremessar objeto seguro\nF  Conjurar       R  Encerrar manifestação\nMouse esquerdo  Ataque       Direito  Defesa\nMouse do meio  Ataque forte\n\nM  Magia       Q  Favoritos       X  Armas\nI  Inventário       E  Pegar item na mira\nF10  Laboratório       F1  Diagnóstico",18,muted);
     }
     c.resetClip();
     constexpr std::string_view accept[]{"","Equipar","Equipar","Equipar","Executar","Abrir"};

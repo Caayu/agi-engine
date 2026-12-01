@@ -7,6 +7,15 @@ medido e o que continua em aberto. Estado do trabalho e commits:
 [handoff v0.6.7A](handoffs/v0.6.7A.md). Evidências (capturas, roteiro de
 playtest, tabelas): [evidence/v0.6.7A](releases/evidence/v0.6.7A/README.md).
 
+> **`v0.6.7C-R1` (2026-11-30):** o playtest mostrou a lâmina atravessando o
+> que se desenhava sem ser sólido (telhados) e a revisão mostrou que o estado
+> "sem espaço" guardava, desenhava e golpeava de uma pose penetrada. As
+> construções são sólidas onde são desenhadas; o resolvedor recua a mão, cola
+> a espada ao corpo (`Withdrawn`) ou declara que não há pose (`Obstructed`:
+> não é pose livre, não golpeia); em repouso a espada volta à posição como um
+> movimento. Um teste deste gate mudou de sentido (no poço de 60 cm o ataque é
+> recusado, não feito). Detalhe: [v0.6.7C-R1](V0_6_7C_R1_WORLD_COLLISION.md).
+
 ## O requisito
 
 > A espada não pode atravessar visualmente obstáculos sólidos, mesmo quando o

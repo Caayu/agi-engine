@@ -1,0 +1,26 @@
+agi_village (preset dev, Release), 1280 x 720. One line per capture: what the executable logged at its last frame.
+
+01-laboratorio.png  [--ui-page lab --smoke-frames 3 ]
+    (no gravity line: a menu capture)
+02-salao-chegada.png  [--ui-page gravlab --smoke-frames 100 ]
+    gravidade do mundo: chão (-Y) · 1.00 g · de pé | up (0.000, 1.000, 0.000) | feet at (-32.00, 0.00, 1.00) of the bench | parado | 0 cut(s) ended on something, 0 bodies struck
+03-parede-leste.png  [--ui-page gravlab-0-east --smoke-frames 300 ]
+    gravidade própria: parede +X · 1.00 g · de pé | up (-1.000, 0.000, 0.000) | feet at (-25.00, 0.90, 1.00) of the bench | parado | 0 cut(s) ended on something, 0 bodies struck
+04-teto.png  [--ui-page gravlab-0-up --smoke-frames 300 ]
+    gravidade própria: teto (+Y) · 1.00 g · de pé | up (0.000, -1.000, 0.000) | feet at (-32.04, 7.00, 1.00) of the bench | parado | 0 cut(s) ended on something, 0 bodies struck
+05-parede-norte-ataque.png  [--ui-page gravlab-0-north-walklate-light --smoke-frames 320 ]
+    gravidade própria: parede +Z · 1.00 g · de pé | up (0.000, 0.000, -1.000) | feet at (-32.00, 2.07, 13.00) of the bench | parado | 1 cut(s) ended on something, 1 bodies struck
+06-parede-terceira-pessoa.png  [--ui-page gravlab-0-east-walklate-third --smoke-frames 330 ]
+    gravidade própria: parede +X · 1.00 g · de pé | up (-1.000, 0.000, 0.000) | feet at (-25.00, 2.07, 1.00) of the bench | parado | 0 cut(s) ended on something, 0 bodies struck
+07-anel-subindo.png  [--ui-page gravlab-1-follow-walk --smoke-frames 215 ]
+    gravidade própria, seguindo o chão: parede +X · 1.00 g · de pé | up (-1.000, -0.000, 0.000) | feet at (-6.00, 4.60, 6.00) of the bench | andando | 0 cut(s) ended on something, 0 bodies struck
+08-anel-teto.png  [--ui-page gravlab-1-follow-walk --smoke-frames 330 ]
+    gravidade própria, seguindo o chão: teto (+Y) · 1.00 g · girando | up (-0.406, -0.914, 0.000) | feet at (-9.05, 7.97, 6.00) of the bench | andando | 0 cut(s) ended on something, 0 bodies struck
+09-zona-sem-peso.png  [--ui-page gravlab-2-walk --smoke-frames 200 ]
+    gravidade de um campo: nenhuma · 0.00 g · sem peso | up (0.000, 1.000, 0.000) | feet at (3.00, -0.00, 5.25) of the bench | caindo | 0 cut(s) ended on something, 0 bodies struck
+10-zona-lateral.png  [--ui-page gravlab-5-walk --smoke-frames 250 ]
+    gravidade de um campo: parede +X · 1.00 g · de pé | up (-1.000, -0.000, -0.000) | feet at (39.50, 1.87, 6.46) of the bench | andando | 0 cut(s) ended on something, 0 bodies struck
+11-zona-invertida.png  [--ui-page gravlab-6-walk --smoke-frames 255 ]
+    gravidade de um campo: teto (+Y) · 1.00 g · de pé | up (-0.000, -1.000, -0.000) | feet at (47.19, 5.50, 7.53) of the bench | andando | 0 cut(s) ended on something, 0 bodies struck
+12-parede-colisores.png  [--ui-page gravlab-0-east --smoke-frames 300 --collision-debug]
+    gravidade própria: parede +X · 1.00 g · de pé | up (-1.000, 0.000, 0.000) | feet at (-25.00, 0.90, 1.00) of the bench | parado | 0 cut(s) ended on something, 0 bodies struck

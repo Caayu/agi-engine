@@ -66,6 +66,27 @@ Ordem por tick fixo, em `VillageApp::tick` e nos testes:
 - **Campo escreve só quando a gravidade muda.** É o que deixa um corpo dormir
   dentro de um campo e não acorda o resto do vilarejo. Corpos são achados por
   `overlapSphere`, nunca varrendo o mundo.
+- **Um campo reorienta o personagem (v0.6.7B).** `ArcanaWorld` continua
+  escrevendo só a gravidade do lugar (`setGravityOverride`); quem transforma
+  isso em andar na parede ou no teto é o controlador, cujo `up` segue a
+  gravidade sentida. Não escreva `setUpDirection` nem a gravidade **própria**
+  (`setPersonalGravity`) a partir de um campo: a própria é outra camada, de
+  outro dono, e vence a do campo. Encerrar um campo devolve a gravidade que
+  resta, de onde o personagem está e com a velocidade que tem. Tudo o que o
+  jogo faz a partir da mira usa `AimFrame::up` e, para a guinada,
+  `AimFrame::frame` (`facing()`, `heading()`): nunca monte um vetor
+  `{sin, 0, cos}` da guinada. Detalhe: `docs/V0_6_7B_DIRECTIONAL_GRAVITY.md`.
+- **Reorientação gravitacional (v0.6.7C)** é `ManifestationKind::GravityShift`:
+  carregada pelo personagem como o aprimoramento, uma por conjurador
+  (`castGravityShift` substitui). `applyShift` roda depois de
+  `applyGuardToWielder` (retirada num tick, não é sentida nele), escreve a
+  gravidade própria e retira só o valor que escreveu. Antimagia: a guarda de
+  quem a carrega, com Nullifier ou Absorber; o Reflector nunca; uma lâmina
+  varrida pelo corpo não a alcança. No jogo é `Ability::Reorientation`
+  (`ArcanaGame::castReorientation`, `sustainReorientation`): a magia só
+  escolhe a gravidade, nunca mexe em pose ou velocidade. Uma técnica nova
+  entra no fim de `Ability` e fora de `kAbilityCycle` (o `Tab` histórico).
+  Detalhe: `docs/V0_6_7C_GRAVITY_REORIENTATION.md`.
 - **Todo campo desvanece na borda (v0.6.6).** O peso do campo cai linearmente
   na faixa `ArcanaWorld::fieldEdgeWidth` e, onde o campo se opõe à gravidade
   que o corpo teria sem ele, a velocidade ao longo dessa oposição é freada
@@ -88,10 +109,27 @@ Ordem por tick fixo, em `VillageApp::tick` e nos testes:
   (recolhe a guarda, gira a lâmina) e nunca encolhe. Dois momentos por tick:
   `SwordFighter::update` sonda e golpeia antes de o personagem andar;
   `SwordFighter::settle` (`ArcanaGame::lateTick`) fixa a pose depois de
-  `PhysicsWorld::stepFixed`. O desenho usa `SwordFighter::renderPose`: o
+  `PhysicsWorld::stepFixed`, com a mira **do instante em que o personagem
+  está** (v0.6.7C-R1: os olhos e o `up` refeitos dos pés e do `up` de agora;
+  reaproveitar o deslocamento dos olhos de antes do giro deixava o ombro até
+  11 cm fora a 120 Hz). A **direção** é a da vista, como foi dada ao tick
+  (v0.6.7C-R2: o que está sob a mira; não a leve ao `up` do corpo, a vista
+  segue o corpo em ritmo próprio). O desenho usa `SwordFighter::renderPose`: o
   caminho que foi varrido, não outra interpolação. Dimensões: uma fonte só,
   `SwordConfig::bladeShape`. Antes de mexer na espada leia
   `docs/V0_6_7_BLADE_COLLISION.md` e rode `agi_blade_clearance_tests --report`.
+- **Uma pose dentro de algo nunca é guardada como pose (v0.6.7C-R1).** Sem
+  pose livre perto da pedida, em ordem: `Stowed` (dez direções, a mão onde
+  fica e depois recuada até `maxDrawBack`; a direção livre mais próxima de
+  onde a lâmina aponta), `Withdrawn` (colada ao corpo, dentro do volume da
+  própria cápsula, que `SwordFrame::feet/bodyHeight/bodyRadius` descreve:
+  livre, mas **não é arma**) e `Obstructed` (há algo no espaço do próprio
+  corpo: não é pose livre, `isClear()` é falso, `penetration()` diz quanto).
+  `bladeInHand(status)` / `SwordFighter::canStrike()` dizem se golpeia: fora da
+  mão um ataque pedido é recusado sem custo (`SwordEvents::noRoom`) e um corte
+  em curso termina sem golpear (`bladeWithdrawn`). Em repouso a volta à pose
+  pedida é um movimento (`BladeTuning::returnRate`), nunca durante um ataque.
+  `agi_blade_recovery_tests`.
 - **Não "conserte" clipping com escala, ocultação ou tolerância.** Se a espada
   não cabe, o resolvedor diz (`BladeStatus::Obstructed`, `penetration()`).
   `SwordConfig::solidBlade = false` existe para medir e para os contratos

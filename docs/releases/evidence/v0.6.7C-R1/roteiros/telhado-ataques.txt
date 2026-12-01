@@ -1,0 +1,15 @@
+# On the roof of house_sw: at rest looking down, a light and a heavy attack at
+# the slope, along the slope to the ridge and over it, a fast turn, a jump,
+# then down to the eaves and off them.
+pose -13.2 6.2 -15.6 -100 20
+rate 120
+60 turn 0 50 40
+120 mouse L tap
+240 mouse M tap
+400 turn 90 -50 30
+440 key W down
+560 turn 720 0 90
+660 key Space tap
+700 key Shift down
+900 key W up
+900 key Shift up

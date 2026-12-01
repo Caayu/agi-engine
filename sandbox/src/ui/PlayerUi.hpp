@@ -31,6 +31,10 @@ enum class LabAction : u8 {
     SocialYard, SocialPage, Gossip, FalseRumour, OutlawHilda, OutlawYou, ClearSocial, // v0.6.5: the social yard and its bench
     CollisionBench, BenchShotSwept, BenchShotSubsteps, BenchLock, BenchLever, // v0.6.6: the Collision Integrity Lab and what a visitor does there
     BladeBench, BladeStation, BladeReset, BladeSolid, // v0.6.7A: the blade bench, its next station, its things put back, the solid sword on or off
+    // v0.6.7B: the gravity bench and the visitor's own gravity: go there, the
+    // next station, towards the surface aimed at, the world's back, the next
+    // strength, following the ground, changing by itself, things put back.
+    GravityBench, GravityStation, GravityAim, GravityRelease, GravityStrength, GravitySurface, GravitySequence, GravityReset,
     Quit
 };
 // Shared by the executable and adversarial tests. Flush gameplay on every UI
@@ -74,6 +78,9 @@ public:
     // One line from the application (a laboratory command, a save): shown where
     // the game's own messages are, for a few seconds. Copied, never allocated.
     void setStatus(std::string_view text) noexcept;
+    // One line the application keeps on the HUD for as long as it lasts
+    // (v0.6.7B: whose gravity the player has). Empty: nothing. Copied.
+    void setContext(std::string_view text) noexcept;
     // False where the keys on screen would be wrong (the historical --arcana-demo bindings).
     void setKeyHints(bool shown) noexcept { m_keyHints = shown; }
 
@@ -103,12 +110,12 @@ private:
     UiPage m_page{UiPage::None};
     u8 m_category{};
     i32 m_focus{}, m_scroll{}, m_visible{9};
-    std::array<const MagicOption*, 18> m_rows{};
+    std::array<const MagicOption*, 24> m_rows{};
     // The rows of the two item pages: what is carried, by identity (never a position kept across frames).
     std::array<inventory::ItemId, inventory::InventoryWorld::kMaxEntries> m_items{};
     u8 m_itemCategory{};
     i32 m_count{};
-    std::array<SelectionId,18> m_favorites{};
+    std::array<SelectionId,18> m_favorites{}; // 18 is the saved format (AGI_UI 1): not grown with the list of techniques
     std::array<SelectionId,8> m_slots{};
     std::array<Key,8> m_keys{Key::Num1,Key::Num2,Key::Num3,Key::Num4,Key::Num5,Key::Num6,Key::Num7,Key::Num8};
     LabAction m_lab{LabAction::None};
@@ -129,6 +136,8 @@ private:
     inventory::ItemId m_lastWeapon{inventory::kNoItem};
     f32 m_magicAge{1000}, m_swordAge{1000};
     std::array<char,220> m_status{};
+    std::array<char,160> m_context{};
+    usize m_contextLength{};
     usize m_statusLength{};
     f32 m_statusAge{1000};
 };

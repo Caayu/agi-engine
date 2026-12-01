@@ -98,6 +98,7 @@ constexpr AbilityRow kAbilityRows[kAbilityTotal] = {
     {knowledge::Wind, skill::Wind, AbilityCategory::Elements},
     {knowledge::Singularity, skill::Gravity, AbilityCategory::Motion},
     {knowledge::AnchoredZone, skill::Fire, AbilityCategory::Elements}, // fire or cold: see ArcanaGame::skillOf
+    {knowledge::Reorientation, skill::Gravity, AbilityCategory::Motion},
 };
 
 [[nodiscard]] progression::DefId elementSkill(Element element) noexcept {
@@ -240,6 +241,7 @@ std::string_view abilityName(Ability ability) noexcept {
         case Ability::Water:        return "Água";
         case Ability::Wind:         return "Vento";
         case Ability::Singularity:  return "Singularidade";
+        case Ability::Reorientation: return "Reorientação gravitacional";
         case Ability::AnchoredZone: return "Zona ancorada";
     }
     return "?";
@@ -427,6 +429,16 @@ TrainingTarget* ArcanaGame::targetOf(BodyHandle body) noexcept {
             return &target;
         }
     }
+    // A target made of several bodies is still one target (v0.6.7C-R1: a
+    // standing stone is a plinth, a slab and a pointed top): any of them is it.
+    const std::string_view name = bodyName(body);
+    if (!name.empty()) {
+        for (TrainingTarget& target : m_targets) {
+            if (target.name == name) {
+                return &target;
+            }
+        }
+    }
     return nullptr;
 }
 
@@ -474,11 +486,19 @@ void ArcanaGame::takeCharge(f32 energy) noexcept {
 // guard at rest where the view model of v0.6 to v0.6.6 had it, and keeps the
 // pivot 10 cm inside the character's capsule (radius 35 cm) on every side: a
 // character standing against a wall still has room for the hilt (9.5 cm).
+combat::SwordFrame ArcanaGame::swordFrame(const AimFrame& aim, const CharacterController& character) noexcept {
+    combat::SwordFrame frame = swordFrame(aim);
+    frame.feet               = character.position();
+    frame.bodyHeight         = character.height();
+    frame.bodyRadius         = character.radius();
+    return frame;
+}
+
 combat::SwordFrame ArcanaGame::swordFrame(const AimFrame& aim) noexcept {
     Vec3 level = aim.direction - aim.up * Vec3::dot(aim.direction, aim.up);
     if (level.lengthSquared() < 1.0e-4f) {
         // Looking straight along up: the way the body faces is the camera's yaw.
-        const Vec3 facing{std::sin(aim.yaw), 0.0f, std::cos(aim.yaw)};
+        const Vec3 facing = aim.facing();
         level = facing - aim.up * Vec3::dot(facing, aim.up);
     }
     level            = level.lengthSquared() > 1.0e-8f ? level.normalized() : Vec3::unitZ();
@@ -587,6 +607,8 @@ void ArcanaGame::bind(std::span<const SceneBodyInfo> bodies, std::span<const Sce
     m_arcana.clear();
     m_elements.clear(); // the world it described was cleared: every binding, state and puddle goes
     m_fighter.reset();
+    m_dodgeWait  = 0.0f; // v0.6.7D: no dodge waiting, no attack held for the end of one
+    m_heldAttack = combat::AttackKind::None;
     m_rpg.clear();
     m_names.clear();
     m_stations.clear();
@@ -695,7 +717,19 @@ void ArcanaGame::bind(std::span<const SceneBodyInfo> bodies, std::span<const Sce
         if (body == nullptr) {
             continue;
         }
-        const AABB bounds = body->collider.computeWorldAABB(body->position, body->rotation);
+        // The bounds of the object, whatever number of bodies it is made of
+        // (its first body is where it is found; its size is all of them).
+        AABB bounds = body->collider.computeWorldAABB(body->position, body->rotation);
+        if (info.colliderIndex == 0u) {
+            for (const SceneBodyInfo& other : bodies) {
+                const RigidBody* part = other.colliderIndex != 0u && other.name == info.name ? m_world->getBody(other.body) : nullptr;
+                if (part != nullptr) {
+                    const AABB b = part->collider.computeWorldAABB(part->position, part->rotation);
+                    bounds.min   = {std::min(bounds.min.x, b.min.x), std::min(bounds.min.y, b.min.y), std::min(bounds.min.z, b.min.z)};
+                    bounds.max   = {std::max(bounds.max.x, b.max.x), std::max(bounds.max.y, b.max.y), std::max(bounds.max.z, b.max.z)};
+                }
+            }
+        }
         if (info.colliderIndex == 0u && (startsWith(info.name, kArcanaTarget) || startsWith(info.name, kElementTarget))) {
             TrainingTarget target{};
             target.body    = info.body;
@@ -796,6 +830,8 @@ void ArcanaGame::resetExperiment() {
     m_arcana.clear();
     m_elements.reset(); // fires out, the burnt and the melted whole again, the ground as the scene had it
     m_fighter.reset();
+    m_dodgeWait  = 0.0f; // v0.6.7D: no dodge waiting, no attack held for the end of one
+    m_heldAttack = combat::AttackKind::None;
     m_feedback.clear();
     m_hold         = {};
     m_aimed        = {};
@@ -1260,9 +1296,13 @@ void ArcanaGame::readElementEvents() {
 // cast and a cut already in flight go on without their caster.
 void ArcanaGame::onPlayerDefeated() {
     m_fighter.reset();
+    m_dodgeWait  = 0.0f; // v0.6.7D: no dodge waiting, no attack held for the end of one
+    m_heldAttack = combat::AttackKind::None;
     m_arcana.end(m_hold, EndReason::Released, m_playerCaster);
     m_hold = {};
     m_arcana.endAll(m_playerCaster, ManifestationKind::Enhancement, EndReason::Released);
+    m_arcana.endAll(m_playerCaster, ManifestationKind::GravityShift, EndReason::Released); // v0.6.7C: sustained, so it ends too
+    m_shiftSeen = false;
     syncEnhancement();
     m_sprintSpent = false;
     say(std::format("VOCÊ FOI DERROTADO ({}) — reinicie a experimentação no laboratório",
@@ -1416,7 +1456,7 @@ void ArcanaGame::castSelected(const AimFrame& aim, CharacterController& characte
             m_rpg.spend(m_player, Resource::Mana, rules.telekinesisMana);
             m_hold         = link;
             m_holdDistance = distance;
-            m_holdLocal    = (Quat::fromAxisAngle(aim.up, aim.yaw).conjugate() * body->rotation).normalized();
+            m_holdLocal    = (aim.heading().conjugate() * body->rotation).normalized();
             m_holdManual   = Quat::identity();
             const f32 liftable = m_arcana.config().telekinesisMaxForce * desc.intensity / std::max(m_world->config().gravity.length(), 0.1f);
             say(body->mass > liftable
@@ -1472,6 +1512,9 @@ void ArcanaGame::castSelected(const AimFrame& aim, CharacterController& characte
             return; // released by the sword: see updateSword
         case Ability::Singularity:
             castSingularity(aim, character);
+            return;
+        case Ability::Reorientation:
+            castReorientation(aim, character);
             return;
         case Ability::AnchoredZone:
             castAnchoredZone(aim);
@@ -1601,6 +1644,11 @@ void ArcanaGame::endSelected() {
                 say("aprimoramento encerrado");
             }
             return;
+        case Ability::Reorientation:
+            if (!endReorientation()) {
+                say("nenhuma reorientação sua ativa");
+            }
+            return;
         case Ability::Fire:
         case Ability::Frost:
         case Ability::Lightning:
@@ -1633,7 +1681,7 @@ void ArcanaGame::updateHold(const PlayerCommands& commands, const AimFrame& aim,
     }
     // The body keeps the facing it had towards the player when taken, plus
     // what the player turned it by; the hold point is the aim at the distance.
-    const Quat view = Quat::fromAxisAngle(aim.up, aim.yaw);
+    const Quat view = aim.heading(); // the body turns with the view's frame too: on a wall it is held as on a floor
     m_arcana.setTelekinesisHold(m_hold, aim.eye, aim.eye + aim.direction * m_holdDistance, view * m_holdManual * m_holdLocal,
                                 character.velocity());
 }
@@ -1665,6 +1713,102 @@ void ArcanaGame::sustainHold(f32 dt) {
         const u32 massClass = static_cast<u32>(std::lround(2.0f * std::log2(std::max(body->mass, 1.0f)))); // half octaves of mass
         practise(skill::Telekinesis, PracticeStage::Result, load * std::max(m_config.practice.telekinesisEffortPerSecond, 0.0f) * dt, load,
                  kActManifestation | held->serial, massClass, "peso sustentado");
+    }
+}
+
+// Gravitational reorientation (v0.6.7C). The surface is whatever stands
+// still (or is moved by a mechanism) under the crosshair within reach; the
+// player's gravity goes to it, against its normal. Like every cast it is a
+// transaction: nothing is paid for a cast that is refused. What the gravity
+// then does to the player is the controller's business, not the spell's.
+void ArcanaGame::castReorientation(const AimFrame& aim, const CharacterController& character) {
+    const RaycastHit hit = m_world->raycast(aim.eye, aim.direction, std::max(m_config.reorientReach, 0.0f),
+                                            character.queryFilter(kQueryStatic | kQueryKinematic));
+    if (!hit.hit || !isFinite(hit.normal) || hit.normal.lengthSquared() < 0.5f) {
+        say(std::format("reorientação: nenhuma superfície firme na mira (até {:.0f} m)", m_config.reorientReach));
+        return;
+    }
+    const Vec3 down = hit.normal.normalized() * -1.0f;
+    const Vec3 felt = character.gravity();
+    if (!character.isWeightless() && felt.lengthSquared() > 1.0e-6f && Vec3::dot(felt.normalized(), down) > 0.9995f) {
+        say("reorientação: essa superfície já é o seu chão");
+        return;
+    }
+    const f32 cost = abilityCost(Ability::Reorientation);
+    if (!canPay(Resource::Mana, cost)) {
+        refuse(Resource::Mana, std::format("mana insuficiente para a reorientação ({:.0f} de {:.0f})",
+                                           m_rpg.resource(m_player, Resource::Mana), cost));
+        return;
+    }
+    GravityShiftDesc desc{};
+    desc.direction = down;
+    desc.scale     = m_config.reorientScale;
+    desc.duration  = abilityDuration(Ability::Reorientation);
+    desc.anchor    = hit.point;
+    const ManifestationHandle shift = m_arcana.castGravityShift(m_playerCaster, desc);
+    if (shift.isNull()) {
+        say("reorientação: não foi possível conjurar");
+        return;
+    }
+    m_rpg.spend(m_player, Resource::Mana, cost);
+    m_shiftSerial = m_arcana.get(shift)->serial;
+    m_shiftSeen   = true;
+    m_shiftStood  = false;
+    practise(skill::Gravity, PracticeStage::Attempt, 1.0f, 0.0f, kActManifestation | m_shiftSerial, 0x5F7u,
+             "gravidade reorientada: resultado ainda por vir");
+    say(desc.duration > 0.0f
+            ? std::format("gravidade reorientada para a superfície a {:.1f} m por {:.0f} de mana ({:.0f} s, {:.1f} mana/s)", hit.distance, cost,
+                          desc.duration, reorientManaPerSecond())
+            : std::format("gravidade reorientada para a superfície a {:.1f} m por {:.0f} de mana ({:.1f} mana/s)", hit.distance, cost,
+                          reorientManaPerSecond()));
+}
+
+f32 ArcanaGame::reorientManaPerSecond() const noexcept {
+    return std::max(m_config.rules.reorientManaPerSecond, 0.0f) * m_rpg.stat(m_player, Stat::SustainCost) *
+           factor(skill::Gravity, Aspect::Sustain);
+}
+
+bool ArcanaGame::endReorientation() {
+    if (m_arcana.endAll(m_playerCaster, ManifestationKind::GravityShift, EndReason::Released) == 0u) {
+        return false;
+    }
+    m_shiftSeen = false;
+    say("reorientação encerrada: a gravidade que resta é a sua de novo");
+    return true;
+}
+
+// Keeping one's own gravity turned costs mana for as long as it lasts. When
+// the mana for a tick is not all there it ends, and the player has the
+// gravity that is left. Standing on the chosen surface is the result that
+// practises gravity, once for each reorientation.
+void ArcanaGame::sustainReorientation(const CharacterController& character, f32 dt) {
+    const ManifestationHandle handle = reorientation();
+    const Manifestation* shift       = m_arcana.get(handle);
+    if (shift == nullptr) {
+        if (m_shiftSeen) {
+            // Ended by something else (its time, an artifact): said once, after whatever said why.
+            m_shiftSeen = false;
+            say("reorientação encerrada: você tem de novo a gravidade que resta");
+        }
+        return;
+    }
+    if (shift->serial != m_shiftSerial) {
+        m_shiftSerial = shift->serial;
+        m_shiftStood  = false;
+    }
+    m_shiftSeen    = true;
+    const f32 need = reorientManaPerSecond() * dt;
+    const f32 paid = m_rpg.drain(m_player, Resource::Mana, need);
+    if (paid < need * 0.999f) {
+        m_arcana.end(handle, EndReason::Exhausted, m_playerCaster);
+        m_shiftSeen = false;
+        refuse(Resource::Mana, "mana esgotada: a reorientação cedeu");
+        return;
+    }
+    if (!m_shiftStood && character.isGrounded() && character.isAlignedToGravity()) {
+        m_shiftStood = true;
+        practise(skill::Gravity, PracticeStage::Result, 1.0f, 1.0f, kActManifestation | m_shiftSerial, 0x5F7u,
+                 "de pé na superfície escolhida");
     }
 }
 
@@ -1730,7 +1874,7 @@ void ArcanaGame::updateSword(const PlayerCommands& commands, const AimFrame& aim
     input.lightAllowed  = canPay(Resource::Stamina, lightCost);
     input.heavyAllowed  = canPay(Resource::Stamina, heavyCost);
     input.arcaneAllowed = canPay(Resource::Mana, slashCost);
-    m_fighter.update(input, swordFrame(aim), *m_world, character.queryFilter(), m_strength, dt);
+    m_fighter.update(input, swordFrame(aim, character), *m_world, character.queryFilter(), m_strength, dt);
 
     // The price of an attack is paid when it begins: once, and only then.
     const combat::SwordEvents& events = m_fighter.events();
@@ -1746,7 +1890,13 @@ void ArcanaGame::updateSword(const PlayerCommands& commands, const AimFrame& aim
             m_rpg.spend(m_player, Resource::Stamina, heavyCost);
         }
     }
-    if (events.commandRefused) {
+    if (events.bladeWithdrawn) {
+        say("sem espaço para a espada: o golpe foi interrompido");
+    }
+    if (events.commandRefused && events.noRoom) {
+        // v0.6.7C-R1: nothing was asked of the player's stamina or mana.
+        say("sem espaço para golpear: a espada está colada ao corpo");
+    } else if (events.commandRefused) {
         if (events.refused == combat::AttackKind::Arcane) {
             refuse(Resource::Mana, std::format("mana insuficiente para o corte de energia ({:.0f} de {:.0f})",
                                                m_rpg.resource(m_player, Resource::Mana), slashCost));
@@ -1993,6 +2143,74 @@ void ArcanaGame::updateSprint(const CharacterController& character, f32 dt) {
 }
 
 // ---------------------------------------------------------------------------
+// Dodge (v0.6.7D)
+// ---------------------------------------------------------------------------
+// The movement is the controller's (CharacterController::dodge); what it
+// costs, when a press may begin one and what it does to the sword are the
+// game's. Nothing here moves the character: a dodge accepted in this tick
+// begins in the character's update of this same tick.
+PlayerCommands ArcanaGame::updateDodge(const PlayerCommands& commands, const AimFrame& aim, CharacterController& character,
+                                       bool& castSlash, f32 dt) {
+    const CombatRules& rules = m_config.rules;
+    PlayerCommands sword     = commands;
+    if (isDefeated()) {
+        m_dodgeWait  = 0.0f;
+        m_heldAttack = combat::AttackKind::None;
+        return sword;
+    }
+    if (commands.dodge) {
+        m_dodgeWait = std::max(rules.dodgeBuffer, dt); // this tick at least
+        m_dodgeAsk  = commands.dodgeDirection;
+    }
+    bool began = false;
+    if (m_dodgeWait > 0.0f && character.canDodge()) {
+        const f32 cost = std::max(rules.dodgeStamina, 0.0f) * factor(skill::Athletics, Aspect::Cost);
+        if (!canPay(Resource::Stamina, cost)) {
+            refuse(Resource::Stamina, std::format("stamina insuficiente para esquivar ({:.0f} de {:.0f})",
+                                                  m_rpg.resource(m_player, Resource::Stamina), cost));
+            m_dodgeWait = 0.0f; // one answer to one press
+        } else {
+            // No direction held: a step back from where the view faces.
+            const Vec3 across = m_dodgeAsk - character.up() * Vec3::dot(m_dodgeAsk, character.up());
+            const Vec3 way    = (isFinite(across) && across.lengthSquared() > 0.04f) ? across : aim.facing() * -1.0f;
+            if (character.dodge(way)) {
+                m_rpg.spend(m_player, Resource::Stamina, cost);
+                m_fighter.interrupt(); // a windup, a cut or the guard is broken off; a recovery goes on
+                m_dodgeWait = 0.0f;
+                ++m_dodges;
+                began = true;
+            }
+        }
+    }
+    m_dodgeWait = std::max(m_dodgeWait - dt, 0.0f);
+
+    // While a dodge is under way the sword is not raised and does not strike.
+    // An attack asked for meanwhile is held (the newest press wins, as in the
+    // sword's own slot) and given to the sword at the dodge's last stride.
+    const bool dodging = began || character.isDodging();
+    const bool late    = !began && character.isDodging() && character.dodgeTime() >= rules.dodgeAttackAfter;
+    if (dodging && !late) {
+        if (commands.heavyAttack) {
+            m_heldAttack = combat::AttackKind::Heavy;
+        } else if (castSlash) {
+            m_heldAttack = combat::AttackKind::Arcane;
+        } else if (commands.lightAttack) {
+            m_heldAttack = combat::AttackKind::Light;
+        }
+        sword.lightAttack = false;
+        sword.heavyAttack = false;
+        sword.guardHeld   = false;
+        castSlash         = false;
+    } else if (m_heldAttack != combat::AttackKind::None) {
+        sword.heavyAttack |= m_heldAttack == combat::AttackKind::Heavy;
+        sword.lightAttack |= m_heldAttack == combat::AttackKind::Light;
+        castSlash |= m_heldAttack == combat::AttackKind::Arcane;
+        m_heldAttack = combat::AttackKind::None;
+    }
+    return sword;
+}
+
+// ---------------------------------------------------------------------------
 // Presentation events
 // ---------------------------------------------------------------------------
 // Messages and bursts only. Nothing here changes health, a resource, the
@@ -2052,11 +2270,19 @@ void ArcanaGame::readEvents() {
 // Tick
 // ---------------------------------------------------------------------------
 // The sword arm's shoulder goes with the character: the aim of this tick, from
-// where the character is now.
+// where the character is now. The character may have turned since the tick
+// began (its up follows the gravity it feels), so the eyes are put where its
+// feet and its up put them NOW and the shoulder is laid out about that up
+// (v0.6.7C-R1: until then the eye offset and the up were those of before the
+// turn, and the shoulder asked for was up to 11 cm from the one the character
+// had at 120 ticks a second). The direction stays the one the tick was given:
+// it is the view's, what is under the crosshair, and the view's frame goes to
+// the body's up at its own pace (v0.6.7C-R2, CharacterCamera::followUp).
 void ArcanaGame::lateTick(const CharacterController& character, f32 dt) {
     AimFrame aim = m_aim;
-    aim.eye      = character.position() + m_eyeOffset;
-    m_fighter.settle(swordFrame(aim), *m_world, character.queryFilter(), dt);
+    aim.up       = character.up();
+    aim.eye      = character.position() + aim.up * m_eyeHeight;
+    m_fighter.settle(swordFrame(aim, character), *m_world, character.queryFilter(), dt);
 }
 
 void ArcanaGame::tick(const PlayerCommands& commandsIn, const AimFrame& aimIn, CharacterController& character, f32 dt) {
@@ -2074,7 +2300,7 @@ void ArcanaGame::tick(const PlayerCommands& commandsIn, const AimFrame& aimIn, C
         aim.up = character.up();
     }
     m_aim            = aim;
-    m_eyeOffset      = aim.eye - character.position();
+    m_eyeHeight      = Vec3::dot(aim.eye - character.position(), aim.up);
     m_playerMass     = character.config().mass;
     m_dropsSinceTick = 0;
     m_progression.advance(dt); // a clock, nothing else: progression looks for nothing by itself
@@ -2123,8 +2349,10 @@ void ArcanaGame::tick(const PlayerCommands& commandsIn, const AimFrame& aimIn, C
     if (commands.nextAbility) {
         // The selection goes round what is known. A technique the player knows
         // and cannot use yet is in it: selecting it says what it still asks.
-        for (u32 step = 1; step <= kAbilityTotal; ++step) {
-            const Ability next = static_cast<Ability>((static_cast<u32>(m_ability) + step) % kAbilityTotal);
+        // (The eleven of v0.6 to v0.6.3: later techniques are chosen from the menu.)
+        const u32 from = std::min(static_cast<u32>(m_ability), kAbilityCycle - 1u);
+        for (u32 step = 1; step <= kAbilityCycle; ++step) {
+            const Ability next = static_cast<Ability>((from + step) % kAbilityCycle);
             if (knows(next)) {
                 m_ability = next;
                 break;
@@ -2224,6 +2452,7 @@ void ArcanaGame::tick(const PlayerCommands& commandsIn, const AimFrame& aimIn, C
     }
     updateHold(commands, aim, character, dt);
     sustainHold(dt);
+    sustainReorientation(character, dt);
     syncEnhancement(); // one cast in this tick already counts for this tick's blows
     m_strength = m_rpg.stat(m_player, Stat::PhysicalPower);
 
@@ -2244,7 +2473,8 @@ void ArcanaGame::tick(const PlayerCommands& commandsIn, const AimFrame& aimIn, C
                    : m_ability == Ability::Singularity ? zoneCenter(aim) + aim.up * 1.6f
                    : m_ability == Ability::AnchoredZone ? zoneCenter(aim) : Vec3::zero();
 
-    updateSword(commands, aim, character, castSlash, dt);
+    const PlayerCommands swordCommands = updateDodge(commands, aim, character, castSlash, dt);
+    updateSword(swordCommands, aim, character, castSlash, dt);
     updateEmitters(character, dt);
     updateLevitators(dt);
 
@@ -2350,6 +2580,7 @@ f32 ArcanaGame::abilityCost(Ability ability) const noexcept {
         case Ability::Water:        base = rules.waterMana; break;
         case Ability::Wind:         base = rules.windMana; break;
         case Ability::Singularity:  base = rules.singularityMana; break;
+        case Ability::Reorientation: base = rules.reorientMana; break;
         case Ability::AnchoredZone: base = rules.anchoredZoneMana; break;
     }
     return base * factor(skillOf(ability), Aspect::Cost);
@@ -2684,6 +2915,16 @@ i32 ArcanaGame::stationAt(const AimFrame& aim) const {
     for (usize i = 0; i < m_stations.size(); ++i) {
         if (m_stations[i].body == hit.body) {
             return static_cast<i32>(i);
+        }
+    }
+    // A station made of several bodies (v0.6.7C-R1: a standing stone is a
+    // plinth, a slab and a pointed top): looking at any of them is looking at it.
+    const std::string_view name = bodyName(hit.body);
+    if (!name.empty()) {
+        for (usize i = 0; i < m_stations.size(); ++i) {
+            if (bodyName(m_stations[i].body) == name) {
+                return static_cast<i32>(i);
+            }
         }
     }
     return -1;
@@ -3119,13 +3360,13 @@ ItemOutcome ArcanaGame::dropItem(inventory::ItemId id, u32 count) {
     // In front of the player, at the height of the hands; each further thing
     // dropped before time moves again a little above the last.
     Vec3 forward = m_aim.direction - m_aim.up * Vec3::dot(m_aim.direction, m_aim.up);
-    forward      = forward.lengthSquared() > 1.0e-4f ? forward.normalized() : Vec3{std::sin(m_aim.yaw), 0.0f, std::cos(m_aim.yaw)};
+    forward      = forward.lengthSquared() > 1.0e-4f ? forward.normalized() : m_aim.facing();
     ItemDrop drop{};
     drop.item     = dropped.loose;
     drop.def      = dropped.def;
     drop.count    = dropped.count;
     drop.position = m_aim.eye + forward * 0.95f - m_aim.up * 0.55f + m_aim.up * (0.24f * static_cast<f32>(m_dropsSinceTick));
-    drop.rotation = Quat::fromAxisAngle(m_aim.up, m_aim.yaw);
+    drop.rotation = m_aim.heading();
     const BodyHandle body = spawnItemBody(drop);
     if (body.isNull()) {
         m_inventory.take(kPlayerHolder, dropped.loose); // nowhere to put it: it never left the hands
@@ -3291,12 +3532,14 @@ f32 ArcanaGame::abilityDuration(Ability a) const noexcept {
     case Ability::Singularity: return m_config.singularityDuration * factor(skill::Gravity, Aspect::Duration);
     case Ability::Enhancement: return m_config.enhancement.duration * factor(skill::Enhancement, Aspect::Duration);
     case Ability::AnchoredZone: return m_config.anchoredZoneDuration;
+    case Ability::Reorientation: return std::max(m_config.reorientDuration, 0.0f) * factor(skill::Gravity, Aspect::Duration);
     default: return 0;
     }
 }
 f32 ArcanaGame::abilityReach(Ability a) const noexcept {
     if (a == Ability::GravityField || a == Ability::Singularity) return m_config.fieldReach;
     if (a == Ability::AnchoredZone) return m_config.anchoredZoneReach;
+    if (a == Ability::Reorientation) return m_config.reorientReach;
     if (a == Ability::Telekinesis) return m_arcana.config().telekinesisRange;
     if (a == Ability::EnergySlash) return m_config.slash.range;
     if (a >= Ability::Fire && a <= Ability::Water) return m_arcana.config().boltRange;
@@ -3515,6 +3758,11 @@ std::string ArcanaGame::describe(const PhysicsWorld& world) const {
     }
     if (const Manifestation* boost = m_arcana.get(m_arcana.find(m_playerCaster, ManifestationKind::Enhancement))) {
         add(std::format("aprimorado por mais {:.1f} s", std::max(boost->duration - boost->age, 0.0f)));
+    }
+    if (const Manifestation* shift = m_arcana.get(reorientation())) {
+        add(shift->duration > 0.0f ? std::format("gravidade reorientada por mais {:.1f} s ({:.1f} mana/s)",
+                                                 std::max(shift->duration - shift->age, 0.0f), reorientManaPerSecond())
+                                   : std::format("gravidade reorientada ({:.1f} mana/s)", reorientManaPerSecond()));
     }
     for (u32 i = 0; i < kBenchEffectCount; ++i) {
         const f32 left = m_rpg.effectRemaining(m_player, kBenchGroupBase + i);

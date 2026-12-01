@@ -28,6 +28,9 @@ Há uma luz direcional e uma luz pontual por cena.
 | `archetype_shadow` | `id 0\|1` | Se as instâncias projetam sombra |
 | `archetype_box` | `id ox oy oz hx hy hz` e, opcionais, `yaw pitch roll` | Caixa no espaço local do modelo (deslocamento e meias-extensões) |
 | `archetype_sphere` | `id ox oy oz raio` | Esfera no espaço local do modelo |
+| `archetype_hull` | `id x y z x y z ...` (4 pontos ou mais) | Casco convexo dos pontos, no espaço do modelo (v0.6.7C-R1): o sótão sob um telhado |
+| `archetype_cone` | `id y0 y1 r0 r1 fatias` e, opcionais, `cx cz` | Tronco de cone em torno da vertical, um vértice a cada 360/fatias graus a partir de +Z, como os cones do construtor de modelos; 3 a 16 fatias; raio 0 é uma ponta |
+| `archetype_model_hull` | `id` e, opcional, `8` | O casco do próprio modelo (até 32 vértices); com `8`, um casco por octante em torno do meio do modelo, para pedras com reentrâncias. Só para objetos estáticos quando em 8 partes |
 
 Sem `archetype_box` nem `archetype_sphere`, o arquétipo recebe **uma caixa
 ajustada aos limites do modelo**, em qualquer escala. É o padrão para props.

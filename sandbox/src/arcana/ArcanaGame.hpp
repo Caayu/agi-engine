@@ -72,10 +72,15 @@ enum class Ability : u8 {
     Telekinesis, GravityField, EnergySlash, Enhancement, Fire, Frost, Lightning, Water, Wind,
     // v0.6.3: techniques nobody starts with. They are learned or acquired.
     Singularity,  // gravity: a strong, short pull over a wide sphere, at a price a beginner's reserve cannot pay
-    AnchoredZone  // a zone of fire or of cold where one looks, with no bolt (Z chooses which)
+    AnchoredZone, // a zone of fire or of cold where one looks, with no bolt (Z chooses which)
+    // v0.6.7C: the player's own gravity turned to the surface under the
+    // crosshair, for as long as it is sustained. Chosen from the menu: the
+    // historical Tab of --arcana-demo goes round the eleven before it.
+    Reorientation
 };
 inline constexpr u32 kAbilityCount          = 9;  // the abilities of v0.6 to v0.6.2: what the bench character knows from the start
-inline constexpr u32 kAbilityTotal          = 11; // with the techniques of v0.6.3
+inline constexpr u32 kAbilityTotal          = 12; // with the techniques of v0.6.3 and the reorientation of v0.6.7C
+inline constexpr u32 kAbilityCycle          = 11; // what PlayerCommands::nextAbility goes round (v0.6 to v0.6.3)
 inline constexpr u32 kFirstElementalAbility = 4;  // Fire .. Wind (v0.6.2)
 inline constexpr u32 kElementalAbilityCount = 5;
 
@@ -147,6 +152,10 @@ struct PlayerCommands {
     // v0.6.5. E on the person the crosshair is on: give back what was taken
     // from them, give something that heals to one who is hurt, or talk.
     bool interact{false};
+    // v0.6.7D. Dodge along dodgeDirection (below). The press is kept for
+    // CombatRules::dodgeBuffer until a dodge can begin (in the air it waits
+    // for the ground, inside a dodge for its chain point).
+    bool dodge{false};
     // Select an ability directly, by its number (the path a menu, a favourite
     // or a shortcut would take). -1: none. One the player does not know is
     // refused, and says so.
@@ -165,6 +174,9 @@ struct PlayerCommands {
     f32  rotateYaw{0.0f};        // -1..1: turn the held body about the vertical
     f32  rotatePitch{0.0f};      // -1..1: tip it towards or away
     f32  distanceDelta{0.0f};    // metres to push the held body away (negative: closer)
+    // v0.6.7D: where the movement keys point now, in the world (the
+    // character's move input). Zero: no direction held, the dodge steps back.
+    math::Vec3 dodgeDirection{};
 };
 
 // Where the player is and aims in this tick. `direction` goes from the eye to
@@ -174,6 +186,14 @@ struct AimFrame {
     math::Vec3 direction{0.0f, 0.0f, 1.0f};
     math::Vec3 up{0.0f, 1.0f, 0.0f};
     f32        yaw{0.0f}; // of the view; a held body keeps its facing relative to it
+    // The frame the yaw is an angle of (v0.6.7B): its Y axis is `up`. The
+    // identity while the player stands upright in the world; on a wall or a
+    // ceiling it is the view's own frame (CharacterCamera::frame).
+    math::Quat frame{math::Quat::identity()};
+    // Where the view points on the ground plane of the player, and the
+    // orientation of something upright there that faces it.
+    [[nodiscard]] math::Vec3 facing() const noexcept { return frame.rotate({std::sin(yaw), 0.0f, std::cos(yaw)}); }
+    [[nodiscard]] math::Quat heading() const noexcept { return frame * math::Quat::fromAxisAngle(math::Vec3::unitY(), yaw); }
 };
 
 // What actions cost and what hits do (v0.6.1). Points of stamina, mana and
@@ -191,6 +211,14 @@ struct CombatRules {
     f32  sprintStaminaPerSecond{6.0f};
     f32  sprintResumeStamina{15.0f};
     bool sprintCostsStamina{true};
+    // v0.6.7D. A dodge is paid when it begins, once; one that cannot be paid
+    // for does not begin (refused: the bar flashes). It breaks off a windup,
+    // a cut or the guard. An attack asked for during a dodge begins once the
+    // dodge is dodgeAttackAfter old (or over): the blow leaves from its last
+    // stride, it is not lost. Provisional numbers.
+    f32  dodgeStamina{15.0f};
+    f32  dodgeBuffer{0.20f};     // s a press waits for the moment a dodge can begin
+    f32  dodgeAttackAfter{0.20f};
 
     // Mana. Paid when the manifestation exists, once; nothing is cast that
     // cannot be paid for, and a refused cast costs nothing.
@@ -200,6 +228,11 @@ struct CombatRules {
     f32 fieldMana{25.0f};
     f32 slashMana{12.0f};
     f32 enhancementMana{30.0f};
+    // v0.6.7C. Gravitational reorientation: paid once to turn one's own
+    // gravity to a surface (again to turn it to another), and per second for
+    // as long as it is kept. Provisional, like every number here.
+    f32 reorientMana{18.0f};
+    f32 reorientManaPerSecond{2.0f};
 
     // Health taken, before the target's defences.
     f32 lightDamage{12.0f};       // slashing
@@ -336,6 +369,12 @@ struct ArcanaGameConfig {
     f32 singularityRadius{6.5f};
     f32 singularityStrength{42.0f}; // m/s^2, under ArcanaConfig::maxRadialAcceleration
     f32 singularityDuration{5.0f};
+    // v0.6.7C. Reorientation: how far the surface may be, the most it lasts
+    // (practice of gravity lengthens it; 0: until ended or unpaid) and the
+    // gravity it gives, in multiples of the world's.
+    f32 reorientReach{40.0f};
+    f32 reorientDuration{30.0f};
+    f32 reorientScale{1.0f};
     // Anchored zone: how far it can be placed, and how long it lasts.
     f32 anchoredZoneReach{16.0f};
     f32 anchoredZoneDuration{6.0f};
@@ -547,6 +586,10 @@ public:
     // False while the player is out of stamina to run (or defeated): the
     // application masks the sprint input with it.
     [[nodiscard]] bool canSprint() const noexcept { return !m_sprintSpent && !isDefeated() && !m_inventory.burdened(kPlayerHolder); }
+    // v0.6.7D: dodges paid for since the game began, and the attack waiting
+    // for the end of the one under way (None if nothing waits).
+    [[nodiscard]] u32 dodges() const noexcept { return m_dodges; }
+    [[nodiscard]] combat::AttackKind heldAttack() const noexcept { return m_heldAttack; }
     [[nodiscard]] Build build() const noexcept { return m_build; }
     [[nodiscard]] const HitReport& lastDealt() const noexcept { return m_lastDealt; }
     [[nodiscard]] const HitReport& lastTaken() const noexcept { return m_lastTaken; }
@@ -572,6 +615,17 @@ public:
     bool equipSword(Sword sword);
     [[nodiscard]] AbilityEntry abilityEntry(Ability ability, u8 variant) const;
     [[nodiscard]] f32 holdManaPerSecond(f32 load) const noexcept;
+    // ---- Gravitational reorientation (v0.6.7C) --------------------------------------
+    // The player's gravity shift, if one lives (null otherwise), and what
+    // keeping it costs now. endReorientation() ends it as its caster would
+    // (false: there was none); the bench uses it before taking the player's
+    // gravity for itself.
+    [[nodiscard]] arcana::ManifestationHandle reorientation() const noexcept {
+        return m_arcana.find(m_playerCaster, arcana::ManifestationKind::GravityShift);
+    }
+    [[nodiscard]] bool isReoriented() const noexcept { return !reorientation().isNull(); }
+    [[nodiscard]] f32 reorientManaPerSecond() const noexcept;
+    bool endReorientation();
     [[nodiscard]] f32 abilityDuration(Ability ability) const noexcept;
     [[nodiscard]] f32 abilityReach(Ability ability) const noexcept;
     // The skill that using the ability practises now (the anchored zone: fire or cold, as chosen).
@@ -694,6 +748,9 @@ public:
 
     // The sword hand as update() used it, from where the player aims.
     [[nodiscard]] static combat::SwordFrame swordFrame(const AimFrame& aim) noexcept;
+    // The same with the wielder's own body: where its sword is withdrawn to
+    // when there is no room for it in the hand (v0.6.7C-R1).
+    [[nodiscard]] static combat::SwordFrame swordFrame(const AimFrame& aim, const CharacterController& character) noexcept;
 
 private:
     struct Prop {
@@ -792,11 +849,18 @@ private:
     void endSelected();
     void updateHold(const PlayerCommands& commands, const AimFrame& aim, const CharacterController& character, f32 dt);
     void sustainHold(f32 dt);
+    void castReorientation(const AimFrame& aim, const CharacterController& character);
+    void sustainReorientation(const CharacterController& character, f32 dt);
     void syncEnhancement();
     void updateSword(const PlayerCommands& commands, const AimFrame& aim, const CharacterController& character, bool castSlash, f32 dt);
     void updateEmitters(const CharacterController& character, f32 dt);
     void updateLevitators(f32 dt);
     void updateSprint(const CharacterController& character, f32 dt);
+    // v0.6.7D: begins the dodge a press asked for when it can, and keeps the
+    // attacks and the guard of the commands off the sword while one is under
+    // way. Returns what the sword is given in this tick.
+    PlayerCommands updateDodge(const PlayerCommands& commands, const AimFrame& aim, CharacterController& character, bool& castSlash,
+                               f32 dt);
     void readEvents();
 
     struct NamedBody {
@@ -809,7 +873,7 @@ private:
     elements::ElementWorld m_elements; // before m_arcana: Arcana keeps a pointer to it
     arcana::ArcanaWorld    m_arcana;
     combat::SwordFighter m_fighter{};
-    math::Vec3           m_eyeOffset{}; // from the character's feet to the eye the last tick aimed from
+    f32                  m_eyeHeight{1.64f}; // of the eye the last tick aimed from, above the character's feet along its up
     rpg::RpgWorld        m_rpg{};
     progression::ProgressionWorld m_progression; // after m_rpg: it writes the player's permanent values there
     inventory::InventoryWorld     m_inventory;   // after m_rpg: it writes what the player wears there
@@ -831,7 +895,17 @@ private:
     u32                  m_benchEffect{0};        // next test effect to apply
     bool                 m_wasAlive{true};
     bool                 m_sprintSpent{false};
+    // v0.6.7D: a dodge press waiting (seconds left), where it pointed, the
+    // attack asked for during a dodge (it begins at its last stride), and
+    // how many dodges were paid for.
+    f32                  m_dodgeWait{0.0f};
+    math::Vec3           m_dodgeAsk{};
+    combat::AttackKind   m_heldAttack{combat::AttackKind::None};
+    u32                  m_dodges{0};
     bool                 m_enhanced{false};       // the enhancement's effects are on the player
+    u32                  m_shiftSerial{0};        // v0.6.7C: the reorientation being sustained
+    bool                 m_shiftSeen{false};      // one was alive at the last tick (its end is said once)
+    bool                 m_shiftStood{false};     // its bearer has stood on the surface it chose (practice, once)
     u32                  m_enhancedSerial{0};     // of the manifestation they came from
     std::array<BodyHandle, 4>          m_playerBodies{};
     std::array<Mover, kMaxMovers>      m_movers{};

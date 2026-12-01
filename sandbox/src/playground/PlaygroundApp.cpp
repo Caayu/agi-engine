@@ -308,6 +308,8 @@ void PlaygroundApp::onUpdate(f32 dt) {
     target.up           = m_character->up();
     target.velocity     = m_current.ownVelocity; // riding a platform is not walking: no bob, no turning
     target.crouching    = m_current.crouching;
+    target.height       = m_character->height(); // v0.6.7C-R1: the capsule as it is, for the view's guard
+    target.radius       = m_character->radius();
     target.grounded     = m_current.grounded;
     target.sprinting    = m_current.sprinting;
     m_renderFeet        = target.feetPosition;

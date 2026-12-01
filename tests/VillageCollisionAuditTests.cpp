@@ -77,6 +77,14 @@ constexpr f32 kDt = 1.0f / 120.0f;
 }
 
 [[nodiscard]] AABB colliderLocalAabb(const ArchetypeColliderDesc& c) noexcept {
+    if (c.type == ColliderType::Hull && !c.points.empty()) {
+        // v0.6.7C-R1: a hull is where its points are.
+        AABB box{c.points[0], c.points[0]};
+        for (const Vec3& p : c.points) {
+            box = mergeAabb(box, AABB{p, p});
+        }
+        return box;
+    }
     const Collider shape = (c.type == ColliderType::Sphere) ? Collider::makeSphere(c.radius) : Collider::makeBox(c.halfExtents);
     return shape.computeWorldAABB(c.localOffset, c.localRotation);
 }

@@ -27,6 +27,16 @@ fog     0.58 0.68 0.80 95.0 320.0
 # doors, trees with a trunk), and keep them inside the model: a collider that
 # leaves its model is an obstacle nobody can see. agi_village_collision_tests
 # measures every archetype and object against the real models.
+#
+# v0.6.7C-R1: a player can fall towards a wall or a roof, so what is solid is
+# the surface that is drawn, not a box around it. The buildings below are
+# declared piece by piece, the pieces their models are built from
+# (VillageAssetBuilder.cpp): boxes, the two slabs of a gable roof as rotated
+# boxes (yaw pitch roll: the roll is the slope), the attic under it as a hull
+# (archetype_hull: its points), round and pointed things as cones
+# (archetype_cone id y0 y1 r0 r1 slices), lumps as the hull of their own model
+# (archetype_model_hull). agi_village_surface_tests casts rays through every
+# one of them against the triangles drawn.
 
 # Terrain & Distant Mountains (visual meshes; terrain colliders are defined below)
 archetype terrain           models/nordic_terrain.glb
@@ -44,7 +54,7 @@ archetype_shadow road_segment 0
 # Jarl's Great Longhouse (14 x 9 x 6.8 m) — Accessible Interior via South Doorway!
 archetype longhouse         models/nordic_longhouse.glb
 # Floor & porch step
-archetype_box longhouse      0.00  0.10  0.00   7.00 0.10 4.50
+archetype_box longhouse      0.00  0.10  0.00   7.10 0.10 4.60
 archetype_box longhouse      0.00  0.10 -4.85   1.60 0.10 0.45
 # Back North wall, West wall, East wall
 archetype_box longhouse      0.00  2.10  4.30   6.95 1.90 0.25
@@ -54,32 +64,108 @@ archetype_box longhouse      6.80  2.10  0.00   0.25 1.90 4.50
 archetype_box longhouse     -4.025 2.10 -4.30   2.925 1.90 0.25
 archetype_box longhouse      4.025 2.10 -4.30   2.925 1.90 0.25
 archetype_box longhouse      0.00  3.40 -4.30   1.15  0.60 0.25
-# Four interior roof pillars & central stone hearth curb
-archetype_box longhouse     -3.80  2.30 -1.80   0.24 2.10 0.24
-archetype_box longhouse      3.80  2.30 -1.80   0.24 2.10 0.24
-archetype_box longhouse     -3.80  2.30  1.80   0.24 2.10 0.24
-archetype_box longhouse      3.80  2.30  1.80   0.24 2.10 0.24
+# Four interior roof pillars (to the roof, as drawn) & central stone hearth curb
+archetype_box longhouse     -3.80  2.50 -1.80   0.22 2.30 0.22
+archetype_box longhouse      3.80  2.50 -1.80   0.22 2.30 0.22
+archetype_box longhouse     -3.80  2.50  1.80   0.22 2.30 0.22
+archetype_box longhouse      3.80  2.50  1.80   0.22 2.30 0.22
 archetype_box longhouse      0.00  0.30  0.50   1.15 0.18 1.15
+# v0.6.7C-R1. The roof: two slabs, 21.5 degrees
+archetype_box longhouse     -3.675 5.30  0.00   4.1007 0.12 4.85   0 0  21.5321
+archetype_box longhouse      3.675 5.30  0.00   4.1007 0.12 4.85   0 0 -21.5321
+# The two gable ends above the walls (drawn as one sheet at z = 4.35: 10 cm of wall)
+archetype_hull longhouse    -6.90 4.00 -4.40   6.90 4.00 -4.40   0.00 6.65 -4.40   -6.90 4.00 -4.30   6.90 4.00 -4.30   0.00 6.65 -4.30
+archetype_hull longhouse    -6.90 4.00  4.30   6.90 4.00  4.30   0.00 6.65  4.30   -6.90 4.00  4.40   6.90 4.00  4.40   0.00 6.65  4.40
+# Corner and mid posts of the long walls, the frame of the doorway
+archetype_box longhouse     -6.85  2.15 -4.35   0.28 1.95 0.28
+archetype_box longhouse     -6.85  2.15  0.00   0.28 1.95 0.28
+archetype_box longhouse     -6.85  2.15  4.35   0.28 1.95 0.28
+archetype_box longhouse      6.85  2.15 -4.35   0.28 1.95 0.28
+archetype_box longhouse      6.85  2.15  0.00   0.28 1.95 0.28
+archetype_box longhouse      6.85  2.15  4.35   0.28 1.95 0.28
+archetype_box longhouse     -1.18  1.55 -4.32   0.18 1.35 0.28
+archetype_box longhouse      1.18  1.55 -4.32   0.18 1.35 0.28
+archetype_box longhouse      0.00  2.82 -4.34   1.45 0.16 0.30
+# Tie beams across the hall, the ridge beam, the crossed finials of the two peaks
+archetype_box longhouse      0.00  4.15 -1.80   6.70 0.16 0.18
+archetype_box longhouse      0.00  4.15  1.80   6.70 0.16 0.18
+archetype_box longhouse      0.00  6.60  0.00   0.20 0.20 5.10
+archetype_box longhouse      0.00  6.85 -4.75   1.10 0.10 0.10   0 0  48
+archetype_box longhouse      0.00  6.85 -4.75   1.10 0.10 0.10   0 0 -48
+archetype_box longhouse      0.00  6.85  4.75   1.10 0.10 0.10   0 0  48
+archetype_box longhouse      0.00  6.85  4.75   1.10 0.10 0.10   0 0 -48
 
 # Nordic Timber & Stone Cottages
+# Until v0.6.7C a cottage was one box, flat at 4.2 m (4.0 m): 1.4 m under its
+# ridge and 0.8 m over its eaves. Now: foundation, porch step, walls, the attic
+# under the roof (a hull), the two slabs of the roof with their overhang, the
+# four corner posts, the door and the two shutters, the chimney.
 archetype cottage_a         models/nordic_cottage_a.glb
-archetype_box cottage_a      0.00 2.10 0.00     3.85 2.10 2.85
-archetype_box cottage_a      4.15 2.80 0.40     0.45 2.80 0.55
+archetype_box cottage_a      0.00 0.25  0.00    3.95 0.25 2.95
+archetype_box cottage_a      0.00 0.15 -3.25    0.95 0.15 0.35
+archetype_box cottage_a      0.00 1.90  0.00    3.80 1.40 2.80
+archetype_hull cottage_a    -3.80 3.30 -2.80   3.80 3.30 -2.80   0.00 5.50 -2.80   -3.80 3.30 2.80   3.80 3.30 2.80   0.00 5.50 2.80
+archetype_box cottage_a     -2.125 4.40 0.00    2.5904 0.10 3.25   0 0  29.4537
+archetype_box cottage_a      2.125 4.40 0.00    2.5904 0.10 3.25   0 0 -29.4537
+archetype_box cottage_a     -3.80 1.65 -2.80    0.18 1.65 0.18
+archetype_box cottage_a      3.80 1.65 -2.80    0.18 1.65 0.18
+archetype_box cottage_a     -3.80 1.65  2.80    0.18 1.65 0.18
+archetype_box cottage_a      3.80 1.65  2.80    0.18 1.65 0.18
+archetype_box cottage_a      0.00 1.45 -2.84    0.58 1.05 0.06
+archetype_box cottage_a     -2.09 1.85 -2.84    0.48 0.45 0.06
+archetype_box cottage_a      2.09 1.85 -2.84    0.48 0.45 0.06
+archetype_box cottage_a      4.15 2.85  0.40    0.45 2.85 0.55
 
 archetype cottage_b         models/nordic_cottage_b.glb
-archetype_box cottage_b      0.00 2.00 0.00     3.25 2.00 2.65
+archetype_box cottage_b      0.00 0.25  0.00    3.35 0.25 2.75
+archetype_box cottage_b      0.00 0.15 -3.05    0.95 0.15 0.35
+archetype_box cottage_b      0.00 1.80  0.00    3.20 1.30 2.60
+archetype_hull cottage_b    -3.20 3.10 -2.60   3.20 3.10 -2.60   0.00 5.10 -2.60   -3.20 3.10 2.60   3.20 3.10 2.60   0.00 5.10 2.60
+archetype_box cottage_b     -1.825 4.10 0.00    2.2809 0.10 3.05   0 0  31.0790
+archetype_box cottage_b      1.825 4.10 0.00    2.2809 0.10 3.05   0 0 -31.0790
+archetype_box cottage_b     -3.20 1.55 -2.60    0.18 1.55 0.18
+archetype_box cottage_b      3.20 1.55 -2.60    0.18 1.55 0.18
+archetype_box cottage_b     -3.20 1.55  2.60    0.18 1.55 0.18
+archetype_box cottage_b      3.20 1.55  2.60    0.18 1.55 0.18
+archetype_box cottage_b      0.00 1.45 -2.64    0.58 1.05 0.06
+archetype_box cottage_b     -1.76 1.85 -2.64    0.48 0.45 0.06
+archetype_box cottage_b      1.76 1.85 -2.64    0.48 0.45 0.06
 
 # Blacksmith Forge (walk-under front shelter canopy, solid stone furnace & back wall)
 archetype blacksmith        models/nordic_blacksmith.glb
 archetype_box blacksmith     0.00 0.10  0.00    3.50 0.10 2.50
 archetype_box blacksmith     0.00 1.75  2.25    3.40 1.55 0.25
-archetype_box blacksmith    -1.80 1.50  1.45    1.10 1.40 0.85
-archetype_box blacksmith     0.80 0.50 -0.20    0.45 0.40 0.35
+# The hearth and its chimney (one box from 0.1 to 2.9 m until v0.6.7C), the anvil
+archetype_box blacksmith    -1.80 1.10  1.45    1.10 0.90 0.85
+archetype_box blacksmith    -1.80 3.10  1.65    0.65 2.10 0.65
+archetype_box blacksmith     0.80 0.55 -0.20    0.42 0.35 0.32
+# v0.6.7C-R1: the three front posts, the beam over them, the two slabs of the roof (22.6 degrees)
+archetype_box blacksmith    -3.25 1.70 -2.20    0.18 1.50 0.18
+archetype_box blacksmith     0.00 1.70 -2.20    0.18 1.50 0.18
+archetype_box blacksmith     3.25 1.70 -2.20    0.18 1.50 0.18
+archetype_box blacksmith    -3.25 1.70  2.20    0.18 1.50 0.18
+archetype_box blacksmith     3.25 1.70  2.20    0.18 1.50 0.18
+archetype_box blacksmith    -1.80 2.04  1.45    0.65 0.06 0.55
+archetype_box blacksmith     0.00 3.25 -2.20    3.45 0.16 0.18
+archetype_box blacksmith    -1.925 3.95 0.00    2.2346 0.10 2.85   0 0  22.5670
+archetype_box blacksmith     1.925 3.95 0.00    2.2346 0.10 2.85   0 0 -22.5670
 
 # Watchtower & Village Well
 archetype watchtower        models/nordic_watchtower.glb
 archetype_box watchtower     0.00 1.30 0.00     2.20 1.30 2.20
-archetype_box watchtower     0.00 5.50 0.00     2.00 3.00 2.00
+# v0.6.7C-R1. Above the stone base the tower is four columns, a deck with a
+# parapet and a pointed roof: until now it was one block from 2.5 to 8.5 m,
+# solid where one sees through it and open where the roof is.
+archetype_box watchtower    -1.85 5.60 -1.85    0.22 3.00 0.22
+archetype_box watchtower     1.85 5.60 -1.85    0.22 3.00 0.22
+archetype_box watchtower    -1.85 5.60  1.85    0.22 3.00 0.22
+archetype_box watchtower     1.85 5.60  1.85    0.22 3.00 0.22
+archetype_box watchtower     0.00 6.20  0.00    2.45 0.22 2.45
+archetype_box watchtower     0.00 7.00 -2.30    2.40 0.60 0.15
+archetype_box watchtower     0.00 7.00  2.30    2.40 0.60 0.15
+archetype_box watchtower    -2.30 7.00  0.00    0.15 0.60 2.40
+archetype_box watchtower     2.30 7.00  0.00    0.15 0.60 2.40
+archetype_cone watchtower    8.45 11.20 3.15 0.08 4
 
 # West windmill. kenney/windmill.glb is only the wheel of sails, centred on its
 # hub: until v0.5.3 it stood on the ground, half buried, inside a 8 x 12 m box
@@ -87,42 +173,70 @@ archetype_box watchtower     0.00 5.50 0.00     2.00 3.00 2.00
 # the ground: an octagon of four boxes); the sails hang from its axle, out of
 # reach, and are drawn only.
 archetype mill_tower        models/nordic_mill_tower.glb
-archetype_box mill_tower     0.00 3.10 0.00     1.940 3.10 0.804    0 0 0
-archetype_box mill_tower     0.00 3.10 0.00     1.940 3.10 0.804   45 0 0
-archetype_box mill_tower     0.00 3.10 0.00     1.940 3.10 0.804   90 0 0
-archetype_box mill_tower     0.00 3.10 0.00     1.940 3.10 0.804  135 0 0
+# v0.6.7C-R1: the tower as it is drawn (it narrows from 2.30 to 1.55 m; the
+# octagon of four boxes it had was upright), its roof, the axle and the door.
+archetype_cone mill_tower    0.00 6.20 2.30 1.55 16
+archetype_cone mill_tower    6.20 8.10 1.85 0.04 16
+archetype_box mill_tower     2.20 5.20 0.00     0.80 0.16 0.16
+archetype_box mill_tower     0.00 1.05 -2.12    0.60 1.05 0.12
 archetype windmill          kenney/windmill.glb
 
 archetype well              models/nordic_well.glb
-archetype_box well           0.00 0.55 0.00     1.10 0.55 1.10
+# v0.6.7C-R1: the round wall (a box 15 cm taller than it until now), the two
+# posts, the bar and the two slabs of the little roof (30.7 degrees)
+archetype_cone well          0.00 0.95 1.15 1.08 12
+archetype_box well          -0.98 1.45 0.00     0.10 1.00 0.10
+archetype_box well           0.98 1.45 0.00     0.10 1.00 0.10
+archetype_box well           0.00 2.15 0.00     1.05 0.08 0.08
+archetype_box well          -0.675 2.75 0.00    0.9346 0.06 1.15   0 0  30.6507
+archetype_box well           0.675 2.75 0.00    0.9346 0.06 1.15   0 0 -30.6507
 
 # Sacred Runestone Circle (prepared for future Arcana magic interactions)
 archetype runestone_altar   models/nordic_runestone_altar.glb
-# Two round dais steps (r = 3.1 and 2.2 m), each as an octagon of four boxes
-archetype_box runestone_altar 0.00 0.11 0.00    2.864 0.11 1.186    0 0 0
-archetype_box runestone_altar 0.00 0.11 0.00    2.864 0.11 1.186   45 0 0
-archetype_box runestone_altar 0.00 0.11 0.00    2.864 0.11 1.186   90 0 0
-archetype_box runestone_altar 0.00 0.11 0.00    2.864 0.11 1.186  135 0 0
-archetype_box runestone_altar 0.00 0.33 0.00    2.033 0.11 0.842    0 0 0
-archetype_box runestone_altar 0.00 0.33 0.00    2.033 0.11 0.842   45 0 0
-archetype_box runestone_altar 0.00 0.33 0.00    2.033 0.11 0.842   90 0 0
-archetype_box runestone_altar 0.00 0.33 0.00    2.033 0.11 0.842  135 0 0
-archetype_box runestone_altar 0.00 0.99 0.00    1.25 0.55 0.80
+# Two round dais steps (r = 3.20 to 3.05 m and 2.30 to 2.15 m), each as sixteen
+# sides made of eight boxes (v0.6.7C-R1; four boxes until now, up to 34 cm
+# inside the step that is drawn). Boxes, not a cone: a step is climbed on a box.
+archetype_box runestone_altar 0.00 0.11 0.00    3.065 0.11 0.610   0.0 0 0
+archetype_box runestone_altar 0.00 0.11 0.00    3.065 0.11 0.610   22.5 0 0
+archetype_box runestone_altar 0.00 0.11 0.00    3.065 0.11 0.610   45.0 0 0
+archetype_box runestone_altar 0.00 0.11 0.00    3.065 0.11 0.610   67.5 0 0
+archetype_box runestone_altar 0.00 0.11 0.00    3.065 0.11 0.610   90.0 0 0
+archetype_box runestone_altar 0.00 0.11 0.00    3.065 0.11 0.610   112.5 0 0
+archetype_box runestone_altar 0.00 0.11 0.00    3.065 0.11 0.610   135.0 0 0
+archetype_box runestone_altar 0.00 0.11 0.00    3.065 0.11 0.610   157.5 0 0
+archetype_box runestone_altar 0.00 0.33 0.00    2.182 0.11 0.434   0.0 0 0
+archetype_box runestone_altar 0.00 0.33 0.00    2.182 0.11 0.434   22.5 0 0
+archetype_box runestone_altar 0.00 0.33 0.00    2.182 0.11 0.434   45.0 0 0
+archetype_box runestone_altar 0.00 0.33 0.00    2.182 0.11 0.434   67.5 0 0
+archetype_box runestone_altar 0.00 0.33 0.00    2.182 0.11 0.434   90.0 0 0
+archetype_box runestone_altar 0.00 0.33 0.00    2.182 0.11 0.434   112.5 0 0
+archetype_box runestone_altar 0.00 0.33 0.00    2.182 0.11 0.434   135.0 0 0
+archetype_box runestone_altar 0.00 0.33 0.00    2.182 0.11 0.434   157.5 0 0
+# The altar block and its slab
+archetype_box runestone_altar 0.00 0.92 0.00    1.15 0.48 0.72
+archetype_box runestone_altar 0.00 1.44 0.00    1.30 0.10 0.85
 
 archetype runestone_pillar  models/nordic_runestone_pillar.glb
-archetype_box runestone_pillar 0.00 1.90 0.00   0.55 1.90 0.40
+# v0.6.7C-R1: plinth, slab and pointed top, as drawn (one box until now)
+archetype_box runestone_pillar 0.00 0.20 0.00   0.75 0.20 0.55
+archetype_box runestone_pillar 0.00 1.90 0.00   0.48 1.50 0.26
+archetype_cone runestone_pillar 3.40 4.10 0.48 0.05 4
 
 # Vegetation & Rocks
 archetype pine_tall         models/nordic_pine_tall.glb
-archetype_box pine_tall      0.00 2.20 0.00     0.38 2.20 0.38
+# v0.6.7C-R1: the trunk as drawn, narrowing (a box wider than its top until now).
+# The foliage is not solid: one walks under and through the boughs.
+archetype_cone pine_tall     0.00 4.59 0.34 0.153 8
 
 archetype pine_med          models/nordic_pine_medium.glb
-archetype_box pine_med       0.00 1.80 0.00     0.30 1.80 0.30
+archetype_cone pine_med      0.00 3.15 0.25 0.1125 8
 
 # The boulder model is a lump centred on its pivot (half of it is under the
 # ground it is placed on): a box inside the lump, not a sphere above it.
 archetype boulder           models/nordic_boulder.glb
-archetype_box boulder        0.03 -0.02 0.09    0.85 0.62 0.72
+# v0.6.7C-R1: the hulls of the lump itself, one for each octant about its middle
+# (a box inside it until now). Static only: a dynamic object is one body.
+archetype_model_hull boulder 8
 
 # Poly Haven CC0 Photorealistic Props (1k glTF + JPEG Albedo): box fitted to the model
 archetype barrel            polyhaven/wine_barrel_01/wine_barrel_01_1k.gltf
@@ -169,12 +283,12 @@ archetype item_ingot        models/item_ingot.glb
 archetype item_pouch        models/item_pouch.glb
 archetype item_anvil        models/item_anvil.glb
 
-# Faceted rocks: a box inside the rock (a fitted box would add corners of air)
+# Faceted rocks: the hull of the rock itself (v0.6.7C-R1; a box inside it until then)
 archetype rock_large        kenney/rock-large.glb
-archetype_box rock_large    -0.03 0.50 0.05     0.64 0.50 0.58
+archetype_model_hull rock_large 8
 
 archetype rock_wide         kenney/rock-wide.glb
-archetype_box rock_wide      0.00 0.44 0.00     0.44 0.44 0.62
+archetype_model_hull rock_wide 8
 
 # Plain blocks (v0.6.2, Elements yard): cubes standing on their origin, 0.5 m
 # (ice, stone) and 0.4 m (iron) at scale 1. The model says nothing about what a

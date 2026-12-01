@@ -93,6 +93,9 @@ Reescreva quando encontrar um destes no seu texto:
 - Gate obrigatório pendente = release não aprovada. Exceção só por decisão
   explícita do responsável, registrada com data (o gate de cauda P95/P99 está
   adiado assim desde a v0.3; não o declare aprovado).
+- Gameplay só é aprovada pela validação manual do responsável no executável
+  real; testes, benchmarks e integração à `main` não a substituem
+  (`docs/ENGINE_PRINCIPLES.md`, "Aprovação de gameplay").
 - A decisão é de uma pessoa. O agente propõe, mede e registra; valores de
   jogo, direção de arte, escopo de milestone e exceções não são decididos em
   silêncio.

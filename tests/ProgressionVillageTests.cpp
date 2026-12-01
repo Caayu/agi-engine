@@ -208,7 +208,7 @@ void testBench() {
     y.run(0.5f);
     const ProgressionWorld& p    = prog(y);
     const progression::Catalog& c = p.catalog();
-    AGI_EXPECT(c.skills().size() == skill::kCount && c.knowledge().size() == 12u && c.unlocks().size() == 1u && c.sources().size() == 15u);
+    AGI_EXPECT(c.skills().size() == skill::kCount && c.knowledge().size() == 13u && c.unlocks().size() == 1u && c.sources().size() == 15u); // 13 since v0.6.7C: the reorientation
     AGI_EXPECT(y.game.stations().size() == 4u && p.count() == 1u && p.combatantOf(kPlayerCharacter) == y.game.player());
     report(std::format("\n== Bench: {} skills, {} things to know, {} unique capability, {} sources, {} stations in the scene ==", c.skills().size(),
                        c.knowledge().size(), c.unlocks().size(), c.sources().size(), y.game.stations().size()));
@@ -1126,8 +1126,9 @@ void testRepertoire() {
                            e.known ? "known  " : "unknown", e.level, e.cost, e.unlocked ? "" : " · needs a capability",
                            e.controlled ? "" : " · needs control", e.withinCapacity ? "" : " · beyond the reserve"));
     }
-    AGI_EXPECT(perCategory[0] == 3u && perCategory[1] == 1u && perCategory[2] == 1u && perCategory[3] == 6u);
+    AGI_EXPECT(perCategory[0] == 4u && perCategory[1] == 1u && perCategory[2] == 1u && perCategory[3] == 6u); // 4 of motion since v0.6.7C
     AGI_EXPECT(all[9].known && all[9].usable() && !all[10].known);
+    AGI_EXPECT(all[11].ability == Ability::Reorientation && all[11].known && all[11].usable()); // v0.6.7C
     // Direct selection: what a menu, a favourite or a shortcut does. Known: selected. Unknown or absurd: refused.
     for (const Ability ability : {Ability::Wind, Ability::Singularity, Ability::Telekinesis, Ability::Lightning}) {
         PlayerCommands direct{};
@@ -1135,7 +1136,7 @@ void testRepertoire() {
         y.tick(direct);
         AGI_EXPECT(y.game.ability() == ability);
     }
-    for (const i32 bad : {static_cast<i32>(Ability::AnchoredZone), 11, 999, -5}) {
+    for (const i32 bad : {static_cast<i32>(Ability::AnchoredZone), static_cast<i32>(kAbilityTotal), 999, -5}) { // "11" until v0.6.7C made it a technique
         PlayerCommands direct{};
         direct.selectAbility = bad;
         y.tick(direct);

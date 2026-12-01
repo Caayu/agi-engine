@@ -9,6 +9,8 @@ function(agi_sandbox_library name)
 endfunction()
 
 agi_sandbox_library(agi_village_assets src/village/VillageAssetBuilder.hpp src/village/VillageAssetBuilder.cpp)
+# v0.6.7C-R1: the triangles a scene draws, on the CPU, to measure colliders against (tests and diagnostics only).
+agi_sandbox_library(agi_visual_world src/village/VisualWorld.hpp src/village/VisualWorld.cpp)
 agi_sandbox_library(agi_playground_level src/playground/PlaygroundLevel.hpp src/playground/PlaygroundLevel.cpp)
 agi_sandbox_library(agi_demo_overlay src/physics_demo/DemoOverlay.hpp src/physics_demo/DemoOverlay.cpp)
 agi_sandbox_library(agi_arcana_game
@@ -33,6 +35,10 @@ agi_sandbox_library(agi_collision_lab src/lab/CollisionLab.hpp src/lab/Collision
 # v0.6.7A: the blade bench (a wall, a corridor, doors, loose things, a barrier,
 # an open yard). The village hosts it; agi_blade_lab_tests plays it without a window.
 agi_sandbox_library(agi_blade_lab src/lab/BladeLab.hpp src/lab/BladeLab.cpp)
+# v0.6.7B: the gravity bench (a hall with six surfaces to stand on, a ring to
+# walk from floor to ceiling, five zones of other gravities) and the visitor's
+# own gravity. The village hosts it; agi_gravity_lab_tests plays it without a window.
+agi_sandbox_library(agi_gravity_lab src/lab/GravityLab.hpp src/lab/GravityLab.cpp)
 agi_sandbox_library(agi_player_ui src/ui/PlayerUi.hpp src/ui/PlayerUi.cpp)
 target_link_libraries(agi_player_ui PUBLIC agi_arcana_game)
 
@@ -82,6 +88,8 @@ add_executable(agi_village
     src/village/VillageApp.hpp
     src/village/VillageApp.cpp
     src/village/VillagePerf.cpp
+    src/village/VillageProbe.hpp
+    src/village/VillageProbe.cpp
     src/common/CollisionDebugView.hpp
     src/common/CollisionDebugView.cpp
     src/common/ShapeBatch.hpp
@@ -89,7 +97,7 @@ add_executable(agi_village
     src/arcana/ArcanaVisuals.hpp
     src/arcana/ArcanaVisuals.cpp
 )
-target_link_libraries(agi_village PRIVATE agi_player_ui agi_arcana_game agi_collision_lab agi_blade_lab agi_village_assets agi_demo_overlay agi_engine agi_project_warnings)
+target_link_libraries(agi_village PRIVATE agi_visual_world agi_player_ui agi_arcana_game agi_collision_lab agi_blade_lab agi_gravity_lab agi_village_assets agi_demo_overlay agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_village)
 
 # The sandbox executables share one output directory. Copying the external HLSL

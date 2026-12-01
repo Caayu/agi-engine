@@ -257,6 +257,92 @@ void testAssetCacheSharingAndCulling() {
     device.shutdown();
 }
 
+// v0.6.7C-R1: convex hulls as archetype colliders. A hull of given points
+// (the attic of a house), a cone, the hull of the model itself, whole and in
+// eight parts; where the body is put under a rotation and a scale; the shape
+// shared by objects of the same scale and gone with the manifest; what is refused.
+void testSceneManifestHullColliders() {
+    const std::filesystem::path assetsDir = findVillageAssetsDir();
+    const usize shapesBefore = CollisionShapes::count();
+    std::string err;
+    {
+        const char* text = R"SCENE(
+archetype house polyhaven/wooden_crate_01/wooden_crate_01_1k.gltf
+archetype_hull house  -2 0 -1   2 0 -1   0 2 -1   -2 0 1   2 0 1   0 2 1
+archetype tower polyhaven/wooden_crate_01/wooden_crate_01_1k.gltf
+archetype_cone tower  0.0 3.0 1.0 0.5 8
+archetype_cone tower  3.0 4.0 0.5 0.0 4  0.0 0.0
+archetype lump polyhaven/wooden_crate_01/wooden_crate_01_1k.gltf
+archetype_model_hull lump
+archetype crate8 polyhaven/wooden_crate_01/wooden_crate_01_1k.gltf
+archetype_model_hull crate8 8
+archetype lumps kenney/rock-large.glb
+archetype_model_hull lumps 8
+object a house static  10 0 0   90 0 0   1 1 1 stone
+object b house static  20 0 0    0 0 0   1 1 1 stone
+object c house static  30 0 0    0 0 0   2 2 2 stone
+object d lump  static  40 0 0    0 0 0   1 1 1 stone
+object t tower static  60 0 0    0 0 0   1 1 1 stone
+)SCENE";
+        SceneManifest m{};
+        AGI_EXPECT(m.loadFromString(text, assetsDir, &err));
+        const SceneArchetypeDesc* house = m.findArchetype("house");
+        const SceneArchetypeDesc* tower = m.findArchetype("tower");
+        AGI_EXPECT(house != nullptr && house->colliders.size() == 1u && house->colliders[0].type == ColliderType::Hull);
+        AGI_EXPECT(house->colliders[0].points.size() == 6u && tower->colliders[0].points.size() == 16u && tower->colliders[1].points.size() == 5u);
+        // A lump with dents has its eight parts (the rock has something in every octant); a model of a few vertices falls back to one hull.
+        AGI_EXPECT(m.findArchetype("lump")->colliders.size() == 1u && m.findArchetype("crate8")->colliders.size() >= 1u);
+        AGI_EXPECT(m.findArchetype("lumps")->colliders.size() >= 4u && m.findArchetype("lumps")->colliders.size() <= 8u);
+
+        PhysicsWorld world{};
+        std::vector<SceneBodyInfo> bodies;
+        AGI_EXPECT(m.instantiatePhysicsOnly(world, &err, &bodies));
+        AGI_EXPECT(world.bodyCount() == 3u + 1u + 2u);
+        // The attic of a, turned a quarter about the vertical: its ridge runs
+        // along X now, 2 m up. Rays from above find the ridge and the slopes.
+        const auto top = [&](f32 x, f32 z) {
+            const RaycastHit hit = world.raycast({x, 10.0f, z}, {0.0f, -1.0f, 0.0f}, 20.0f);
+            return hit.hit ? hit.point.y : -1.0f;
+        };
+        AGI_EXPECT(near(top(10.0f, 0.0f), 2.0f, 0.01f) && near(top(10.9f, 0.0f), 2.0f, 0.01f)); // along the ridge
+        AGI_EXPECT(near(top(10.0f, 1.0f), 1.0f, 0.01f) && near(top(10.0f, -1.0f), 1.0f, 0.01f)); // half way down either slope
+        AGI_EXPECT(top(11.5f, 0.0f) < 0.0f);                                                     // past its end
+        // b is not turned: the ridge runs along Z. c is twice the size.
+        AGI_EXPECT(near(top(20.0f, 0.9f), 2.0f, 0.01f) && near(top(21.0f, 0.0f), 1.0f, 0.01f));
+        AGI_EXPECT(near(top(30.0f, 0.0f), 4.0f, 0.02f) && near(top(32.0f, 0.0f), 2.0f, 0.02f));
+        // The tower: a frustum to 3 m (1 m wide at the ground, 0.5 m at the top) and a spire to 4 m.
+        AGI_EXPECT(near(top(60.0f, 0.0f), 4.0f, 0.02f) && near(top(60.0f, 0.45f), 3.1f, 0.02f) && top(60.0f, 1.05f) < 0.0f);
+        // One shape for a and b, another for c: a shape per archetype collider and scale.
+        const Collider ca = world.getBody(bodies[0].body)->collider;
+        const Collider cb = world.getBody(bodies[1].body)->collider;
+        const Collider cc = world.getBody(bodies[2].body)->collider;
+        AGI_EXPECT(ca.type == ColliderType::Hull && CollisionShapes::hull(ca) != nullptr);
+        AGI_EXPECT(CollisionShapes::hull(ca) == CollisionShapes::hull(cb) && CollisionShapes::hull(ca) != CollisionShapes::hull(cc));
+        // The hull of the model is the model's box here (a crate), within its reduction.
+        GltfModelData crate{};
+        AGI_EXPECT(loadGltfModelData(assetsDir / "polyhaven/wooden_crate_01/wooden_crate_01_1k.gltf", crate, &err));
+        const RigidBody* lump = world.getBody(bodies[3].body);
+        const AABB box        = lump->collider.computeWorldAABB(lump->position, lump->rotation);
+        AGI_EXPECT(near(box.max.y, crate.modelBounds.max.y, 0.02f) && near(box.min.x - 40.0f, crate.modelBounds.min.x, 0.02f));
+        // A copy shares the shapes; they live while either does.
+        const usize made = CollisionShapes::count() - shapesBefore;
+        AGI_EXPECT(made == 2u + 2u + 1u + m.findArchetype("crate8")->colliders.size() + m.findArchetype("lumps")->colliders.size()); // house at two scales, the tower's two, lump and crate, the rock's parts
+        const SceneManifest copy = m;
+        AGI_EXPECT(CollisionShapes::count() - shapesBefore == made);
+    }
+    AGI_EXPECT(CollisionShapes::count() == shapesBefore); // gone with the manifests
+
+    // Refused when the scene is read: too few points, a flat hull, a cone of two slices, an archetype nobody declared.
+    for (const char* bad : {"archetype x polyhaven/wooden_crate_01/wooden_crate_01_1k.gltf\narchetype_hull x 0 0 0  1 0 0  0 1 0\n",
+                            "archetype x polyhaven/wooden_crate_01/wooden_crate_01_1k.gltf\narchetype_hull x 0 0 0  1 0 0  0 1 0  1 1 0\n",
+                            "archetype x polyhaven/wooden_crate_01/wooden_crate_01_1k.gltf\narchetype_cone x 0 1 1 1 2\n",
+                            "archetype_hull nobody 0 0 0  1 0 0  0 1 0  0 0 1\n"}) {
+        SceneManifest m{};
+        AGI_EXPECT(!m.loadFromString(bad, assetsDir, &err));
+    }
+    AGI_EXPECT(CollisionShapes::count() == shapesBefore);
+}
+
 void testSceneManifestDataDrivenSwap() {
     const std::filesystem::path assetsDir = findVillageAssetsDir();
     const char* sceneTextV1 = R"SCENE(
@@ -303,6 +389,7 @@ int main() {
     testRealVillageAssetsLoad();
     testAssetCacheSharingAndCulling();
     testSceneManifestDataDrivenSwap();
+    testSceneManifestHullColliders();
 
     if (g_failures != 0) {
         std::cerr << g_failures << " asset/scene test failure(s)\n";

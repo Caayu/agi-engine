@@ -1,0 +1,13 @@
+agi_gravity_shift_tests --report (preset dev, Release)
+
+cast towards the wall: standing on it after 89 ticks
+life and ending: largest move of the character in one tick 0.139 m, deepest overlap 0.00 mm
+60 / 120 / 240 Hz: standing on the wall at 0.767 / 0.750 / 0.750 s, a shift of 2 s ends at 2.017 / 2.008 / 2.000 s
+agi_gravity_shift_tests: all checks passed
+
+agi_reorientation_village_tests --report (preset dev, Release)
+
+reorientation: 18.0 mana to cast, 2.00 mana/s to keep, up to 30 s, reach 40 m
+cast: 18.0 mana; kept 2 s on the wall: 4.00 mana net of recovery (2.00 mana/s asked)
+60 / 120 / 240 Hz: paid 18.03 / 18.02 / 18.01 mana, standing on the wall at 0.833 / 0.833 / 0.833 s
+All reorientation village tests passed.

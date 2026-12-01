@@ -420,8 +420,31 @@ bool ElementWorld::addBody(ObjectHandle object, BodyHandle body) {
         if (found->object != object && m_objects.contains(found->object)) {
             release(found->object); // it was found by a source on its own: it is part of this thing now
         }
+        if (found->object == object) {
+            return true; // already part of it
+        }
     }
     link(body, object, {});
+    // The thing is all of its bodies (v0.6.7C-R1): their surface, the mass
+    // near it, the water they can hold. A standing stone bound by its plinth
+    // alone had a third of the surface it has, and a strike heated it three
+    // times as much. A character's description is its own (createActor).
+    ElementObject* whole   = m_objects.get(object);
+    const RigidBody* rigid = m_world->getBody(body);
+    if (whole != nullptr && rigid != nullptr && !whole->has(kObjectActor) && whole->body != body) {
+        const bool atRest = std::fabs(whole->temperature - restTemperature(*whole)) < 1.0e-3f;
+        ElementObject part = *whole;
+        describeBody(part, *rigid);
+        const f32 volume    = whole->size * whole->area / 6.0f + part.size * part.area / 6.0f;
+        whole->area        += part.area;
+        whole->size         = 6.0f * volume / whole->area;
+        whole->extent       = std::max(whole->extent, part.extent);
+        whole->heatCapacity += part.heatCapacity;
+        whole->maxWater    += part.maxWater;
+        if (atRest) {
+            whole->temperature = restTemperature(*whole);
+        }
+    }
     return true;
 }
 
@@ -1819,46 +1842,67 @@ void ElementWorld::resolvePulse(const DischargeDesc& desc, u32 serial) {
         if (rigid == nullptr) {
             continue;
         }
-        const AABB bounds = boundsOf(*rigid);
-        ++m_stats.spatialQueries;
-        m_world->overlapAabb(bounds.expanded(gap), m_queryScratch);
-        for (const BodyHandle body : m_queryScratch) {
-            if (body == node.body) {
-                continue;
+        // A thing made of several bodies conducts as one (v0.6.7C-R1: a
+        // standing stone is a plinth, a slab and a pointed top; struck on the
+        // slab, it is the plinth that stands in the puddle): what each of its
+        // bodies touches is reached, not only the body that was struck.
+        const auto spread = [&](const RigidBody& part, BodyHandle self) {
+            const AABB bounds = boundsOf(part);
+            ++m_stats.spatialQueries;
+            m_world->overlapAabb(bounds.expanded(gap), m_queryScratch);
+            for (const BodyHandle body : m_queryScratch) {
+                if (body == self) {
+                    continue;
+                }
+                const BodyLink* found = findLink(body);
+                if (found != nullptr && !node.object.isNull() && found->object == node.object) {
+                    continue; // another body of the same thing
+                }
+                const RigidBody* other = m_world->getBody(body);
+                if (other != nullptr && aabbGap(bounds, boundsOf(*other)) <= gap) {
+                    offerBody(body);
+                }
             }
-            const BodyLink* found = findLink(body);
-            if (found != nullptr && !node.object.isNull() && found->object == node.object) {
-                continue; // another body of the same thing
+            for (const ObjectHandle actor : m_actors) {
+                const ElementObject* character = m_objects.get(actor);
+                if (character == nullptr) {
+                    continue;
+                }
+                const Vec3 half = character->actorAxis * character->actorHalfHeight;
+                if (SpatialQuery::closestSegmentBody(part, character->position - half, character->position + half).distance -
+                        character->baseCollider.radius <= gap) {
+                    PulseNode next{};
+                    next.object = actor;
+                    next.point  = character->position;
+                    offer(next);
+                }
             }
-            const RigidBody* other = m_world->getBody(body);
-            if (other != nullptr && aabbGap(bounds, boundsOf(*other)) <= gap) {
-                offerBody(body);
+            for (usize i = 0; i < m_patches.size(); ++i) {
+                const SurfacePatch& water = m_patches.atDense(i);
+                const f32 nearestX        = std::clamp(water.center.x, bounds.min.x, bounds.max.x);
+                const f32 nearestZ        = std::clamp(water.center.z, bounds.min.z, bounds.max.z);
+                if (bounds.min.y <= water.center.y + kPatchContact && bounds.max.y >= water.center.y &&
+                    std::hypot(nearestX - water.center.x, nearestZ - water.center.z) <= water.radius) {
+                    PulseNode next{};
+                    next.patch = m_patches.handleAt(i);
+                    next.point = water.center;
+                    offer(next);
+                }
             }
-        }
-        for (const ObjectHandle actor : m_actors) {
-            const ElementObject* character = m_objects.get(actor);
-            if (character == nullptr) {
-                continue;
-            }
-            const Vec3 half = character->actorAxis * character->actorHalfHeight;
-            if (SpatialQuery::closestSegmentBody(*rigid, character->position - half, character->position + half).distance -
-                    character->baseCollider.radius <= gap) {
-                PulseNode next{};
-                next.object = actor;
-                next.point  = character->position;
-                offer(next);
-            }
-        }
-        for (usize i = 0; i < m_patches.size(); ++i) {
-            const SurfacePatch& water = m_patches.atDense(i);
-            const f32 nearestX        = std::clamp(water.center.x, bounds.min.x, bounds.max.x);
-            const f32 nearestZ        = std::clamp(water.center.z, bounds.min.z, bounds.max.z);
-            if (bounds.min.y <= water.center.y + kPatchContact && bounds.max.y >= water.center.y &&
-                std::hypot(nearestX - water.center.x, nearestZ - water.center.z) <= water.radius) {
-                PulseNode next{};
-                next.patch = m_patches.handleAt(i);
-                next.point = water.center;
-                offer(next);
+        };
+        spread(*rigid, node.body);
+        if (!node.object.isNull()) {
+            const BodyHandle struck = node.body;
+            const ObjectHandle whole = node.object;
+            for (usize i = 0; i < m_links.size(); ++i) {
+                const BodyLink link = m_links[i];
+                const BodyHandle other = BodyHandle::fromBits(link.body);
+                if (link.object != whole || !link.patch.isNull() || other == struck) {
+                    continue;
+                }
+                if (const RigidBody* part = m_world->getBody(other)) {
+                    spread(*part, other);
+                }
             }
         }
     }

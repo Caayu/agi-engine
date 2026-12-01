@@ -56,6 +56,8 @@ inline constexpr progression::DefId Wind         = 2009;
 inline constexpr progression::DefId Singularity  = 2010;
 // A technique that only exists for who acquired the capability below.
 inline constexpr progression::DefId AnchoredZone = 2011;
+// v0.6.7C: the character's own gravity turned to the surface it aims at.
+inline constexpr progression::DefId Reorientation = 2012;
 // A principle: an understanding that makes holding by telekinesis cheaper.
 inline constexpr progression::DefId SustainEconomy = 2020;
 } // namespace knowledge

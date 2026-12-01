@@ -1,0 +1,8 @@
+PROBE turn at 2.07 s: 18 deg to make, 0.48 s out of line (19 ticks on the ground, 0 held back), body up to 507 deg/s, eyes up to 7.7 cm a tick, 0 sudden changes of velocity, source f
+PROBE turn at 14.51 s: 90 deg to make, 0.25 s out of line (0 ticks on the ground, 0 held back), body up to 540 deg/s, eyes up to 5.3 cm a tick, 0 sudden changes of velocity, source w
+PROBE turns: 2
+PROBE: 1050 frames, 17.50 s
+PROBE sword vs solid:  nearest +0.008 m (frame 895); obstructed 0 frames, stowed 0, placed anew 0
+PROBE sword vs drawn:  nearest +0.008 m (frame 895); through a triangle on 0 frames, up to 0.000 m of blade (frame 0)
+PROBE eyes:            0.892 m from the nearest body (frame 885), 0.892 m from the nearest triangle drawn (frame 885)
+PROBE gravity:         direction changed on 15 frames; up turning on 43 frames, up to 540 deg/s; view up to 360 deg/s; ground lost 2 times; turn refused 0 frames

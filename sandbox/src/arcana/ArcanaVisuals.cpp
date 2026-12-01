@@ -195,6 +195,7 @@ void ArcanaVisuals::drawBladeDebug(Scene& scene, const ArcanaGame& game, const c
         case combat::BladeStatus::Free:       break;
         case combat::BladeStatus::Yielded:    state = {1.00f, 0.90f, 0.20f, 1.0f}; break;
         case combat::BladeStatus::Stowed:     state = {1.00f, 0.40f, 0.90f, 1.0f}; break;
+        case combat::BladeStatus::Withdrawn:  state = {0.35f, 0.75f, 1.00f, 1.0f}; break; // against the body: clear, not a weapon
         case combat::BladeStatus::Stopped:
         case combat::BladeStatus::Obstructed: state = {1.00f, 0.22f, 0.18f, 1.0f}; break;
     }
@@ -582,6 +583,19 @@ void ArcanaVisuals::drawElementalManifestations(Scene& scene, const ArcanaGame& 
     for (const Manifestation& m : game.arcana().manifestations()) {
         ++index;
         switch (m.kind) {
+            case ManifestationKind::GravityShift: {
+                // v0.6.7C: where its bearer's gravity goes. A mark lying on the
+                // surface that was chosen, breathing while the shift lives.
+                const Vec3 normal = m.direction * -1.0f;
+                const Vec3 axis   = Vec3::cross(Vec3::unitY(), normal);
+                const f32 sine    = axis.length();
+                const Quat lie    = sine > 1.0e-4f ? Quat::fromAxisAngle(axis / sine, std::atan2(sine, normal.y))
+                                                   : (normal.y < 0.0f ? Quat::fromAxisAngle(Vec3::unitX(), math::kPi) : Quat::identity());
+                const f32 half    = 0.42f + 0.06f * std::sin(3.0f * m_time);
+                m_shapes.solidBox(scene, m.origin + normal * 0.015f, lie, {half, 0.01f, half}, Vec4{0.40f, 1.00f, 0.60f, 1.0f}, 0.6f);
+                m_shapes.solidBox(scene, m.origin + normal * 0.03f, lie, {0.07f, 0.02f, 0.07f}, Vec4{0.92f, 0.92f, 1.00f, 1.0f}, 0.9f);
+                break;
+            }
             case ManifestationKind::ElementBolt: {
                 const Vec4 color = m.reflections > 0u ? mix(elementColor(m.element), kWhite, 0.6f) : elementColor(m.element);
                 if (m.element == Element::Lightning) {

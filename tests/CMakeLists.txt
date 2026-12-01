@@ -154,6 +154,13 @@ target_link_libraries(agi_input_camera_tests PRIVATE agi_engine agi_project_warn
 agi_apply_optimization_policy(agi_input_camera_tests)
 add_test(NAME agi_input_camera_tests COMMAND agi_input_camera_tests)
 
+# v0.6.7D: the dodge of the character controller (distance at any tick rate,
+# walls, steps, edges, refusals, interruptions) and what the camera shows of it.
+add_executable(agi_dodge_tests DodgeTests.cpp)
+target_link_libraries(agi_dodge_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_dodge_tests)
+add_test(NAME agi_dodge_tests COMMAND agi_dodge_tests)
+
 # v0.5: the character walked through the real Playground level, headless
 # (the level source is shared with the agi_playground executable).
 add_executable(agi_playground_level_tests PlaygroundLevelTests.cpp)
@@ -182,6 +189,13 @@ add_executable(agi_village_collision_tests VillageCollisionAuditTests.cpp)
 target_link_libraries(agi_village_collision_tests PRIVATE agi_village_assets agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_village_collision_tests)
 add_test(NAME agi_village_collision_tests COMMAND agi_village_collision_tests)
+
+# v0.6.7C-R1: what is solid against what is drawn, surface by surface (rays from
+# the six sides of every static archetype against its model and its bodies).
+add_executable(agi_village_surface_tests VillageSurfaceAuditTests.cpp)
+target_link_libraries(agi_village_surface_tests PRIVATE agi_visual_world agi_village_assets agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_village_surface_tests)
+add_test(NAME agi_village_surface_tests COMMAND agi_village_surface_tests)
 
 # Input that begins and ends between two frames (a tap, a release and press):
 # every press is one command at any frame rate, through the frame loop of the
@@ -390,6 +404,15 @@ target_link_libraries(agi_blade_clearance_tests PRIVATE agi_engine agi_project_w
 agi_apply_optimization_policy(agi_blade_clearance_tests)
 add_test(NAME agi_blade_clearance_tests COMMAND agi_blade_clearance_tests --gate)
 
+# v0.6.7C-R1: the sword where there is no room for it (a pose known to be
+# inside something is never kept as a pose: the sword is held beside the body,
+# drawn back against it, or reported as having nowhere to be, and then it
+# strikes nothing). `--report` prints the measurements.
+add_executable(agi_blade_recovery_tests BladeRecoveryTests.cpp)
+target_link_libraries(agi_blade_recovery_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_blade_recovery_tests)
+add_test(NAME agi_blade_recovery_tests COMMAND agi_blade_recovery_tests)
+
 # v0.6.7A: the physical queries a blade needs (a rod in general motion by
 # conservative advancement, distance with a sign, the filters), against the
 # motion sampled and against the definition of a distance. `--report` prints
@@ -417,6 +440,79 @@ target_link_libraries(agi_blade_lab_tests PRIVATE agi_blade_lab agi_engine agi_p
 agi_apply_optimization_policy(agi_blade_lab_tests)
 add_test(NAME agi_blade_lab_tests COMMAND agi_blade_lab_tests)
 
+# v0.6.7B Directional gravity: the character's frame follows the gravity it
+# feels (floors, walls, ceilings, turns in the air and on the ground, changes
+# during jumps and falls, no weight, a turn with no room for it, tick rates)
+# and the camera's frame is carried with it. `--report` prints the measurements.
+add_executable(agi_gravity_frame_tests GravityFrameTests.cpp)
+target_link_libraries(agi_gravity_frame_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_gravity_frame_tests)
+add_test(NAME agi_gravity_frame_tests COMMAND agi_gravity_frame_tests)
+
+# v0.6.7B: what a tick of the character and a frame of its camera cost, for
+# comparing two versions (it builds against any tree since v0.5). A measuring
+# tool, not a test: it is not registered with CTest.
+# v0.6.7C-R1: what the village's colliders cost (bodies, broadphase, raycasts,
+# the character and the sword round a house, the step). Not a test; it builds
+# against the tree of v0.6.7C too, so one source measures before and after.
+add_executable(agi_village_geometry_bench VillageGeometryBench.cpp)
+target_link_libraries(agi_village_geometry_bench PRIVATE agi_village_assets agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_village_geometry_bench)
+
+add_executable(agi_character_bench CharacterBench.cpp)
+target_link_libraries(agi_character_bench PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_character_bench)
+
+# v0.6.7B: the gravity bench the village hosts (sandbox/src/lab/GravityLab.cpp),
+# every station played without a window: the hall's six surfaces, the ring
+# walked all the way round, the five zones, changes of gravity while running
+# and striking, combat on a wall and on the ceiling with the gate of v0.6.7A
+# measured in every frame. `--report` prints the measurements, `--bench` times it.
+add_executable(agi_gravity_lab_tests GravityLabTests.cpp)
+target_link_libraries(agi_gravity_lab_tests PRIVATE agi_gravity_lab agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_gravity_lab_tests)
+add_test(NAME agi_gravity_lab_tests COMMAND agi_gravity_lab_tests)
+
+# v0.6.7C Gravity shift: the caster's own gravity as a manifestation of
+# ArcanaWorld (casting and refusals, one per caster, every way it ends and
+# what the character keeps, the antimagic guard, regional fields, ownership,
+# tick rates), and the reorientation as the game plays it in the village
+# (price, sustain, refusals, antimagic, fields, combat during the turn).
+# `--report` prints the measurements of both.
+add_executable(agi_gravity_shift_tests GravityShiftTests.cpp)
+target_link_libraries(agi_gravity_shift_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_gravity_shift_tests)
+add_test(NAME agi_gravity_shift_tests COMMAND agi_gravity_shift_tests)
+add_executable(agi_reorientation_village_tests ReorientationVillageTests.cpp)
+target_link_libraries(agi_reorientation_village_tests PRIVATE agi_arcana_game agi_playground_level agi_village_assets agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_reorientation_village_tests)
+add_test(NAME agi_reorientation_village_tests COMMAND agi_reorientation_village_tests WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+
+# v0.6.7D: the dodge as the game plays it in the village: stamina, refusal,
+# the sword broken off and the attack held for the last stride, the press
+# that waits, the walls of a lane.
+add_executable(agi_dodge_village_tests DodgeVillageTests.cpp)
+target_link_libraries(agi_dodge_village_tests PRIVATE agi_arcana_game agi_playground_level agi_village_assets agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_dodge_village_tests)
+add_test(NAME agi_dodge_village_tests COMMAND agi_dodge_village_tests WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+
+# v0.6.7C-R1: gravity, the sword, the view and the village together, as the
+# executable ticks them (the frame the sword is asked for in, the eyes, the
+# edges of gravity fields, the roofs and walls of the real houses).
+# v0.6.7C-R2: gravity that changes under the player (a field ending, its edge,
+# a ceiling, quarter and half turns, overlapping fields, falls, little room, the
+# view turned meanwhile, both views, every frame rate): how the body comes back
+# into line and lands, and how fast and how smoothly the view's frame turns.
+add_executable(agi_gravity_continuity_tests GravityContinuityTests.cpp)
+target_link_libraries(agi_gravity_continuity_tests PRIVATE agi_arcana_game agi_playground_level agi_village_assets agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_gravity_continuity_tests)
+add_test(NAME agi_gravity_continuity_tests COMMAND agi_gravity_continuity_tests WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+
+add_executable(agi_world_integration_tests WorldIntegrationTests.cpp)
+target_link_libraries(agi_world_integration_tests PRIVATE agi_arcana_game agi_visual_world agi_playground_level agi_village_assets agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_world_integration_tests)
+add_test(NAME agi_world_integration_tests COMMAND agi_world_integration_tests WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+
 add_executable(agi_ui_tests UiTests.cpp)
 target_link_libraries(agi_ui_tests PRIVATE agi_player_ui agi_arcana_game agi_playground_level agi_village_assets agi_engine agi_project_warnings)
 agi_apply_optimization_policy(agi_ui_tests)
@@ -441,13 +537,14 @@ set_property(TEST
     agi_sleep_solver_tests agi_contact_impact_tests agi_data_foundation_tests
     agi_gravity_stability_tests agi_joint_tests agi_sensor_tests agi_collider_tests
     agi_collision_integrity_tests agi_collision_lab_tests agi_telekinesis_throw_tests agi_blade_clearance_tests
-    agi_rod_motion_tests agi_blade_lab_tests
+    agi_rod_motion_tests agi_blade_lab_tests agi_blade_recovery_tests
     APPEND PROPERTY LABELS physics)
 set_property(TEST
     agi_playground_level_tests agi_asset_scene_tests agi_village_level_tests
     agi_village_collision_tests agi_arcana_village_tests agi_rpg_village_tests
     agi_elements_village_tests agi_progression_village_tests
     agi_inventory_village_tests agi_social_village_tests agi_ui_tests agi_village_ui_check
+    agi_gravity_lab_tests agi_dodge_village_tests
     APPEND PROPERTY LABELS village)
 set_property(TEST agi_ui_tests agi_village_ui_check agi_input_tap_tests APPEND PROPERTY LABELS ui)
 # Under one second in Release: the quick loop while editing rules.
@@ -456,5 +553,5 @@ set_property(TEST
     agi_golden_physics_tests agi_kinematic_contact_tests agi_character_tests
     agi_input_camera_tests agi_arcana_tests agi_sword_combat_tests
     agi_contact_impact_tests agi_rpg_core_tests agi_elements_tests
-    agi_progression_tests agi_inventory_tests agi_social_tests
+    agi_progression_tests agi_inventory_tests agi_social_tests agi_gravity_frame_tests agi_dodge_tests
     APPEND PROPERTY LABELS fast)

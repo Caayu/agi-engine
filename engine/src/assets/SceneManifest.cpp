@@ -11,6 +11,24 @@
 
 namespace agi {
 
+struct SceneManifest::HullShapes {
+    struct Entry {
+        std::string archetype;
+        u32         collider{0};
+        math::Vec3  scale{1.0f, 1.0f, 1.0f};
+        ShapeBuild  build{};
+    };
+    std::vector<Entry> entries;
+    HullShapes() = default;
+    HullShapes(const HullShapes&) = delete;
+    HullShapes& operator=(const HullShapes&) = delete;
+    ~HullShapes() {
+        for (const Entry& e : entries) {
+            CollisionShapes::destroy(e.build.id);
+        }
+    }
+};
+
 namespace {
 
 void reportError(std::string* outError, std::string msg) {
@@ -123,6 +141,7 @@ bool SceneManifest::loadFromString(
     m_objects.clear();
     m_standaloneColliders.clear();
     m_waters.clear();
+    m_hulls.reset(); // the shapes of the scene that was here
 
     std::istringstream stream{std::string(text)};
     std::string line;
@@ -261,6 +280,130 @@ bool SceneManifest::loadFromString(
                 return false;
             }
             it->second.colliders.push_back(col);
+        } else if (cmd == "archetype_hull" || cmd == "archetype_cone" || cmd == "archetype_model_hull") {
+            // v0.6.7C-R1: a convex hull, for what a box cannot be.
+            //   archetype_hull id  x y z  x y z ...        its points, in model space
+            //   archetype_cone id  y0 y1 r0 r1 slices [cx cz]
+            //                      a frustum about the vertical through (cx, cz), with
+            //                      a vertex every 360/slices degrees from +Z (as the
+            //                      asset builder's cones are)
+            //   archetype_model_hull id [8]                the hull of the model's own vertices; with 8,
+            //                      one hull for each octant about the model's middle (a lump
+            //                      with dents: the eight together follow them, one cannot)
+            std::string id;
+            ArchetypeColliderDesc col{};
+            col.type = ColliderType::Hull;
+            if (!(ls >> id)) {
+                reportError(outError, std::format("Scene line {}: invalid '{}' directive.", lineNumber, cmd));
+                return false;
+            }
+            auto it = m_archetypes.find(id);
+            if (it == m_archetypes.end()) {
+                reportError(outError, std::format("Scene line {}: unknown archetype '{}'.", lineNumber, id));
+                return false;
+            }
+            if (cmd == "archetype_hull") {
+                math::Vec3 p{};
+                while (ls >> p.x >> p.y >> p.z) {
+                    col.points.push_back(p);
+                }
+            } else if (cmd == "archetype_cone") {
+                f32 y0 = 0.0f, y1 = 0.0f, r0 = 0.0f, r1 = 0.0f, cx = 0.0f, cz = 0.0f;
+                u32 slices = 0;
+                if (!(ls >> y0 >> y1 >> r0 >> r1 >> slices) || slices < 3u || slices > 16u || !(r0 >= 0.0f) || !(r1 >= 0.0f)) {
+                    reportError(outError, std::format("Scene line {}: 'archetype_cone id y0 y1 r0 r1 slices [cx cz]', 3 to 16 slices.", lineNumber));
+                    return false;
+                }
+                ls >> cx >> cz;
+                const auto ring = [&](f32 y, f32 r) {
+                    if (r < 1.0e-3f) {
+                        col.points.push_back({cx, y, cz});
+                        return;
+                    }
+                    for (u32 i = 0; i < slices; ++i) {
+                        const f32 theta = math::kTwoPi * static_cast<f32>(i) / static_cast<f32>(slices);
+                        col.points.push_back({cx + std::sin(theta) * r, y, cz + std::cos(theta) * r});
+                    }
+                };
+                ring(y0, r0);
+                ring(y1, r1);
+            } else {
+                GltfModelData data{};
+                std::string modelError;
+                if (!loadGltfModelData(m_baseDir / it->second.modelRelativePath, data, &modelError)) {
+                    reportError(outError, std::format("Scene line {}: model of '{}' did not load: {}", lineNumber, id, modelError));
+                    return false;
+                }
+                std::vector<math::Vec3> cloud;
+                for (const GltfNodeData& node : data.nodes) {
+                    if (node.meshGroupIndex < 0) {
+                        continue;
+                    }
+                    for (const u32 primitive : data.meshGroups[static_cast<usize>(node.meshGroupIndex)].primitiveIndices) {
+                        for (const Vertex& v : data.primitives[primitive].mesh.vertices) {
+                            cloud.push_back(node.worldMatrix.transformPoint(v.position));
+                        }
+                    }
+                }
+                u32 parts = 1;
+                ls >> parts;
+                if (parts != 1u && parts != 8u) {
+                    reportError(outError, std::format("Scene line {}: 'archetype_model_hull id [8]'.", lineNumber));
+                    return false;
+                }
+                // Reduced to a hull's worth of vertices once, here: every scale starts from the same few points.
+                const auto reduce = [](std::span<const math::Vec3> points, std::vector<math::Vec3>& out) {
+                    const ShapeBuild whole = CollisionShapes::createHull(points);
+                    if (const ConvexHull* hull = CollisionShapes::hull(CollisionShapes::collider(whole.id))) {
+                        for (const math::Vec3& v : hull->vertices) {
+                            out.push_back(v + whole.centerOfMass);
+                        }
+                    }
+                    CollisionShapes::destroy(whole.id);
+                };
+                if (parts == 8u) {
+                    const math::Vec3 middle = (data.modelBounds.min + data.modelBounds.max) * 0.5f;
+                    std::vector<math::Vec3> part;
+                    const usize before = it->second.colliders.size();
+                    for (u32 octant = 0; octant < 8u; ++octant) {
+                        part.clear();
+                        part.push_back(middle);
+                        // Each part takes what is a little over its three borders too: the
+                        // parts overlap, so no seam is left between them.
+                        const math::Vec3 lap = (data.modelBounds.max - data.modelBounds.min) * 0.12f;
+                        const auto in = [](f32 v, f32 mid, f32 margin, bool upper) { return upper ? v >= mid - margin : v <= mid + margin; };
+                        for (const math::Vec3& p : cloud) {
+                            if (in(p.x, middle.x, lap.x, (octant & 1u) != 0u) && in(p.y, middle.y, lap.y, (octant & 2u) != 0u) &&
+                                in(p.z, middle.z, lap.z, (octant & 4u) != 0u)) {
+                                part.push_back(p);
+                            }
+                        }
+                        ArchetypeColliderDesc piece{};
+                        piece.type = ColliderType::Hull;
+                        reduce(part, piece.points);
+                        if (piece.points.size() < 4u) {
+                            continue; // nothing of the model in this octant
+                        }
+                        it->second.colliders.push_back(std::move(piece));
+                        if (hullShape(id, static_cast<u32>(it->second.colliders.size() - 1u), {1.0f, 1.0f, 1.0f}).id.isNull()) {
+                            it->second.colliders.pop_back();
+                        }
+                    }
+                    if (it->second.colliders.size() > before) {
+                        continue;
+                    }
+                    // A model of a few vertices (a crate) has no eight parts: one hull, then.
+                }
+                reduce(cloud, col.points);
+            }
+            it->second.colliders.push_back(std::move(col));
+            const u32 index = static_cast<u32>(it->second.colliders.size() - 1u);
+            const ShapeBuild built = hullShape(id, index, {1.0f, 1.0f, 1.0f});
+            if (built.id.isNull()) {
+                reportError(outError, std::format("Scene line {}: the hull of '{}' does not build ({}).", lineNumber, id,
+                                                  built.error != nullptr ? built.error : "no shape"));
+                return false;
+            }
         } else if (cmd == "object") {
             SceneObjectDesc obj{};
             std::string roleStr;
@@ -364,6 +507,30 @@ bool SceneManifest::loadFromString(
     return true;
 }
 
+ShapeBuild SceneManifest::hullShape(std::string_view archetypeId, u32 colliderIndex, const math::Vec3& scale) const {
+    const SceneArchetypeDesc* arch = findArchetype(archetypeId);
+    if (arch == nullptr || colliderIndex >= arch->colliders.size() || arch->colliders[colliderIndex].type != ColliderType::Hull) {
+        return {};
+    }
+    if (!m_hulls) {
+        m_hulls = std::make_shared<HullShapes>();
+    }
+    for (const HullShapes::Entry& e : m_hulls->entries) {
+        if (e.collider == colliderIndex && e.scale.x == scale.x && e.scale.y == scale.y && e.scale.z == scale.z && e.archetype == archetypeId) {
+            return e.build;
+        }
+    }
+    std::vector<math::Vec3> points = arch->colliders[colliderIndex].points;
+    for (math::Vec3& p : points) {
+        p = {p.x * scale.x, p.y * scale.y, p.z * scale.z};
+    }
+    const ShapeBuild build = CollisionShapes::createHull(points);
+    if (!build.id.isNull()) {
+        m_hulls->entries.push_back({std::string{archetypeId}, colliderIndex, scale, build});
+    }
+    return build;
+}
+
 BodyHandle SceneManifest::createStandaloneBody(
     PhysicsWorld& world,
     const StandaloneColliderDesc& col,
@@ -410,9 +577,18 @@ BodyHandle SceneManifest::createObjectBodies(
     BodyHandle dynamicBody{};
     for (usize i = 0; i < count; ++i) {
         const ArchetypeColliderDesc& c = colliders[i];
-        const Collider shape      = scaleArchetypeCollider(c, obj.scale);
-        const math::Vec3 worldPos = obj.position + obj.rotation.rotate(scaleOffset(c.localOffset, obj.scale));
-        const math::Quat worldRot = (obj.rotation * c.localRotation).normalized();
+        Collider shape      = scaleArchetypeCollider(c, obj.scale);
+        math::Vec3 worldPos = obj.position + obj.rotation.rotate(scaleOffset(c.localOffset, obj.scale));
+        math::Quat worldRot = (obj.rotation * c.localRotation).normalized();
+        if (c.type == ColliderType::Hull) {
+            const ShapeBuild hull = hullShape(arch->id, static_cast<u32>(i), obj.scale);
+            if (hull.id.isNull()) {
+                continue; // refused when the scene was read; a scale that flattens it makes no body
+            }
+            shape    = CollisionShapes::collider(hull.id);
+            worldPos = obj.position + obj.rotation.rotate(hull.centerOfMass);
+            worldRot = obj.rotation;
+        }
         const BodyHandle body     = world.createBody(dynamic ? BodyType::Dynamic : BodyType::Static, shape, physMat, worldPos, worldRot);
         if (dynamic) {
             dynamicBody = body;

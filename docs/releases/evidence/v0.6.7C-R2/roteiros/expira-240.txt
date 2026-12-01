@@ -1,0 +1,8 @@
+# v0.6.7C-R2. A sideways field (Gravidade Lateral) in front of house_sw; the player walks into it, stands on the gable wall and the field expires after 14 s.
+# At 240 frames a second (4200 frames).
+pose -4.0 0.05 -17.0 -90 3
+rate 240
+2 ability 1 4
+120 key F tap
+300 key W down
+580 key W up

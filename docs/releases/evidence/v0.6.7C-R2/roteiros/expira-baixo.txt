@@ -1,0 +1,8 @@
+# The recording, 18 to 22.5 s: low on the gable wall of house_sw, looking down it at the ground, until the sideways field expires.
+pose -4.0 0.05 -17.0 -90 3
+rate 120
+2 ability 1 4
+60 key F tap
+150 key W down
+262 key W up
+400 turn 180 0 60

@@ -1,0 +1,9 @@
+# The same, and then along the wall out of the field (the wall is 5 m wide, the field 4 m of radius).
+pose -4.0 0.05 -17.0 -90 3
+rate 120
+2 ability 1 4
+60 key F tap
+150 key W down
+290 key W up
+420 key D down
+900 key D up
