@@ -1242,107 +1242,180 @@ std::shared_ptr<const ModelAsset> AssetCache::loadModel(
     GraphicsDevice& device,
     const std::filesystem::path& path,
     std::string* outError) {
-    const std::string key = normalizeKey(path);
-    if (const auto it = m_gpuModels.find(key); it != m_gpuModels.end()) {
-        ++m_stats.gpuModelCacheHits;
-        return it->second;
-    }
-
-    const std::shared_ptr<const GltfModelData> cpuData = loadCpuModel(path, outError);
-    if (!cpuData) {
+    std::vector<std::shared_ptr<const ModelAsset>> models;
+    if (!loadModels(device, std::span<const std::filesystem::path>(&path, 1), &models, outError)) {
         return nullptr;
     }
+    return models.front();
+}
 
-    // 1. Upload or share Texture2D for each image in the model
-    std::vector<std::shared_ptr<Texture2D>> gpuTextures(cpuData->images.size(), nullptr);
-    for (usize i = 0; i < cpuData->images.size(); ++i) {
-        const GltfImageData& img = cpuData->images[i];
-        if (img.rgbaPixels.empty() && !img.sourcePath.empty()) {
-            // An image file: one texture for every model that names it, decoded once.
-            std::string textureError;
-            gpuTextures[i] = loadTexture(device, img.sourcePath, &textureError);
-            if (!gpuTextures[i]) {
-                AGI_LOG_WARN("glTF '{}': {}", path.string(), textureError); // as before: drawn without it
+bool AssetCache::loadModels(
+    GraphicsDevice& device,
+    std::span<const std::filesystem::path> paths,
+    std::vector<std::shared_ptr<const ModelAsset>>* outModels,
+    std::string* outError) {
+    if (outModels != nullptr) {
+        outModels->assign(paths.size(), nullptr);
+    }
+    // The CPU side of what is not on the GPU yet, and the image files it names, on worker threads.
+    {
+        std::vector<std::filesystem::path> missing;
+        for (const std::filesystem::path& path : paths) {
+            if (!m_gpuModels.contains(normalizeKey(path))) {
+                missing.push_back(path);
             }
-            continue;
         }
-        if (img.width == 0 || img.height == 0 || img.rgbaPixels.empty()) {
-            continue;
+        if (missing.size() > 1u) {
+            preloadCpuModels(missing);
         }
-        const std::string texKey = !img.sourcePath.empty()
-            ? normalizeKey(img.sourcePath)
-            : std::format("{}#img_{}", key, i);
+    }
 
-        if (const auto texIt = m_textures.find(texKey); texIt != m_textures.end()) {
-            gpuTextures[i] = texIt->second;
-            ++m_stats.textureCacheHits;
+    struct Pending {
+        std::string                             key;
+        std::filesystem::path                   path;
+        std::shared_ptr<const GltfModelData>    cpuData;
+        std::vector<std::shared_ptr<Texture2D>> textures;
+        std::vector<std::shared_ptr<Mesh>>      meshes;
+    };
+    std::vector<Pending> pending;
+    std::vector<usize>   slotOfPath(paths.size(), SIZE_MAX); // index into pending, SIZE_MAX: was cached
+    for (usize p = 0; p < paths.size(); ++p) {
+        std::string key = normalizeKey(paths[p]);
+        if (m_gpuModels.contains(key)) {
+            continue;
+        }
+        const auto same = std::find_if(pending.begin(), pending.end(), [&](const Pending& e) { return e.key == key; });
+        if (same != pending.end()) {
+            continue; // named twice in this call: the second is a cache hit, as with loadModel
+        }
+        std::shared_ptr<const GltfModelData> cpuData;
+        if (const auto it = m_cpuModels.find(key); it != m_cpuModels.end() && it->second) {
+            cpuData = it->second; // preloaded above (a hit only when loaded before this call)
         } else {
-            auto tex = std::make_shared<Texture2D>();
-            if (!tex->createRGBA8(device, img.width, img.height, img.rgbaPixels.data())) {
-                setError(outError, std::format("Failed to upload texture '{}' in '{}'.", img.name, path.string()));
-                return nullptr;
+            cpuData = loadCpuModel(paths[p], outError);
+        }
+        if (!cpuData) {
+            return false;
+        }
+        slotOfPath[p] = pending.size();
+        pending.push_back(Pending{std::move(key), paths[p], std::move(cpuData), {}, {}});
+    }
+
+    // 1. Upload or share Texture2D for each image of each model.
+    for (Pending& model : pending) {
+        const GltfModelData& cpuData = *model.cpuData;
+        model.textures.assign(cpuData.images.size(), nullptr);
+        for (usize i = 0; i < cpuData.images.size(); ++i) {
+            const GltfImageData& img = cpuData.images[i];
+            if (img.rgbaPixels.empty() && !img.sourcePath.empty()) {
+                // An image file: one texture for every model that names it, decoded once.
+                std::string textureError;
+                model.textures[i] = loadTexture(device, img.sourcePath, &textureError);
+                if (!model.textures[i]) {
+                    AGI_LOG_WARN("glTF '{}': {}", model.path.string(), textureError); // as before: drawn without it
+                }
+                continue;
             }
-            ++m_stats.uniqueTexturesUploaded;
-            m_textures.emplace(texKey, tex);
-            gpuTextures[i] = std::move(tex);
+            if (img.width == 0 || img.height == 0 || img.rgbaPixels.empty()) {
+                continue;
+            }
+            const std::string texKey = !img.sourcePath.empty()
+                ? normalizeKey(img.sourcePath)
+                : std::format("{}#img_{}", model.key, i);
+
+            if (const auto texIt = m_textures.find(texKey); texIt != m_textures.end()) {
+                model.textures[i] = texIt->second;
+                ++m_stats.textureCacheHits;
+            } else {
+                auto tex = std::make_shared<Texture2D>();
+                if (!tex->createRGBA8(device, img.width, img.height, img.rgbaPixels.data())) {
+                    setError(outError, std::format("Failed to upload texture '{}' in '{}'.", img.name, model.path.string()));
+                    return false;
+                }
+                ++m_stats.uniqueTexturesUploaded;
+                m_textures.emplace(texKey, tex);
+                model.textures[i] = std::move(tex);
+            }
         }
     }
 
-    // 2. Upload one GPU Mesh per unique primitive in the glTF file
-    std::vector<std::shared_ptr<Mesh>> gpuPrimitives(cpuData->primitives.size(), nullptr);
-    for (usize p = 0; p < cpuData->primitives.size(); ++p) {
-        auto mesh = std::make_shared<Mesh>();
-        if (!mesh->upload(device, cpuData->primitives[p].mesh)) {
-            setError(outError, std::format("Failed to upload primitive {} of '{}'.", p, path.string()));
-            return nullptr;
+    // 2. One GPU Mesh per unique primitive of each model, all uploaded together
+    //    (a few shared buffers and fence waits instead of four resources and a wait each).
+    std::vector<Mesh*>            batchMeshes;
+    std::vector<MeshUploadSource> batchSources;
+    for (Pending& model : pending) {
+        model.meshes.resize(model.cpuData->primitives.size());
+        for (usize p = 0; p < model.cpuData->primitives.size(); ++p) {
+            model.meshes[p] = std::make_shared<Mesh>();
+            batchMeshes.push_back(model.meshes[p].get());
+            const MeshData& mesh = model.cpuData->primitives[p].mesh;
+            batchSources.push_back(MeshUploadSource{mesh.vertices, mesh.indices});
         }
-        ++m_stats.uniqueMeshesUploaded;
-        gpuPrimitives[p] = std::move(mesh);
     }
+    if (!Mesh::uploadBatch(device, batchMeshes, batchSources)) {
+        setError(outError, pending.size() == 1u
+                               ? std::format("Failed to upload the primitives of '{}'.", pending.front().path.string())
+                               : std::format("Failed to upload the primitives of {} models.", pending.size()));
+        return false;
+    }
+    m_stats.uniqueMeshesUploaded += static_cast<u32>(batchMeshes.size());
 
     // 3. Build drawable ModelParts across the node hierarchy
-    auto asset = std::make_shared<ModelAsset>();
-    asset->sourcePath     = path.string();
-    asset->cpuData        = cpuData;
-    asset->bounds         = cpuData->modelBounds;
-    asset->totalVertices  = cpuData->totalVertices;
-    asset->totalTriangles = cpuData->totalTriangles;
+    for (Pending& model : pending) {
+        const GltfModelData& cpuData = *model.cpuData;
+        auto asset = std::make_shared<ModelAsset>();
+        asset->sourcePath     = model.path.string();
+        asset->cpuData        = model.cpuData;
+        asset->bounds         = cpuData.modelBounds;
+        asset->totalVertices  = cpuData.totalVertices;
+        asset->totalTriangles = cpuData.totalTriangles;
 
-    for (const GltfNodeData& node : cpuData->nodes) {
-        if (node.meshGroupIndex < 0 || static_cast<usize>(node.meshGroupIndex) >= cpuData->meshGroups.size()) {
-            continue;
-        }
-        const GltfMeshGroupData& group = cpuData->meshGroups[static_cast<usize>(node.meshGroupIndex)];
-        for (const u32 primIdx : group.primitiveIndices) {
-            const GltfPrimitiveData& prim = cpuData->primitives[primIdx];
-            ModelPart part{};
-            part.name           = std::format("{}/{}", node.name, group.name);
-            part.localMatrix    = node.worldMatrix;
-            part.localTransform = node.worldTransform;
-            part.mesh           = gpuPrimitives[primIdx];
-            part.localBounds    = prim.localBounds;
-            part.modelBounds    = transformAabb(prim.localBounds, node.worldMatrix);
-
-            if (prim.materialIndex >= 0 && static_cast<usize>(prim.materialIndex) < cpuData->materials.size()) {
-                const GltfMaterialData& srcMat = cpuData->materials[static_cast<usize>(prim.materialIndex)];
-                part.material.baseColor        = srcMat.baseColor;
-                part.material.uvScale          = srcMat.uvScale;
-                part.material.specularStrength = srcMat.specularStrength;
-                part.material.shininess        = srcMat.shininess;
-                part.material.alphaCutout      = srcMat.alphaMask || srcMat.doubleSided;
-                if (srcMat.baseColorImageIndex >= 0 &&
-                    static_cast<usize>(srcMat.baseColorImageIndex) < gpuTextures.size()) {
-                    part.material.albedoTexture = gpuTextures[static_cast<usize>(srcMat.baseColorImageIndex)];
-                }
+        for (const GltfNodeData& node : cpuData.nodes) {
+            if (node.meshGroupIndex < 0 || static_cast<usize>(node.meshGroupIndex) >= cpuData.meshGroups.size()) {
+                continue;
             }
+            const GltfMeshGroupData& group = cpuData.meshGroups[static_cast<usize>(node.meshGroupIndex)];
+            for (const u32 primIdx : group.primitiveIndices) {
+                const GltfPrimitiveData& prim = cpuData.primitives[primIdx];
+                ModelPart part{};
+                part.name           = std::format("{}/{}", node.name, group.name);
+                part.localMatrix    = node.worldMatrix;
+                part.localTransform = node.worldTransform;
+                part.mesh           = model.meshes[primIdx];
+                part.localBounds    = prim.localBounds;
+                part.modelBounds    = transformAabb(prim.localBounds, node.worldMatrix);
 
-            asset->parts.push_back(std::move(part));
+                if (prim.materialIndex >= 0 && static_cast<usize>(prim.materialIndex) < cpuData.materials.size()) {
+                    const GltfMaterialData& srcMat = cpuData.materials[static_cast<usize>(prim.materialIndex)];
+                    part.material.baseColor        = srcMat.baseColor;
+                    part.material.uvScale          = srcMat.uvScale;
+                    part.material.specularStrength = srcMat.specularStrength;
+                    part.material.shininess        = srcMat.shininess;
+                    part.material.alphaCutout      = srcMat.alphaMask || srcMat.doubleSided;
+                    if (srcMat.baseColorImageIndex >= 0 &&
+                        static_cast<usize>(srcMat.baseColorImageIndex) < model.textures.size()) {
+                        part.material.albedoTexture = model.textures[static_cast<usize>(srcMat.baseColorImageIndex)];
+                    }
+                }
+
+                asset->parts.push_back(std::move(part));
+            }
         }
+
+        ++m_stats.gpuModelsLoaded;
+        m_gpuModels.emplace(model.key, std::move(asset));
     }
 
-    ++m_stats.gpuModelsLoaded;
-    m_gpuModels.emplace(key, asset);
-    return asset;
+    // What each path names, in order: those that were already on the GPU are cache hits.
+    for (usize p = 0; p < paths.size(); ++p) {
+        if (slotOfPath[p] == SIZE_MAX) {
+            ++m_stats.gpuModelCacheHits;
+        }
+        if (outModels != nullptr) {
+            (*outModels)[p] = m_gpuModels.at(normalizeKey(paths[p]));
+        }
+    }
+    return true;
 }
 
 void AssetCache::instantiate(

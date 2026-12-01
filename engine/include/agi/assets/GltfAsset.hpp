@@ -200,6 +200,17 @@ public:
         std::string* outError = nullptr
     );
 
+    // loadModel for many paths at once (a scene's archetypes): the CPU side and image files
+    // of the models not cached yet are prepared on worker threads (preloadCpuModels), their
+    // meshes are uploaded together (Mesh::uploadBatch). outModels gets the model of each path,
+    // in order. Statistics count as if loadModel were called for each path in turn.
+    [[nodiscard]] bool loadModels(
+        GraphicsDevice& device,
+        std::span<const std::filesystem::path> paths,
+        std::vector<std::shared_ptr<const ModelAsset>>* outModels,
+        std::string* outError = nullptr
+    );
+
     // Instantiates every drawable part of `model` into `scene` under
     // `instanceTransform`, reusing the shared Mesh and Texture2D pointers.
     void instantiate(

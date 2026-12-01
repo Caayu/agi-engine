@@ -17,6 +17,11 @@ struct MeshData {
     std::vector<u32>    indices;
 };
 
+struct MeshUploadSource {
+    std::span<const Vertex> vertices;
+    std::span<const u32>    indices;
+};
+
 class Mesh final : public NonCopyable {
 public:
     Mesh();
@@ -34,6 +39,18 @@ public:
     [[nodiscard]] bool upload(GraphicsDevice& device, const MeshData& data) {
         return upload(device, data.vertices, data.indices);
     }
+
+    // Uploads many meshes at once: per chunk of up to 64 MB, one GPU buffer shared by the
+    // chunk's meshes, one staging buffer, one copy and one fence wait (a committed resource
+    // costs most of a millisecond to create, and a scene has a thousand meshes). Each mesh
+    // ends as upload() would leave it. The shared buffer is released, by fence, after the
+    // last mesh that uses it. On failure returns false: the meshes of the chunks uploaded
+    // before it keep their new data, the others are left as they were.
+    [[nodiscard]] static bool uploadBatch(
+        GraphicsDevice& device,
+        std::span<Mesh* const> meshes,
+        std::span<const MeshUploadSource> sources
+    );
 
     void draw(GraphicsDevice& device) const;
 

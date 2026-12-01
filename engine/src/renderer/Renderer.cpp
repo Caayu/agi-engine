@@ -5,8 +5,10 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <functional>
 #include <new>
 #include <span>
+#include <thread>
 #include <type_traits>
 #include <vector>
 
@@ -348,48 +350,49 @@ bool Renderer::initialize(GraphicsDevice& device, const std::filesystem::path& s
     m_impl->ownerGeneration = device.impl()->generation;
     ID3D12Device* d3dDevice = device.impl()->device.Get();
 
-    // 1. Compile ShadowDepth & LitForward HLSL shaders (SM 5.1)
-    bool shadowOk = false;
-    if (!shaderDirectory.empty()) {
-        shadowOk = m_impl->shadowShader.compileFromFile(
-            device, shaderDirectory / "ShadowDepth.hlsl", "VSMain", "", false);
+    // 1. Compile ShadowDepth & LitForward HLSL shaders (SM 5.1). Each program comes from the
+    //    file next to the executable, or from the embedded copy when the file is missing or
+    //    does not compile. The four programs are independent (D3DCompile is thread-safe and
+    //    each writes only its own Shader), so they compile at the same time: serially they
+    //    were a third of a second of every start.
+    const auto compileProgram = [&](Shader& shader, const char* file, std::string_view embedded, const char* embeddedName,
+                                    const char* psEntry, bool hasPixelShader) {
+        if (!shaderDirectory.empty() &&
+            shader.compileFromFile(device, shaderDirectory / file, "VSMain", psEntry, hasPixelShader)) {
+            return true;
+        }
+        return shader.compileFromSource(device, embedded, embeddedName, "VSMain", psEntry, hasPixelShader);
+    };
+    std::array<bool, 4> compiled{};
+    {
+        std::array<std::function<void()>, 4> jobs{
+            [&] { compiled[0] = compileProgram(m_impl->shadowShader, "ShadowDepth.hlsl", shaders::kShadowDepthHlsl,
+                                               "ShadowDepth.hlsl (embedded)", "", false); },
+            [&] { compiled[1] = compileProgram(m_impl->litShader, "LitForward.hlsl", shaders::kLitForwardHlsl,
+                                               "LitForward.hlsl (embedded)", "PSMain", true); },
+            // Cut-out variants: the same files, other entry points.
+            [&] { compiled[2] = compileProgram(m_impl->litCutoutShader, "LitForward.hlsl", shaders::kLitForwardHlsl,
+                                               "LitForward.hlsl (embedded)", "PSMainCutout", true); },
+            [&] { compiled[3] = compileProgram(m_impl->shadowCutoutShader, "ShadowDepth.hlsl", shaders::kShadowDepthHlsl,
+                                               "ShadowDepth.hlsl (embedded)", "PSCutout", true); },
+        };
+        std::vector<std::thread> threads;
+        usize started = 0;
+        for (; started + 1u < jobs.size(); ++started) {
+            try {
+                threads.emplace_back(jobs[started]);
+            } catch (...) {
+                break; // no thread: what is left compiles here
+            }
+        }
+        for (usize j = started; j < jobs.size(); ++j) {
+            jobs[j]();
+        }
+        for (std::thread& t : threads) {
+            t.join();
+        }
     }
-    if (!shadowOk) {
-        shadowOk = m_impl->shadowShader.compileFromSource(
-            device, shaders::kShadowDepthHlsl, "ShadowDepth.hlsl (embedded)", "VSMain", "", false);
-    }
-    if (!shadowOk) {
-        return false;
-    }
-
-    bool litOk = false;
-    if (!shaderDirectory.empty()) {
-        litOk = m_impl->litShader.compileFromFile(
-            device, shaderDirectory / "LitForward.hlsl", "VSMain", "PSMain", true);
-    }
-    if (!litOk) {
-        litOk = m_impl->litShader.compileFromSource(
-            device, shaders::kLitForwardHlsl, "LitForward.hlsl (embedded)", "VSMain", "PSMain", true);
-    }
-    if (!litOk) {
-        return false;
-    }
-
-    // Cut-out variants: the same files, other entry points.
-    bool cutoutOk = false;
-    if (!shaderDirectory.empty()) {
-        cutoutOk = m_impl->litCutoutShader.compileFromFile(
-                       device, shaderDirectory / "LitForward.hlsl", "VSMain", "PSMainCutout", true) &&
-                   m_impl->shadowCutoutShader.compileFromFile(
-                       device, shaderDirectory / "ShadowDepth.hlsl", "VSMain", "PSCutout", true);
-    }
-    if (!cutoutOk) {
-        cutoutOk = m_impl->litCutoutShader.compileFromSource(
-                       device, shaders::kLitForwardHlsl, "LitForward.hlsl (embedded)", "VSMain", "PSMainCutout", true) &&
-                   m_impl->shadowCutoutShader.compileFromSource(
-                       device, shaders::kShadowDepthHlsl, "ShadowDepth.hlsl (embedded)", "VSMain", "PSCutout", true);
-    }
-    if (!cutoutOk) {
+    if (!compiled[0] || !compiled[1] || !compiled[2] || !compiled[3]) {
         return false;
     }
 

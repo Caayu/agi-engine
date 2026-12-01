@@ -66,7 +66,44 @@ bool createDefaultBufferWithUpload(
     return true;
 }
 
+AABB vertexBounds(std::span<const Vertex> vertices) noexcept {
+    AABB bounds{vertices[0].position, vertices[0].position};
+    for (const Vertex& v : vertices) {
+        bounds.min.x = std::min(bounds.min.x, v.position.x);
+        bounds.min.y = std::min(bounds.min.y, v.position.y);
+        bounds.min.z = std::min(bounds.min.z, v.position.z);
+        bounds.max.x = std::max(bounds.max.x, v.position.x);
+        bounds.max.y = std::max(bounds.max.y, v.position.y);
+        bounds.max.z = std::max(bounds.max.z, v.position.z);
+    }
+    return bounds;
+}
+
+constexpr u64 kBatchAlignment  = 256u;              // every vertex and index range starts here
+constexpr u64 kBatchChunkBytes = 64ull * 1024 * 1024; // one shared buffer holds at most this much
+
 } // namespace
+
+// One GPU buffer that several meshes draw from (Mesh::uploadBatch). Registered once in the
+// device's accounting; the last mesh to let it go retires it by fence.
+struct SharedGeometryBuffer {
+    std::weak_ptr<GraphicsDevice::Impl> ownerDevice;
+    ComPtr<ID3D12Resource>              resource;
+    GpuResourceFootprint                footprint{};
+
+    ~SharedGeometryBuffer() {
+        if (auto dev = ownerDevice.lock()) {
+            ComPtr<IUnknown> unk;
+            if (resource) {
+                resource.As(&unk);
+                resource.Reset();
+            }
+            dev->deferObject(std::move(unk), footprint);
+        } else {
+            resource.Reset();
+        }
+    }
+};
 
 struct Mesh::Impl {
     std::weak_ptr<GraphicsDevice::Impl> ownerDevice;
@@ -75,6 +112,7 @@ struct Mesh::Impl {
     ComPtr<ID3D12Resource>              indexBuffer;
     GpuResourceFootprint                vbFootprint{};
     GpuResourceFootprint                ibFootprint{};
+    std::shared_ptr<SharedGeometryBuffer> shared; // uploadBatch: the buffer of the whole chunk
     D3D12_VERTEX_BUFFER_VIEW            vbView{};
     D3D12_INDEX_BUFFER_VIEW             ibView{};
 
@@ -96,6 +134,7 @@ struct Mesh::Impl {
             vertexBuffer.Reset();
             indexBuffer.Reset();
         }
+        shared.reset();
         vbFootprint = {};
         ibFootprint = {};
         vbView      = {};
@@ -209,21 +248,137 @@ bool Mesh::upload(
     m_vertexCount = static_cast<u32>(vertices.size());
     m_indexCount  = static_cast<u32>(indices.size());
 
-    AABB bounds{vertices[0].position, vertices[0].position};
-    for (const Vertex& v : vertices) {
-        bounds.min.x = std::min(bounds.min.x, v.position.x);
-        bounds.min.y = std::min(bounds.min.y, v.position.y);
-        bounds.min.z = std::min(bounds.min.z, v.position.z);
-        bounds.max.x = std::max(bounds.max.x, v.position.x);
-        bounds.max.y = std::max(bounds.max.y, v.position.y);
-        bounds.max.z = std::max(bounds.max.z, v.position.z);
+    m_localBounds = vertexBounds(vertices);
+    return true;
+}
+
+bool Mesh::uploadBatch(
+    GraphicsDevice& device,
+    std::span<Mesh* const> meshes,
+    std::span<const MeshUploadSource> sources) {
+    if (meshes.size() != sources.size()) {
+        AGI_LOG_ERROR("Mesh::uploadBatch: {} meshes for {} sources.", meshes.size(), sources.size());
+        return false;
     }
-    m_localBounds = bounds;
+    for (usize i = 0; i < meshes.size(); ++i) {
+        if (meshes[i] == nullptr || sources[i].vertices.empty() || sources[i].indices.empty()) {
+            AGI_LOG_ERROR("Mesh::uploadBatch: mesh {} is null or has no vertices or indices.", i);
+            return false;
+        }
+    }
+    GraphicsDevice::Impl* devImpl = device.impl();
+    if (devImpl == nullptr || !devImpl->ready()) {
+        AGI_LOG_ERROR("Mesh::uploadBatch called with uninitialized GraphicsDevice.");
+        return false;
+    }
+    ID3D12Device* d3dDevice = devImpl->device.Get();
+
+    usize first = 0;
+    while (first < meshes.size()) {
+        // 1. The chunk: as many meshes as fit in kBatchChunkBytes (at least one).
+        std::vector<u64> vbOffsets;
+        std::vector<u64> ibOffsets;
+        u64 bytes = 0;
+        usize last = first;
+        for (; last < meshes.size(); ++last) {
+            const u64 vb  = alignUp(bytes, kBatchAlignment);
+            const u64 ib  = alignUp(vb + sources[last].vertices.size_bytes(), kBatchAlignment);
+            const u64 end = ib + sources[last].indices.size_bytes();
+            if (last > first && end > kBatchChunkBytes) {
+                break;
+            }
+            vbOffsets.push_back(vb);
+            ibOffsets.push_back(ib);
+            bytes = end;
+        }
+
+        StartupScope createScope{StartupPhase::GpuMeshUpload};
+        createScope.setBytes(bytes);
+        const D3D12_HEAP_PROPERTIES defaultHeap = makeHeapProps(D3D12_HEAP_TYPE_DEFAULT);
+        const D3D12_HEAP_PROPERTIES uploadHeap  = makeHeapProps(D3D12_HEAP_TYPE_UPLOAD);
+        const D3D12_RESOURCE_DESC bufDesc       = makeBufferDesc(bytes);
+        auto shared = std::make_shared<SharedGeometryBuffer>();
+        ComPtr<ID3D12Resource> staging;
+        if (FAILED(d3dDevice->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE, &bufDesc, D3D12_RESOURCE_STATE_COMMON,
+                                                      nullptr, IID_PPV_ARGS(shared->resource.GetAddressOf()))) ||
+            FAILED(d3dDevice->CreateCommittedResource(&uploadHeap, D3D12_HEAP_FLAG_NONE, &bufDesc, D3D12_RESOURCE_STATE_GENERIC_READ,
+                                                      nullptr, IID_PPV_ARGS(staging.GetAddressOf())))) {
+            AGI_LOG_ERROR("D3D12 Mesh::uploadBatch: buffer of {} bytes not created.", bytes);
+            return false; // nothing registered yet: the shared buffer is simply dropped
+        }
+        const D3D12_RANGE emptyReadRange{0, 0};
+        void* mapped = nullptr;
+        if (FAILED(staging->Map(0, &emptyReadRange, &mapped))) {
+            return false;
+        }
+        auto* base = static_cast<u8*>(mapped);
+        for (usize i = first; i < last; ++i) {
+            const usize k = i - first;
+            std::memcpy(base + vbOffsets[k], sources[i].vertices.data(), sources[i].vertices.size_bytes());
+            std::memcpy(base + ibOffsets[k], sources[i].indices.data(), sources[i].indices.size_bytes());
+        }
+        staging->Unmap(0, nullptr);
+
+        // 2. One copy and one wait for the whole chunk.
+        const bool executed = devImpl->executeUpload([&](ID3D12GraphicsCommandList* cmdList) {
+            const D3D12_RESOURCE_BARRIER toCopyDest = makeTransitionBarrier(
+                shared->resource.Get(), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST);
+            cmdList->ResourceBarrier(1, &toCopyDest);
+            cmdList->CopyBufferRegion(shared->resource.Get(), 0, staging.Get(), 0, bytes);
+            const D3D12_RESOURCE_BARRIER toRead = makeTransitionBarrier(
+                shared->resource.Get(), D3D12_RESOURCE_STATE_COPY_DEST,
+                D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER | D3D12_RESOURCE_STATE_INDEX_BUFFER);
+            cmdList->ResourceBarrier(1, &toRead);
+        });
+        if (!executed) {
+            // The copy may still be queued: both buffers go through the fence.
+            ComPtr<ID3D12Resource>* const pending[] = {&shared->resource, &staging};
+            for (ComPtr<ID3D12Resource>* resource : pending) {
+                ComPtr<IUnknown> retained;
+                if (*resource) (*resource).As(&retained);
+                resource->Reset();
+                devImpl->deferObject(std::move(retained));
+            }
+            AGI_LOG_ERROR("D3D12 Mesh::uploadBatch failed.");
+            return false;
+        }
+        // executeUpload waited for the copy: the staging buffer goes now.
+        staging.Reset();
+
+        shared->ownerDevice = device.sharedImpl();
+        shared->footprint   = GpuResourceFootprint{
+            .kind         = GpuResourceKind::Buffer,
+            .logicalBytes = bytes,
+            .placedBytes  = d3dDevice->GetResourceAllocationInfo(0, 1, &bufDesc).SizeInBytes
+        };
+        devImpl->registerResource(shared->footprint);
+        const D3D12_GPU_VIRTUAL_ADDRESS address = shared->resource->GetGPUVirtualAddress();
+
+        // 3. Every mesh of the chunk draws from its ranges of the shared buffer.
+        for (usize i = first; i < last; ++i) {
+            const usize k = i - first;
+            Mesh& mesh    = *meshes[i];
+            mesh.m_impl->releaseBuffers();
+            mesh.m_impl->ownerDevice     = device.sharedImpl();
+            mesh.m_impl->ownerGeneration = devImpl->generation;
+            mesh.m_impl->shared          = shared;
+            mesh.m_impl->vbView.BufferLocation = address + vbOffsets[k];
+            mesh.m_impl->vbView.StrideInBytes  = sizeof(Vertex);
+            mesh.m_impl->vbView.SizeInBytes    = static_cast<UINT>(sources[i].vertices.size_bytes());
+            mesh.m_impl->ibView.BufferLocation = address + ibOffsets[k];
+            mesh.m_impl->ibView.Format         = DXGI_FORMAT_R32_UINT;
+            mesh.m_impl->ibView.SizeInBytes    = static_cast<UINT>(sources[i].indices.size_bytes());
+            mesh.m_vertexCount = static_cast<u32>(sources[i].vertices.size());
+            mesh.m_indexCount  = static_cast<u32>(sources[i].indices.size());
+            mesh.m_localBounds = vertexBounds(sources[i].vertices);
+        }
+        first = last;
+    }
     return true;
 }
 
 void Mesh::draw(GraphicsDevice& device) const {
-    if (m_indexCount == 0 || !m_impl->vertexBuffer || !m_impl->indexBuffer) {
+    if (m_indexCount == 0 || (!m_impl->shared && (!m_impl->vertexBuffer || !m_impl->indexBuffer))) {
         return;
     }
 

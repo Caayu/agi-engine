@@ -886,22 +886,21 @@ bool SceneManifest::instantiate(
 
     // 1. Preload all unique archetype models through AssetCache: their CPU side and the
     //    image files they name are read and decoded on worker threads, then uploaded here.
+    std::unordered_map<std::string, std::shared_ptr<const ModelAsset>> loadedModels;
     {
         std::vector<std::filesystem::path> modelPaths;
         modelPaths.reserve(m_archetypes.size());
         for (const auto& [id, arch] : m_archetypes) {
             modelPaths.push_back(m_baseDir / arch.modelRelativePath);
         }
-        cache.preloadCpuModels(modelPaths);
-    }
-    std::unordered_map<std::string, std::shared_ptr<const ModelAsset>> loadedModels;
-    for (const auto& [id, arch] : m_archetypes) {
-        const std::filesystem::path fullPath = m_baseDir / arch.modelRelativePath;
-        std::shared_ptr<const ModelAsset> model = cache.loadModel(device, fullPath, outError);
-        if (!model) {
+        std::vector<std::shared_ptr<const ModelAsset>> models;
+        if (!cache.loadModels(device, modelPaths, &models, outError)) {
             return false;
         }
-        loadedModels.emplace(id, std::move(model));
+        usize i = 0;
+        for (const auto& [id, arch] : m_archetypes) {
+            loadedModels.emplace(id, std::move(models[i++]));
+        }
     }
 
     scene.extraPointLights() = m_extraPointLights;
