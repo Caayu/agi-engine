@@ -288,6 +288,8 @@ struct Renderer::Impl {
     u64                                 ownerGeneration{0};
     Shader                              litShader;
     Shader                              shadowShader;
+    Shader                              litCutoutShader;    // PSMainCutout
+    Shader                              shadowCutoutShader; // VSMain + PSCutout
     ShadowMap                           shadowMap;
     std::shared_ptr<Texture2D>          whiteTexture;
     // CPU-side per-frame scratch: GPU virtual address of each entity's
@@ -298,6 +300,9 @@ struct Renderer::Impl {
     ComPtr<ID3D12RootSignature>         rootSignature;
     ComPtr<ID3D12PipelineState>         shadowPso;
     ComPtr<ID3D12PipelineState>         litPso;
+    // Cut-out materials (Material::alphaCutout): two-sided, alpha-tested.
+    ComPtr<ID3D12PipelineState>         shadowCutoutPso;
+    ComPtr<ID3D12PipelineState>         litCutoutPso;
 
     ~Impl() {
         if (auto dev = ownerDevice.lock()) {
@@ -311,6 +316,8 @@ struct Renderer::Impl {
             };
             retireCom(shadowPso);
             retireCom(litPso);
+            retireCom(shadowCutoutPso);
+            retireCom(litCutoutPso);
             retireCom(rootSignature);
         }
     }
@@ -359,6 +366,24 @@ bool Renderer::initialize(GraphicsDevice& device, const std::filesystem::path& s
         return false;
     }
 
+    // Cut-out variants: the same files, other entry points.
+    bool cutoutOk = false;
+    if (!shaderDirectory.empty()) {
+        cutoutOk = m_impl->litCutoutShader.compileFromFile(
+                       device, shaderDirectory / "LitForward.hlsl", "VSMain", "PSMainCutout", true) &&
+                   m_impl->shadowCutoutShader.compileFromFile(
+                       device, shaderDirectory / "ShadowDepth.hlsl", "VSMain", "PSCutout", true);
+    }
+    if (!cutoutOk) {
+        cutoutOk = m_impl->litCutoutShader.compileFromSource(
+                       device, shaders::kLitForwardHlsl, "LitForward.hlsl (embedded)", "VSMain", "PSMainCutout", true) &&
+                   m_impl->shadowCutoutShader.compileFromSource(
+                       device, shaders::kShadowDepthHlsl, "ShadowDepth.hlsl (embedded)", "VSMain", "PSCutout", true);
+    }
+    if (!cutoutOk) {
+        return false;
+    }
+
     // 2. Build Unified D3D12 Root Signature
     if (!createRootSignature(d3dDevice, m_impl->rootSignature)) {
         return false;
@@ -399,6 +424,18 @@ bool Renderer::initialize(GraphicsDevice& device, const std::filesystem::path& s
             AGI_LOG_ERROR("Failed to create D3D12 Shadow PSO (0x{:08X}).", static_cast<u32>(hr));
             return false;
         }
+
+        ID3DBlob* cutVs = m_impl->shadowCutoutShader.impl()->vsBlob.Get();
+        ID3DBlob* cutPs = m_impl->shadowCutoutShader.impl()->psBlob.Get();
+        shadowPsoDesc.VS                       = {cutVs->GetBufferPointer(), cutVs->GetBufferSize()};
+        shadowPsoDesc.PS                       = {cutPs->GetBufferPointer(), cutPs->GetBufferSize()};
+        shadowPsoDesc.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+        const HRESULT hrCut = d3dDevice->CreateGraphicsPipelineState(
+            &shadowPsoDesc, IID_PPV_ARGS(m_impl->shadowCutoutPso.ReleaseAndGetAddressOf()));
+        if (FAILED(hrCut)) {
+            AGI_LOG_ERROR("Failed to create D3D12 cut-out Shadow PSO (0x{:08X}).", static_cast<u32>(hrCut));
+            return false;
+        }
     }
 
     // Main Forward Lit PSO
@@ -420,6 +457,16 @@ bool Renderer::initialize(GraphicsDevice& device, const std::filesystem::path& s
             &litPsoDesc, IID_PPV_ARGS(m_impl->litPso.ReleaseAndGetAddressOf()));
         if (FAILED(hr)) {
             AGI_LOG_ERROR("Failed to create D3D12 LitForward PSO (0x{:08X}).", static_cast<u32>(hr));
+            return false;
+        }
+
+        ID3DBlob* cutPs = m_impl->litCutoutShader.impl()->psBlob.Get();
+        litPsoDesc.PS                       = {cutPs->GetBufferPointer(), cutPs->GetBufferSize()};
+        litPsoDesc.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+        const HRESULT hrCut = d3dDevice->CreateGraphicsPipelineState(
+            &litPsoDesc, IID_PPV_ARGS(m_impl->litCutoutPso.ReleaseAndGetAddressOf()));
+        if (FAILED(hrCut)) {
+            AGI_LOG_ERROR("Failed to create D3D12 cut-out LitForward PSO (0x{:08X}).", static_cast<u32>(hrCut));
             return false;
         }
     }
@@ -573,11 +620,30 @@ void Renderer::renderScene(GraphicsDevice& device, const Scene& scene, const mat
 
         m_impl->shadowMap.beginPass(device);
         cmdList->SetPipelineState(m_impl->shadowPso.Get());
+        bool shadowCutout = false;
+        u64  shadowAlbedo = 0;
 
         for (usize i = 0; i < entities.size(); ++i) {
             const Entity& entity = entities[i];
             if (!entity.visible || !entity.castsShadow || !entity.mesh || objectCb[i] == 0 || (passMask[i] & 0x2u) == 0u) {
                 continue; // a failed upload was already counted as dropped
+            }
+            if (entity.material.alphaCutout != shadowCutout) {
+                shadowCutout = entity.material.alphaCutout;
+                cmdList->SetPipelineState(shadowCutout ? m_impl->shadowCutoutPso.Get() : m_impl->shadowPso.Get());
+            }
+            if (shadowCutout) {
+                const Texture2D* tex = (entity.material.albedoTexture &&
+                                        entity.material.albedoTexture->impl()->srvHandle.isValid() &&
+                                        entity.material.albedoTexture->impl()->ownerGeneration == devImpl->generation)
+                    ? entity.material.albedoTexture.get()
+                    : m_impl->whiteTexture.get();
+                const D3D12_GPU_DESCRIPTOR_HANDLE albedo = tex->impl()->srvHandle.gpu;
+                if (albedo.ptr != shadowAlbedo) {
+                    cmdList->SetGraphicsRootDescriptorTable(2, albedo);
+                    shadowAlbedo = albedo.ptr;
+                    ++m_stats.textureBinds;
+                }
             }
             cmdList->SetGraphicsRootConstantBufferView(1, objectCb[i]);
 
@@ -602,12 +668,17 @@ void Renderer::renderScene(GraphicsDevice& device, const Scene& scene, const mat
         // Albedo table currently bound to root parameter 2 in this pass. The
         // root signature was set on this command list above, so nothing is
         // bound yet; 0 is never a valid descriptor handle.
-        u64 boundAlbedo = 0;
+        u64  boundAlbedo = 0;
+        bool litCutout   = false;
 
         for (usize i = 0; i < entities.size(); ++i) {
             const Entity& entity = entities[i];
             if (!entity.visible || !entity.mesh || objectCb[i] == 0 || (passMask[i] & 0x1u) == 0u) {
                 continue;
+            }
+            if (entity.material.alphaCutout != litCutout) {
+                litCutout = entity.material.alphaCutout;
+                cmdList->SetPipelineState(litCutout ? m_impl->litCutoutPso.Get() : m_impl->litPso.Get());
             }
             cmdList->SetGraphicsRootConstantBufferView(1, objectCb[i]);
 

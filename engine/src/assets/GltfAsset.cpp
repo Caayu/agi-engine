@@ -493,6 +493,8 @@ bool loadGltfModelData(
         const cgltf_material& srcMat = data->materials[i];
         GltfMaterialData& dstMat     = outData.materials[i];
         dstMat.name                  = srcMat.name ? srcMat.name : std::format("material_{}", i);
+        dstMat.alphaMask             = srcMat.alpha_mode != cgltf_alpha_mode_opaque;
+        dstMat.doubleSided           = srcMat.double_sided != 0;
 
         if (srcMat.has_pbr_metallic_roughness) {
             const cgltf_pbr_metallic_roughness& pbr = srcMat.pbr_metallic_roughness;
@@ -918,7 +920,14 @@ bool writeGlbFile(
                 imageBufferViews[static_cast<usize>(mat.baseColorImageIndex)] != UINT32_MAX) {
                 json += std::format(R"(,"baseColorTexture":{{"index":{}}})", mat.baseColorImageIndex);
             }
-            json += "}}";
+            json += "}";
+            if (mat.alphaMask) {
+                json += R"(,"alphaMode":"MASK")";
+            }
+            if (mat.doubleSided) {
+                json += R"(,"doubleSided":true)";
+            }
+            json += "}";
         }
         json += "],";
     }
@@ -1194,6 +1203,7 @@ std::shared_ptr<const ModelAsset> AssetCache::loadModel(
                 part.material.uvScale          = srcMat.uvScale;
                 part.material.specularStrength = srcMat.specularStrength;
                 part.material.shininess        = srcMat.shininess;
+                part.material.alphaCutout      = srcMat.alphaMask || srcMat.doubleSided;
                 if (srcMat.baseColorImageIndex >= 0 &&
                     static_cast<usize>(srcMat.baseColorImageIndex) < gpuTextures.size()) {
                     part.material.albedoTexture = gpuTextures[static_cast<usize>(srcMat.baseColorImageIndex)];

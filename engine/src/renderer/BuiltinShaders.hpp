@@ -40,14 +40,25 @@ struct VSInput
 struct VSOutput
 {
     float4 position : SV_POSITION;
+    float2 uv       : TEXCOORD0;
 };
+
+Texture2D    tAlbedo : register(t0);
+SamplerState sLinear : register(s0);
 
 VSOutput VSMain(VSInput input)
 {
     VSOutput output;
     float4 worldPos = mul(uWorld, float4(input.position, 1.0f));
     output.position = mul(uLightViewProj, worldPos);
+    output.uv       = input.uv * uUvScale;
     return output;
+}
+
+// Cut-out casters: the holes of a leaf or a lock of hair let the light through.
+void PSCutout(VSOutput input)
+{
+    clip(tAlbedo.Sample(sLinear, input.uv).a * uBaseColor.a - 0.5f);
 }
 )HLSL";
 
@@ -180,18 +191,18 @@ float computeShadowFactor(float3 worldPos, float3 N, float3 L)
     float fade = saturate((1.0f - max(fromCentre.x, fromCentre.y)) * 10.0f);
     return lerp(1.0f, shadowSum / 9.0f, fade);
 }
-float4 PSMain(PSInput input) : SV_Target
+float4 shadeLit(PSInput input, float3 N, float4 texSample)
 {
-    float3 N = normalize(input.normal);
     float3 V = normalize(uCameraPos - input.worldPos);
 
-    float4 texSample = tAlbedo.Sample(sLinear, input.uv);
     float3 albedo = srgbToLinear(texSample.rgb * uBaseColor.rgb * input.color.rgb);
 
+    // 1. Hemisphere Sky/Ground Ambient
     float hemi = N.y * 0.5f + 0.5f;
     float3 ambientIrradiance = lerp(srgbToLinear(uGroundColor), srgbToLinear(uSkyColor), hemi) * uAmbientIntensity;
     float3 lighting = albedo * ambientIrradiance;
 
+    // 2. Directional Sun Light + PCF Soft Shadows
     float3 Ldir = normalize(-uDirLightDir);
     float NdotL = max(dot(N, Ldir), 0.0f);
     if (NdotL > 0.0f)
@@ -204,6 +215,7 @@ float4 PSMain(PSInput input) : SV_Target
         lighting += (albedo * NdotL + spec * NdotL) * radiance;
     }
 
+    // 3. Dynamic Point Light (Smooth physically-inspired range attenuation)
     if (uPointLightIntensity > 0.001f && uPointLightRange > 0.01f)
     {
         float3 toLight = uPointLightPos - input.worldPos;
@@ -225,15 +237,33 @@ float4 PSMain(PSInput input) : SV_Target
         }
     }
 
+    // 4. Atmospheric Distance Fog (in linear space)
     float viewDist = length(uCameraPos - input.worldPos);
     float fogFactor = smoothstep(uFogStart, uFogEnd, viewDist);
     float3 fogLinear = srgbToLinear(uFogColor);
     lighting = lerp(lighting, fogLinear, fogFactor);
 
+    // 5. ACES Filmic Tone Mapping & Linear -> sRGB Gamma Correction
     float3 mapped = acesToneMap(lighting);
     float3 finalSrgb = linearToSrgb(mapped);
 
     return float4(finalSrgb, uBaseColor.a * texSample.a);
+}
+
+float4 PSMain(PSInput input) : SV_Target
+{
+    return shadeLit(input, normalize(input.normal), tAlbedo.Sample(sLinear, input.uv));
+}
+
+// Cut-out materials (hair, leaves, cloth edges): drawn from both sides by
+// their own pipeline state; what the texture leaves transparent is not drawn
+// (no blending, so no sorting). The back of a face is lit as its front.
+float4 PSMainCutout(PSInput input, bool isFront : SV_IsFrontFace) : SV_Target
+{
+    float4 texSample = tAlbedo.Sample(sLinear, input.uv);
+    clip(texSample.a * uBaseColor.a - 0.5f);
+    float3 N = normalize(input.normal);
+    return shadeLit(input, isFront ? N : -N, texSample);
 }
 )HLSL";
 

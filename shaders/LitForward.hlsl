@@ -126,12 +126,10 @@ float computeShadowFactor(float3 worldPos, float3 N, float3 L)
     float fade = saturate((1.0f - max(fromCentre.x, fromCentre.y)) * 10.0f);
     return lerp(1.0f, shadowSum / 9.0f, fade);
 }
-float4 PSMain(PSInput input) : SV_Target
+float4 shadeLit(PSInput input, float3 N, float4 texSample)
 {
-    float3 N = normalize(input.normal);
     float3 V = normalize(uCameraPos - input.worldPos);
 
-    float4 texSample = tAlbedo.Sample(sLinear, input.uv);
     float3 albedo = srgbToLinear(texSample.rgb * uBaseColor.rgb * input.color.rgb);
 
     // 1. Hemisphere Sky/Ground Ambient
@@ -185,4 +183,20 @@ float4 PSMain(PSInput input) : SV_Target
     float3 finalSrgb = linearToSrgb(mapped);
 
     return float4(finalSrgb, uBaseColor.a * texSample.a);
+}
+
+float4 PSMain(PSInput input) : SV_Target
+{
+    return shadeLit(input, normalize(input.normal), tAlbedo.Sample(sLinear, input.uv));
+}
+
+// Cut-out materials (hair, leaves, cloth edges): drawn from both sides by
+// their own pipeline state; what the texture leaves transparent is not drawn
+// (no blending, so no sorting). The back of a face is lit as its front.
+float4 PSMainCutout(PSInput input, bool isFront : SV_IsFrontFace) : SV_Target
+{
+    float4 texSample = tAlbedo.Sample(sLinear, input.uv);
+    clip(texSample.a * uBaseColor.a - 0.5f);
+    float3 N = normalize(input.normal);
+    return shadeLit(input, isFront ? N : -N, texSample);
 }

@@ -33,12 +33,23 @@ struct VSInput
 struct VSOutput
 {
     float4 position : SV_POSITION;
+    float2 uv       : TEXCOORD0;
 };
+
+Texture2D    tAlbedo : register(t0);
+SamplerState sLinear : register(s0);
 
 VSOutput VSMain(VSInput input)
 {
     VSOutput output;
     float4 worldPos = mul(uWorld, float4(input.position, 1.0f));
     output.position = mul(uLightViewProj, worldPos);
+    output.uv       = input.uv * uUvScale;
     return output;
+}
+
+// Cut-out casters: the holes of a leaf or a lock of hair let the light through.
+void PSCutout(VSOutput input)
+{
+    clip(tAlbedo.Sample(sLinear, input.uv).a * uBaseColor.a - 0.5f);
 }

@@ -968,7 +968,7 @@ void testMemoryAndGraphicsResourceMetrics() {
     const u32 expectedBaseBuffers = 2u + (device.isGpuProfilingActive() ? 1u : 0u);
     AGI_EXPECT(baseGpuMem.rtvUsed == 2u && baseGpuMem.rtvCapacity == 8u);
     AGI_EXPECT(baseGpuMem.dsvUsed == 1u && baseGpuMem.dsvCapacity == 8u);
-    AGI_EXPECT(baseGpuMem.srvUsed == 0u && baseGpuMem.srvCapacity == 256u);
+    AGI_EXPECT(baseGpuMem.srvUsed == 0u && baseGpuMem.srvCapacity == 1024u);
     AGI_EXPECT(baseGpuMem.liveBufferCount == expectedBaseBuffers);
     AGI_EXPECT(baseGpuMem.liveTextureCount == 3u); // 2 offscreen RTs + 1 main depth buffer
     AGI_EXPECT((baseGpuMem.vramBudgetBytes > 0u) || (baseGpuMem.sharedMemoryBudgetBytes > 0u));
