@@ -1,0 +1,12 @@
+# AGI Motion M6 (stage F): up and down the two round steps (0.22 m each) of
+# the arcane altar's dais on the sanctuary plateau, seen from the side: across
+# the dais beside the altar and back, at run speed (keys).
+#   agi_village --script docs/releases/evidence/agi-motion-m6/roteiros/degraus.txt --smoke-frames 260
+#               --screenshot OUT/degraus.bmp --capture-every 1 --resolution 854 480
+pose 39.0 2.45 1.6 180 10
+rate 30
+1 view third
+20 key A down
+95 key A up
+130 key D down
+205 key D up

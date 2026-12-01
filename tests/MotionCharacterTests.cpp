@@ -275,6 +275,127 @@ int main(int argc, char** argv) {
         }
     }
 
+    // 9. M6 air: captured jumps measured; the phases follow the controller's
+    //    vertical speed; touch-down gives the gait back at once and compresses.
+    {
+        const motion::LocomotionSet& set = asset->locomotion();
+        CHECK(set.jumpStand.valid() && set.jumpRun[0].valid() && set.jumpRun[1].valid());
+        for (const motion::JumpClip* j : {&set.jumpStand, &set.jumpRun[0], &set.jumpRun[1]}) {
+            const f32 flight = j->at.touchdown - j->at.takeoff;
+            CHECK(flight > 0.25f && flight < 0.6f);
+        }
+        CHECK(set.jumpRun[0].at.takeoffFoot == 0 && set.jumpRun[1].at.takeoffFoot == 1);
+        sandbox::AnimatedCharacter c(asset, nullptr);
+        const f32 dt = 1.0f / 120.0f;
+        for (int i = 0; i < 120; ++i) CHECK(c.update({dt, vRun, true, false, 0.0f}));
+        CHECK(c.animator().debug().air == motion::AirPhase::Ground && c.animator().debug().airWeight == 0.0f);
+        // A jump at 5.8 m/s under 14.7 m/s^2, as the controller's.
+        const f32 v0 = 5.8f, g = 14.7f;
+        bool sawRising = false, sawApex = false, sawFalling = false;
+        f32 v = v0;
+        for (int i = 0; v > -v0; ++i) {
+            motion::AnimatorInput in{dt, vRun, false, false, 0.0f};
+            in.verticalSpeed = v;
+            in.jumped = i == 0;
+            CHECK(c.update(in));
+            const motion::AirPhase p = c.animator().debug().air;
+            sawRising |= p == motion::AirPhase::Rising;
+            sawApex |= p == motion::AirPhase::Apex;
+            sawFalling |= p == motion::AirPhase::Falling;
+            if (i == 0) CHECK(c.animator().debug().airVoluntary && c.animator().debug().airWeight > 0.0f); // from the first frame
+            v -= g * dt;
+        }
+        CHECK(sawRising && sawApex && sawFalling);
+        CHECK(c.animator().debug().airWeight == 1.0f);
+        const f32 phaseBefore = c.animator().debug().phase;
+        motion::AnimatorInput land{dt, vRun, true, false, 0.0f};
+        land.landed = true;
+        land.landingSpeed = v0;
+        CHECK(c.update(land));
+        CHECK(c.animator().debug().air == motion::AirPhase::Landing);
+        CHECK(c.animator().debug().airWeight < 1.0f);           // the gait comes back from the touch-down frame
+        CHECK(c.animator().debug().phase != phaseBefore);       // and steps again at once
+        for (int i = 0; i < 12; ++i) CHECK(c.update({dt, vRun, true, false, 0.0f}));
+        CHECK(c.animator().debug().landDepth > 0.03f);          // compressed by the landing
+        for (int i = 0; i < 60; ++i) CHECK(c.update({dt, vRun, true, false, 0.0f}));
+        CHECK(c.animator().debug().air == motion::AirPhase::Ground && c.animator().debug().landDepth == 0.0f);
+        // A fall (no jump) shows only after its delay, and never as a jump.
+        motion::AnimatorInput fall{dt, vRun, false, false, 0.0f};
+        fall.verticalSpeed = -0.5f;
+        CHECK(c.update(fall));
+        CHECK(!c.animator().debug().airVoluntary && c.animator().debug().airWeight == 0.0f);
+        for (int i = 0; i < 30; ++i) CHECK(c.update(fall));
+        CHECK(c.animator().debug().airWeight > 0.0f);
+        CHECK(c.animator().debug().failures == 0);
+    }
+
+    // 10. M6 dodge (procedural): shows from its first frame, a cut fades from
+    //     where it was, a chained dodge carries what showed (no step). The
+    //     village's configuration (no dodge clip).
+    const auto village = sandbox::CharacterAsset::load(nullptr, file, sandbox::CharacterAssetConfig{}, &error);
+    CHECK(village && !village->locomotion().dodge);
+    if (village) {
+        sandbox::AnimatedCharacter c(village, nullptr);
+        const f32 dt = 1.0f / 120.0f;
+        for (int i = 0; i < 60; ++i) CHECK(c.update({dt, 0.0f, true, false, 0.0f}));
+        motion::AnimatorInput in{dt, 12.0f, true, true, 0.0f};
+        in.moveAngle = 3.14159265f; // back
+        CHECK(c.update(in));
+        CHECK(c.animator().debug().dodgeWeight > 0.0f);
+        f32 dropBefore = 0.0f;
+        for (int i = 1; i < 20; ++i) {
+            in.dodgeProgress = i / 38.0f;
+            CHECK(c.update(in));
+            dropBefore = c.animator().debug().pelvisDrop;
+        }
+        // Chained: the progress starts again; the pelvis does not jump.
+        in.dodgeProgress = 0.0f;
+        CHECK(c.update(in));
+        CHECK(std::fabs(c.animator().debug().pelvisDrop - dropBefore) < 0.03f);
+        // Cut by the gameplay: fades, then gone.
+        motion::AnimatorInput after{dt, 3.0f, true, false, 0.0f};
+        CHECK(c.update(after));
+        CHECK(c.animator().debug().dodgeWeight > 0.0f && c.animator().debug().dodgeWeight < 1.0f);
+        for (int i = 0; i < 40; ++i) CHECK(c.update(after));
+        CHECK(c.animator().debug().dodgeWeight == 0.0f);
+    }
+
+    // 11. M6 terrain: a slope under the feet pitches them, a step raises the
+    //     pelvis' need only as far as the legs reach; no allocation per update
+    //     with ground queries, jumps, landings and dodges all running.
+    {
+        struct Slope final : motion::GroundSampler {
+            math::Vec3 up{0, 1, 0}, front{0, 0, 1};
+            f32 groundHeight(const math::Vec3& p) const noexcept override { return 0.2f * math::Vec3::dot(p, front); }
+        } slope;
+        const math::Quat c2s = asset->locomotion().rig.skeletonToCharacter.conjugate();
+        slope.up = c2s.rotate({0, 1, 0});
+        slope.front = c2s.rotate({0, 0, 1});
+        sandbox::AnimatedCharacter a(asset, nullptr);
+        motion::AnimatorInput in{1.0f / 60.0f, 0.0f, true, false, 0.0f};
+        in.ground = &slope;
+        for (int i = 0; i < 60; ++i) CHECK(a.update(in));
+        const auto& dbg = a.animator().debug();
+        CHECK(dbg.footPitch[0] > 0.1f && dbg.footPitch[1] > 0.1f); // toes up on an uphill of about 11 degrees
+        const CpuMemorySnapshot before = MemoryTracker::captureSnapshot();
+        for (int i = 0; i < 240; ++i) {
+            motion::AnimatorInput step{1.0f / 60.0f, 4.6f, (i % 60) > 30, (i % 80) > 70, ((i % 80) - 70) / 10.0f};
+            step.ground = &slope;
+            step.verticalSpeed = (i % 60) > 30 ? 0.0f : 5.8f - 14.7f * ((i % 60) / 60.0f);
+            step.jumped = i % 60 == 0;
+            step.landed = i % 60 == 31;
+            step.landingSpeed = 5.8f;
+            step.dodgeProgress = std::max(0.0f, step.dodgeProgress);
+            CHECK(a.update(step));
+        }
+        const u64 allocations = MemoryTracker::diff(before, MemoryTracker::captureSnapshot()).allocations;
+        if (MemoryTracker::isEnabled()) {
+            std::cout << "  allocations in 240 updates (ground queries, jumps, landings, dodges): " << allocations << '\n';
+            CHECK(allocations == 0);
+        }
+        CHECK(a.animator().debug().failures == 0);
+    }
+
     if (report) std::cout << "  animator memory per character: " << sandbox::AnimatedCharacter(asset, nullptr).cpuBytes()
                           << " B; shared asset " << d.memoryBytes() << " B\n";
     if (g_failures == 0) std::cout << "agi_motion_character_tests: all passed\n";
