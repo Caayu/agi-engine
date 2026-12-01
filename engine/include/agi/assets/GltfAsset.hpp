@@ -16,6 +16,7 @@
 
 #include <filesystem>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -32,6 +33,7 @@ class GraphicsDevice;
 struct GltfImageData {
     std::string      name;
     std::string      sourcePath; // Canonical path when loaded from an external image file
+                                 // (with GltfImageLoading::EmbeddedOnly or None: no pixels, only this path)
     u32              width{0};
     u32              height{0};
     std::vector<u32> rgbaPixels; // Packed 0xAABBGGRR (matches Texture2D::createRGBA8)
@@ -97,12 +99,27 @@ struct GltfModelData {
     std::string* outError = nullptr
 );
 
+// Which images a model load decodes. Many models share one image file (every fir of
+// the valley names the same three bark and needle textures): a loader that decodes
+// the file again for each model decodes it hundreds of times. Image files are
+// decoded once by AssetCache (by path) when the model does not decode them itself.
+enum class GltfImageLoading : u8 {
+    All = 0,      // embedded images and external image files
+    EmbeddedOnly, // images inside the .glb or a data URI; external files keep only sourcePath
+    None,         // no pixels at all (geometry, materials and image paths only)
+};
+
+struct GltfLoadOptions {
+    GltfImageLoading images{GltfImageLoading::All};
+};
+
 // Parses a .gltf or .glb file into CPU-side GltfModelData (positions, normals,
 // UVs, vertex colors, indices, node hierarchy, transforms, materials, textures).
 [[nodiscard]] bool loadGltfModelData(
     const std::filesystem::path& path,
     GltfModelData& outData,
-    std::string* outError = nullptr
+    std::string* outError = nullptr,
+    const GltfLoadOptions& options = {}
 );
 
 // Writes a self-contained binary glTF 2.0 (.glb) file from GltfModelData,
@@ -158,10 +175,18 @@ public:
 
     void clear() noexcept;
 
+    // Geometry, materials and the images inside the file. An external image file is
+    // only named (GltfImageData::sourcePath): loadModel decodes it once for every model.
     [[nodiscard]] std::shared_ptr<const GltfModelData> loadCpuModel(
         const std::filesystem::path& path,
         std::string* outError = nullptr
     );
+
+    // Loads the CPU side of every model not cached yet and decodes every image file they
+    // name that has no texture yet, on worker threads (decoding is the bulk of a cold
+    // load). Nothing touches the GPU: loadModel then only uploads. A model that fails
+    // here is left out and fails again, with its error, in loadModel.
+    void preloadCpuModels(std::span<const std::filesystem::path> paths);
 
     [[nodiscard]] std::shared_ptr<Texture2D> loadTexture(
         GraphicsDevice& device,
@@ -196,6 +221,14 @@ private:
     std::unordered_map<std::string, std::shared_ptr<const GltfModelData>> m_cpuModels;
     std::unordered_map<std::string, std::shared_ptr<const ModelAsset>>    m_gpuModels;
     std::unordered_map<std::string, std::shared_ptr<Texture2D>>           m_textures;
+    struct DecodedImage {
+        u32              width{0};
+        u32              height{0};
+        std::vector<u32> pixels;
+        std::string      error; // empty when decoded
+    };
+    // Image files decoded by preloadCpuModels and not uploaded yet (loadTexture takes them).
+    std::unordered_map<std::string, DecodedImage>                         m_decodedImages;
     AssetCacheStats                                                       m_stats{};
 };
 

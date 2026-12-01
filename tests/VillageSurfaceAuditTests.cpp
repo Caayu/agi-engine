@@ -222,7 +222,7 @@ void testSurfacesOfEveryStaticArchetype(const Village& v) {
         }
         GltfModelData data{};
         std::string err;
-        if (!loadGltfModelData(v.assetsDir / arch->modelRelativePath, data, &err)) {
+        if (!loadGltfModelData(v.assetsDir / arch->modelRelativePath, data, &err, GltfLoadOptions{GltfImageLoading::None})) { // triangles only
             fail("model of '" + id + "' did not load: " + err);
             continue;
         }

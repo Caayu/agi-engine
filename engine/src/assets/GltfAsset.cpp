@@ -30,10 +30,12 @@
 #endif
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <format>
+#include <thread>
 
 namespace agi {
 
@@ -414,7 +416,8 @@ bool loadRgbaImageFile(
 bool loadGltfModelData(
     const std::filesystem::path& path,
     GltfModelData& outData,
-    std::string* outError) {
+    std::string* outError,
+    const GltfLoadOptions& loadOptions) {
     StartupScope loadScope{StartupPhase::ModelLoad};
     outData = GltfModelData{};
     const std::string pathStr = path.string();
@@ -474,20 +477,22 @@ bool loadGltfModelData(
         if (anyAlbedoReferenced && imageUsedAsAlbedo[i] == 0u) {
             continue;
         }
+        const bool decodeEmbedded = loadOptions.images != GltfImageLoading::None;
+        const bool decodeExternal = loadOptions.images == GltfImageLoading::All;
 
         if (srcImg.buffer_view != nullptr && srcImg.buffer_view->buffer != nullptr &&
             srcImg.buffer_view->buffer->data != nullptr) {
             const auto* bufBase = static_cast<const u8*>(srcImg.buffer_view->buffer->data);
             const u8* imgBytes  = bufBase + srcImg.buffer_view->offset;
             const usize imgSize = srcImg.buffer_view->size;
-            if (!decodeRgbaFromMemory(imgBytes, imgSize, dstImg.width, dstImg.height, dstImg.rgbaPixels)) {
+            if (decodeEmbedded && !decodeRgbaFromMemory(imgBytes, imgSize, dstImg.width, dstImg.height, dstImg.rgbaPixels)) {
                 AGI_LOG_WARN("glTF '{}': failed to decode embedded image '{}'; using fallback.", pathStr, dstImg.name);
             }
         } else if (srcImg.uri != nullptr) {
             const std::string_view uriView{srcImg.uri};
             if (uriView.starts_with("data:")) {
                 std::vector<u8> rawBytes;
-                if (!decodeDataUriBytes(uriView, rawBytes) ||
+                if (decodeEmbedded && !decodeDataUriBytes(uriView, rawBytes) ||
                     !decodeRgbaFromMemory(rawBytes.data(), rawBytes.size(), dstImg.width, dstImg.height, dstImg.rgbaPixels)) {
                     AGI_LOG_WARN("glTF '{}': failed to decode data-URI image '{}'.", pathStr, dstImg.name);
                 }
@@ -500,7 +505,7 @@ bool loadGltfModelData(
                 const std::filesystem::path canonicalPath = std::filesystem::weakly_canonical(imgPath, ec);
                 dstImg.sourcePath = ec ? imgPath.string() : canonicalPath.string();
                 std::string imgErr;
-                if (!loadRgbaImageFile(imgPath, dstImg.width, dstImg.height, dstImg.rgbaPixels, &imgErr)) {
+                if (decodeExternal && !loadRgbaImageFile(imgPath, dstImg.width, dstImg.height, dstImg.rgbaPixels, &imgErr)) {
                     AGI_LOG_WARN("glTF '{}': {}", pathStr, imgErr);
                 }
             }
@@ -1078,6 +1083,7 @@ bool writeGlbFile(
 
 void AssetCache::clear() noexcept {
     m_cpuModels.clear();
+    m_decodedImages.clear();
     m_gpuModels.clear();
     m_textures.clear();
     m_stats = AssetCacheStats{};
@@ -1105,12 +1111,92 @@ std::shared_ptr<const GltfModelData> AssetCache::loadCpuModel(
     }
 
     auto cpuModel = std::make_shared<GltfModelData>();
-    if (!loadGltfModelData(path, *cpuModel, outError)) {
+    if (!loadGltfModelData(path, *cpuModel, outError, GltfLoadOptions{GltfImageLoading::EmbeddedOnly})) {
         return nullptr;
     }
     ++m_stats.cpuModelsLoaded;
     m_cpuModels.emplace(key, cpuModel);
     return cpuModel;
+}
+
+namespace {
+
+// Runs body(i) for i in [0, count) on up to hardware_concurrency threads (the caller
+// is one of them). Every index runs exactly once; nothing is shared but the counter.
+template <typename Body>
+void parallelFor(usize count, Body&& body) {
+    if (count == 0) {
+        return;
+    }
+    const usize hardware = std::max<usize>(1u, std::thread::hardware_concurrency());
+    const usize workers  = std::min<usize>(count, hardware);
+    std::atomic<usize> next{0};
+    const auto run = [&] {
+        for (usize i = next.fetch_add(1, std::memory_order_relaxed); i < count;
+             i = next.fetch_add(1, std::memory_order_relaxed)) {
+            body(i);
+        }
+    };
+    std::vector<std::thread> threads;
+    threads.reserve(workers - 1u);
+    for (usize t = 1; t < workers; ++t) {
+        threads.emplace_back(run);
+    }
+    run();
+    for (std::thread& t : threads) {
+        t.join();
+    }
+}
+
+} // namespace
+
+void AssetCache::preloadCpuModels(std::span<const std::filesystem::path> paths) {
+    // 1. The models not cached yet, each once.
+    std::vector<std::pair<std::string, std::filesystem::path>> models;
+    for (const std::filesystem::path& path : paths) {
+        std::string key = normalizeKey(path);
+        if (m_cpuModels.contains(key) ||
+            std::any_of(models.begin(), models.end(), [&](const auto& m) { return m.first == key; })) {
+            continue;
+        }
+        models.emplace_back(std::move(key), path);
+    }
+    std::vector<std::shared_ptr<GltfModelData>> loaded(models.size());
+    parallelFor(models.size(), [&](usize i) {
+        auto data = std::make_shared<GltfModelData>();
+        if (loadGltfModelData(models[i].second, *data, nullptr, GltfLoadOptions{GltfImageLoading::EmbeddedOnly})) {
+            loaded[i] = std::move(data);
+        }
+    });
+    // 2. The image files they name that have no texture and no pixels yet, each once.
+    std::vector<std::string> images;
+    for (usize i = 0; i < models.size(); ++i) {
+        if (!loaded[i]) {
+            continue; // loadModel reports it
+        }
+        for (const GltfImageData& img : loaded[i]->images) {
+            if (!img.rgbaPixels.empty() || img.sourcePath.empty()) {
+                continue;
+            }
+            std::string key = normalizeKey(img.sourcePath);
+            if (!m_textures.contains(key) && !m_decodedImages.contains(key)) {
+                m_decodedImages.emplace(key, DecodedImage{});
+                images.push_back(img.sourcePath);
+            }
+        }
+        ++m_stats.cpuModelsLoaded;
+        m_cpuModels.emplace(models[i].first, std::move(loaded[i]));
+    }
+    std::vector<DecodedImage> decoded(images.size());
+    parallelFor(images.size(), [&](usize i) {
+        DecodedImage& out = decoded[i];
+        if (!loadRgbaImageFile(images[i], out.width, out.height, out.pixels, &out.error) && out.error.empty()) {
+            out.error = std::format("Failed to decode image '{}'.", images[i]);
+        }
+    });
+    for (usize i = 0; i < images.size(); ++i) {
+        m_decodedImages[normalizeKey(images[i])] = std::move(decoded[i]);
+    }
 }
 
 std::shared_ptr<Texture2D> AssetCache::loadTexture(
@@ -1126,7 +1212,18 @@ std::shared_ptr<Texture2D> AssetCache::loadTexture(
     u32 width = 0;
     u32 height = 0;
     std::vector<u32> pixels;
-    if (!loadRgbaImageFile(path, width, height, pixels, outError)) {
+    if (const auto decoded = m_decodedImages.find(key); decoded != m_decodedImages.end()) {
+        // Decoded ahead by preloadCpuModels: upload it and let the pixels go.
+        DecodedImage image = std::move(decoded->second);
+        m_decodedImages.erase(decoded);
+        if (!image.error.empty()) {
+            setError(outError, std::move(image.error));
+            return nullptr;
+        }
+        width  = image.width;
+        height = image.height;
+        pixels = std::move(image.pixels);
+    } else if (!loadRgbaImageFile(path, width, height, pixels, outError)) {
         return nullptr;
     }
 
@@ -1160,6 +1257,15 @@ std::shared_ptr<const ModelAsset> AssetCache::loadModel(
     std::vector<std::shared_ptr<Texture2D>> gpuTextures(cpuData->images.size(), nullptr);
     for (usize i = 0; i < cpuData->images.size(); ++i) {
         const GltfImageData& img = cpuData->images[i];
+        if (img.rgbaPixels.empty() && !img.sourcePath.empty()) {
+            // An image file: one texture for every model that names it, decoded once.
+            std::string textureError;
+            gpuTextures[i] = loadTexture(device, img.sourcePath, &textureError);
+            if (!gpuTextures[i]) {
+                AGI_LOG_WARN("glTF '{}': {}", path.string(), textureError); // as before: drawn without it
+            }
+            continue;
+        }
         if (img.width == 0 || img.height == 0 || img.rgbaPixels.empty()) {
             continue;
         }

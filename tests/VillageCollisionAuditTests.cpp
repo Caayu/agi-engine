@@ -115,7 +115,7 @@ struct Village {
             }
             const SceneArchetypeDesc* arch = manifest.findArchetype(obj.archetypeId);
             GltfModelData data{};
-            if (arch == nullptr || !loadGltfModelData(assetsDir / arch->modelRelativePath, data, &err)) {
+            if (arch == nullptr || !loadGltfModelData(assetsDir / arch->modelRelativePath, data, &err, GltfLoadOptions{GltfImageLoading::None})) {
                 fail("model of archetype '" + obj.archetypeId + "' did not load: " + err);
                 return;
             }
@@ -235,7 +235,7 @@ public:
     bool load(const std::filesystem::path& path) {
         GltfModelData data{};
         std::string err;
-        if (!loadGltfModelData(path, data, &err)) {
+        if (!loadGltfModelData(path, data, &err, GltfLoadOptions{GltfImageLoading::None})) { // geometry only
             fail("terrain mesh did not load: " + err);
             return false;
         }

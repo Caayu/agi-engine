@@ -179,7 +179,7 @@ void VisualWorld::append(const GltfModelData& data, u32 object, const Vec3& posi
 bool VisualWorld::addModel(const std::filesystem::path& modelFile, std::string_view name, const Vec3& position, const math::Quat& rotation,
                            const Vec3& scale, std::string* error) {
     GltfModelData data{};
-    if (!loadGltfModelData(modelFile, data, error)) {
+    if (!loadGltfModelData(modelFile, data, error, GltfLoadOptions{GltfImageLoading::None})) { // triangles only: no image is decoded
         return false;
     }
     m_names.emplace_back(name);
@@ -207,7 +207,7 @@ bool VisualWorld::addManifest(const SceneManifest& manifest, const Selection& se
         auto it = models.find(arch->id);
         if (it == models.end()) {
             GltfModelData data{};
-            if (!loadGltfModelData(manifest.baseDirectory() / arch->modelRelativePath, data, error)) {
+            if (!loadGltfModelData(manifest.baseDirectory() / arch->modelRelativePath, data, error, GltfLoadOptions{GltfImageLoading::None})) {
                 return false;
             }
             it = models.emplace(arch->id, std::move(data)).first;

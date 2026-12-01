@@ -453,7 +453,8 @@ bool SceneManifest::loadFromString(
             } else {
                 GltfModelData data{};
                 std::string modelError;
-                if (!loadGltfModelData(m_baseDir / it->second.modelRelativePath, data, &modelError)) {
+                // Only the points of the model: its images are not decoded.
+                if (!loadGltfModelData(m_baseDir / it->second.modelRelativePath, data, &modelError, GltfLoadOptions{GltfImageLoading::None})) {
                     reportError(outError, std::format("Scene line {}: model of '{}' did not load: {}", lineNumber, id, modelError));
                     return false;
                 }
@@ -855,7 +856,7 @@ bool SceneManifest::instantiatePhysicsOnly(
             auto it = fittedBounds.find(arch->id);
             if (it == fittedBounds.end()) {
                 GltfModelData data{};
-                if (!loadGltfModelData(m_baseDir / arch->modelRelativePath, data, outError)) {
+                if (!loadGltfModelData(m_baseDir / arch->modelRelativePath, data, outError, GltfLoadOptions{GltfImageLoading::None})) { // bounds only
                     return false;
                 }
                 it = fittedBounds.emplace(arch->id, data.modelBounds).first;
@@ -883,7 +884,16 @@ bool SceneManifest::instantiate(
     scene.pointLight()       = m_pointLight;
     scene.environment()      = m_environment;
 
-    // 1. Preload all unique archetype models through AssetCache
+    // 1. Preload all unique archetype models through AssetCache: their CPU side and the
+    //    image files they name are read and decoded on worker threads, then uploaded here.
+    {
+        std::vector<std::filesystem::path> modelPaths;
+        modelPaths.reserve(m_archetypes.size());
+        for (const auto& [id, arch] : m_archetypes) {
+            modelPaths.push_back(m_baseDir / arch.modelRelativePath);
+        }
+        cache.preloadCpuModels(modelPaths);
+    }
     std::unordered_map<std::string, std::shared_ptr<const ModelAsset>> loadedModels;
     for (const auto& [id, arch] : m_archetypes) {
         const std::filesystem::path fullPath = m_baseDir / arch.modelRelativePath;
