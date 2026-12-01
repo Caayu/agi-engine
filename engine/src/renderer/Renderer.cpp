@@ -2,6 +2,8 @@
 #include "BuiltinShaders.hpp"
 #include "D3D12Internal.hpp"
 #include <cmath>
+#include <algorithm>
+#include <array>
 #include <cstring>
 #include <new>
 #include <span>
@@ -23,7 +25,13 @@ struct alignas(16) PerFrameCBData {
     math::Vec3 skyColor;           f32 fogStart;
     math::Vec3 groundColor;        f32 fogEnd;
     math::Vec3 fogColor;           f32 shadowTexelSize;
+    f32 fogHeight[4];   // density, falloff, base height, sun scatter
+    f32 wind[4];        // time, strength, direction x, direction z
+    f32 lightCount[4];  // x: extra point lights used
+    f32 lights[2 * kMaxExtraPointLights][4]; // position + range, colour + intensity
+    f32 zones[2 * EnvironmentSettings::kMaxAmbientZones][4]; // min + factor, max + soft
 };
+static_assert(sizeof(f32[2 * kMaxExtraPointLights][4]) == 16u * 16u, "must match uLights[16]");
 
 // b1 layout shared by ShadowDepth and LitForward. Plain floats without default
 // initializers: the struct is created directly inside the frame upload arena
@@ -36,8 +44,9 @@ struct alignas(16) PerObjectCBData {
     f32 uvScale[2];
     f32 specularStrength;
     f32 shininess;
+    f32 shading[4]; // mode, wind sway, emissive gain, macro tiling (Material::Shading)
 };
-static_assert(sizeof(PerObjectCBData) == 160u, "must match cbuffer PerObjectCB");
+static_assert(sizeof(PerObjectCBData) == 176u, "must match cbuffer PerObjectCB");
 static_assert(std::is_trivially_default_constructible_v<PerObjectCBData>, "placement must not write");
 static_assert(sizeof(math::Vec4) == sizeof(f32[4]) && sizeof(math::Vec2) == sizeof(f32[2]));
 
@@ -527,6 +536,62 @@ void Renderer::renderScene(GraphicsDevice& device, const Scene& scene, const mat
         frameData.fogEnd              = env.fogEnd;
         frameData.fogColor            = env.fogColor;
         frameData.shadowTexelSize     = 1.0f / static_cast<f32>(m_impl->shadowMap.resolution());
+        frameData.fogHeight[0] = env.fogDensity;
+        frameData.fogHeight[1] = env.fogHeightFalloff;
+        frameData.fogHeight[2] = env.fogBaseHeight;
+        frameData.fogHeight[3] = env.fogSunScatter;
+        frameData.wind[0]      = env.time;
+        frameData.wind[1]      = env.windStrength;
+        frameData.wind[2]      = env.windDirX;
+        frameData.wind[3]      = env.windDirZ;
+        // The nearest extra lights to the camera (a handful in a scene: a
+        // partial sort over a small fixed array, no allocation).
+        {
+            const std::vector<PointLight>& extra = scene.extraPointLights();
+            const math::Vec3 eye                 = camera.position();
+            std::array<std::pair<f32, u32>, kMaxExtraPointLights> best{};
+            u32 used = 0;
+            for (u32 i = 0; i < static_cast<u32>(extra.size()); ++i) {
+                const PointLight& l = extra[i];
+                if (!l.enabled || !(l.intensity > 0.0f) || !(l.range > 0.0f)) {
+                    continue;
+                }
+                const f32 d = (l.position - eye).length() - l.range; // how far its reach is
+                if (used < kMaxExtraPointLights) {
+                    best[used++] = {d, i};
+                } else {
+                    auto worst = std::max_element(best.begin(), best.end());
+                    if (d < worst->first) {
+                        *worst = {d, i};
+                    }
+                }
+            }
+            frameData.lightCount[0] = static_cast<f32>(used);
+            const u32 zoneCount = std::min<u32>(env.ambientZoneCount, static_cast<u32>(EnvironmentSettings::kMaxAmbientZones));
+            frameData.lightCount[1] = static_cast<f32>(zoneCount);
+            for (u32 z = 0; z < zoneCount; ++z) {
+                const EnvironmentSettings::AmbientZone& zone = env.ambientZones[z];
+                frameData.zones[2 * z][0]     = zone.min.x;
+                frameData.zones[2 * z][1]     = zone.min.y;
+                frameData.zones[2 * z][2]     = zone.min.z;
+                frameData.zones[2 * z][3]     = zone.factor;
+                frameData.zones[2 * z + 1][0] = zone.max.x;
+                frameData.zones[2 * z + 1][1] = zone.max.y;
+                frameData.zones[2 * z + 1][2] = zone.max.z;
+                frameData.zones[2 * z + 1][3] = zone.soft;
+            }
+            for (u32 k = 0; k < used; ++k) {
+                const PointLight& l      = extra[best[k].second];
+                frameData.lights[2 * k][0]     = l.position.x;
+                frameData.lights[2 * k][1]     = l.position.y;
+                frameData.lights[2 * k][2]     = l.position.z;
+                frameData.lights[2 * k][3]     = l.range;
+                frameData.lights[2 * k + 1][0] = l.color.x;
+                frameData.lights[2 * k + 1][1] = l.color.y;
+                frameData.lights[2 * k + 1][2] = l.color.z;
+                frameData.lights[2 * k + 1][3] = l.intensity;
+            }
+        }
 
         const FrameUploadAllocation frameCbAlloc = arena.allocateConstant(frameData);
         if (!frameCbAlloc.isValid()) {
@@ -604,6 +669,10 @@ void Renderer::renderScene(GraphicsDevice& device, const Scene& scene, const mat
             std::memcpy(objData->uvScale, &entity.material.uvScale, sizeof(objData->uvScale));
             objData->specularStrength = entity.material.specularStrength;
             objData->shininess        = entity.material.shininess;
+            objData->shading[0]       = static_cast<f32>(entity.material.shading);
+            objData->shading[1]       = entity.material.windSway;
+            objData->shading[2]       = entity.material.emissive;
+            objData->shading[3]       = entity.material.macroTiling;
             ++m_stats.transformBuilds;
             ++m_stats.objectConstantUploads;
             m_stats.objectConstantBytes += objCbAlloc.alignedBytes;

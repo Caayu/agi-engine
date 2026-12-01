@@ -10,6 +10,11 @@ cbuffer PerFrameCB : register(b0)
     float3 uSkyColor;           float uFogStart;
     float3 uGroundColor;        float uFogEnd;
     float3 uFogColor;           float uShadowTexelSize;
+    float4 uFogHeight;
+    float4 uWind;
+    float4 uLightCount;
+    float4 uLights[16];
+    float4 uZones[8];
 };
 
 cbuffer PerObjectCB : register(b1)
@@ -20,6 +25,7 @@ cbuffer PerObjectCB : register(b1)
     float2 uUvScale;
     float  uSpecularStrength;
     float  uShininess;
+    float4 uShading;
 };
 
 struct VSInput
@@ -39,10 +45,28 @@ struct VSOutput
 Texture2D    tAlbedo : register(t0);
 SamplerState sLinear : register(s0);
 
+// The same wind as LitForward: a shadow moves with the leaf that casts it.
+float3 windOffset(float reach, float3 worldPos)
+{
+    if (uShading.y <= 0.0f)
+    {
+        return float3(0.0f, 0.0f, 0.0f);
+    }
+    float phase  = dot(worldPos.xz, float2(0.071f, 0.053f));
+    float t      = uWind.x;
+    float gust   = 0.55f + 0.45f * sin(t * 0.41f + phase * 0.7f);
+    float sway   = sin(t * 1.3f + phase) * 0.6f + sin(t * 2.1f + phase * 1.7f) * 0.25f;
+    float flutter = sin(t * 6.3f + worldPos.x * 2.9f + worldPos.z * 2.3f) * 0.12f;
+    float amount = uShading.y * uWind.y * reach * (sway * gust + flutter);
+    float2 dir   = uWind.zw;
+    return float3(dir.x * amount, -abs(amount) * 0.15f, dir.y * amount);
+}
+
 VSOutput VSMain(VSInput input)
 {
     VSOutput output;
     float4 worldPos = mul(uWorld, float4(input.position, 1.0f));
+    worldPos.xyz += windOffset(input.color.a * 20.0f, worldPos.xyz);
     output.position = mul(uLightViewProj, worldPos);
     output.uv       = input.uv * uUvScale;
     return output;

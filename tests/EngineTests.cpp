@@ -718,7 +718,8 @@ void testUploadArenaCapacityOverflowAndGrowth() {
 
         device.endFrame();
 
-        // Renderer graceful degradation on capped arena (1 PerFrameCB + 3 PerObjectCBs = 4 slots max)
+        // Renderer graceful degradation on capped arena. Since the Northern Valley the PerFrameCB
+        // (height fog, wind, 8 extra point lights) takes 3 slots of 256 B: 1 PerObjectCB fits.
         Renderer renderer{};
         AGI_EXPECT(renderer.initialize(device));
 
@@ -739,8 +740,8 @@ void testUploadArenaCapacityOverflowAndGrowth() {
         renderer.renderScene(device, scene);
         device.endFrame();
 
-        AGI_EXPECT(renderer.lastFrameStats().drawCalls == 3u);
-        AGI_EXPECT(renderer.lastFrameStats().droppedDraws == 3u);
+        AGI_EXPECT(renderer.lastFrameStats().drawCalls == 1u);
+        AGI_EXPECT(renderer.lastFrameStats().droppedDraws == 5u);
 
         std::vector<u32> pixels{};
         u32 outW = 0, outH = 0;
@@ -793,7 +794,7 @@ void testUploadArenaCapacityOverflowAndGrowth() {
         AGI_EXPECT(statsAfterGrow.overflowCount == 0u);
         // v0.3 (ADR 0005): 1 PerFrameCB + 60 PerObjectCBs shared by shadow and forward
         // passes (v0.2 uploaded each object twice: 121 allocations).
-        AGI_EXPECT(statsAfterGrow.usedBytes == 61u * 256u);
+        AGI_EXPECT(statsAfterGrow.usedBytes == (3u + 60u) * 256u); // PerFrameCB: 3 slots since the Northern Valley
         AGI_EXPECT(statsAfterGrow.allocationCount == 61u);
 
         const u32 pagesSlot0 = statsAfterGrow.pageCount;
@@ -1003,7 +1004,7 @@ void testMemoryAndGraphicsResourceMetrics() {
 
     // v0.3: 1 PerFrameCB + 1 PerObjectCB shared by shadow and forward = 2 * 256 bytes
     // (v0.2 uploaded the object once per pass: 3 * 256).
-    AGI_EXPECT(midFrameMem.activeUploadArena.usedBytes == 2u * 256u);
+    AGI_EXPECT(midFrameMem.activeUploadArena.usedBytes == (3u + 1u) * 256u); // PerFrameCB: 3 slots since the Northern Valley
     AGI_EXPECT(midFrameMem.activeUploadUtilization > 0.0f && midFrameMem.activeUploadUtilization < 1.0f);
 
     // Release texA and verify descriptor reclamation once GPU finishes

@@ -7,6 +7,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace agi {
 
@@ -52,6 +53,10 @@ public:
 
     [[nodiscard]] PointLight& pointLight() noexcept { return m_pointLight; }
     [[nodiscard]] const PointLight& pointLight() const noexcept { return m_pointLight; }
+    // More lights (hearths, candles, lanterns): the renderer takes the nearest
+    // kMaxExtraPointLights to the camera each frame.
+    [[nodiscard]] std::vector<PointLight>& extraPointLights() noexcept { return m_extraPointLights; }
+    [[nodiscard]] const std::vector<PointLight>& extraPointLights() const noexcept { return m_extraPointLights; }
 
     [[nodiscard]] EnvironmentSettings& environment() noexcept { return m_environment; }
     [[nodiscard]] const EnvironmentSettings& environment() const noexcept { return m_environment; }
@@ -61,6 +66,7 @@ private:
     Camera                     m_camera{};
     DirectionalLight           m_directionalLight{};
     PointLight                 m_pointLight{};
+    std::vector<PointLight>    m_extraPointLights;
     EnvironmentSettings        m_environment{};
 };
 
