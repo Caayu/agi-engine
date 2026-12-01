@@ -334,42 +334,7 @@ def fire():
     export('fire')
 
 
-def sword():
-    """The player's sword, at combat::BladeShape's default dimensions: the guard at the
-    origin, the blade along glTF +Z (Blender -Y), its width along X, its thickness along
-    Blender Z. Part names say what takes the colour of the sword kind (steel_*)."""
-    reset()
-    L, HW, HT = 1.35, 0.036, 0.008
-    steel = colour('steel_blade', (0.78, 0.79, 0.81), 0.28)
-    dark = colour('steel_fittings', (0.55, 0.55, 0.57), 0.35)
-    me = bpy.data.meshes.new('steel_blade'); bm = bmesh.new()
-    rings = []
-    for s, hw, ht in ((0.0, HW, HT), (0.25, HW * 0.97, HT), (0.9, HW * 0.86, HT * 0.9), (1.18, HW * 0.72, HT * 0.8)):
-        rings.append([bm.verts.new((x, -s, z)) for (x, z) in ((hw, 0), (0, ht), (-hw, 0), (0, -ht))])
-    tip = bm.verts.new((0, -L, 0))
-    for a, b in zip(rings, rings[1:]):
-        for k in range(4):
-            bm.faces.new((a[k], a[(k + 1) % 4], b[(k + 1) % 4], b[k]))
-    for k in range(4):
-        bm.faces.new((rings[-1][k], rings[-1][(k + 1) % 4], tip))
-    bm.faces.new(list(reversed(rings[0])))
-    bm.to_mesh(me); bm.free()
-    for p in me.polygons: p.use_smooth = False
-    ob = bpy.data.objects.new('steel_blade', me); bpy.context.scene.collection.objects.link(ob); me.materials.append(steel)
-    g = box((0.17, 0.032, 0.032), (0, 0, 0), dark, 1.0); g.name = 'steel_guard'
-    for v in g.data.vertices:  # a slight curve of the quillons towards the blade
-        v.co.y -= 0.012 * (abs(v.co.x) / 0.085) ** 2
-    grip = cyl(0.017, 0.18, (0, 0.10, 0), mat('grip_leather', tex('brown_leather'), 0.8), 0.25, (90, 0, 0), 10); grip.name = 'grip_leather'
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=12, ring_count=8, radius=0.028, location=(0, 0.21, 0))
-    pm = bpy.context.active_object; pm.scale = (1.0, 0.7, 1.0); finish(pm, dark, 1.0); pm.name = 'steel_pommel'
-    out = os.path.join(OUT, 'sword.gltf')
-    bpy.ops.export_scene.gltf(filepath=out, export_format='GLTF_SEPARATE', export_texture_dir='tex', export_yup=True,
-                              export_apply=True, export_animations=False, export_image_format='AUTO')
-    print('KIT sword parts', [o.name for o in bpy.data.objects if o.type == 'MESH'])
-
-
 JOBS = {
-    'sword': sword,
     'fire': fire,
     'stall_a': lambda: stall('stall_a', dyed('rough_linen', 'awning_red', (0.50, 0.17, 0.12), 0.4)),
     'stall_b': lambda: stall('stall_b', dyed('rough_linen', 'awning_green', (0.25, 0.33, 0.24), 0.4)),

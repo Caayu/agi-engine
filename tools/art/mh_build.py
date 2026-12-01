@@ -379,7 +379,7 @@ def load_image(mat, size, tint):
     if not img['agi_cutout']:
         # The glTF exporter keeps a PNG source as PNG: write a JPEG and use that.
         tmp = os.path.join(ROOT, 'out', 'tmp_jpg'); os.makedirs(tmp, exist_ok=True)
-        jp = os.path.join(tmp, img.name + '.jpg')
+        jp = os.path.join(tmp, SPEC['name'] + '_' + img.name + '.jpg')  # per person: builds run side by side
         img.filepath_raw = jp; img.file_format = 'JPEG'
         bpy.context.scene.render.image_settings.quality = 85
         img.save()

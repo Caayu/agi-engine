@@ -264,26 +264,26 @@ archetype chest             ph/chest.glb
 # each with the box fitted to it. Which item a model stands for is not the
 # model's business: sandbox/src/arcana/InventoryContent.cpp maps a visual to
 # one of these archetypes, and an object named item_<key> to a definition.
-archetype item_sword        models/item_sword.glb
-archetype item_sword_old    models/item_sword_old.glb
-archetype item_axe          models/item_axe.glb
-archetype item_mace         models/item_mace.glb
-archetype item_dagger       models/item_dagger.glb
-archetype item_helm         models/item_helm.glb
-archetype item_cap          models/item_cap.glb
-archetype item_cuirass      models/item_cuirass.glb
-archetype item_jerkin       models/item_jerkin.glb
-archetype item_cloak        models/item_cloak.glb
-archetype item_gauntlets    models/item_gauntlets.glb
-archetype item_boots        models/item_boots.glb
-archetype item_potion_red   models/item_potion_red.glb
-archetype item_potion_blue  models/item_potion_blue.glb
-archetype item_potion_green models/item_potion_green.glb
-archetype item_potion_amber models/item_potion_amber.glb
-archetype item_bread        models/item_bread.glb
-archetype item_ingot        models/item_ingot.glb
-archetype item_pouch        models/item_pouch.glb
-archetype item_anvil        models/item_anvil.glb
+archetype item_sword        art/item_sword.gltf
+archetype item_sword_old    art/item_sword_old.gltf
+archetype item_axe          art/item_axe.gltf
+archetype item_mace         art/item_mace.gltf
+archetype item_dagger       art/item_dagger.gltf
+archetype item_helm         art/item_helm.gltf
+archetype item_cap          art/item_cap.gltf
+archetype item_cuirass      art/item_cuirass.gltf
+archetype item_jerkin       art/item_jerkin.gltf
+archetype item_cloak        art/item_cloak.gltf
+archetype item_gauntlets    art/item_gauntlets.gltf
+archetype item_boots        art/item_boots.gltf
+archetype item_potion_red   art/item_potion_red.gltf
+archetype item_potion_blue  art/item_potion_blue.gltf
+archetype item_potion_green art/item_potion_green.gltf
+archetype item_potion_amber art/item_potion_amber.gltf
+archetype item_bread        art/item_bread.gltf
+archetype item_ingot        art/item_ingot.gltf
+archetype item_pouch        art/item_pouch.gltf
+archetype item_anvil        art/item_anvil.gltf
 
 # Faceted rocks: the hull of the rock itself (v0.6.7C-R1; a box inside it until then)
 archetype rock_large        art/rock_large.gltf
@@ -723,27 +723,32 @@ object rock_cluster_4        rock_wide   static  18.5 0.0 -21.5   310 0 0   1.7 
 # ============================================================================
 # Social yard (v0.6.5, Identity & Karma): south-east of the sanctuary plateau
 # ============================================================================
-# Representations for trying witnesses, knowledge and reputation: boxes with
-# a nose that shows where each one looks (+z of the object). Who each one is,
-# what they care about and what they own: sandbox/src/social/SocialContent.cpp.
+# Where witnesses, knowledge and reputation are tried. Since the First Playable
+# each person is a posed human like the village's five (people/yard_<key>.glb,
+# tools/art/npcs.js), no longer a box with a nose; each looks along +z of its
+# object. Who each one is, what they care about and what they own:
+# sandbox/src/social/SocialContent.cpp.
 #   social_person_<key>   a person (static; one fitted box; looks along its yaw)
 #   social_house          hides Tove from Sigrid and Astrid (occlusion)
 #   item_*_2              Bjorn's goods: two before his eyes, one behind his back
 # Laboratory (F10): "Pátio social" arrives at (56, -41) looking south.
-archetype person_guard       models/person_guard.glb
-archetype person_villager    models/person_villager.glb
-archetype person_villager_b  models/person_villager_b.glb
-archetype person_outlaw      models/person_outlaw.glb
-archetype person_smith       models/person_smith.glb
+archetype yard_ingrid  people/yard_ingrid.glb
+archetype yard_leif    people/yard_leif.glb
+archetype yard_astrid  people/yard_astrid.glb
+archetype yard_ulf     people/yard_ulf.glb
+archetype yard_bjorn   people/yard_bjorn.glb
+archetype yard_hilda   people/yard_hilda.glb
+archetype yard_sigrid  people/yard_sigrid.glb
+archetype yard_tove    people/yard_tove.glb
 
-object social_person_ingrid  person_guard      static  47.0 2.4 -50.0    59 0 0   1.0 1.0 1.0 flesh
-object social_person_leif    person_villager   static  52.0 2.4 -47.0     0 0 0   1.0 1.0 1.0 flesh
-object social_person_astrid  person_villager_b static  55.0 2.4 -52.0    90 0 0   1.0 1.0 1.0 flesh
-object social_person_ulf     person_outlaw     static  57.0 2.4 -45.0   248 0 0   1.0 1.0 1.0 flesh
-object social_person_bjorn   person_smith      static  47.0 2.4 -58.0     0 0 0   1.0 1.0 1.0 flesh
-object social_person_hilda   person_villager_b static  61.0 2.4 -46.0     0 0 0   1.0 1.0 1.0 flesh
-object social_person_sigrid  person_villager   static  52.0 2.4 -56.0    90 0 0   1.0 1.0 1.0 flesh
-object social_person_tove    person_villager   static  66.5 2.4 -56.0    90 0 0   1.0 1.0 1.0 flesh
+object social_person_ingrid  yard_ingrid       static  47.0 2.4 -50.0    59 0 0   1.0 1.0 1.0 flesh
+object social_person_leif    yard_leif         static  52.0 2.4 -47.0     0 0 0   1.0 1.0 1.0 flesh
+object social_person_astrid  yard_astrid       static  55.0 2.4 -52.0    90 0 0   1.0 1.0 1.0 flesh
+object social_person_ulf     yard_ulf          static  57.0 2.4 -45.0   248 0 0   1.0 1.0 1.0 flesh
+object social_person_bjorn   yard_bjorn        static  47.0 2.4 -58.0     0 0 0   1.0 1.0 1.0 flesh
+object social_person_hilda   yard_hilda        static  61.0 2.4 -46.0     0 0 0   1.0 1.0 1.0 flesh
+object social_person_sigrid  yard_sigrid       static  52.0 2.4 -56.0    90 0 0   1.0 1.0 1.0 flesh
+object social_person_tove    yard_tove         static  66.5 2.4 -56.0    90 0 0   1.0 1.0 1.0 flesh
 object social_house          cottage_b         static  60.0 2.4 -56.0     0 0 0   1.0 1.0 1.0 stone
 object item_iron_axe_2       item_axe          dynamic 47.6 2.41 -55.6   30 0 0   1.3 1.3 1.3 metal
 object item_dagger_2         item_dagger       dynamic 46.3 2.41 -55.6   70 0 0   1.3 1.3 1.3 metal

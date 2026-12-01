@@ -17,8 +17,9 @@ exportador glTF; os dados do MakeHuman são lidos como dados.
 | `ph_convert.py -- export job.json` | `dl/` | `assets/village/ph/*.glb` (só cor base, dizimado, JPEG onde não há alfa) |
 | `retexture.py -- retexture_jobs.json` | `assets/village/models/nordic_*.glb`, rochas da Kenney | `assets/village/art/*.gltf` + `art/tex/` (mesmos triângulos, UV em metros) |
 | `trees.py -- <art>` | `dl/fir_sapling`, `dl/pine_bark` | `art/fir_*.gltf`, `art/tex/fir_branch_card.png` |
-| `kit.py -- <art> [peças]` | `dl/`, `assets/village/ph/wooden_lantern.glb` | barracas, cercas, poste, carroça, estandarte, velas do moinho, lenha, rebolo, cocho, balcão, sacos, varal de ervas, fogo, espada |
-| `npcs.js` + `mh_build.py -- spec.json out.glb [preview.png]` | pacotes do MakeHuman em `$AGI_MH_ROOT/data`, dados do MPFB2 em `$AGI_MH_ROOT/mpfb/mpfb2-2.0.18/src/mpfb/data` | `assets/village/people/npc_*.glb` |
+| `kit.py -- <art> [peças]` | `dl/`, `assets/village/ph/wooden_lantern.glb` | barracas, cercas, poste, carroça, estandarte, velas do moinho, lenha, rebolo, cocho, balcão, sacos, varal de ervas, fogo |
+| `items.py -- <art> [itens]` | `dl/` (inclusive `rusty_metal_02`, `ornate_medieval_dagger`), `assets/village/ph/axe.glb`, `mace.glb` | `art/sword.gltf` (a espada na mão, peças `steel_*` e `grip_leather`) e os 20 `art/item_*.gltf` do chão; imprime as meias-extensões a 1,3, que vão para `kVisuals` em `InventoryContent.cpp`. Texturas derivadas em `AGI_ART_TMP` |
+| `npcs.js` (habitantes `npc_*` e pátio social `yard_*`) + `mh_build.py -- spec.json out.glb [preview.png]` | pacotes do MakeHuman em `$AGI_MH_ROOT/data`, dados do MPFB2 em `$AGI_MH_ROOT/mpfb/mpfb2-2.0.18/src/mpfb/data` | `assets/village/people/npc_*.glb`, `yard_*.glb` |
 
 Variáveis: `AGI_REPO` (raiz do repositório, para os caminhos de saída),
 `AGI_ART_DL` (pasta `dl/` do Poly Haven), `AGI_MH_ROOT` (pasta com `data/` dos
