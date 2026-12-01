@@ -1,4 +1,4 @@
-﻿// AGI Motion M7: the player's body and the solid sword together, in the real
+// AGI Motion M7: the player's body and the solid sword together, in the real
 // village (the scene, the CharacterController, ArcanaGame) and at the blade
 // bench (a wall, a corridor, a locked and a swinging door, loose things, a
 // barrier), each frame built as agi_village builds it (CombatPresentation ->
@@ -20,13 +20,18 @@
 //   - nothing in hand (the fist): no sword in the hand, the carried one stowed;
 //   - no allocation per update (counted in dev-profiling and dev-debug).
 // Options: --report prints every scenario's numbers; --trace CLIP prints a
-// clip's hands and trunk over time (to write its windows) and exits.
+// clip's hands and trunk over time (to write its windows) and exits; --bench
+// times one character's update with and without the M7 layers, interleaved
+// frame by frame in one process (noise cancels; minimum and median), for 1
+// and 8 characters, and exits.
 
 #include "VillageYardHarness.hpp"
 
 #include "../sandbox/src/lab/BladeLab.hpp"
 #include "../sandbox/src/motion/CombatPresentation.hpp"
 #include "agi/core/MemoryStats.hpp"
+
+#include <chrono>
 
 namespace {
 
@@ -286,8 +291,85 @@ int traceClip(const char* name) {
     return 0;
 }
 
+// The added cost of the M7 layers (a light attack over and over and a sword in
+// the hand) against locomotion alone, same asset, same process, alternated.
+int benchLayers() {
+    VillageMotionOptions o{};
+    o.characterPath = kRoot / "assets" / "characters" / "villager.glb";
+    o.showcase = false;
+    VillageMotion m;
+    std::string error;
+    if (!m.loadHeadless(o, &error)) { std::cerr << error << '\n'; return 1; }
+    const CharacterAsset& a = m.player()->asset();
+    std::shared_ptr<const CharacterAsset> shared(&a, [](const CharacterAsset*) {});
+    const motion::Skeleton& sk = *a.data().skeleton;
+    motion::Pose bind(sk);
+    (void)bind.evaluate(sk);
+    const math::Affine3x4& sh = bind.models()[static_cast<usize>(a.actions().hand.upper)];
+    const Vec3 shoulder{sh.m[0][3], sh.m[1][3], sh.m[2][3]};
+    const Quat c2s = a.locomotion().rig.skeletonToCharacter.conjugate();
+    const u16 light = a.actionIndex("light_attack", "one_handed_blade");
+    for (const u32 count : {1u, 8u}) {
+        std::vector<std::unique_ptr<AnimatedCharacter>> base, layered;
+        for (u32 c = 0; c < count; ++c) {
+            base.push_back(std::make_unique<AnimatedCharacter>(shared, nullptr));
+            layered.push_back(std::make_unique<AnimatedCharacter>(shared, nullptr));
+        }
+        std::vector<f64> tb, tl;
+        const f32 dt = 1.0f / 60.0f;
+        u32 allocations = 0;
+        for (u32 f = 0; f < 1230; ++f) {
+            const auto run = [&](bool m7, std::vector<std::unique_ptr<AnimatedCharacter>>& set) {
+                const auto t0 = std::chrono::steady_clock::now();
+                for (u32 c = 0; c < count; ++c) {
+                    motion::AnimatorInput in{dt, 1.0f + 0.25f * static_cast<f32>(c), true, false, 0.0f};
+                    motion::ActionInput act{};
+                    motion::GripRequest grip{};
+                    if (m7) {
+                        const f32 clock = static_cast<f32>(f) * dt + 0.05f * static_cast<f32>(c);
+                        const f32 t = std::fmod(clock, 0.46f);
+                        act.action = light;
+                        act.phase = t < 0.10f ? motion::ActionPhase::Enter : t < 0.22f ? motion::ActionPhase::Active : motion::ActionPhase::Recover;
+                        act.progress = t < 0.10f ? t / 0.10f : t < 0.22f ? (t - 0.10f) / 0.12f : (t - 0.22f) / 0.24f;
+                        act.instance = 1u + static_cast<u32>(clock / 0.46f);
+                        grip.active = true;
+                        grip.origin = shoulder + c2s.rotate({0.10f, -0.05f, 0.38f + 0.05f * std::sin(t * 12.0f)});
+                        grip.axis = c2s.rotate(Vec3{0.1f, 0.5f, 1.0f}.normalized());
+                        in.action = &act;
+                        in.grip = &grip;
+                    }
+                    (void)set[c]->update(in);
+                }
+                return std::chrono::duration<f64, std::micro>(std::chrono::steady_clock::now() - t0).count();
+            };
+            const CpuMemorySnapshot before = MemoryTracker::captureSnapshot();
+            const f64 b = (f & 1u) ? run(false, base) : 0.0;
+            const f64 l = run(true, layered);
+            const f64 b2 = (f & 1u) ? 0.0 : run(false, base);
+            allocations += static_cast<u32>(MemoryTracker::diff(before, MemoryTracker::captureSnapshot()).allocations);
+            if (f >= 30) {
+                tb.push_back(b + b2);
+                tl.push_back(l);
+            }
+        }
+        std::sort(tb.begin(), tb.end());
+        std::sort(tl.begin(), tl.end());
+        std::cout << std::format("{} character(s), us per frame (update + palette), 1200 frames interleaved:\n"
+                                 "  locomotion only     min {:7.1f}  median {:7.1f}  p95 {:7.1f}\n"
+                                 "  M7 action + grip    min {:7.1f}  median {:7.1f}  p95 {:7.1f}\n"
+                                 "  added (median)      {:+.1f} us ({:+.1f} per character); allocations {}{}\n",
+                                 count, tb.front(), tb[tb.size() / 2], tb[tb.size() * 95 / 100], tl.front(), tl[tl.size() / 2],
+                                 tl[tl.size() * 95 / 100], tl[tl.size() / 2] - tb[tb.size() / 2],
+                                 (tl[tl.size() / 2] - tb[tb.size() / 2]) / count, allocations,
+                                 MemoryTracker::isEnabled() ? "" : " (not counted in this build)");
+    }
+    return 0;
+}
+
 int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) g_report |= std::strcmp(argv[i], "--report") == 0;
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp(argv[i], "--bench") == 0) return benchLayers();
     for (int i = 1; i + 1 < argc; ++i)
         if (std::strcmp(argv[i], "--trace") == 0) return traceClip(argv[i + 1]);
     Yard yard;
@@ -563,6 +645,32 @@ int main(int argc, char** argv) {
         AGI_EXPECT(after == combat::SwordPhase::Recovery || after == combat::SwordPhase::Idle);
         AGI_EXPECT(after != combat::SwordPhase::Recovery || d.actionPhase == motion::ActionPhase::Recover);
         AGI_EXPECT(s.actionMismatch == 0u);
+    }
+    // Equipment from the inventory, as the weapons menu changes it: the sword
+    // in the hand (drawn there, none stowed), taken off (none in the hand, the
+    // carried one on the back), put back (in the hand again). Never two drawn,
+    // never one missing; the hand holds what the fighter holds in every case.
+    {
+        Yard y;
+        Body b;
+        Stats s{};
+        play(y, &b, 0.2f, s);
+        const auto drawn = [&]() {
+            const CombatFrame f = b.show.frame(y.game, 1.0f, y.dt);
+            return std::pair<bool, bool>{f.drawInHand, b.motion.equipment().stowed};
+        };
+        AGI_EXPECT(y.game.armed() && drawn() == std::make_pair(true, false));
+        const inventory::ItemId sword = y.game.inventory().equipped(kPlayerHolder, inventory::EquipSlot::MainHand);
+        AGI_EXPECT(sword != inventory::kNoItem);
+        (void)y.game.activateItem(sword); // takes it off
+        play(y, &b, 0.2f, s);
+        AGI_EXPECT(!y.game.armed() && drawn() == std::make_pair(false, true));
+        AGI_EXPECT(b.motion.equipment().grip.state == motion::GripState::Held); // the fist where the fighter strikes from
+        (void)y.game.activateItem(sword); // puts it back
+        play(y, &b, 0.2f, s);
+        AGI_EXPECT(y.game.armed() && drawn() == std::make_pair(true, false));
+        report(std::format("  equipment: armed -> unarmed (sword on the back) -> armed; {} frames, notInHandHeld {}", s.frames, s.notInHandHeld));
+        AGI_EXPECT(s.notInHandHeld == 0u && s.actionMismatch == 0u);
     }
     // A manifest made for another rig is refused whole, with the reason; the
     // body then shows no action and nothing else changes.

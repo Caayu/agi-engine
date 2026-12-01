@@ -1,0 +1,38 @@
+# AGI Motion M7: combat and equipment on the body, through the real input, third
+# person, on the arrival road. Walk, attacks while walking, heavy attack, guard
+# while strafing, an attack out of the guard, dodges (one cutting an attack),
+# the sword taken out of the hand in the weapons menu (it goes on the back),
+# a punch, the sword back in the hand, a spell cast twice.
+#   agi_village --script docs/releases/evidence/agi-motion-m7/roteiros/combate.txt --smoke-frames 760
+#               --screenshot OUT/combate.bmp --capture-every 1 --resolution 854 480
+pose 0.0 0.05 -24.0 0 6
+rate 30
+1 view third
+40 key W down
+70 mouse L tap
+92 mouse L tap
+120 key W up
+140 mouse M tap
+190 mouse R down
+200 key A down
+250 key A up
+262 mouse L tap
+268 mouse R up
+300 key D down
+304 key Alt tap
+320 key D up
+345 mouse L tap
+348 key Alt tap
+400 key X tap
+412 key Enter tap
+424 key Escape tap
+440 key W down
+490 key W up
+500 mouse L tap
+550 key X tap
+562 key Enter tap
+574 key Escape tap
+600 ability 1
+610 look 0 -12
+620 key F tap
+680 key F tap

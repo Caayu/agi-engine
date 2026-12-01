@@ -82,7 +82,7 @@ struct CharacterAssetConfig {
     // A long blade across the back: the guard over the right shoulder blade,
     // the tip down by the left hip (the sword is 1.35 m of blade: at the hip
     // its tip would be in the ground).
-    std::vector<SocketSpec> sockets{{"back", "spine_03", {0.14f, 0.20f, -0.17f}, {-0.30f, -0.95f, -0.06f}, {0.0f, 0.0f, -1.0f}}};
+    std::vector<SocketSpec> sockets{{"back", "spine_03", {0.15f, 0.34f, -0.17f}, {-0.22f, -0.97f, -0.05f}, {0.0f, 0.0f, -1.0f}}};
     // The skeleton family of this asset: a clip authored on another rig is refused.
     std::string rigName{"game_engine"};
     // The actions (agi/motion/ActionManifest.hpp). Empty: the asset's own

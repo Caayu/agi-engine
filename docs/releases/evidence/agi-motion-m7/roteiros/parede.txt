@@ -1,0 +1,33 @@
+# AGI Motion M7: the hand on the solid sword against the blade bench (a wall, a
+# narrow corridor, a locked door), third person: walk up to the wall, cut,
+# heavy cut, guard against it; into the corridor, cut and heavy cut; up to the
+# locked door, cut and guard. The sword is where the solid sword is
+# (BladeResolver); the hand goes to it, or stops short and says so (F1).
+#   agi_village --script docs/releases/evidence/agi-motion-m7/roteiros/parede.txt --smoke-frames 600
+#               --screenshot OUT/parede.bmp --capture-every 1 --resolution 854 480
+pose 53.0 40.02 -161.2 0 4
+rate 30
+1 view third
+30 key W down
+60 key W up
+80 mouse L tap
+120 mouse M tap
+180 mouse R down
+230 mouse R up
+245 key S down
+262 key S up
+270 key D down
+293 key D up
+300 key W down
+330 key W up
+345 mouse L tap
+380 mouse M tap
+430 key S down
+460 key S up
+465 key D down
+488 key D up
+495 key W down
+520 key W up
+535 mouse L tap
+560 mouse R down
+595 mouse R up

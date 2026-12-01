@@ -1,7 +1,11 @@
 // AGI Motion — cost of each stage of an animated character, measured apart.
 // Not in CTest (timings). Headless D3D12 device with GPU timestamps; the scene
 // has nothing else, so the shadow and forward passes are the characters'.
-//   agi_motion_skinning_bench [--character FILE] [--frames N] [--counts 1,8,32]
+//   agi_motion_skinning_bench [--character FILE] [--frames N] [--counts 1,8,32] [--m7]
+// --m7: every character also holds a sword in its hand (the grip: IK of the
+// arm, fingers closed) and swings light attacks over and over (the action
+// layer: clip, torso additive, off arm, freeze and fade at each change), as
+// the M7 player does. Without it: locomotion only, as until M6.
 // Prints, per character count: CPU microseconds per frame of sampling, pose
 // blending, hierarchy, palette, CPU skinning, renderScene (GPU path and CPU
 // path), GPU microseconds of the skinning dispatches and of the two passes,
@@ -40,9 +44,11 @@ int main(int argc, char** argv) {
     std::filesystem::path file = kRoot / "assets" / "characters" / "villager.glb";
     u32 frames = 300;
     std::vector<u32> counts{1, 8, 32};
+    bool m7 = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--character" && i + 1 < argc) file = argv[++i];
+        else if (a == "--m7") m7 = true;
         else if (a == "--frames" && i + 1 < argc) frames = static_cast<u32>(std::stoul(argv[++i]));
         else if (a == "--counts" && i + 1 < argc) {
             counts.clear();
@@ -87,6 +93,17 @@ int main(int argc, char** argv) {
         motion::Pose a(sk), b(sk), blended(sk);
         std::vector<math::Affine3x4> palette(sk.size());
         const auto& gaits = asset->locomotion().gaits;
+        // M7: where the sword is held (outside the timed loop): before the right shoulder.
+        const math::Quat m7c2s = asset->locomotion().rig.skeletonToCharacter.conjugate();
+        math::Vec3 m7Shoulder{};
+        const u16 m7Action = asset->actionIndex("light_attack", "one_handed_blade");
+        if (m7 && asset->actions().hand.valid()) {
+            motion::Pose bind(sk);
+            if (bind.evaluate(sk)) {
+                const math::Affine3x4& sh = bind.models()[static_cast<usize>(asset->actions().hand.upper)];
+                m7Shoulder = {sh.m[0][3], sh.m[1][3], sh.m[2][3]};
+            }
+        }
 
         for (const SkinningPath path : {SkinningPath::Gpu, SkinningPath::Cpu}) {
             Stat sample, blend, hierarchy, pal, cpuSkin, animate, render, gpuSkin, gpuShadow, gpuForward, uploads, allocs;
@@ -118,7 +135,23 @@ int main(int argc, char** argv) {
                 const CpuMemorySnapshot m0 = MemoryTracker::captureSnapshot();
                 auto t6 = BenchClock::now();
                 for (u32 c = 0; c < count; ++c) {
-                    (void)characters[c]->update({dt, 1.0f + 0.25f * static_cast<f32>(c % 24), true, false, 0.0f});
+                    motion::AnimatorInput in{dt, 1.0f + 0.25f * static_cast<f32>(c % 24), true, false, 0.0f};
+                    motion::ActionInput action{};
+                    motion::GripRequest grip{};
+                    if (m7) {
+                        // A light attack every 0.46 s (windup 0.10, active 0.12, recovery 0.24) and a sword in the hand.
+                        const f32 tm = std::fmod(static_cast<f32>(f) * dt + 0.05f * static_cast<f32>(c), 0.46f);
+                        action.action = m7Action;
+                        action.phase = tm < 0.10f ? motion::ActionPhase::Enter : tm < 0.22f ? motion::ActionPhase::Active : motion::ActionPhase::Recover;
+                        action.progress = tm < 0.10f ? tm / 0.10f : tm < 0.22f ? (tm - 0.10f) / 0.12f : (tm - 0.22f) / 0.24f;
+                        action.instance = 1u + static_cast<u32>((static_cast<f32>(f) * dt + 0.05f * static_cast<f32>(c)) / 0.46f);
+                        grip.active = true;
+                        grip.origin = m7Shoulder + m7c2s.rotate({0.10f, -0.05f, 0.38f + 0.05f * std::sin(tm * 12.0f)});
+                        grip.axis = m7c2s.rotate(math::Vec3{0.1f, 0.5f, 1.0f}.normalized());
+                        in.action = &action;
+                        in.grip = &grip;
+                    }
+                    (void)characters[c]->update(in);
                     Transform tr{};
                     tr.position = {static_cast<f32>(c % 8) * 1.2f - 4.2f, 0.0f, static_cast<f32>(c / 8) * 1.5f};
                     draws[c] = characters[c]->draw(tr, path);
