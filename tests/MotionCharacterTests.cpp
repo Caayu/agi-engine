@@ -109,11 +109,13 @@ int main(int argc, char** argv) {
     std::filesystem::path file = kRoot / "assets" / "characters" / "villager.glb";
     std::string trace;
     bool report = false;
+    f32 slideTrace = -1.0f;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--character" && i + 1 < argc) file = argv[++i];
         else if (a == "--trace" && i + 1 < argc) trace = argv[++i];
         else if (a == "--report") report = true;
+        else if (a == "--slide-trace" && i + 1 < argc) slideTrace = std::stof(argv[++i]);
     }
     std::string error;
     sandbox::CharacterAssetConfig config{};
@@ -138,6 +140,20 @@ int main(int argc, char** argv) {
         return 0;
     }
 
+    if (slideTrace >= 0.0f) { // frame, phase, rate, gaits, blend, idle, left toe (model y, z), world z
+        sandbox::AnimatedCharacter c(asset, nullptr);
+        Vec3 pos{};
+        for (int i = 0; i < 180; ++i) {
+            pos.z += slideTrace / 60.0f;
+            c.update({1.0f / 60.0f, slideTrace, true, false, 0.0f});
+            const auto& dbg = c.animator().debug();
+            const FootSample f = feetOf(c, pos, static_cast<u32>(left), static_cast<u32>(right));
+            std::cout << i << ' ' << dbg.phase << ' ' << dbg.rate << ' ' << dbg.gaitA << '/' << dbg.gaitB << ' ' << dbg.gaitBlend << ' '
+                      << dbg.idleWeight << ' ' << f.left.y << ' ' << f.left.z - pos.z << ' ' << f.left.z << '\n';
+        }
+        return 0;
+    }
+
     // 1. The asset: gaits measured, ascending, agreeing on the front.
     std::cout << file.filename().string() << ": " << d.skeleton->size() << " joints, " << d.vertices.size() << " vertices, "
               << d.clips.size() << " clips, height " << asset->height() << " m\n";
@@ -146,7 +162,7 @@ int main(int argc, char** argv) {
                   << " m, contact phase " << g.analysis.contactPhase << ", front (" << g.analysis.forward.x << ", "
                   << g.analysis.forward.z << "), agreement " << g.analysis.forwardAgreement << '\n';
     const auto& gaits = asset->locomotion().gaits;
-    CHECK(gaits.size() == 3);
+    CHECK(gaits.size() == 4);
     for (const sandbox::GaitReport& g : asset->gaits()) CHECK(g.analysis.forwardAgreement > 0.8f);
     CHECK(asset->height() > 1.5f && asset->height() < 2.1f);
 

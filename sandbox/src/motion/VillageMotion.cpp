@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cmath>
 #include <format>
+#include <limits>
 
 namespace agi::sandbox {
 
@@ -38,13 +39,35 @@ using Clock = std::chrono::steady_clock;
 } // namespace
 
 bool VillageMotion::load(GraphicsDevice& device, const VillageMotionOptions& options, std::string* error) {
+    return loadWith(&device, options, error);
+}
+
+bool VillageMotion::loadHeadless(const VillageMotionOptions& options, std::string* error) {
+    VillageMotionOptions o = options;
+    o.path = SkinningPath::Cpu;
+    return loadWith(nullptr, o, error);
+}
+
+bool VillageMotion::playerJointWorld(u32 joint, math::Vec3& out) const noexcept {
+    if (!m_player || !m_player->animator().pose().modelsValid()) return false;
+    const auto models = m_player->animator().pose().models();
+    if (joint >= models.size()) return false;
+    const math::Affine3x4 m = m_asset->data().skeletonRoot * models[joint];
+    const math::Quat r = (m_playerWorld.rotation * m_asset->modelToCharacter()).normalized();
+    out = m_playerWorld.position + r.rotate(math::Vec3{m.m[0][3], m.m[1][3], m.m[2][3]});
+    return true;
+}
+
+bool VillageMotion::loadWith(GraphicsDevice* device, const VillageMotionOptions& options, std::string* error) {
     m_options = options;
-    m_device = &device;
+    m_device = device;
     if (!options.enabled) return false;
     const auto t0 = Clock::now();
-    m_asset = CharacterAsset::load(&device, options.characterPath, CharacterAssetConfig{}, error);
+    m_asset = CharacterAsset::load(device, options.characterPath, CharacterAssetConfig{}, error);
     if (!m_asset) return false;
-    m_player = std::make_unique<AnimatedCharacter>(m_asset, &device);
+    m_player = std::make_unique<AnimatedCharacter>(m_asset, device);
+    m_toe[0] = m_asset->locomotion().rig.toe[0];
+    m_toe[1] = m_asset->locomotion().rig.toe[1];
     if (m_options.path == SkinningPath::Gpu && !m_player->gpuReady()) m_options.path = SkinningPath::Cpu;
     const SkinnedModelData& d = m_asset->data();
     AGI_LOG_INFO("AGI Motion: '{}' {} joints, {} vertices, {} triangles, {} submeshes, {} clips, height {:.2f} m, "
@@ -108,22 +131,67 @@ bool VillageMotion::updatePlayer(const PlayerMotionState& s) {
     if (s.combat) wanted = s.bodyFacing.rotate({0, 0, 1});
     else if (speed > 0.35f) wanted = horizontal * (1.0f / speed);
     wanted = wanted - up * math::Vec3::dot(wanted, up);
-    if (wanted.lengthSquared() > 1.0e-8f) {
+    // The facing of the last frame, kept on the plane of the current up.
+    m_playerForward = m_playerForward - up * math::Vec3::dot(m_playerForward, up);
+    if (m_playerForward.lengthSquared() < 1.0e-8f) m_playerForward = math::Vec3::cross(up, {1, 0, 0});
+    m_playerForward = m_playerForward.normalized();
+    const math::Vec3 before = m_playerForward;
+    if (wanted.lengthSquared() > 1.0e-8f && s.dt > 0.0f) {
         wanted = wanted.normalized();
-        // Fast, rate-bounded turn (about 0.1 s for a half turn): the input is
-        // never delayed, only the drawn body swings round.
-        const f32 blend = 1.0f - std::exp(-22.0f * s.dt);
-        math::Vec3 f = m_playerForward + (wanted - m_playerForward) * blend;
-        if (math::Vec3::dot(wanted, m_playerForward) < -0.95f) f = math::Vec3::cross(up, m_playerForward) * blend + m_playerForward;
-        f = f - up * math::Vec3::dot(f, up);
-        if (f.lengthSquared() > 1.0e-8f) m_playerForward = f.normalized();
+        // Visual turn only (the controller's facing and aim are untouched, the
+        // input is never delayed): a critically damped turn bounded in rate,
+        // about 0.25 s for a half turn, the same way round once begun.
+        f32 error = std::atan2(math::Vec3::dot(math::Vec3::cross(m_playerForward, wanted), up),
+                               math::Vec3::dot(m_playerForward, wanted));
+        if (std::fabs(error) > 2.9f && m_turnRate != 0.0f && (error > 0.0f) != (m_turnRate > 0.0f))
+            error -= std::copysign(6.2831853f, error);
+        constexpr f32 kOmega = 20.0f, kMaxRate = 16.0f;
+        f32 left = s.dt, turned = 0.0f;
+        while (left > 0.0f) {
+            const f32 h = std::min(left, 1.0f / 240.0f);
+            m_turnRate += (kOmega * kOmega * (error - turned) - 2.0f * kOmega * m_turnRate) * h;
+            m_turnRate = std::clamp(m_turnRate, -kMaxRate, kMaxRate);
+            turned += m_turnRate * h;
+            left -= h;
+        }
+        m_playerForward = math::Quat::fromAxisAngle(up, turned).rotate(m_playerForward);
+        m_playerForward = (m_playerForward - up * math::Vec3::dot(m_playerForward, up)).normalized();
     }
+    // In the body's frame: where it goes, how it accelerates, how it turned.
+    const math::Vec3 right = math::Vec3::cross(up, m_playerForward);
     motion::AnimatorInput in{};
     in.dt = s.dt;
     in.speed = speed;
     in.grounded = s.grounded;
     in.dodging = s.dodging;
     in.dodgeProgress = s.dodgeProgress;
+    in.strafe = s.combat;
+    in.moveAngle = speed > 1.0e-3f ? std::atan2(math::Vec3::dot(horizontal, right), math::Vec3::dot(horizontal, m_playerForward)) : 0.0f;
+    if (m_havePrevious && s.dt > 0.0f && !s.teleported) {
+        const math::Vec3 accel = (horizontal - (m_previousVelocity - up * math::Vec3::dot(m_previousVelocity, up))) * (1.0f / s.dt);
+        in.accelForward = std::clamp(math::Vec3::dot(accel, m_playerForward), -60.0f, 60.0f);
+        in.accelRight = std::clamp(math::Vec3::dot(accel, right), -60.0f, 60.0f);
+    }
+    if (s.dt > 0.0f) {
+        m_previousVelocity = s.velocity;
+        m_havePrevious = true;
+    }
+    in.yawDelta = std::atan2(math::Vec3::dot(math::Vec3::cross(before, m_playerForward), up), math::Vec3::dot(before, m_playerForward));
+    in.resetContact = s.teleported;
+    // Ground under each foot, where the toes were drawn last frame.
+    in.groundLeft = in.groundRight = 0.0f;
+    if (s.physics && s.grounded && m_toe[0] >= 0 && m_toe[1] >= 0) {
+        for (usize k = 0; k < 2; ++k) {
+            math::Vec3 toe{};
+            f32 g = std::numeric_limits<f32>::quiet_NaN();
+            if (playerJointWorld(static_cast<u32>(m_toe[k]), toe)) {
+                const math::Vec3 above = toe - up * math::Vec3::dot(toe - s.feet, up) + up * 0.6f;
+                const RaycastHit hit = s.physics->raycast(above, up * -1.0f, 1.2f, s.groundFilter);
+                if (hit.hit && math::Vec3::dot(hit.normal, up) > 0.5f) g = math::Vec3::dot(hit.point - s.feet, up);
+            }
+            (k == 0 ? in.groundLeft : in.groundRight) = g;
+        }
+    }
     if (!m_player->update(in)) ++m_stats.failures;
     m_playerWorld.position = s.feet;
     m_playerWorld.rotation = frameRotation(up, m_playerForward);

@@ -36,6 +36,11 @@ struct PlayerMotionState {
     bool combat{false};         // the sword is doing something: face where it aims
     bool visible{false};        // third person
     f32  dt{0.0f};              // 0 while a menu pauses the game
+    // M6: the ground under each foot (rays from where the feet were drawn last
+    // frame). Null physics: flat ground under the capsule.
+    const PhysicsWorld* physics{nullptr};
+    QueryFilter groundFilter{};
+    bool teleported{false};     // a cut: the feet forget where they stood
 };
 
 struct MotionFrameStats {
@@ -48,7 +53,13 @@ class VillageMotion {
 public:
     // Loads the asset once (kept across scene reloads). False: the capsule stays.
     bool load(GraphicsDevice& device, const VillageMotionOptions& options, std::string* error);
+    // The same without a device (tests): the body animates, nothing is drawn.
+    bool loadHeadless(const VillageMotionOptions& options, std::string* error);
     [[nodiscard]] bool ready() const noexcept { return m_player != nullptr; }
+    // Where a joint of the player's body is in the world, as last updated
+    // (the transform that is drawn: feet, up, visual facing, model front).
+    [[nodiscard]] bool playerJointWorld(u32 joint, math::Vec3& out) const noexcept;
+    [[nodiscard]] const AnimatedCharacter* player() const noexcept { return m_player.get(); }
 
     // Showcase walkers around `centre`, feet put on the ground by `physics`.
     void placeShowcase(const PhysicsWorld& physics, const QueryFilter& ground, const math::Vec3& centre);
@@ -67,6 +78,8 @@ public:
     [[nodiscard]] SkinningPath path() const noexcept { return m_options.path; }
 
 private:
+    bool loadWith(GraphicsDevice* device, const VillageMotionOptions& options, std::string* error);
+
     struct Walker {
         std::unique_ptr<AnimatedCharacter> character;
         math::Vec3 centre{};
@@ -85,6 +98,12 @@ private:
     math::Vec3                            m_playerForward{0, 0, 1};
     bool                                  m_playerVisible{false};
     f32                                   m_playerSpeed{0.0f};
+    // M6: the visual turn (rad/s, critically damped, bounded) and what the
+    // animator needs from one frame to the next.
+    f32                                   m_turnRate{0.0f};
+    math::Vec3                            m_previousVelocity{};
+    bool                                  m_havePrevious{false};
+    i32                                   m_toe[2]{-1, -1};
     std::vector<Walker>                   m_walkers;
     std::vector<SkinnedDraw>              m_draws;
     MotionFrameStats                      m_stats{};

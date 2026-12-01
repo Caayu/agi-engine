@@ -24,7 +24,17 @@ namespace agi::sandbox {
 
 struct CharacterAssetConfig {
     std::string idleClip{"Idle_Loop"};
-    std::vector<std::string> gaitClips{"Walk_Loop", "Jog_Fwd_Loop", "Sprint_Loop"};
+    std::vector<std::string> gaitClips{"Walk_Loop", "Jog_Loop", "Run_Loop", "Sprint_Loop"};
+    // Clips that travel another way than forward (backward, sideways), played
+    // while the facing is held by the aim. Optional: missing ones are skipped.
+    std::vector<std::string> strafeClips{"Walk_Bwd_Loop", "Walk_Left_Loop", "Walk_Right_Loop", "Jog_Bwd_Loop",
+                                         "Jog_Left_Loop", "Jog_Right_Loop", "Run_Bwd_Loop", "Run_Left_Loop",
+                                         "Run_Right_Loop"};
+    // Joints of the procedural layers (warp, lean, feet), game_engine names.
+    std::string rootJoint{"Root"};
+    std::string pelvisJoint{"pelvis"};
+    std::vector<std::string> spineJoints{"spine_01", "spine_02", "spine_03"};
+    std::vector<std::string> legJoints{"thigh_l", "calf_l", "foot_l", "ball_l", "thigh_r", "calf_r", "foot_r", "ball_r"};
     // Optional: a clip shown by the gameplay's dodge progress. Empty in the
     // village: the UAL roll lasts 1.47 s and the dodge 0.32 s (see the docs).
     std::string dodgeClip{};

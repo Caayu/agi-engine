@@ -2222,6 +2222,7 @@ void VillageApp::tick(f32 dt) {
     if (teleported) {
         m_previous = m_current;
         m_camera.snap();
+        m_motionCut = true;
     }
     // At the gravity bench a fall hurts as it does anywhere (it is the same
     // rule, in every direction), and health comes back by itself: the bench
@@ -2542,6 +2543,10 @@ void VillageApp::updateCharacterVisual(const CharacterCameraTarget& target, cons
     motion.combat        = m_arcanaGame.fighter().phase() != combat::SwordPhase::Idle;
     motion.visible       = pose.characterVisible;
     motion.dt            = (m_paused || m_playerUi.paused()) ? 0.0f : dt;
+    motion.physics       = &m_physics;
+    motion.groundFilter  = m_character->queryFilter(kQueryStatic);
+    motion.teleported    = m_motionCut;
+    m_motionCut          = false;
     const bool animated  = m_motion.updatePlayer(motion);
     if (Entity* e = m_scene.get(m_bodyEntity)) {
         e->visible            = pose.characterVisible && !animated;

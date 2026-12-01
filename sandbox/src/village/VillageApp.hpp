@@ -309,6 +309,7 @@ private:
     EntityHandle          m_visorEntity{};
     EntityHandle          m_reticleEntity{};
     f32                   m_visualHeight{1.8f};
+    bool                  m_motionCut{true};   // AGI Motion M6: a teleport since the body was last drawn
     u32                   m_overlayMode{2};
     math::Vec3            m_renderFeet{};
     f32                   m_renderAlpha{1.0f}; // how far into the tick this frame is drawn
