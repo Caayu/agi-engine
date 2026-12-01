@@ -17,12 +17,17 @@
 #
 # Retarget (any source -> game_engine), world space, per mapped bone:
 #   target_world(t) = C(t) * source_world(t) * inverse(source_ref) * target_ref
-# source_ref = the source rest; target_ref = the MakeHuman rest with each bone
-# turned by the shortest arc that points it where the matching source bone
+# source_ref = the source rest; target_ref = the MakeHuman rest with each limb
+# bone turned by the shortest arc that points it where the matching source bone
 # points (each map names the source joint pair of each direction), so both
-# references are the same posture. Leaf bones take their parent's alignment.
-# Bones with no source (fingers; the hands of CMU) take a relaxed pose: their
-# locals in UAL's Idle_Loop, retargeted. C(t) turns the source about the
+# references are the same posture (A-pose against T-pose). Leaf bones take
+# their parent's alignment. Trunk, neck, head and clavicles are not pointed
+# (REST_MATCH, M6.1): each skeleton places those joints its own way; their
+# reference is the same person's mean walking posture (a source's "neutral"),
+# which shows the MakeHuman rest. Bones with no source (fingers; the hands of
+# CMU) take a relaxed hand between UAL's open A_TPose and its idle fist (a
+# clip's "hand"). Arms are kept out of the villager's dressed trunk
+# (arm_clearance). C(t) turns the source about the
 # vertical so its hips face the model's front, and (inPlace) removes the
 # travel: loops lose their straight-line progression and are centred on the
 # capsule, one-shots are anchored on one frame. Only the pelvis translates:
@@ -191,6 +196,16 @@ def xsens_map():  # 100STYLE (Xsens BVH)
 
 MAPS = {'rigify': rigify_map, 'cmu': cmu_map, 'xsens': xsens_map}
 
+# Bones whose rest already is the source's rest posture (upright trunk, level
+# shoulders, head looking ahead in both): their joints are placed differently
+# by each skeleton (CMU's clavicle starts at the spine, MakeHuman's at the
+# sternum; the necks curve differently), so pointing them where the source's
+# point copies the source skeleton's conventions, not the person's posture.
+# They take the source's rotation from its rest as it is (M6 aligned them too:
+# head tilted back 16-25 deg, shoulders raised; manifest "alignTrunk": true).
+REST_MATCH = set() if manifest.get('alignTrunk') else \
+    {'pelvis', 'spine_01', 'spine_02', 'spine_03', 'neck_01', 'head', 'clavicle_l', 'clavicle_r'}
+
 
 def sha256(path):
     h = hashlib.sha256()
@@ -234,11 +249,14 @@ class Source:
         leg = (head(self.map['calf_l'][0]) - head(self.map['thigh_l'][0])).length + \
               (head(self.map['foot_l'][0]) - head(self.map['calf_l'][0])).length
         self.ratio = tgt_leg / leg
+        self.rest_match = set() if (d.get('trunk') == 'align' or manifest.get('alignTrunk')) else REST_MATCH
         # Alignment of the target rest onto this source's rest, per target bone.
         align = {}
         def alignment(b):
             if b in align: return align[b]
-            if b in self.map and self.map[b][1] is not None and b in CHILD:
+            if b in self.rest_match:
+                q = Quaternion()
+            elif b in self.map and self.map[b][1] is not None and b in CHILD:
                 a, c = self.map[b][1]
                 d_t = (tgt_head(CHILD[b]) - tgt_head(b)).normalized()
                 d_s = (head(c) - head(a)).normalized()
@@ -249,6 +267,7 @@ class Source:
             align[b] = q
             return q
         self.tgt_ref = {b: alignment(b).to_matrix() @ tgt_rest[b].to_3x3() for b in self.map}
+        print(f'ALIGN {key} ' + ' '.join(f'{b}={math.degrees(alignment(b).angle):.1f}' for b in self.map))
         print(f'SOURCE {key} {d["kind"]} {os.path.basename(path)} sha256 {digest} leg ratio {self.ratio:.4f} '
               f'({len(self.map)} bones mapped)')
 
@@ -277,6 +296,48 @@ def hips_facing(src):
     right = src.world(r).translation - src.world(l).translation
     f = Vector((0, 0, 1)).cross(Vector((right.x, right.y, 0)))
     return f.normalized() if f.length > 1e-6 else Vector((0, -1, 0))
+
+
+def mean_quat(qs):
+    acc = Vector((0, 0, 0, 0)); ref = qs[0]
+    for q in qs:
+        q = q if q.dot(ref) >= 0 else -q
+        acc += Vector((q.w, q.x, q.y, q.z))
+    return Quaternion((acc[0], acc[1], acc[2], acc[3])).normalized()
+
+
+# Neutral posture of a source: the mean, over a stretch of the same person
+# walking ("neutral": {"source", "frames"}), of each rest-matched bone's
+# turn from the skeleton's rest, facing the model's front. That walk then
+# shows the target's rest (trunk upright, head level, shoulders down) and every
+# clip of that person keeps only its departure from it: the convention of where
+# a skeleton puts its joints cancels, the person's motion stays.
+for key, d in manifest['sources'].items():
+    nd = d.get('neutral')
+    if not nd: continue
+    src, ref = sources[key], sources[nd['source']]
+    worst = max((src.rest[s].to_3x3().normalized().to_quaternion().rotation_difference(
+        ref.rest[s].to_3x3().normalized().to_quaternion()).angle for s, _ in src.map.values() if s in ref.rest), default=0.0)
+    if math.degrees(worst) > 1.0:
+        raise RuntimeError(f'neutral of {key}: {nd["source"]} has another skeleton (rests differ by {math.degrees(worst):.1f} deg)')
+    act = ref.use(nd.get('action'))
+    a, b = nd['frames'] if 'frames' in nd else act.frame_range
+    ts = [a / ref.fps + (b - a) / ref.fps * k / 60 for k in range(61)]
+    fsum = Vector((0, 0, 0))
+    for t in ts:
+        ref.set_time(t); fsum += hips_facing(ref)
+    Cn = Matrix.Rotation(-math.atan2(fsum.x, -fsum.y), 3, 'Z')
+    turns = {}
+    for tb in src.rest_match:
+        if tb not in src.map or tb not in ref.map: continue
+        s = ref.map[tb][0]
+        qs = []
+        for t in ts:
+            ref.set_time(t); qs.append((Cn @ ref.world(s).to_3x3().normalized() @ ref.rest_inv[s]).to_quaternion())
+        qn = mean_quat(qs)
+        src.tgt_ref[tb] = qn.inverted().to_matrix() @ tgt_rest[tb].to_3x3()
+        turns[tb] = math.degrees(qn.angle)
+    print(f'NEUTRAL {key} from {nd["source"]} {a}-{b}: ' + ' '.join(f'{b2}={v:.1f}' for b2, v in sorted(turns.items())))
 
 
 def solve(src, C, hips_offset, relaxed):
@@ -314,20 +375,177 @@ def from_basis(B):
     return P
 
 
-# ---------------------------------------------------------------- relaxed hands (UAL idle)
-relaxed = None
-if manifest.get('relaxed'):
-    r = manifest['relaxed']
+# ---------------------------------------------------------------- relaxed hands (UAL)
+# Bones with no data (fingers; CMU's hands) take a relaxed hand: their locals
+# from the UAL, retargeted. M6 used UAL's Idle_Loop as it is, a closed fist on
+# every clip. Since M6.1 a clip names how closed its hand is ("hand", 0 = the
+# open hand of UAL's A_TPose, 1 = the idle's fist): a hand at rest is half
+# closed, and each finger curls a little more than the one before it (index to
+# little finger), the thumb less, as a relaxed hand does. The wrist keeps the
+# idle's turn.
+def hand_locals(r, action):
     rs = sources[r['source']]
-    rs.use(r['action']); rs.set_time(0.0)
+    rs.use(action); rs.set_time(0.0)
     hz = rs.world(rs.map['pelvis'][0]).translation
     P0 = solve(rs, Matrix.Identity(3), Vector((hz.x, hz.y, hz.z)) * rs.ratio, None)
-    relaxed = {}
+    out = {}
     for b in bones:
         par = rig[b]['parent']
         if par and (b.split('_0')[0] in ('index', 'middle', 'ring', 'pinky', 'thumb') or b.startswith('hand_')):
-            relaxed[b] = P0[par].inverted() @ P0[b]
-    print('RELAXED', len(relaxed), 'bones from', r['source'], r['action'])
+            out[b] = P0[par].inverted() @ P0[b]
+    return out
+
+
+FINGER_CURL = {'index': 0.85, 'middle': 0.95, 'ring': 1.05, 'pinky': 1.15, 'thumb': 0.6}
+relaxed_closed = relaxed_open = None
+if manifest.get('relaxed'):
+    r = manifest['relaxed']
+    relaxed_closed = hand_locals(r, r['action'])
+    relaxed_open = hand_locals(r, r['open']) if r.get('open') else None
+    print('RELAXED', len(relaxed_closed), 'bones from', r['source'], r['action'], 'open', r.get('open'))
+
+
+def relaxed_hand(k):
+    """Relaxed hand locals, k of the way from open to the fist (None: the fist)."""
+    if relaxed_closed is None: return None
+    if k is None or relaxed_open is None: return relaxed_closed
+    out = {}
+    for b, M in relaxed_closed.items():
+        if b.startswith('hand_'):
+            out[b] = M; continue
+        w = min(1.0, k * FINGER_CURL[b.split('_0')[0]])
+        q = relaxed_open[b].to_quaternion().slerp(M.to_quaternion(), w)
+        out[b] = Matrix.Translation(M.translation) @ q.to_matrix().to_4x4()
+    return out
+
+
+# ---------------------------------------------------------------- arm clearance (the villager's own body)
+# A capture keeps the angles of a person's arms, not the room between their
+# arms and their body. The villager is broader than the people captured (hip
+# joints 0.24 m apart against CMU's 0.17-0.19; a tunic over it), so the same
+# angles put elbows and forearms 1-7 cm inside the dressed trunk (M6.1 report:
+# idle 2.1, walk 2.4, jog 4.0, running jump 6.7) and the arms read as glued to
+# it. Where (and only where) an arm would be inside, the whole arm turns out
+# about the shoulder, about the chest's forward axis, by the least angle that
+# leaves it the manifest's "armMargin" (m) clear of the surface; the angle is
+# smoothed over time (loops wrap) so it never steps. Elbow angle, swing and
+# timing stay the capture's. Measured on the skinned, dressed mesh, from the
+# lower quarter of the upper arm down ("armFrom": above it shoulder and sleeve
+# meet the trunk by design) and without the hands (the tunic gives way to
+# them). BVH clips only; a clip's "clearance" overrides it.
+ARM_MARGIN = float(manifest.get("armMargin", 0.0))
+ARM_MAX = math.radians(30.0)
+rest_inv_np = np.array([np.array(tgt_rest[b].inverted()) for b in bones])
+_torso, _arm = {'p': [], 'n': [], 'w': [], 'd': []}, {s: {'p': [], 'w': []} for s in 'lr'}
+for m in meshes:
+    ob = bpy.data.objects[m['name']]
+    Mw = np.array(ob.matrix_world)
+    bw = np.asarray(m['bw'], dtype=np.float64)
+    bw = bw / np.maximum(bw.sum(1, keepdims=True), 1e-9)
+    co = np.array([tuple(v.co) for v in ob.data.vertices]) @ Mw[:3, :3].T + Mw[:3, 3]
+    no = np.array([tuple(v.normal) for v in ob.data.vertices]) @ Mw[:3, :3].T
+    dom = bw.argmax(1)
+    for i in range(0, len(co), 3):
+        b = bones[dom[i]]
+        if b in ('pelvis', 'spine_01', 'spine_02', 'spine_03'):
+            # Cloth is single-sided and some of its normals face in: point them away from the spine.
+            radial = co[i] - np.array(tgt_rest[b].translation); radial[2] = 0.0
+            nn = no[i] if np.dot(no[i][:2], radial[:2]) >= 0 else -no[i]
+            _torso['p'].append(co[i]); _torso['n'].append(nn); _torso['w'].append(bw[i]); _torso['d'].append(dom[i])
+        else:
+            for s in 'lr':
+                # Hands are left out: where they meet the tunic's skirt the cloth gives way.
+                if b in (f'upperarm_{s}', f'lowerarm_{s}'):
+                    if b == f'upperarm_{s}':  # the shoulder's own surface meets the trunk by design
+                        h, t = tgt_rest[b].translation, tgt_rest[f'lowerarm_{s}'].translation
+                        u = np.array(t - h); along = np.dot(co[i] - np.array(h), u) / np.dot(u, u)
+                        if along < float(manifest.get("armFrom", 0.75)): continue
+                    _arm[s]['p'].append(co[i]); _arm[s]['w'].append(bw[i])
+for k in _torso: _torso[k] = np.array(_torso[k])
+for s in 'lr':
+    for k in _arm[s]: _arm[s][k] = np.array(_arm[s][k])
+print('CLEARANCE model', len(_torso['p']), 'trunk points', {s: len(_arm[s]['p']) for s in 'lr'}, 'arm points')
+
+
+def _skin(P, pts, w):
+    S = np.array([np.array(P[b]) for b in bones]) @ rest_inv_np          # (B,4,4)
+    h = np.concatenate([pts, np.ones((len(pts), 1))], 1)                  # (N,4)
+    return np.einsum('nb,bij,nj->ni', w, S[:, :3, :], h)
+
+
+def _clearance(kd, tp, tn, pts):
+    """Least signed distance of the arm's points from the trunk's surface (negative: inside)."""
+    worst = 1e9
+    for p in pts:
+        near = kd.find_n(Vector(p), 3)
+        co, i, d = near[0]
+        n = sum((Vector(tn[j]) for _, j, _ in near), Vector()).normalized()
+        sd = (Vector(p) - co).dot(n)
+        worst = min(worst, sd)
+    return worst
+
+
+def arm_clearance(frames, loop):
+    """Turn each arm out where the dressed trunk needs it; returns (deg before smoothing max, applied mean, depth before)."""
+    from mathutils.kdtree import KDTree
+    n = len(frames)
+    need = {s: np.zeros(n) for s in 'lr'}
+    sign = {}
+    depth0 = {s: 1e9 for s in 'lr'}
+    Ps = []
+    for k, fr in enumerate(frames):
+        P = from_basis({bn: Matrix.Translation(fr[bn][1]) @ fr[bn][0].to_matrix().to_4x4() for bn in bones})
+        Ps.append(P)
+        tp = _skin(P, _torso['p'], _torso['w'])
+        R = np.array([np.array(P[b].to_3x3() @ tgt_rest[b].to_3x3().inverted()) for b in bones])
+        tn = np.einsum('nij,nj->ni', R[_torso['d']], _torso['n'])
+        kd = KDTree(len(tp))
+        for i, p in enumerate(tp): kd.insert(Vector(p), i)
+        kd.balance()
+        fwd = (P['spine_03'].to_3x3() @ tgt_rest['spine_03'].to_3x3().inverted() @ Vector((0, -1, 0))).normalized()
+        for s in 'lr':
+            ap = _skin(P, _arm[s]['p'], _arm[s]['w'])
+            pivot = np.array(P[f'upperarm_{s}'].translation)
+            if s not in sign:  # outward: the elbow moves away from the chest
+                el = Vector(P[f'lowerarm_{s}'].translation); c = P['spine_03'].translation
+                sg = 1.0 if (Matrix.Rotation(0.1, 3, fwd) @ (el - Vector(pivot)) + Vector(pivot) - c).length > (el - c).length else -1.0
+                sign[s] = sg
+            def clear_at(th):
+                Rm = np.array(Matrix.Rotation(sign[s] * th, 3, fwd))
+                return _clearance(kd, tp, tn, (ap - pivot) @ Rm.T + pivot)
+            c0 = clear_at(0.0)
+            depth0[s] = min(depth0[s], c0)
+            if c0 >= ARM_MARGIN: continue
+            lo, hi = 0.0, ARM_MAX
+            if clear_at(hi) < ARM_MARGIN: need[s][k] = hi; continue
+            for _ in range(7):
+                mid = 0.5 * (lo + hi)
+                if clear_at(mid) >= ARM_MARGIN: hi = mid
+                else: lo = mid
+            need[s][k] = hi
+    out = {}
+    for s in 'lr':
+        a = need[s]
+        if a.max() <= 0: out[s] = (0.0, 0.0, depth0[s]); continue
+        # Hold each need a little (max over +-3 samples), then smooth (gaussian, 4 samples).
+        idx = np.arange(n)
+        def at(j): return a[j % n] if loop else a[min(max(j, 0), n - 1)]
+        held = np.array([max(at(k + d) for d in range(-3, 4)) for k in idx])
+        g = np.exp(-0.5 * (np.arange(-10, 11) / 4.0) ** 2); g /= g.sum()
+        def hat(j): return held[j % n] if loop else held[min(max(j, 0), n - 1)]
+        sm = np.array([sum(g[d + 10] * hat(k + d) for d in range(-10, 11)) for k in idx])
+        for k, fr in enumerate(frames):
+            if sm[k] <= 1e-5: continue
+            P = Ps[k]
+            pivot = P[f'upperarm_{s}'].translation
+            fwd = (P['spine_03'].to_3x3() @ tgt_rest['spine_03'].to_3x3().inverted() @ Vector((0, -1, 0))).normalized()
+            R = Matrix.Rotation(sign[s] * float(sm[k]), 4, fwd)
+            Pua = Matrix.Translation(pivot) @ R @ Matrix.Translation(-pivot) @ P[f'upperarm_{s}']
+            par = rig[f'upperarm_{s}']['parent']
+            B = local_rest[f'upperarm_{s}'].inverted() @ P[par].inverted() @ Pua
+            fr[f'upperarm_{s}'] = (B.to_quaternion().normalized(), fr[f'upperarm_{s}'][1])
+        out[s] = (math.degrees(a.max()), math.degrees(sm.mean()), depth0[s])
+    return out
 
 
 # ---------------------------------------------------------------- clips
@@ -390,11 +608,12 @@ for clip in manifest['clips']:
         for t in times:
             src.set_time(t); h = src.world(src.map['pelvis'][0]).translation
             off.append(Vector((h.x, h.y, h.z)) * src.ratio)  # UAL: feet at 0, in place
+    hand = relaxed_hand(clip.get('hand'))
     # Pass 1: target basis per sample.
     frames = []
     for k, t in enumerate(times):
         src.set_time(t)
-        P = solve(src, C, off[k], relaxed)
+        P = solve(src, C, off[k], hand)
         if mirror:
             P = {bn: MIRROR @ P[SWAP[bn]] @ MIRROR for bn in bones}
         Bk = to_basis(P)
@@ -445,6 +664,8 @@ for clip in manifest['clips']:
                 w = k / n
                 q, tr = fr[bn]
                 fr[bn] = ((q @ Quaternion().slerp(qe, w)).normalized(), tr + te * w)
+    # Arms clear of the villager's trunk (see arm_clearance).
+    clear = arm_clearance(frames, bool(clip.get('loop'))) if clip.get('clearance', src.kind == 'bvh') else None
     # Ground: the lowest toe of the clip at its rest height.
     lowest = 1e9
     for fr in frames:
@@ -468,10 +689,13 @@ for clip in manifest['clips']:
     arm.animation_data.action = None
     report[name] = {'source': clip['source'], 'sha256': src.sha, 'frames': n, 'duration_s': n / FPS,
                     'source_range_s': [t0, t1], 'pelvis_lift_m': lift, 'mirror': mirror, 'inPlace': in_place,
-                    'loop_seam_before_deg': seam_before, 'seam_worst': sorted(seam_bones, reverse=True)[:4], 'amplify': amp, 'bend': bend, 'leg_ratio': src.ratio}
+                    'loop_seam_before_deg': seam_before, 'seam_worst': sorted(seam_bones, reverse=True)[:4], 'amplify': amp, 'bend': bend, 'leg_ratio': src.ratio,
+                    'arm_clearance': {s: {'need_max_deg': v[0], 'mean_deg': v[1], 'depth_before_m': v[2]} for s, v in clear.items()} if clear else None,
+                    'hand': clip.get('hand')}
     if clip.get('gait'): gaits.append(name)
     made.append(name)
-    print('CLIP', name, n, 'frames', 'lift %.4f m' % lift, 'seam %.2f deg' % seam_before)
+    print('CLIP', name, n, 'frames', 'lift %.4f m' % lift, 'seam %.2f deg' % seam_before,
+          'arms ' + ' '.join(f'{s}: depth {v[2] * 100:.1f} cm, out max {v[0]:.1f} mean {v[1]:.1f} deg' for s, v in clear.items()) if clear else '')
 
 # ---------------------------------------------------------------- measurements on the target
 def play(clip):
