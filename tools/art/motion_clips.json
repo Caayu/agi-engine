@@ -90,6 +90,22 @@
       "scale": 0.01,
       "fps": 60,
       "sha256": "1e23ce98231af51845e64ea7283c3521e3edbe252ef0fafbbb332232f722501b"
+    },
+    "cmu_16_01": {
+      "file": "cmu/16_01.bvh",
+      "kind": "bvh",
+      "map": "cmu",
+      "scale": 0.0564,
+      "fps": 120,
+      "sha256": "f989be024ec2b26099300707e182c0b96c22fdf7843757f0ba36e75a475c309c"
+    },
+    "cmu_127_21": {
+      "file": "cmu/127_21.bvh",
+      "kind": "bvh",
+      "map": "cmu",
+      "scale": 0.0564,
+      "fps": 120,
+      "sha256": "bddfbe55a055d8e793e9bc23a2b0b3b40170a58224aa9a966eb1c6c8900b1449"
     }
   },
   "clips": [
@@ -299,6 +315,37 @@
       "name": "Jump_Land",
       "source": "ual",
       "action": "Jump_Land"
+    },
+    {
+      "name": "Jump_Stand",
+      "source": "cmu_16_01",
+      "frames": [
+        96,
+        230
+      ],
+      "inPlace": "anchor",
+      "anchor": "first"
+    },
+    {
+      "name": "Jump_Run",
+      "source": "cmu_127_21",
+      "frames": [
+        40,
+        150
+      ],
+      "inPlace": "anchor",
+      "anchor": "first"
+    },
+    {
+      "name": "Jump_Run_Mirror",
+      "source": "cmu_127_21",
+      "frames": [
+        40,
+        150
+      ],
+      "inPlace": "anchor",
+      "anchor": "first",
+      "mirror": true
     }
   ]
 }
