@@ -63,6 +63,7 @@ struct VillageOptions {
     bool                  motionShowcase{true};
     bool                  cpuSkinning{false};  // scalar reference path instead of the compute kernel
     u32                   captureEvery{0};     // with --screenshot: also write <name>_NNNNN.bmp every N frames
+    bool                  d3d12Validation{false}; // Debug Layer + GPU-based validation, errors reported at the end
 };
 
 // AGI Nordic Living Village (v0.5.2 Asset Foundation & Living Village; v0.5.3

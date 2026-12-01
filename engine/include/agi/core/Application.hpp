@@ -17,6 +17,9 @@ struct ApplicationConfig {
     u32         height{720};
     bool        vsync{true};
     bool        resizable{true};
+    // Diagnostic runs only (never for timing): D3D12 Debug Layer and GPU-based validation.
+    bool        d3d12DebugLayer{false};
+    bool        d3d12GpuValidation{false};
 };
 
 class Application : public NonCopyable {

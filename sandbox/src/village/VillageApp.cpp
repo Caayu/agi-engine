@@ -446,7 +446,9 @@ VillageApp::VillageApp(const VillageOptions& options)
           .width     = options.width,
           .height    = options.height,
           .vsync     = options.vsync,
-          .resizable = true}),
+          .resizable = true,
+          .d3d12DebugLayer    = options.d3d12Validation,
+          .d3d12GpuValidation = options.d3d12Validation}),
       m_options(options) {}
 
 std::filesystem::path VillageApp::locateVillageAssetsDir() const {
@@ -1130,6 +1132,11 @@ void VillageApp::onRender() {
                      shot ? "OK" : "SCREENSHOT FAILED", m_frameCounter, m_simTime, p.x, p.y, p.z,
                      m_character->isGrounded() ? "grounded" : "airborne",
                      rs.drawCalls, rs.culledDraws, m_physics.bodyCount());
+        if (m_options.d3d12Validation) {
+            const GraphicsDiagnostics diag = device().diagnostics();
+            AGI_LOG_INFO("VILLAGE D3D12 VALIDATION: errors {}, warnings {}, discarded {}", diag.errors, diag.warnings, diag.discarded);
+            for (const std::string& m : device().diagnosticMessages(false)) AGI_LOG_INFO("  {}", m);
+        }
         AGI_LOG_INFO("VILLAGE SMOKE timings: physics {:.1f} us, character {:.1f} us, arcana and combat {:.1f} us (mean of {} ticks)",
                      m_totalPhysicsUs / ticks, m_totalCharacterUs / ticks, m_totalArcanaUs / ticks, m_totalTicks);
         AGI_LOG_INFO("VILLAGE DODGE: {} dodge(s) paid for, stamina {:.0f} (last refused for want of it {:.2f} s ago), sword {}",

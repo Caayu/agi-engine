@@ -57,6 +57,8 @@ int Application::run() {
     devDesc.width              = m_window.width();
     devDesc.height             = m_window.height();
     devDesc.vsync              = m_config.vsync;
+    devDesc.enableDebugLayer   = m_config.d3d12DebugLayer || m_config.d3d12GpuValidation;
+    devDesc.enableGpuValidation = m_config.d3d12GpuValidation;
 
     if (!m_device.initialize(devDesc)) {
         AGI_LOG_ERROR("Failed to initialize Direct3D 12 graphics device.");

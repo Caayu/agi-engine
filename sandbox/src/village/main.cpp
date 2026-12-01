@@ -26,6 +26,7 @@ void printUsage() {
         "  --no-character       sem personagem animado: o jogador volta a ser a capsula\n"
         "  --no-motion-showcase sem a vitrine de personagens animados na estrada de chegada\n"
         "  --cpu-skinning       deformar na CPU (referencia escalar) em vez do compute shader\n"
+        "  --d3d12-validation   Debug Layer e validacao de GPU do D3D12 (diagnostico, nunca medicao)\n"
         "  --capture-every N    com --screenshot ARQ: gravar tambem ARQ_NNNNN.bmp a cada N frames (gravacao)\n"
         "  --no-vsync           desativar VSync\n"
         "  --smoke-frames N     executar N frames roteirizados pelo vilarejo e sair\n"
@@ -84,6 +85,8 @@ int main(int argc, char** argv) {
             options.motionShowcase = false;
         } else if (arg == "--capture-every" && i + 1 < argc && parseU32(argv[i + 1], options.captureEvery)) {
             ++i;
+        } else if (arg == "--d3d12-validation") {
+            options.d3d12Validation = true;
         } else if (arg == "--cpu-skinning") {
             options.cpuSkinning = true;
         } else if (arg == "--third-person") {
