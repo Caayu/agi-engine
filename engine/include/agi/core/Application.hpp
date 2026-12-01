@@ -33,6 +33,11 @@ protected:
     virtual void onShutdown() {}
     virtual void onResize(u32 width, u32 height);
 
+    // For a long onInit: processes the window's pending messages so Windows sees it
+    // answering (moving, resizing, closing). Key and button presses of these messages are
+    // not kept for the game. Returns false once the window was asked to close.
+    bool pumpWindowMessages();
+
     [[nodiscard]] Window& window() noexcept { return m_window; }
     [[nodiscard]] InputSystem& input() noexcept { return m_input; }
     [[nodiscard]] GraphicsDevice& device() noexcept { return m_device; }

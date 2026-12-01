@@ -34,7 +34,9 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <chrono>
 #include <format>
+#include <functional>
 #include <thread>
 
 namespace agi {
@@ -1121,28 +1123,45 @@ std::shared_ptr<const GltfModelData> AssetCache::loadCpuModel(
 
 namespace {
 
-// Runs body(i) for i in [0, count) on up to hardware_concurrency threads (the caller
-// is one of them). Every index runs exactly once; nothing is shared but the counter.
+// Runs body(i) for i in [0, count) on up to hardware_concurrency threads. Every index
+// runs exactly once; nothing is shared but the counters. Without `wait` the calling
+// thread works too; with it the calling thread only calls wait() about every 10 ms until
+// the workers are done (it keeps a window answering). A thread that cannot be started
+// leaves its share to the others, and to the caller if none started.
 template <typename Body>
-void parallelFor(usize count, Body&& body) {
+void parallelFor(usize count, Body&& body, const std::function<void()>& wait) {
     if (count == 0) {
         return;
     }
     const usize hardware = std::max<usize>(1u, std::thread::hardware_concurrency());
     const usize workers  = std::min<usize>(count, hardware);
     std::atomic<usize> next{0};
+    std::atomic<usize> finished{0};
     const auto run = [&] {
         for (usize i = next.fetch_add(1, std::memory_order_relaxed); i < count;
              i = next.fetch_add(1, std::memory_order_relaxed)) {
             body(i);
         }
+        finished.fetch_add(1, std::memory_order_release);
     };
     std::vector<std::thread> threads;
-    threads.reserve(workers - 1u);
-    for (usize t = 1; t < workers; ++t) {
-        threads.emplace_back(run);
+    const usize spawn = wait ? workers : workers - 1u;
+    threads.reserve(spawn);
+    for (usize t = 0; t < spawn; ++t) {
+        try {
+            threads.emplace_back(run);
+        } catch (...) {
+            break;
+        }
     }
-    run();
+    if (wait && !threads.empty()) {
+        while (finished.load(std::memory_order_acquire) < threads.size()) {
+            wait();
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+    } else {
+        run();
+    }
     for (std::thread& t : threads) {
         t.join();
     }
@@ -1167,7 +1186,7 @@ void AssetCache::preloadCpuModels(std::span<const std::filesystem::path> paths) 
         if (loadGltfModelData(models[i].second, *data, nullptr, GltfLoadOptions{GltfImageLoading::EmbeddedOnly})) {
             loaded[i] = std::move(data);
         }
-    });
+    }, m_backgroundWait);
     // 2. The image files they name that have no texture and no pixels yet, each once.
     std::vector<std::string> images;
     for (usize i = 0; i < models.size(); ++i) {
@@ -1193,7 +1212,7 @@ void AssetCache::preloadCpuModels(std::span<const std::filesystem::path> paths) 
         if (!loadRgbaImageFile(images[i], out.width, out.height, out.pixels, &out.error) && out.error.empty()) {
             out.error = std::format("Failed to decode image '{}'.", images[i]);
         }
-    });
+    }, m_backgroundWait);
     for (usize i = 0; i < images.size(); ++i) {
         m_decodedImages[normalizeKey(images[i])] = std::move(decoded[i]);
     }
@@ -1303,6 +1322,9 @@ bool AssetCache::loadModels(
 
     // 1. Upload or share Texture2D for each image of each model.
     for (Pending& model : pending) {
+        if (m_backgroundWait) {
+            m_backgroundWait(); // a texture upload is a few milliseconds; a scene has a hundred and more
+        }
         const GltfModelData& cpuData = *model.cpuData;
         model.textures.assign(cpuData.images.size(), nullptr);
         for (usize i = 0; i < cpuData.images.size(); ++i) {

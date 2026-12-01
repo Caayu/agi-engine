@@ -151,6 +151,9 @@ private:
     [[nodiscard]] bool uiCaptureScripted() const noexcept { return m_options.uiPage == "hud" || m_options.uiPage == "progress" || m_options.uiPage == "absorber" || m_options.uiPage == "pickup" || m_options.uiPage == "social" || m_options.uiPage.starts_with("blade") || m_options.uiPage.starts_with("gravlab"); }
     void setupPlayerVisuals();
     bool reloadVillageScene(bool resetLook);
+    // While onInit loads the world: answers Windows and shows which step of the load is
+    // running (the steps really done, never a percentage). Nothing of the game runs here.
+    void loadingScreen(u32 step);
     [[nodiscard]] bool checkReloads(u32 count);
     void respawnAt(const math::Vec3& feet, f32 yawDeg, f32 pitchDeg, bool applyLook);
 
@@ -268,6 +271,9 @@ private:
     f32  m_timeScale{1.0f};
     bool m_paused{false};
     bool m_startupPlayable{false}; // the first fixed tick with the players input ran
+    bool m_loadingActive{false}; // onInit is loading: loadingScreen may draw
+    u32  m_loadingStep{0};
+    std::chrono::steady_clock::time_point m_loadingStart{}, m_loadingDrawn{};
     bool m_startupReported{false}; // and the startup trace was logged after its frame
     u32  m_ticksThisFrame{0};
     u32  m_gravityMode{0};

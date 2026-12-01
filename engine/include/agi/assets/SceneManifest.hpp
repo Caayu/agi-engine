@@ -192,6 +192,15 @@ public:
     // Loads all referenced glTF/GLB assets through `cache`, populates `scene`
     // with visual entities and environment settings, and populates `world`
     // with static compound colliders and dynamic bodies.
+    // The steps of instantiate, in order, for a program that shows its loading.
+    enum class LoadStep : u8 {
+        PreparingModels = 0, // models read and images decoded (worker threads)
+        UploadingModels,     // textures and meshes to the GPU
+        BuildingTerrain,     // standalone colliders and heightfield bodies
+        PlacingObjects,      // entities and bodies of every object, then the broadphase
+    };
+    using LoadProgress = std::function<void(LoadStep)>;
+
     [[nodiscard]] bool instantiate(
         GraphicsDevice& device,
         Scene& scene,
@@ -199,7 +208,8 @@ public:
         AssetCache& cache,
         std::vector<DynamicVisualLink>& outDynamicLinks,
         std::string* outError = nullptr,
-        std::vector<SceneBodyInfo>* outBodies = nullptr
+        std::vector<SceneBodyInfo>* outBodies = nullptr,
+        const LoadProgress& progress = {}
     ) const;
 
     // The pieces instantiate() and instantiatePhysicsOnly() are made of, for

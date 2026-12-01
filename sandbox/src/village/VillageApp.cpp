@@ -4,6 +4,7 @@
 #include "agi/core/StartupTrace.hpp"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cmath>
 #include <cstdio>
@@ -605,6 +606,63 @@ void VillageApp::setupPlayerVisuals() {
     }
 }
 
+namespace {
+// The steps of loadingScreen, in the order onInit and reloadVillageScene run them.
+constexpr std::array<std::string_view, 7> kLoadingSteps{
+    "Lendo o cenário",
+    "Lendo modelos e decodificando texturas",
+    "Enviando malhas e texturas à GPU",
+    "Terreno e colisores do chão",
+    "Objetos do mundo e seus corpos",
+    "Bancadas, regras do jogo e conversas",
+    "Som ambiente",
+};
+} // namespace
+
+void VillageApp::loadingScreen(u32 step) {
+    if (!m_loadingActive) {
+        return;
+    }
+    (void)pumpWindowMessages(); // a close asked for now is seen by the main loop right after the load
+    const auto now     = std::chrono::steady_clock::now();
+    const bool changed = step != m_loadingStep;
+    m_loadingStep      = std::min<u32>(step, static_cast<u32>(kLoadingSteps.size()) - 1u);
+    // A new step is shown at once; while one step runs, a few times a second is enough.
+    if ((!changed && now - m_loadingDrawn < std::chrono::milliseconds(100)) || window().isMinimized() ||
+        window().shouldClose() || device().width() == 0u || device().height() == 0u) {
+        return;
+    }
+    m_loadingDrawn = now;
+    const f32 w     = static_cast<f32>(device().width());
+    const f32 h     = static_cast<f32>(device().height());
+    const f32 scale = std::min(w / 1280.f, h / 720.f);
+    m_uiCanvas.begin(w, h, scale);
+    const f32 cw = m_uiCanvas.width();
+    const f32 ch = m_uiCanvas.height();
+    const math::Vec4 title{0.92f, 0.90f, 0.84f, 1.0f};
+    const math::Vec4 done{0.55f, 0.62f, 0.55f, 1.0f};
+    const math::Vec4 current{0.98f, 0.93f, 0.78f, 1.0f};
+    const math::Vec4 waiting{0.40f, 0.42f, 0.45f, 1.0f};
+    const f32 x = cw * 0.5f - 230.0f;
+    f32 y       = ch * 0.5f - 150.0f;
+    m_uiCanvas.text(x, y, m_options.lab ? "Laboratório" : "The Northern Valley", 34.0f, title);
+    y += 64.0f;
+    for (u32 i = 0; i < kLoadingSteps.size(); ++i) {
+        const bool isDone = i < m_loadingStep;
+        const bool isNow  = i == m_loadingStep;
+        m_uiCanvas.text(x, y, isDone ? "feito" : isNow ? "agora" : "", 16.0f, isDone ? done : current);
+        m_uiCanvas.text(x + 70.0f, y, kLoadingSteps[i], 18.0f, isDone ? done : isNow ? current : waiting);
+        y += 28.0f;
+    }
+    const f64 seconds = std::chrono::duration<f64>(now - m_loadingStart).count();
+    m_uiCanvas.text(x, y + 18.0f, std::format("{:.1f} s", seconds), 16.0f, waiting);
+    if (!device().beginFrame({0.035f, 0.040f, 0.050f, 1.0f})) {
+        return;
+    }
+    (void)m_uiRenderer.render(device(), m_uiCanvas);
+    (void)device().endFrame();
+}
+
 bool VillageApp::onInit() {
     m_cubeMesh    = Primitives::createCube(device(), 1.0f);
     m_capsuleMesh = Primitives::createCapsule(device(), 0.35f, 0.55f);
@@ -664,7 +722,15 @@ bool VillageApp::onInit() {
         m_camera.setView(CameraView::ThirdPerson);
     }
 
-    if (!reloadVillageScene(true)) {
+    // The world is loaded with the window answering and its steps on screen; the cache's
+    // worker threads decode while this thread keeps the window alive.
+    m_loadingActive = true;
+    m_loadingStart  = std::chrono::steady_clock::now();
+    m_assetCache.setBackgroundWait([this] { loadingScreen(m_loadingStep); });
+    const bool loaded = reloadVillageScene(true);
+    m_assetCache.setBackgroundWait({});
+    m_loadingActive = false;
+    if (!loaded) {
         return false;
     }
     if (m_options.reloadChecks > 0u && !checkReloads(m_options.reloadChecks)) {
@@ -804,6 +870,7 @@ void VillageApp::onResize(u32 width, u32 height) {
 
 bool VillageApp::reloadVillageScene(bool resetLook) {
     std::string err;
+    loadingScreen(0);
     SceneManifest loadedManifest{};
     if (!loadedManifest.loadFromFile(m_sceneFilePath, &err)) {
         AGI_LOG_ERROR("Failed to load scene '{}': {}", m_sceneFilePath.string(), err);
@@ -825,11 +892,13 @@ bool VillageApp::reloadVillageScene(bool resetLook) {
     // The valley is seen to its mountains (sky dome at 1500 m).
     cam.setPerspective(m_camera.config().firstPersonFov, window().aspectRatio(), 0.06f, m_options.lab ? 650.0f : 1800.0f);
 
-    if (!m_manifest.instantiate(device(), m_scene, m_physics, m_assetCache, m_dynamicLinks, &err, &m_bodyInfos)) {
+    const auto onStep = [this](SceneManifest::LoadStep s) { loadingScreen(1u + static_cast<u32>(s)); };
+    if (!m_manifest.instantiate(device(), m_scene, m_physics, m_assetCache, m_dynamicLinks, &err, &m_bodyInfos, onStep)) {
         AGI_LOG_ERROR("Failed to instantiate scene '{}': {}", m_sceneFilePath.string(), err);
         return false;
     }
     StartupTrace::markOnce("scene: instantiated (models, uploads, bodies, entities)");
+    loadingScreen(5);
     // The benches exist in both modes (nothing of the engine is taken away); in the game's
     // world they stand 2.4 km under the valley, beyond the far plane and out of every path.
     buildCollisionLab(); // v0.6.6: on its own platform, away from everything of the scene
@@ -852,6 +921,7 @@ bool VillageApp::reloadVillageScene(bool resetLook) {
         else AGI_LOG_INFO("Conversas do vilarejo: {} pessoas.", m_arcanaGame.dialogue().book().speakers().size());
     }
     StartupTrace::markOnce("scene: dialogue loaded");
+    loadingScreen(6);
     m_holdWheel = 0.0f;
     m_simTime   = 0.0f;
     m_skyDome   = m_scene.findHandleByName("sky_dome");

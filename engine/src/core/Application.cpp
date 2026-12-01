@@ -91,6 +91,7 @@ int Application::run() {
     });
 
     StartupTrace::mark("application init: begin");
+    (void)pumpWindowMessages(); // the resize callback is set: the window may answer now
     if (!onInit()) {
         AGI_LOG_ERROR("Application onInit() returned false.");
         onShutdown();
@@ -159,5 +160,10 @@ int Application::run() {
 }
 
 void Application::onResize(u32 /*width*/, u32 /*height*/) {}
+
+bool Application::pumpWindowMessages() {
+    m_input.beginFrame(); // what is pressed while loading is not a command of the first frame
+    return m_window.pollEvents();
+}
 
 } // namespace agi

@@ -253,6 +253,8 @@ bool Window::create(const WindowDesc& desc, InputSystem& input) {
     wc.hInstance     = m_impl->hinstance;
     wc.hCursor       = LoadCursorW(nullptr, IDC_ARROW);
     wc.hIcon         = LoadIconW(nullptr, IDI_APPLICATION);
+    // Dark until the first frame is presented (no white flash while the device starts).
+    wc.hbrBackground = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
     wc.lpszClassName = kWindowClassName;
 
     if (RegisterClassExW(&wc) != 0) {

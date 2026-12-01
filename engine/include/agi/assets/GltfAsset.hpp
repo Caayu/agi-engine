@@ -15,6 +15,7 @@
 #include "agi/scene/Transform.hpp"
 
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <span>
 #include <string>
@@ -188,6 +189,11 @@ public:
     // here is left out and fails again, with its error, in loadModel.
     void preloadCpuModels(std::span<const std::filesystem::path> paths);
 
+    // Called on the calling thread, about every 10 ms, while worker threads of
+    // preloadCpuModels decode (the caller then only waits): a program keeps its window
+    // answering Windows there. Empty (the default): the calling thread decodes too.
+    void setBackgroundWait(std::function<void()> wait) { m_backgroundWait = std::move(wait); }
+
     [[nodiscard]] std::shared_ptr<Texture2D> loadTexture(
         GraphicsDevice& device,
         const std::filesystem::path& path,
@@ -241,6 +247,7 @@ private:
     // Image files decoded by preloadCpuModels and not uploaded yet (loadTexture takes them).
     std::unordered_map<std::string, DecodedImage>                         m_decodedImages;
     AssetCacheStats                                                       m_stats{};
+    std::function<void()>                                                 m_backgroundWait;
 };
 
 } // namespace agi

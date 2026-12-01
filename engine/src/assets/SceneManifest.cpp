@@ -877,7 +877,13 @@ bool SceneManifest::instantiate(
     AssetCache& cache,
     std::vector<DynamicVisualLink>& outDynamicLinks,
     std::string* outError,
-    std::vector<SceneBodyInfo>* outBodies) const {
+    std::vector<SceneBodyInfo>* outBodies,
+    const LoadProgress& progress) const {
+    const auto step = [&](LoadStep s) {
+        if (progress) {
+            progress(s);
+        }
+    };
     outDynamicLinks.clear();
 
     scene.directionalLight() = m_directionalLight;
@@ -893,6 +899,9 @@ bool SceneManifest::instantiate(
         for (const auto& [id, arch] : m_archetypes) {
             modelPaths.push_back(m_baseDir / arch.modelRelativePath);
         }
+        step(LoadStep::PreparingModels);
+        cache.preloadCpuModels(modelPaths);
+        step(LoadStep::UploadingModels);
         std::vector<std::shared_ptr<const ModelAsset>> models;
         if (!cache.loadModels(device, modelPaths, &models, outError)) {
             return false;
@@ -904,6 +913,7 @@ bool SceneManifest::instantiate(
     }
 
     scene.extraPointLights() = m_extraPointLights;
+    step(LoadStep::BuildingTerrain);
     // 2. Standalone physics colliders (terrain slabs, invisible barriers, etc.)
     for (const StandaloneColliderDesc& col : m_standaloneColliders) {
         createStandaloneBody(world, col, outBodies);
@@ -911,6 +921,7 @@ bool SceneManifest::instantiate(
     createHeightfieldBodies(world, outBodies);
 
     // 3. Instantiate scene objects (visual entities + static compound or dynamic colliders)
+    step(LoadStep::PlacingObjects);
     for (const SceneObjectDesc& obj : m_objects) {
         const SceneArchetypeDesc* arch = findArchetype(obj.archetypeId);
         const auto modelIt             = loadedModels.find(obj.archetypeId);
