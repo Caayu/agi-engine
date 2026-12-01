@@ -21,6 +21,9 @@ animado de `sandbox/src/motion/VillageMotion.hpp` (a cápsula volta só sem o as
 com `--no-character`). Ele lê pés, up, velocidade, chão e esquiva do controller e
 a fase da espada; nunca escreve neles. A frente desenhada (para onde anda) é só
 visual: mira, `bodyOrientation` e input não mudam, e nada é suavizado no input.
+Desde a M6 o corpo também lê os eventos de salto e pouso (`CharacterEvents::jumped`/`landed`,
+acumulados por quadro no `VillageApp`) e a velocidade vertical; a esquiva mantém a frente desenhada.
+Nada disso atrasa o salto nem antecipa o pouso: ver `docs/AGI_MOTION_M6_PROFESSIONAL_LOCOMOTION.md`.
 
 ## Os quatro critérios, nesta ordem
 

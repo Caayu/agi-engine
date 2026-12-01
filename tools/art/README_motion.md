@@ -17,6 +17,17 @@ $env:AGI_MH_ROOT = 'C:\caminho\mh'
 & 'C:\Program Files\Blender Foundation\Blender 5.3\blender.exe' -b --factory-startup --python tools\art\mh_skinned.py -- "$env:AGI_MH_ROOT\specs\npc_torvald.json" 'C:\caminho\AnimationLibrary_Godot_Standard.glb' assets\characters\villager.glb C:\caminho\preview
 ```
 
+Desde a M6 o segundo argumento é o manifesto `tools/art/motion_clips.json`
+(fontes BVH do CMU e do 100STYLE e a biblioteca UAL, cada uma com SHA-256
+conferido antes do uso), com as fontes em `$env:AGI_ART_SOURCES` (em
+2026-12-01: `C:\Users\kaio-\workspace\agi-art-sources`, com os dados do
+MakeHuman em `mh`; a variável não está definida no ambiente do usuário). ~85 s:
+
+```powershell
+$env:AGI_ART_SOURCES = 'C:\Users\kaio-\workspace\agi-art-sources'; $env:AGI_MH_ROOT = "$env:AGI_ART_SOURCES\mh"
+& 'C:\Program Files\Blender Foundation\Blender 5.3\blender.exe' -b --factory-startup --python tools\art\mh_skinned.py -- "$env:AGI_MH_ROOT\specs\npc_torvald.json" tools\art\motion_clips.json assets\characters\villager.glb C:\caminho\preview
+```
+
 O último argumento é opcional: folhas de contato (frente e perfil, sete quadros
 por clipe) para conferir à vista. O log termina com `REPORT` (duração, deriva
 do quadril, emenda do loop, ajuste vertical, velocidade de chão) e `MHSKINNED`.

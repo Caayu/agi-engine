@@ -1,28 +1,47 @@
-# AGI Motion — M6 locomoção natural (handoff parcial)
+# AGI Motion M6 — locomoção profissional (handoff)
 
-Branch `feat/agi-motion-m6`, worktree `C:\Users\kaio-\workspace\agi-engine-motion-m6`, a partir do checkpoint da M5 `a7efffb`. Não integrada à `main`; sem tag. **Interrompida por limite de uso: etapas A e B feitas, C–F parciais ou pendentes.** Nenhum playtest humano.
+Branch `feat/agi-motion-m6`, worktree `C:\Users\kaio-\workspace\agi-engine-motion-m6`, a partir do checkpoint da M5
+`a7efffb`. **Não integrada à `main`, sem tag, nenhum playtest humano: aguarda revisão e aprovação manual do
+responsável.** Não avançar para a M7 sem autorização. Documento:
+[AGI_MOTION_M6_PROFESSIONAL_LOCOMOTION.md](../AGI_MOTION_M6_PROFESSIONAL_LOCOMOTION.md); evidências:
+[releases/evidence/agi-motion-m6](../releases/evidence/agi-motion-m6/README.md).
 
-## Feito (commits `782c013`, `9db5dcb`, `b446d04`, `b724894`)
+## Estado
 
-- **Clipes reais** (mocap) no `villager.glb`, gerados por `tools/art/mh_skinned.py` + `tools/art/motion_clips.json` (fontes com SHA-256; fontes duráveis em `C:\Users\kaio-\workspace\agi-art-sources`, `AGI_ART_SOURCES`). Idle 100STYLE; caminhada/trote/corrida CMU (1,27 / 3,38 / 4,52 m/s); sprint = adaptação autoral documentada da corrida (amplitude ×1,3, tronco 11°, 5,86 m/s). A 4,6 m/s a corrida toca a 1,02× (M5: trote UAL a 0,67×); a 7,6 m/s o sprint a 1,30×. Licenças: `assets/LICENSES.md` (100STYLE CC BY 4.0 com crédito; CMU: uso comercial permitido, revenda dos dados proibida).
-- **Runtime** (`CharacterAnimator`, mesmo blending/transição/avaliação): clipes por setor de direção e velocidade, warping da pelve com contra-rotação da coluna, peso do idle suavizado, partida na fase de impulso, passada congelada na parada, inclinação do corpo pela aceleração, **travamento dos pés apoiados com IK de duas articulações**, chão sob cada pé por raio, pelve rebaixada. `update()` sem alocação (testado).
-- **Direcional (B)**: 9 clipes 100STYLE (ré e lados em três velocidades). Em guarda/ataque o corpo olha para a mira (a câmera em 3ª pessoa segue o movimento; corrigido no `VillageMotion`).
-- **Medição**: `agi_motion_locomotion_tests --report` (controller real, rampa, degraus, guarda). Linha de base M5 em `docs/releases/evidence/agi-motion-m6/probe-m5-baseline.txt`. Ex.: salto de pose em parar/voltar 0,58→0,07 m; giro 180° 0,66→0,27 m; deslize do pé apoiado ≈0 (trava).
-- CTest `dev`: 70/70.
+- **A** (locomoção natural, `782c013`, `9db5dcb`): clipes de captura (idle 100STYLE; caminhada, trote, corrida CMU;
+  sprint = adaptação autoral documentada da corrida), pés apoiados travados com IK de duas juntas, inclinação pela
+  aceleração, partida no impulso, passada congelada na parada.
+- **B** (direcional, `b446d04`, `b724894`): 9 clipes 100STYLE de ré e lados; em guarda o corpo olha para a mira.
+- **C** (salto, queda, aterrissagem, `7a90e02`, `47d6953`): CMU 16_01 e 127_21 (+ espelho) dirigidos pelos eventos e
+  pela velocidade vertical do `CharacterController`; aterrissagem nunca antes do contato; andadura volta no quadro do
+  toque, no pé que pousa; compressão pela velocidade de impacto.
+- **D** (esquiva, `47d6953`): procedural (nenhuma captura de 0,32 s); passo na cadência do clipe, corpo baixo e
+  inclinado, direção mantida, corte e encadeamento sem salto de pose. Funcional; pés deslizam no burst.
+- **E** (continuidade): dead blending no crossfade interrompido (pulo de 0,26 m no giro de 180° eliminado);
+  roteiros gravados.
+- **F** (terreno): `GroundSampler` no quadro atual, dedo e calcanhar, piso rígido, inclinação do pé, pelve pelo
+  alcance. Degraus 0,145 → 0,000 m de penetração. Limite: passo de chão em escada (2 degraus por passo).
 
-## Limites e bloqueios registrados
+## Decisões pendentes do responsável
 
-- Lateral/ré a 4,6 m/s em guarda excede qualquer captura humana (máx. ~2,1 m/s): clipe na taxa máxima, pés soltam no limite de estiramento. Decisão de gameplay é do responsável.
-- Sem sprint real a 7–8 m/s em fonte livre verificada (sprint é adaptação autoral).
-- Degraus: penetração máx. 14,5 cm na borda (etapa F a refinar).
+1. Esquiva procedural aceita, ou autoria/captura de três clipes curtos (frente, lado, ré).
+2. Lateral/ré em guarda a 4,6 m/s: cinco alternativas no documento, §6 (nenhuma velocidade foi mudada).
+3. Passadas de escada (outra etapa), se o deslocamento em escadas importar.
 
-## Pendente
+## Como testar
 
-C (salto/queda/aterrissagem: hoje UAL e pernas congeladas no ar), D (esquiva curta: nenhum clipe licenciado de 0,32 s encontrado — CMU 127_13/14, 141_05 a avaliar; se não servir, registrar bloqueio), E (roteiro `roteiros/transicoes.txt` escrito, não gravado), F (degraus, inclinações), ASan/GBV/matriz, desempenho comparado com a M5, gravação contínua, documento da milestone, Knowlogy.
-
-## Testar
+Executável entregue: `build\dev\sandbox\agi_village.exe` (preset `dev`, Release), código de `1723e23` (os commits
+seguintes são só documentação e evidências), SHA-256
+`649F28FD80DB686B7E0F61AE8D2C82DD82D1043AFD19CB46BB26C12FDF0569BF`. As gravações da M6 são dele.
 
 ```powershell
 cd C:\Users\kaio-\workspace\agi-engine-motion-m6; .\build\dev\sandbox\agi_village.exe --third-person
 ```
-`W` corrida, `Shift` sprint, soltar e voltar, giros, botão direito (guarda) + `A`/`D`/`S`.
+`W`/`A`/`S`/`D` corrida, `Shift` sprint, `Espaço` salto (parado, correndo, saindo de plataformas), `Alt` esquiva (com
+e sem direção, encadeada), botão direito guarda + `A`/`D`/`S`, o estrado de dois degraus do altar arcano (planalto
+leste, `F10` não é preciso: anda-se até lá) e as rampas. Roteiros que reproduzem tudo sem pessoa:
+`docs/releases/evidence/agi-motion-m6/roteiros/` (`--script ARQ --smoke-frames N`).
+
+Recriar o `villager.glb`: [tools/art/README_motion.md](../../tools/art/README_motion.md) (Blender 5.3,
+`AGI_ART_SOURCES=C:\Users\kaio-\workspace\agi-art-sources`, `AGI_MH_ROOT=...\mh`; ~85 s). A variável
+`AGI_ART_SOURCES` não está definida no ambiente do usuário (2026-12-01); as fontes existem nessa pasta.

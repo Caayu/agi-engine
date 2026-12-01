@@ -271,6 +271,13 @@ suporta). Ganchos do vilarejo em `sandbox/src/motion/VillageMotion.hpp`; opçõe
 `agi_motion_gpu_skinning_tests` (Debug Layer + GBV), `agi_motion_character_tests`;
 custo por etapa: `agi_motion_skinning_bench`. Contratos, medições e limites:
 [AGI Motion M5](docs/AGI_MOTION_M5_ANIMATED_CHARACTER.md).
+AGI Motion M6 (branch `feat/agi-motion-m6`, não integrada, aguarda playtest): clipes de captura (CMU, 100STYLE;
+`tools/art/motion_clips.json`, fontes em `AGI_ART_SOURCES`), direcionais em guarda, salto/queda/aterrissagem
+dirigidos pelos eventos e pela velocidade vertical do controlador (`AnimatorInput::jumped`/`landed`,
+acumulados por quadro no `VillageApp`), esquiva procedural pelo relógio do gameplay, pés no terreno pelo
+`GroundSampler` (o chamador responde durante o `update`; o IK é só visual). `agi_motion_locomotion_tests
+--report` mede pés, saltos, esquivas e degraus contra o controlador real. Regras e limites:
+[AGI Motion M6](docs/AGI_MOTION_M6_PROFESSIONAL_LOCOMOTION.md).
 Sensação de movimentação, câmera e combate só se valida jogando: não declare playtest.
 Os presets antigos (`msvc-x64`, `cmake --build --preset release`, `ctest --preset
 release`) continuam válidos. O build serial de 2026-11-27 vinha de um MSBuild
