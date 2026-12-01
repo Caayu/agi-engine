@@ -20,13 +20,13 @@
 #include <vector>
 
 using namespace agi;
-using Clock = std::chrono::steady_clock;
+using BenchClock = std::chrono::steady_clock;
 
 namespace {
 
 const std::filesystem::path kRoot{AGI_SOURCE_ROOT};
 
-f64 us(Clock::time_point a, Clock::time_point b) { return std::chrono::duration<f64, std::micro>(b - a).count(); }
+f64 us(BenchClock::time_point a, BenchClock::time_point b) { return std::chrono::duration<f64, std::micro>(b - a).count(); }
 
 struct Stat {
     std::vector<f64> v;
@@ -94,40 +94,40 @@ int main(int argc, char** argv) {
                 const bool warm = f >= 30;
                 // Stage probes (per character, scaled to `count`).
                 const f32 t = f * dt;
-                auto t0 = Clock::now();
+                auto t0 = BenchClock::now();
                 for (u32 c = 0; c < count; ++c) {
                     (void)gaits[0].clip->sample(sk, a, t + 0.1f * c, motion::TimeMode::Loop);
                     (void)gaits[1].clip->sample(sk, b, t + 0.1f * c, motion::TimeMode::Loop);
                 }
-                auto t1 = Clock::now();
+                auto t1 = BenchClock::now();
                 for (u32 c = 0; c < count; ++c) (void)motion::PoseBlender::two(sk, a, b, 0.37f, blended);
-                auto t2 = Clock::now();
+                auto t2 = BenchClock::now();
                 for (u32 c = 0; c < count; ++c) { blended.invalidateModels(); (void)blended.evaluate(sk); }
-                auto t3 = Clock::now();
+                auto t3 = BenchClock::now();
                 for (u32 c = 0; c < count; ++c)
                     (void)motion::buildSkinningPalette(sk, blended, d.skeletonRoot, d.inverseBind, palette);
-                auto t4 = Clock::now();
+                auto t4 = BenchClock::now();
                 if (path == SkinningPath::Cpu)
                     for (u32 c = 0; c < count; ++c)
                         for (usize v = 0; v < d.vertices.size(); ++v)
                             motion::skinVertex(d.vertices[v].position, d.vertices[v].normal, d.influences[v], palette,
                                                cpuOut[v].position, cpuOut[v].normal);
-                auto t5 = Clock::now();
+                auto t5 = BenchClock::now();
                 // The real thing: every character animated (sampling, gait
                 // blend, hierarchy, palette) and drawn.
                 const CpuMemorySnapshot m0 = MemoryTracker::captureSnapshot();
-                auto t6 = Clock::now();
+                auto t6 = BenchClock::now();
                 for (u32 c = 0; c < count; ++c) {
                     (void)characters[c]->update({dt, 1.0f + 0.25f * static_cast<f32>(c % 24), true, false, 0.0f});
                     Transform tr{};
                     tr.position = {static_cast<f32>(c % 8) * 1.2f - 4.2f, 0.0f, static_cast<f32>(c / 8) * 1.5f};
                     draws[c] = characters[c]->draw(tr, path);
                 }
-                auto t7 = Clock::now();
+                auto t7 = BenchClock::now();
                 if (!device.beginFrame(clear)) return 1;
-                auto t8 = Clock::now();
+                auto t8 = BenchClock::now();
                 renderer.renderScene(device, scene, {0, 0, 0}, draws);
-                auto t9 = Clock::now();
+                auto t9 = BenchClock::now();
                 const CpuMemorySnapshot m1 = MemoryTracker::captureSnapshot();
                 const RenderStats rs = renderer.lastFrameStats();
                 if (!device.endFrame()) return 1;
