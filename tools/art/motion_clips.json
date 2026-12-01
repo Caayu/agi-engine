@@ -1,0 +1,154 @@
+{
+  "fps": 60,
+  "relaxed": {
+    "source": "ual",
+    "action": "Idle_Loop"
+  },
+  "sources": {
+    "ual": {
+      "file": "ual/AnimationLibrary_Godot_Standard.glb",
+      "kind": "glb",
+      "map": "rigify",
+      "sha256": "1b7bf67866360665426bb99e4c71bd619f19b408453c24e30f0c3071601eee5c"
+    },
+    "s100_id": {
+      "file": "100style/Neutral_ID.bvh",
+      "kind": "bvh",
+      "map": "xsens",
+      "scale": 0.01,
+      "fps": 60,
+      "sha256": "71aead2e3246bdb47a5b839cb3e60e0574e9a1a046c071cc147e2922a35f259f"
+    },
+    "cmu_35_05": {
+      "file": "cmu/35_05.bvh",
+      "kind": "bvh",
+      "map": "cmu",
+      "scale": 0.0564,
+      "fps": 120,
+      "sha256": "e16c38ecad1f71c77e32ceb3f641268a681ed0858e0ccc10a6751f162e994795"
+    },
+    "cmu_35_18": {
+      "file": "cmu/35_18.bvh",
+      "kind": "bvh",
+      "map": "cmu",
+      "scale": 0.0564,
+      "fps": 120,
+      "sha256": "e0a8b366b4cf33b6b97668541f5c8c6bbcaa9a99e14472e195c0939611737989"
+    },
+    "cmu_16_46": {
+      "file": "cmu/16_46.bvh",
+      "kind": "bvh",
+      "map": "cmu",
+      "scale": 0.0564,
+      "fps": 120,
+      "sha256": "3cb60c5b83b15a8ad51e8911e2566d0cdd8dfe4186bdbbe237c19ab97d36bb35"
+    }
+  },
+  "clips": [
+    {
+      "name": "Idle_Loop",
+      "source": "s100_id",
+      "frames": [
+        895,
+        1195
+      ],
+      "loop": true,
+      "inPlace": "trend"
+    },
+    {
+      "name": "Walk_Loop",
+      "source": "cmu_35_05",
+      "frames": [
+        36,
+        174
+      ],
+      "loop": true,
+      "inPlace": "trend",
+      "gait": true
+    },
+    {
+      "name": "Jog_Loop",
+      "source": "cmu_35_18",
+      "frames": [
+        63,
+        155
+      ],
+      "loop": true,
+      "inPlace": "trend",
+      "gait": true
+    },
+    {
+      "name": "Run_Loop",
+      "source": "cmu_16_46",
+      "frames": [
+        46,
+        126
+      ],
+      "loop": true,
+      "inPlace": "trend",
+      "gait": true
+    },
+    {
+      "name": "Sprint_Loop",
+      "source": "cmu_16_46",
+      "frames": [
+        46,
+        126
+      ],
+      "loop": true,
+      "inPlace": "trend",
+      "gait": true,
+      "amplify": {
+        "gain": 1.3,
+        "bones": [
+          "thigh_l",
+          "thigh_r",
+          "calf_l",
+          "calf_r",
+          "upperarm_l",
+          "upperarm_r",
+          "lowerarm_l",
+          "lowerarm_r"
+        ]
+      },
+      "bend": {
+        "spine_01": 6,
+        "spine_02": 5,
+        "neck_01": -6,
+        "head": -3
+      }
+    },
+    {
+      "name": "Roll",
+      "source": "ual",
+      "action": "Roll",
+      "groundFix": false
+    },
+    {
+      "name": "Sword_Attack",
+      "source": "ual",
+      "action": "Sword_Attack"
+    },
+    {
+      "name": "Spell_Simple_Shoot",
+      "source": "ual",
+      "action": "Spell_Simple_Shoot"
+    },
+    {
+      "name": "Jump_Start",
+      "source": "ual",
+      "action": "Jump_Start"
+    },
+    {
+      "name": "Jump_Loop",
+      "source": "ual",
+      "action": "Jump_Loop",
+      "loop": true
+    },
+    {
+      "name": "Jump_Land",
+      "source": "ual",
+      "action": "Jump_Land"
+    }
+  ]
+}
