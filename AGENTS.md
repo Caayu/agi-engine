@@ -272,6 +272,14 @@ e 1024 SRVs no renderer. Itens do chão (`art/item_*.gltf`, `tools/art/items.py`
 `kVisuals`) e pessoas do pátio (`people/yard_*.glb`) também são arte; fora de `--arcana-demo`
 (`ArcanaVisuals::View::bench`) telecinese e golpes usam centelhas, não caixas de arame, e marcadores de
 bancada só aparecem perto dela. Regras e limites: [First Playable](docs/V0_7_1_FIRST_PLAYABLE_LIVING_VILLAGE.md).
+The Northern Valley (sobre o First Playable, mesma branch, aguarda o responsável): **`agi_village` sem
+opções abre o mundo do jogo** (`assets/valley/northern_valley.scene`: floresta, mirante, aldeia, taverna,
+lago, cumeeira), sem F10/F1/F3/F5 nem teclas de bancada; **`--lab` é o vilarejo de bancadas de sempre**
+(e `--arcana-demo`, `--ui-check`, `--perf-csv` e as `--ui-page` antigas entram nele sozinhos; `--game`
+força o vale). O vale é gerado por `tools/valley` (Blender + Node; edite o gerador, não o `.scene`) e
+medido por `agi_valley_tests` (chão desenhado = sólido, itens parados, a caminhada da floresta à
+taverna): rode-o depois de mexer no gerador. Terreno é `heightfield` (cascos convexos por célula);
+som é `agi::audio::AudioMixer` + `ValleyAmbience`. Regras e limites: [The Northern Valley](docs/V0_7_1_NORTHERN_VALLEY.md).
 Compile só pela ferramenta PowerShell: ninja chamado de dentro do Bash grava objetos sem dependências.
 Sensação de movimentação, câmera e combate só se valida jogando: não declare playtest.
 Os presets antigos (`msvc-x64`, `cmake --build --preset release`, `ctest --preset

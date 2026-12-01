@@ -21,6 +21,14 @@ os itens do chão (`art/item_*.gltf`, `items.py`: ao refazer um, copie as
 meias-extensões que ele imprime para `kVisuals` em `InventoryContent.cpp`) e as
 pessoas do pátio social (`people/yard_*.glb`). Os `models/item_*`/`person_*`
 do `VillageAssetBuilder` ficaram sem uso no `.scene`.
+O mundo do jogo é `assets/valley/northern_valley.scene`, **gerado** por `tools/valley`
+(`valley_world.js`, `valley_props.js`, scripts Blender; nunca edite o `.scene` à mão).
+Diretivas novas: `heightfield` (grade de alturas → compostos de cascos convexos por célula;
+o sólido é a malha desenhada quando ela divide cada célula pela diagonal convexa;
+`SceneHeightfieldDesc::heightAt`), `sound`, `ambient_zone`, `fog_height`, `wind`,
+`archetype_shading`, `archetype_wind`, `point_light` repetido. Colisor de casco longe da
+origem do modelo pode não fechar (precisão): use caixas independentes (`collider_box`).
+Depois de gerar: `agi_valley_tests`.
 **Não existem:** skinning, animação, mapas além de `baseColor`, formato binário
 próprio (`.agimesh` e afins são só recomendação de uma avaliação), editor,
 streaming, LOD, geração de colisor por malha. Não os descreva como disponíveis;

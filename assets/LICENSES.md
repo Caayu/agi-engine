@@ -219,3 +219,66 @@ Devem acompanhar o jogo (tela ou arquivo de créditos da distribuição):
 - "Old female sweater" por **janexx**, via MakeHuman Community asset repository, licença CC BY. Alterado: ajustado, posado, tecido substituído e tingido.
 
 Pendência: confirmar a versão exata da CC BY declarada pelo repositório de assets do MakeHuman (os pacotes dizem apenas "CC-BY").
+
+## 7. The Northern Valley (2026-11-30/12-01): o mundo do jogo (`assets/valley/`)
+
+Tudo aqui é CC0 1.0 ou obra derivada do projeto sobre fontes CC0. Nenhum asset de
+jogo comercial, nenhuma licença NC/ND, nenhum CC BY novo. Ferramentas que produziram
+cada arquivo: [`tools/valley`](../tools/valley/README.md).
+
+### 7.1 Poly Haven (CC0 1.0, <https://polyhaven.com/license>), baixados por `tools/art/fetch.js`
+
+| Asset | Autoria | Onde entra |
+| --- | --- | --- |
+| [Leafy Grass](https://polyhaven.com/a/leafy_grass) | Charlotte Baglioni | prado e turfa (`tex/ground_*.jpg`, `gen/bldtex/turf.jpg`) |
+| [Forest Leaves 04](https://polyhaven.com/a/forest_leaves_04) | Rob Tuytel | chão de agulhas (`tex/ground_near.jpg`) |
+| [Stony Dirt Path](https://polyhaven.com/a/stony_dirt_path) | eye-candy.xyz | trilhas (`tex/ground_near.jpg`) |
+| [Mossy Rock](https://polyhaven.com/a/mossy_rock) | Rob Tuytel | rocha com líquen (`tex/ground_near.jpg`) |
+| [Mud Forest](https://polyhaven.com/a/mud_forest) | eye-candy.xyz | chão de floresta distante (`tex/ground_far.jpg`) |
+| [Lichen Rock](https://polyhaven.com/a/lichen_rock) | Rico Cilliers | montanhas e pedras eretas (`tex/ground_far.jpg`, `gen/bldtex/granite.jpg`) |
+| [Snow 02](https://polyhaven.com/a/snow_02) | Rob Tuytel | neve dos picos (`tex/ground_far.jpg`) |
+| [Rough Wood](https://polyhaven.com/a/rough_wood) | Rob Tuytel | toras, varas (`gen/bldtex/log*.jpg`, `pole.jpg`) |
+| [Weathered Planks](https://polyhaven.com/a/weathered_planks) | Dario Barresi, Dimitrios Savva | tábuas, portas, empenas (`gen/bldtex/plank*.jpg`) |
+| [Weathered Brown Planks](https://polyhaven.com/a/weathered_brown_planks) | Dimitrios Savva, Rico Cilliers | soalho da taverna (`gen/bldtex/floor.jpg`) |
+| [Mossy Stone Wall](https://polyhaven.com/a/mossy_stone_wall) | Amal Kumar | fundações (`gen/bldtex/stone.jpg`) |
+| [Old Stone Wall](https://polyhaven.com/a/old_stone_wall) | Charlotte Baglioni | forja, chaminés, fuligem (`gen/bldtex/stone_dry.jpg`, `soot.jpg`) |
+| [Dark Planks](https://polyhaven.com/a/dark_planks) | Rob Tuytel | molduras (`gen/bldtex/dark.jpg`) |
+| [Pine Bark](https://polyhaven.com/a/pine_bark) | Dimitrios Savva | toras da fogueira (`gen/bldtex/bark.jpg`, `char.jpg`) |
+| [Fir Tree 01](https://polyhaven.com/a/fir_tree_01) | Rob Tuytel, Rico Cilliers | as três vistas `tex/tree_fir_*.png` (render do modelo) |
+| [Pine Tree 01](https://polyhaven.com/a/pine_tree_01) | Rob Tuytel, Rico Cilliers | `tex/tree_pine_*.png` (render do modelo) |
+| [Fern 02](https://polyhaven.com/a/fern_02), [Nettle Plant](https://polyhaven.com/a/nettle_plant), [Shrub 02](https://polyhaven.com/a/shrub_02), [Shrub 04](https://polyhaven.com/a/shrub_04) | Rob Tuytel, Rico Cilliers | fileira de baixo de `tex/plants.png` (render) |
+| [Kloppenheim 06 (Pure Sky)](https://polyhaven.com/a/kloppenheim_06_puresky) | Greg Zaal (original), Jarod Guest (céu) | `tex/sky.jpg` (metade de cima do panorama tonemapped; um avião apagado por `sky_cleanup.py`) |
+| [Wooden Table 01](https://polyhaven.com/a/WoodenTable_01) | Ethan Place | `props/table_long.glb` |
+| [Wooden Table 03](https://polyhaven.com/a/WoodenTable_03) | Gabriel Radić | `props/table_work.glb` |
+| [Round Wooden Table 02](https://polyhaven.com/a/round_wooden_table_02) | Ulan Cabanilla | `props/table_round_small.glb` |
+| [Wooden Bucket 02](https://polyhaven.com/a/wooden_bucket_02) | James Ray Cock | `props/bucket.glb` |
+| [Lantern 01](https://polyhaven.com/a/Lantern_01) | Rajil Jose Macatangay | `props/lantern.glb` |
+| [Wooden Spoon](https://polyhaven.com/a/wooden_spoon) | Ronnie Barter | `props/spoon.glb` |
+| [Barrel 02](https://polyhaven.com/a/Barrel_02) | Jorge Camacho | `props/barrel_b.glb` |
+
+Os `props/*.glb` foram convertidos no First Playable por `tools/art/ph_convert.py`
+(só cor base, dizimados). O vale também usa os modelos de `assets/village/ph`, `art` e
+`people` (seções 5 e 6), pelo mesmo caminho relativo.
+
+### 7.2 Sons — OpenGameArt.org (CC0 1.0), convertidos por `tools/valley/valley_sounds.py`
+
+| Arquivo | Fonte | Autoria |
+| --- | --- | --- |
+| `sound/forest.wav` | [Forest Ambience](https://opengameart.org/content/forest-ambience) | TinyWorlds |
+| `sound/meadow.wav` | [Birds and Wind - Ambient](https://opengameart.org/content/birds-and-wind-ambient-birds-wind-and-synth) (só a versão ambiente) | Spring |
+| `sound/wind.wav` | [Windy ambient noise](https://opengameart.org/content/windy-ambient-noise) | Some Weirdo |
+| `sound/hearth.wav`, `sound/forge.wav` | [Fireplace Sound loop](https://opengameart.org/content/fireplace-sound-loop) | PagDev |
+| `sound/lake.wav` | [Water Waves](https://opengameart.org/content/water-waves) (de freesound.org/people/transitking, CC0) | transitking |
+| `sound/step_earth_*.wav`, `sound/step_stone_*.wav` | [Fantozzi's Footsteps (Grass/Sand & Stone)](https://opengameart.org/content/fantozzis-footsteps-grasssand-stone) (de freesound.org/people/Fantozzi, CC0) | Fantozzi |
+
+A licença de cada página foi conferida em 2026-11-30 (campo *License(s): CC0*).
+
+### 7.3 Obras derivadas do projeto (CC0 1.0, AGI Engine Project)
+
+Geradas pelos scripts de `tools/valley` sobre as fontes acima: o relevo e a sua malha
+(`terrain.f32`, `gen/ground_*`, `gen/far_*`), os atlas de chão, as vistas das coníferas
+(densificadas e graduadas), a grama desenhada (`plants.png`, fileira de cima), as chamas e
+as runas (`flame.png`, `runes.png`: traços originais, não letras de nenhum alfabeto real),
+todas as construções e peças `gen/bld_*` (taverna, casas, ferraria, depósito, celeiro, casa
+de barcos, pedras eretas, cerca skigard, cais, varal de peixe, fogueira), o céu em cúpula, o
+lago, os blocos de floresta e de plantas.

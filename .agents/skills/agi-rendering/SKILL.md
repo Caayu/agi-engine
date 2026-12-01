@@ -14,7 +14,13 @@ lifetime do backend está em `docs/GPU_LIFETIME.md`: leia-o antes de tocar em
 `engine/include/agi/renderer/`, `engine/src/renderer/`, `shaders/`. O que existe
 hoje é um forward de dois passes com uma luz direcional sombreada, uma luz
 pontual, ambiente hemisférico, neblina linear e, no próprio `LitForward`, tone
-mapping ACES com correção de gama por `pow` 2,2. **Não existem:** cascatas de
+mapping ACES com correção de gama por `pow` 2,2. Desde o Northern Valley
+(`docs/V0_7_1_NORTHERN_VALLEY.md`): `Material::Shading` (Lit, Unlit, Sky, Splat em atlas
+2×2 com borda de wrap, Foliage com normais autorais nos dois lados), vento por vértice
+(alfa da cor × 20 m; o mesmo nos dois shaders), névoa de altura com dispersão para o sol,
+até `kMaxExtraPointLights` = 8 luzes extras (as mais próximas da câmera, sem sombra) e até 4
+zonas de ambiente (`EnvironmentSettings::AmbientZone`). `PerFrameCB` ocupa 3 slots de 256 B,
+`PerObjectCBData` 176 B. **Não existem:** cascatas de
 sombra, instancing, ordenação de draws, render graph, bindless, PBR completo.
 Texto e 2D não são do `Renderer`: desde a v0.6.3.1 há um passe próprio,
 `GpuPassId::UiPass`, de `ui::Renderer` (`engine/src/renderer/UiRenderer.cpp`),
