@@ -259,6 +259,18 @@ qualquer taxa de ticks, colide como andar); custo, buffer, quebra da espada
 fino com a câmera livre e volta criticamente amortecido; parede continua no
 mesmo quadro. `agi_dodge_tests`, `agi_dodge_village_tests`; regra e roteiro de
 teste: [v0.6.7D](docs/V0_6_7D_DODGE_AND_CAMERA.md).
+AGI Motion M5 (branch isolada, não integrada): o jogador em 3ª pessoa é
+`assets/characters/villager.glb` (humano MakeHuman com pele e clipes UAL),
+deformado por `shaders/Skinning.hlsl` e desenhado pela lista `SkinnedDraw` de
+`Renderer::renderScene` depois das entidades; `CharacterAnimator` recebe só o
+que o `CharacterController` diz (velocidade, chão, esquiva) e nunca move nem
+atrasa nada. Importação: `loadGltfSkinnedModel` (espelha X; recusa o que não
+suporta). Ganchos do vilarejo em `sandbox/src/motion/VillageMotion.hpp`; opções
+`--character`, `--no-character`, `--cpu-skinning`, `--d3d12-validation`,
+`--capture-every`. Testes `agi_motion_skinned_import_tests`,
+`agi_motion_gpu_skinning_tests` (Debug Layer + GBV), `agi_motion_character_tests`;
+custo por etapa: `agi_motion_skinning_bench`. Contratos, medições e limites:
+[AGI Motion M5](docs/AGI_MOTION_M5_ANIMATED_CHARACTER.md).
 Sensação de movimentação, câmera e combate só se valida jogando: não declare playtest.
 Os presets antigos (`msvc-x64`, `cmake --build --preset release`, `ctest --preset
 release`) continuam válidos. O build serial de 2026-11-27 vinha de um MSBuild

@@ -36,6 +36,14 @@ o que o roadmap e as ADRs aprovaram.
 4. Passe forward: `LitForward`, PCF 3×3; geometria e albedo só são reenviados
    quando mudam (ADR 0006).
 
+AGI Motion M5 (branch isolada): o 4º argumento `std::span<const SkinnedDraw>`
+entra entre 2 e 3: culling do personagem, um `PerObjectCB` por submalha, e a
+deformação — referência CPU na arena, ou um dispatch de `shaders/Skinning.hlsl`
+(cópia idêntica em `BuiltinShaders.hpp`, conferida por teste) por personagem no
+seu `SkinnedMeshInstance` (`GpuPassId::SkinningPass`). Descritores de raiz, sem
+heap; os dois passes leem o mesmo VB deformado. Validação:
+`agi_motion_gpu_skinning_tests` e `agi_village --d3d12-validation`.
+
 `kFrameCount = 2` frames em voo; a arena de cada slot só é reciclada depois da
 fence daquele slot.
 

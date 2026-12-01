@@ -13,8 +13,14 @@ Caminhos relativos à raiz do repositório. Visão geral do que a fundação ent
 
 `engine/include/agi/assets/`, `engine/src/assets/`, `assets/`,
 `sandbox/src/village/VillageAssetBuilder.*`. O que existe: importador
-glTF/GLB estático, cache de recursos, cenário declarativo em texto.
-**Não existem:** skinning, animação, mapas além de `baseColor`, formato binário
+glTF/GLB estático, cache de recursos, cenário declarativo em texto, e (AGI Motion
+M5, branch isolada) o importador skinned `loadGltfSkinnedModel`
+(`engine/src/assets/GltfSkinnedModel.cpp`): uma pele, `JOINTS_0`/`WEIGHTS_0`,
+inverse bind, clipes LINEAR, espelho X (RH→LH) com inversão de winding, recusa
+explícita do resto (testes: `agi_motion_skinned_import_tests`). O importador
+estático **não** espelha: um GLB estático aparece espelhado. Personagens:
+`assets/characters/`, refeitos por `tools/art/mh_skinned.py`.
+**Não existem:** mapas além de `baseColor`, formato binário
 próprio (`.agimesh` e afins são só recomendação de uma avaliação), editor,
 streaming, LOD, geração de colisor por malha. Não os descreva como disponíveis;
 é o estado do código hoje, não uma decisão contra o que o roadmap prevê.

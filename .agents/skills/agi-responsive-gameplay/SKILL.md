@@ -16,6 +16,12 @@ governa uma mudança.
 `sandbox/src/playground/` e `sandbox/src/village/`. O solver e as consultas que
 o personagem usa são de `agi-physics`.
 
+AGI Motion M5 (branch isolada): em 3ª pessoa o jogador desenhado é o corpo
+animado de `sandbox/src/motion/VillageMotion.hpp` (a cápsula volta só sem o asset ou
+com `--no-character`). Ele lê pés, up, velocidade, chão e esquiva do controller e
+a fase da espada; nunca escreve neles. A frente desenhada (para onde anda) é só
+visual: mira, `bodyOrientation` e input não mudam, e nada é suavizado no input.
+
 ## Os quatro critérios, nesta ordem
 
 1. **Gameplay primeiro.** A mudança existe para algo que se joga. Se o

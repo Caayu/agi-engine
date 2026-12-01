@@ -1,0 +1,53 @@
+﻿
+adapter: AMD Radeon RX 7700 XT
+asset: 53 joints, 31213 vertices, 49652 triangles, 9 submeshes; CPU 24231 KB (shared), GPU 22848 KB (shared: mesh + 
+textures)
+MemoryTracker on
+
+ 1 characters, GPU path (median / p95 over 300 frames, us per frame):
+  stages      sample 11.5 / 15.5 | blend 2.7 / 3.8 | hierarchy 2.7 / 4.0 | palette 0.9 / 1.6 | CPU skin 0.0 / 0.1
+  animate     28.7 / 40.4 (all characters: sampling, gaits, hierarchy, palette)
+  renderScene 13.4 / 29.2 CPU (culling, constants, palettes + dispatches, recording)
+  GPU         skinning 6.2 / 6.3 | shadow pass 25.4 / 26.3 | forward pass 20.4 / 21.9 (300 samples)
+  upload      2560 bytes per frame | allocations in update+render 0 (max 0)
+ 1 characters, CPU path (median / p95 over 300 frames, us per frame):
+  stages      sample 11.9 / 17.3 | blend 2.6 / 2.9 | hierarchy 2.6 / 2.7 | palette 0.9 / 1.1 | CPU skin 1005.3 / 1054.6
+  animate     30.1 / 41.4 (all characters: sampling, gaits, hierarchy, palette)
+  renderScene 917.7 / 1006.6 CPU (culling, constants, CPU skinning into the arena, recording)
+  GPU         skinning 0.0 / 0.0 | shadow pass 71.2 / 73.1 | forward pass 42.7 / 44.4 (300 samples)
+  upload      1498224 bytes per frame | allocations in update+render 0 (max 0)
+  memory      CPU per character 41120 B; GPU per character 1498224 B
+
+ 8 characters, GPU path (median / p95 over 300 frames, us per frame):
+  stages      sample 76.9 / 145.6 | blend 21.1 / 31.4 | hierarchy 20.6 / 32.6 | palette 7.0 / 13.5 | CPU skin 0.0 / 0.1
+  animate     199.8 / 391.5 (all characters: sampling, gaits, hierarchy, palette)
+  renderScene 55.9 / 128.6 CPU (culling, constants, palettes + dispatches, recording)
+  GPU         skinning 26.8 / 27.6 | shadow pass 110.4 / 114.6 | forward pass 131.8 / 137.6 (300 samples)
+  upload      20480 bytes per frame | allocations in update+render 0 (max 0)
+ 8 characters, CPU path (median / p95 over 300 frames, us per frame):
+  stages      sample 139.9 / 187.9 | blend 26.1 / 29.9 | hierarchy 27.2 / 31.8 | palette 10.1 / 12.6 | CPU skin 9074.9 
+/ 10238.1
+  animate     349.2 / 472.2 (all characters: sampling, gaits, hierarchy, palette)
+  renderScene 9669.2 / 11870.2 CPU (culling, constants, CPU skinning into the arena, recording)
+  GPU         skinning 0.0 / 0.0 | shadow pass 479.8 / 499.3 | forward pass 461.2 / 656.1 (300 samples)
+  upload      11985792 bytes per frame | allocations in update+render 0 (max 0)
+  memory      CPU per character 41120 B; GPU per character 1498224 B
+
+32 characters, GPU path (median / p95 over 300 frames, us per frame):
+  stages      sample 344.3 / 501.2 | blend 88.4 / 114.9 | hierarchy 86.2 / 123.1 | palette 32.8 / 47.3 | CPU skin 0.0 
+/ 0.1
+  animate     989.7 / 1408.8 (all characters: sampling, gaits, hierarchy, palette)
+  renderScene 235.5 / 448.4 CPU (culling, constants, palettes + dispatches, recording)
+  GPU         skinning 100.5 / 103.0 | shadow pass 412.4 / 418.0 | forward pass 437.8 / 648.0 (300 samples)
+  upload      81920 bytes per frame | allocations in update+render 0 (max 0)
+32 characters, CPU path (median / p95 over 300 frames, us per frame):
+  stages      sample 529.1 / 587.7 | blend 108.9 / 117.3 | hierarchy 114.7 / 127.8 | palette 42.9 / 49.3 | CPU skin 
+37851.8 / 40427.2
+  animate     1434.1 / 1634.6 (all characters: sampling, gaits, hierarchy, palette)
+  renderScene 41243.8 / 47073.9 CPU (culling, constants, CPU skinning into the arena, recording)
+  GPU         skinning 0.0 / 0.0 | shadow pass 1803.6 / 2329.6 | forward pass 1836.5 / 2340.6 (300 samples)
+  upload      47943168 bytes per frame | allocations in update+render 0 (max 0)
+  memory      CPU per character 41120 B; GPU per character 1498224 B
+
+
+
