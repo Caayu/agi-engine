@@ -119,6 +119,34 @@ std::shared_ptr<const CharacterAsset> CharacterAsset::load(GraphicsDevice* devic
                 const auto m = bind.models();
                 const auto h = [&](i32 j) { return (r * m[static_cast<usize>(j)]).m[1][3]; };
                 rig.toeRestHeight = 0.5f * (h(rig.toe[0]) + h(rig.toe[1])) - d.bindBounds.min.y;
+                rig.ankleRestHeight = 0.5f * (h(rig.foot[0]) + h(rig.foot[1])) - d.bindBounds.min.y;
+            }
+        }
+        // M6: captured jumps, measured (take-off, touch-down, which foot).
+        if (rig.legs() && rig.pelvis >= 0) {
+            const auto measure = [&](const std::string& name, motion::JumpClip& out) {
+                const i32 c = d.findClip(name);
+                if (c < 0) return;
+                const motion::AnimationClip& clip = d.clips[static_cast<usize>(c)].clip;
+                const motion::JumpAnalysis a = motion::analyseJump(*d.skeleton, clip, d.skeletonRoot,
+                                                                   static_cast<u32>(rig.toe[0]), static_cast<u32>(rig.toe[1]),
+                                                                   static_cast<u32>(rig.pelvis));
+                if (!a.ok) {
+                    AGI_LOG_WARN("'{}': clip '{}' has no flight (both feet up); not used as a jump", path.string(), name);
+                    return;
+                }
+                out = {&clip, a};
+                AGI_LOG_INFO("AGI Motion jump '{}': take-off {:.3f} s ({} foot), touch-down {:.3f} s ({} foot), flight {:.3f} s, "
+                             "pelvis {:.2f} -> {:.2f} m, clip {:.2f} s",
+                             name, a.takeoff, a.takeoffFoot == 0 ? "left" : "right", a.touchdown,
+                             a.landingFoot == 0 ? "left" : "right", a.touchdown - a.takeoff, a.pelvisTakeoff,
+                             a.pelvisTouchdown, clip.duration());
+            };
+            measure(config.jumpStandClip, set.jumpStand);
+            for (const std::string& name : config.jumpRunClips) {
+                motion::JumpClip j{};
+                measure(name, j);
+                if (j.valid() && !set.jumpRun[j.at.takeoffFoot].valid()) set.jumpRun[j.at.takeoffFoot] = j;
             }
         }
     }

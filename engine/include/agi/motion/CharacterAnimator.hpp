@@ -56,10 +56,67 @@ namespace agi::motion {
 //    (AnimatorInput::groundLeft/Right, from the caller's queries) raise or
 //    lower the foot and lower the pelvis so the lower foot reaches.
 //
+// M6 (air, dodge, terrain):
+//  - Air. The controller's own state drives it, never a timer of the
+//    animation: a jump (AnimatorInput::jumped) shows from its first frame the
+//    end of the push-off of a captured jump, then its flight, read by the
+//    vertical speed (rising, apex at zero, falling), so the apex is where the
+//    controller's apex is at any jump height or gravity. A fall (off a ledge,
+//    no jump) blends into the descending half of the flight after a short
+//    delay. While airborne the pelvis keeps the take-off height (the capsule
+//    carries the body) and no sole is drawn below the capsule's feet, so the
+//    feet can only touch the ground when the controller does. Touch-down
+//    (AnimatorInput::landed, or grounded again) begins the landing: the legs
+//    take the gait again at once (the phase starts on the foot that lands) with
+//    a compression scaled by the landing speed (pelvis down, the planted feet
+//    held by the IK, the spine bends); from rest the captured landing of the
+//    standing jump plays instead, and moving takes over at the gait's rate.
+//  - Dodge. No capture fits a 0.32 s evasion (see the M6 document): the dodge
+//    is procedural over the locomotion, driven by the gameplay's progress: the
+//    legs run the directional gait, the body drops and leans into the push,
+//    leans back to brake and rises; a cut dodge fades out from where it was.
+//  - Terrain. The caller answers ground queries during update
+//    (AnimatorInput::ground, GroundSampler) at this frame's toe and heel of
+//    each foot, where the foot will be drawn. A foot stands on the highest of
+//    the two (a stair edge), is pitched to the surface on a slope, is never
+//    drawn below either point, and the pelvis goes down only as far as the
+//    legs need to reach; a foot that cannot reach is let go.
+//
 // Shared data (LocomotionSet, clips, skeleton) is immutable and may serve any
 // number of characters; a CharacterAnimator is one character's state.
 // update() never allocates.
 // ============================================================================
+
+// Ground under a point of the body, asked by update() (contact layer) with
+// the point in skeleton space as it will be drawn this frame. Returns the
+// height of the walkable surface under it along the character's up, relative
+// to the character's feet, or NaN when there is none within reach. The
+// implementation is the caller's (world queries); it must not allocate.
+class GroundSampler {
+public:
+    [[nodiscard]] virtual f32 groundHeight(const math::Vec3& skeletonPoint) const noexcept = 0;
+protected:
+    ~GroundSampler() = default;
+};
+
+// A captured jump, measured once: when its last foot leaves the ground and
+// its first comes back. Times are seconds into the clip (not looping).
+struct JumpAnalysis {
+    bool ok{false};
+    f32  takeoff{0.0f};          // s, first instant with both feet up
+    f32  touchdown{0.0f};        // s, first instant after the flight with a foot down
+    f32  pelvisTakeoff{0.0f};    // m, pelvis height (model +Y) at take-off
+    f32  pelvisTouchdown{0.0f};  // m, at touch-down
+    u8   takeoffFoot{0};         // 0 left, 1 right: the last on the ground
+    u8   landingFoot{0};         // the first back on it
+};
+
+// Samples the clip in model space (skeletonRoot * model, +Y up). A foot is up
+// while its toe is more than liftHeight over the clip's lowest toe; the flight
+// is the longest stretch with both up. Allocates (load time).
+[[nodiscard]] JumpAnalysis analyseJump(const Skeleton& skeleton, const AnimationClip& clip,
+                                       const math::Affine3x4& skeletonRoot, u32 leftToe, u32 rightToe,
+                                       u32 pelvis, u32 samples = 240, f32 liftHeight = 0.05f);
 
 struct GaitAnalysis {
     bool ok{false};
@@ -100,10 +157,17 @@ struct LocomotionRig {
     std::array<i32, 3> spine{-1, -1, -1};
     std::array<i32, 2> thigh{-1, -1}, calf{-1, -1}, foot{-1, -1}, toe{-1, -1};
     f32 toeRestHeight{0.0f}; // m, height of the toe joints over the soles standing (skeleton space)
+    f32 ankleRestHeight{0.0f}; // m, of the ankle joints (the heel's point of the sole is under it)
     // Skeleton space -> the character's frame (+Y up, +Z front, +X right).
     math::Quat skeletonToCharacter{math::Quat::identity()};
 
     [[nodiscard]] bool legs() const noexcept;
+};
+
+struct JumpClip {
+    const AnimationClip* clip{nullptr};
+    JumpAnalysis         at{};
+    [[nodiscard]] bool valid() const noexcept { return clip && at.ok && at.touchdown > at.takeoff; }
 };
 
 struct LocomotionSet {
@@ -119,6 +183,7 @@ struct LocomotionSet {
     f32 gaitCrossfade{0.25f};               // s, one gait to the next
     f32 directionCrossfade{0.20f};          // s, one direction's clip to another's
     f32 directionHysteresis{0.17f};         // rad, a nearer direction must be this much nearer
+    f32 deadBlendTime{0.15f};               // s, a pose frozen when a crossfade is interrupted fades out
     f32 maxWarp{0.87f};                     // rad (50 deg): legs turned towards the travel, spine back
     f32 moveWeightRise{0.10f};              // s, idle -> gait
     f32 moveWeightFall{0.22f};              // s, gait -> idle
@@ -134,8 +199,40 @@ struct LocomotionSet {
     f32  releaseHeight{0.06f};              // m: a locked toe this high has lifted
     f32  maxLockError{0.14f};               // m: a lock that would pull the toe further lets go
     f32  lockRelease{0.10f};                // s, locked -> animated
-    f32  maxGroundOffset{0.35f};            // m, ground heights further than this are ignored
-    f32  groundRate{1.6f};                  // m/s a foot's ground height may change (a step edge is not a jump)
+    f32  maxGroundOffset{0.45f};            // m, ground heights further than this are ignored
+    f32  groundRate{1.6f};                  // m/s a lifted foot's ground may fall (a step edge is not a jump)
+    f32  groundRiseRate{4.0f};              // m/s it may rise (fast: a raised step is met before the toe is down)
+    f32  plantedGroundRate{6.0f};           // m/s for a foot that is down (it stands on what is there)
+    f32  edgeStep{0.06f};                   // m: toe and heel grounds further apart are an edge, not a slope
+    f32  maxFootPitch{0.35f};               // rad (20 deg) the foot follows a slope
+    f32  maxPelvisDrop{0.30f};              // m, all of it (reach, landing, dodge)
+    f32  maxReachDrop{0.12f};               // m for the legs to reach; a foot further down is let go (it lifts)
+    f32  pelvisFrequency{14.0f};            // rad/s, critically damped pelvis height
+    f32  reachLimit{0.97f};                 // of the leg's length, beyond what the animation already reaches
+    // Air (M6). Captured jumps: from rest (two feet) and running (by take-off foot).
+    JumpClip               jumpStand;
+    std::array<JumpClip, 2> jumpRun;        // [0]: takes off from the left foot, [1]: from the right
+    f32 jumpRunSpeed0{1.2f};                // m/s at take-off: standing jump below, running jump above
+    f32 jumpRunSpeed1{3.0f};
+    f32 jumpPushLead{0.05f};                // s of the clip before take-off shown as the body leaves
+    f32 jumpBlendIn{0.12f};                 // s, gait -> jump pose
+    f32 fallDelay{0.06f};                   // s off the ground (no jump) before the fall shows
+    f32 fallBlendIn{0.22f};                 // s
+    f32 fallSpeedRef{6.0f};                 // m/s down at which a fall shows the clip's touch-down reach
+    f32 landBlendOut{0.14f};                // s, air pose -> gait after touch-down
+    f32 landMinSpeed{1.5f};                 // m/s into the ground below which a landing does not compress
+    f32 landDepthPerSpeed{0.02f};           // m of compression per m/s above it
+    f32 maxLandDepth{0.12f};                // m
+    f32 landTime{0.32f};                    // s, compression down and back
+    f32 landSpineBend{1.6f};                // rad of spine flex per m of compression
+    // Dodge (M6, procedural, when there is no dodge clip).
+    f32 dodgeDrop{0.12f};                   // m, the body goes down in the push
+    f32 dodgeLean{0.24f};                   // rad into the dodge at the push
+    f32 dodgeBrakeLean{0.12f};              // rad back as it brakes
+    f32 dodgeSpineBend{0.12f};              // rad, the trunk curls in the push
+    f32 dodgeFade{0.12f};                   // s, out of the dodge's body layer (end or cut)
+    f32 dodgeGaitRate{1.15f};               // the gait under a dodge steps at its clip's own cadence (times this)
+    f32 dodgeBackLean{0.35f};               // of dodgeLean, forward, when the dodge goes back
 
     // Clips grouped by travel direction (forward first), each ascending in speed;
     // ids index gaits then strafeGaits.
@@ -167,9 +264,20 @@ struct AnimatorInput {
     // NaN: unknown (no query, nothing under it).
     f32  groundLeft{0.0f};
     f32  groundRight{0.0f};
+    // M6, preferred over groundLeft/Right when set: asked during update at
+    // this frame's toe and heel of each foot.
+    const GroundSampler* ground{nullptr};
+    // M6, air: all from the controller (its events since the last update).
+    f32  verticalSpeed{0.0f};  // m/s along up (+ rising)
+    bool jumped{false};        // a jump took off
+    bool landed{false};        // touched walkable ground after being airborne
+    f32  landingSpeed{0.0f};   // m/s into the ground at that touch
 };
 
 enum class AnimatorState : u8 { Locomotion, Dodge };
+
+// What the body shows of the air (diagnostics; the controller decides).
+enum class AirPhase : u8 { Ground, Takeoff, Rising, Apex, Falling, Landing };
 
 struct AnimatorDebug {
     AnimatorState state{AnimatorState::Locomotion};
@@ -186,6 +294,17 @@ struct AnimatorDebug {
     std::array<bool, 2> locked{false, false};
     std::array<f32, 2> lockError{0.0f, 0.0f}; // m, IK target vs animated toe (horizontal)
     f32 pelvisDrop{0.0f};     // m, pelvis lowered for the ground
+    // M6.
+    AirPhase air{AirPhase::Ground};
+    bool airVoluntary{false};
+    f32 airWeight{0.0f};      // of the jump/fall pose over the gait
+    f32 airClipTime{0.0f};    // s into the standing jump's clip (diagnostic)
+    f32 landDepth{0.0f};      // m, the landing's compression now
+    f32 dodgeWeight{0.0f};
+    std::array<f32, 2> footGround{0.0f, 0.0f};  // m, support under each foot (eased)
+    std::array<f32, 2> footPitch{0.0f, 0.0f};   // rad
+    std::array<f32, 2> footRaise{0.0f, 0.0f};   // m, lifted so no point of the sole is under the ground
+    std::array<f32, 2> reachShort{0.0f, 0.0f};  // m, IK target not reached (leg at full stretch)
 };
 
 class CharacterAnimator {
@@ -209,6 +328,21 @@ private:
         f32 release{0.0f};        // 1 -> 0 while letting go
         f32 ground{0.0f};         // m, eased ground height under the foot
     };
+    struct Air {
+        bool airborne{false};
+        bool voluntary{false};    // a jump (not a fall)
+        f32  time{0.0f};          // s since leaving the ground
+        f32  v0{1.0f};            // m/s up at take-off
+        f32  runMix{0.0f};        // standing (0) or running (1) jump
+        u8   runFoot{0};          // take-off foot of the running jump
+        f32  weight{0.0f};        // of the air pose
+        f32  lastVertical{0.0f};  // m/s, last airborne update
+    };
+    struct Landing {
+        f32 time{1.0e9f};         // s since touch-down
+        f32 depth{0.0f};          // m, compression it reaches
+        bool standClip{false};    // the standing jump's landing plays (from rest)
+    };
 
     bool buildLocomotion(const AnimatorInput& in, f32 speed, f32 dt) noexcept;
     bool buildDodge(f32 progress) noexcept;
@@ -216,6 +350,16 @@ private:
     bool warp(Pose& pose, f32 angle) noexcept;
     bool lean(Pose& pose, const AnimatorInput& in, f32 dt) noexcept;
     bool contact(Pose& pose, const AnimatorInput& in, f32 speed, f32 dt) noexcept;
+    // M6.
+    void updateAir(const AnimatorInput& in, f32 speed, f32 dt) noexcept;
+    bool buildAir(const AnimatorInput& in, f32 dt) noexcept;
+    bool sampleJump(const JumpClip& c, f32 time, const Pose& anchorPose, Pose& out) noexcept;
+    bool movePelvis(Pose& pose, const math::Vec3& modelDelta) noexcept;
+    bool landingStand(Pose& idle) noexcept;
+    bool dodgeBody(Pose& pose, const AnimatorInput& in, f32 dt) noexcept;
+    bool bendSpine(Pose& pose, f32 forward) noexcept;
+    [[nodiscard]] f32 landCompression() const noexcept;
+    [[nodiscard]] u8 lowerFoot() const noexcept;
 
     const LocomotionSet* m_set;
     Pose                 m_idle;
@@ -239,6 +383,19 @@ private:
     std::array<f32, 2>   m_leanRate{0.0f, 0.0f};
     std::array<FootContact, 2> m_feet{};
     f32                  m_pelvisDrop{0.0f};
+    f32                  m_pelvisRate{0.0f};
+    // M6.
+    Pose                 m_air;
+    Pose                 m_airB;
+    Pose                 m_frozen;            // last pose of an interrupted crossfade
+    f32                  m_frozenWeight{0.0f};
+    Air                  m_airState{};
+    Landing              m_land{};
+    f32                  m_dodgeWeight{0.0f};
+    f32                  m_dodgeShown{0.0f};   // progress the dodge layer shows (kept while it fades)
+    std::array<f32, 2>   m_dodgeCarry{0.0f, 0.0f}; // drop, lean carried over a chained dodge (decays)
+    f32                  m_extraDrop{0.0f};    // m, pelvis down this frame for a landing or a dodge
+    f32                  m_reachDrop{0.0f};    // m, pelvis down for the legs to reach (damped)
     AnimatorState        m_state{AnimatorState::Locomotion};
     bool                 m_started{false};
     AnimatorDebug        m_debug{};

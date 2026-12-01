@@ -36,8 +36,13 @@ struct CharacterAssetConfig {
     std::vector<std::string> spineJoints{"spine_01", "spine_02", "spine_03"};
     std::vector<std::string> legJoints{"thigh_l", "calf_l", "foot_l", "ball_l", "thigh_r", "calf_r", "foot_r", "ball_r"};
     // Optional: a clip shown by the gameplay's dodge progress. Empty in the
-    // village: the UAL roll lasts 1.47 s and the dodge 0.32 s (see the docs).
+    // village: the UAL roll lasts 1.47 s and the dodge 0.32 s (see the docs);
+    // the animator's procedural dodge shows instead.
     std::string dodgeClip{};
+    // M6, optional: captured jumps (CMU), each measured by analyseJump. The
+    // running one and its mirror take off from opposite feet.
+    std::string jumpStandClip{"Jump_Stand"};
+    std::vector<std::string> jumpRunClips{"Jump_Run", "Jump_Run_Mirror"};
     // Contact joint of each foot, first name found (game_engine, Rigify/UAL,
     // Mixamo-like). The toe, not the ankle: it stays on the ground until the
     // foot leaves it, so its backward slide is the gait's ground speed.

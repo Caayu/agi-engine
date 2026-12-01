@@ -42,6 +42,10 @@ struct PlayerMotionState {
     const PhysicsWorld* physics{nullptr};
     QueryFilter groundFilter{};
     bool teleported{false};     // a cut: the feet forget where they stood
+    // M6, air: the controller's events since the body was last updated.
+    bool jumped{false};
+    bool landed{false};
+    f32  landingSpeed{0.0f};
 };
 
 struct MotionFrameStats {
@@ -81,6 +85,18 @@ public:
 private:
     bool loadWith(GraphicsDevice* device, const VillageMotionOptions& options, std::string* error);
 
+    // M6: ground under a point of the player's body, asked by the animator
+    // while it builds this frame's pose (a ray from above, as drawn).
+    struct GroundProbe final : motion::GroundSampler {
+        const PhysicsWorld* physics{nullptr};
+        QueryFilter filter{};
+        math::Vec3 feet{};
+        math::Vec3 up{0, 1, 0};
+        math::Quat rotation{};          // world rotation of the model (body facing * model front)
+        math::Affine3x4 skeletonRoot{};
+        [[nodiscard]] f32 groundHeight(const math::Vec3& skeletonPoint) const noexcept override;
+    };
+
     struct Walker {
         std::unique_ptr<AnimatedCharacter> character;
         math::Vec3 centre{};
@@ -105,6 +121,8 @@ private:
     math::Vec3                            m_previousVelocity{};
     bool                                  m_havePrevious{false};
     i32                                   m_toe[2]{-1, -1};
+    GroundProbe                           m_groundProbe{};
+    f32                                   m_holdFacing{0.0f}; // s the facing stays after a dodge
     std::vector<Walker>                   m_walkers;
     std::vector<SkinnedDraw>              m_draws;
     MotionFrameStats                      m_stats{};

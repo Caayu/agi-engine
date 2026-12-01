@@ -38,6 +38,16 @@ using Clock = std::chrono::steady_clock;
 
 } // namespace
 
+f32 VillageMotion::GroundProbe::groundHeight(const math::Vec3& skeletonPoint) const noexcept {
+    if (!physics) return std::numeric_limits<f32>::quiet_NaN();
+    const math::Vec3 world = feet + rotation.rotate(skeletonRoot.transformPoint(skeletonPoint));
+    // From above the point (over the highest step a foot may meet) straight down.
+    const math::Vec3 above = world - up * math::Vec3::dot(world - feet, up) + up * 0.6f;
+    const RaycastHit hit = physics->raycast(above, up * -1.0f, 1.2f, filter);
+    if (!hit.hit || math::Vec3::dot(hit.normal, up) <= 0.5f) return std::numeric_limits<f32>::quiet_NaN();
+    return math::Vec3::dot(hit.point - feet, up);
+}
+
 bool VillageMotion::load(GraphicsDevice& device, const VillageMotionOptions& options, std::string* error) {
     return loadWith(&device, options, error);
 }
@@ -127,8 +137,13 @@ bool VillageMotion::updatePlayer(const PlayerMotionState& s) {
     // Facing: where the sword aims while it acts; otherwise where the body
     // goes (free locomotion), and where it last went when it stops. A visual
     // turn only: the controller's facing and aim are untouched.
+    // A dodge keeps the facing it began with (a backstep is not a turn), and a
+    // moment after it while the exit speed dies.
     math::Vec3 wanted = m_playerForward;
+    if (s.dodging) m_holdFacing = 0.15f;
+    else m_holdFacing = std::max(0.0f, m_holdFacing - s.dt);
     if (s.combat) wanted = s.aim.lengthSquared() > 1.0e-8f ? s.aim : s.bodyFacing.rotate({0, 0, 1});
+    else if (s.dodging || m_holdFacing > 0.0f) wanted = m_playerForward;
     else if (speed > 0.35f) wanted = horizontal * (1.0f / speed);
     wanted = wanted - up * math::Vec3::dot(wanted, up);
     // The facing of the last frame, kept on the plane of the current up.
@@ -165,7 +180,7 @@ bool VillageMotion::updatePlayer(const PlayerMotionState& s) {
     in.grounded = s.grounded;
     in.dodging = s.dodging;
     in.dodgeProgress = s.dodgeProgress;
-    in.strafe = s.combat;
+    in.strafe = s.combat || s.dodging || m_holdFacing > 0.0f;
     in.moveAngle = speed > 1.0e-3f ? std::atan2(math::Vec3::dot(horizontal, right), math::Vec3::dot(horizontal, m_playerForward)) : 0.0f;
     if (m_havePrevious && s.dt > 0.0f && !s.teleported) {
         const math::Vec3 accel = (horizontal - (m_previousVelocity - up * math::Vec3::dot(m_previousVelocity, up))) * (1.0f / s.dt);
@@ -178,24 +193,27 @@ bool VillageMotion::updatePlayer(const PlayerMotionState& s) {
     }
     in.yawDelta = std::atan2(math::Vec3::dot(math::Vec3::cross(before, m_playerForward), up), math::Vec3::dot(before, m_playerForward));
     in.resetContact = s.teleported;
-    // Ground under each foot, where the toes were drawn last frame.
-    in.groundLeft = in.groundRight = 0.0f;
-    if (s.physics && s.grounded && m_toe[0] >= 0 && m_toe[1] >= 0) {
-        for (usize k = 0; k < 2; ++k) {
-            math::Vec3 toe{};
-            f32 g = std::numeric_limits<f32>::quiet_NaN();
-            if (playerJointWorld(static_cast<u32>(m_toe[k]), toe)) {
-                const math::Vec3 above = toe - up * math::Vec3::dot(toe - s.feet, up) + up * 0.6f;
-                const RaycastHit hit = s.physics->raycast(above, up * -1.0f, 1.2f, s.groundFilter);
-                if (hit.hit && math::Vec3::dot(hit.normal, up) > 0.5f) g = math::Vec3::dot(hit.point - s.feet, up);
-            }
-            (k == 0 ? in.groundLeft : in.groundRight) = g;
-        }
-    }
-    if (!m_player->update(in)) ++m_stats.failures;
+    // Air: the controller's speed along up and its events.
+    in.verticalSpeed = math::Vec3::dot(s.velocity, up);
+    in.jumped = s.jumped;
+    in.landed = s.landed;
+    in.landingSpeed = s.landingSpeed;
+    // Where the body is drawn this frame (known before the pose: the feet, the
+    // up, the visual facing): the ground under each foot is asked there.
     m_playerWorld.position = s.feet;
     m_playerWorld.rotation = frameRotation(up, m_playerForward);
     m_playerWorld.scale = math::Vec3::one();
+    in.groundLeft = in.groundRight = 0.0f;
+    if (s.physics) {
+        m_groundProbe.physics = s.physics;
+        m_groundProbe.filter = s.groundFilter;
+        m_groundProbe.feet = s.feet;
+        m_groundProbe.up = up;
+        m_groundProbe.rotation = (m_playerWorld.rotation * m_asset->modelToCharacter()).normalized();
+        m_groundProbe.skeletonRoot = m_asset->data().skeletonRoot;
+        in.ground = &m_groundProbe;
+    }
+    if (!m_player->update(in)) ++m_stats.failures;
     m_playerVisible = s.visible;
     m_stats.animateUs += microsSince(t0);
     ++m_stats.characters;

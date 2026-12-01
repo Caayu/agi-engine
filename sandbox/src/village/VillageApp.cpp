@@ -2199,6 +2199,13 @@ void VillageApp::tick(f32 dt) {
     m_characterUsAccum += characterUs;
     m_totalCharacterUs += characterUs;
     const bool teleported = m_character->events().teleported;
+    // AGI Motion M6: the controller's air events reach the body once, at the
+    // next frame, however many ticks the frame ran.
+    if (m_character->events().jumped) m_motionJumped = true;
+    if (m_character->events().landed) {
+        m_motionLanded       = true;
+        m_motionLandingSpeed = std::max(m_motionLandingSpeed, m_character->events().landingSpeed);
+    }
 
     m_collisionLab.tick(m_physics, dt); // v0.6.6: the bench's mechanisms and counters; a handful of reads when idle
     const auto t1 = Clock::now();
@@ -2547,7 +2554,13 @@ void VillageApp::updateCharacterVisual(const CharacterCameraTarget& target, cons
     motion.physics       = &m_physics;
     motion.groundFilter  = m_character->queryFilter(kQueryStatic);
     motion.teleported    = m_motionCut;
+    motion.jumped        = m_motionJumped;
+    motion.landed        = m_motionLanded;
+    motion.landingSpeed  = m_motionLandingSpeed;
     m_motionCut          = false;
+    m_motionJumped       = false;
+    m_motionLanded       = false;
+    m_motionLandingSpeed = 0.0f;
     const bool animated  = m_motion.updatePlayer(motion);
     if (Entity* e = m_scene.get(m_bodyEntity)) {
         e->visible            = pose.characterVisible && !animated;

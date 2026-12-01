@@ -310,6 +310,9 @@ private:
     EntityHandle          m_reticleEntity{};
     f32                   m_visualHeight{1.8f};
     bool                  m_motionCut{true};   // AGI Motion M6: a teleport since the body was last drawn
+    bool                  m_motionJumped{false};       // M6: a jump took off since the body was last updated
+    bool                  m_motionLanded{false};       // M6: touched the ground since then
+    f32                   m_motionLandingSpeed{0.0f};  // M6: fastest of those touches, m/s
     u32                   m_overlayMode{2};
     math::Vec3            m_renderFeet{};
     f32                   m_renderAlpha{1.0f}; // how far into the tick this frame is drawn
