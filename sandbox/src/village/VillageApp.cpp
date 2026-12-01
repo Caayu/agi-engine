@@ -812,6 +812,7 @@ bool VillageApp::reloadVillageScene(bool resetLook) {
     // is back at rest, and the yard's fixtures are found again in the new scene.
     // Nor does any state of matter: the world it described was cleared.
     m_arcanaGame.bind(m_bodyInfos, m_manifest.waters());
+    m_combatShow.reset();
     m_holdWheel = 0.0f;
     m_simTime   = 0.0f;
     respawnAt(m_manifest.spawnPosition(), m_manifest.spawnYawDegrees(), m_manifest.spawnPitchDegrees(), resetLook);
@@ -2216,6 +2217,7 @@ void VillageApp::tick(f32 dt) {
     // v0.6.7A: the solid sword, for the world as this tick left it.
     const auto tLate = Clock::now();
     m_arcanaGame.lateTick(*m_character, dt);
+    m_combatShow.afterTick(m_arcanaGame, dt); // M7: what a frame of several ticks must not lose (a cast)
     const f64 lateUs = elapsedUs(tLate);
     m_arcanaUsAccum += lateUs;
     m_totalArcanaUs += lateUs;
@@ -2548,7 +2550,13 @@ void VillageApp::updateCharacterVisual(const CharacterCameraTarget& target, cons
     motion.grounded      = target.grounded;
     motion.dodging       = target.dodging;
     motion.dodgeProgress = target.dodge;
-    motion.combat        = m_arcanaGame.fighter().phase() != combat::SwordPhase::Idle;
+    // M7: the solid sword as it is drawn this frame is what the hand holds;
+    // while it does, the body faces where the sword is held (the aim).
+    m_combatFrame        = m_combatShow.frame(m_arcanaGame, m_renderAlpha, kFixedDt);
+    motion.combat        = m_arcanaGame.fighter().phase() != combat::SwordPhase::Idle || m_combatFrame.faceAim;
+    motion.held          = m_combatFrame.held;
+    motion.stowed        = m_combatFrame.stowed;
+    motion.action        = m_combatFrame.action;
     motion.visible       = pose.characterVisible;
     motion.dt            = (m_paused || m_playerUi.paused()) ? 0.0f : dt;
     motion.physics       = &m_physics;
@@ -2666,6 +2674,18 @@ void VillageApp::updateArcanaVisuals(const CharacterCameraTarget& target, const 
         view.swordOrigin = target.feetPosition + target.up * (m_visualHeight - 0.42f) + right * 0.32f;
     }
     view.alpha         = m_renderAlpha;              // the sword is drawn on the path its last tick swept
+    // M7: the sword in the hand of the drawn body (third person): its roll is
+    // the hand's (the solid volume is round about the axis: what collides is
+    // unchanged). Nothing in the hand: no sword drawn there; a carried one on the back.
+    {
+        const sandbox::PlayerEquipmentView& eq = m_motion.equipment();
+        view.drawInHand = m_combatFrame.drawInHand;
+        view.hasHeldRotation = !view.firstPerson && eq.drawn && eq.grip.state != motion::GripState::None;
+        view.heldRotation = eq.heldRotation;
+        view.stowed = !view.firstPerson && eq.drawn && eq.stowed;
+        view.stowGuard = eq.stowOrigin;
+        view.stowRotation = eq.stowRotation;
+    }
     view.bladeDebug    = m_collisionView.enabled();  // F3: the pose asked for, the solid volume, the contact, the path
     view.cameraForward = m_scene.camera().forward();
     view.tanHalfFovY   = std::tan(0.5f * m_scene.camera().fovY());

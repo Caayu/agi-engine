@@ -137,17 +137,37 @@ void ArcanaVisuals::drawSword(Scene& scene, const ArcanaGame& game, const View& 
         : fighter.worldPose(combat::SwordFrame{view.swordOrigin, view.forward, view.up}, fighter.pose());
     const Vec3 dir        = pose.direction;
     const Vec3 guard      = pose.guard();
-    const Quat rotation   = rotationFromZ(dir);
+    // M7: the roll about the axis is the hand's when the drawn body holds it;
+    // the axis is always the fighter's (re-made exactly from it).
+    Quat rotation         = rotationFromZ(dir);
+    if (view.hasHeldRotation) {
+        Vec3 across = view.heldRotation.rotate({1.0f, 0.0f, 0.0f});
+        across      = across - dir * Vec3::dot(across, dir);
+        if (across.lengthSquared() > 1.0e-8f) {
+            const Vec3 from = rotation.rotate({1.0f, 0.0f, 0.0f});
+            const f32 roll  = std::atan2(Vec3::dot(Vec3::cross(from, across.normalized()), dir), Vec3::dot(from, across.normalized()));
+            rotation        = (Quat::fromAxisAngle(dir, roll) * rotation).normalized();
+        }
+    }
     const f32 charge      = game.charge() / std::max(game.absorberCapacity(), 1.0f);
     const Vec4 color      = swordColor(game.sword(), charge);
     const bool striking   = fighter.phase() == combat::SwordPhase::Active;
     // Blade, cross-guard, grip and pommel. The blade's length is the sword's, whatever the arm does.
-    m_shapes.solidBox(scene, guard + dir * (0.5f * shape.length), rotation, {shape.halfWidth, shape.halfThickness, 0.5f * shape.length},
-                      striking ? mix(color, kWhite, 0.35f) : color, 0.9f);
-    m_shapes.solidBox(scene, guard, rotation, {shape.guardHalfWidth, shape.guardHalfThickness, 0.016f}, dim(color, 0.55f), 0.4f);
-    m_shapes.solidBox(scene, guard - dir * 0.10f, rotation, {0.017f, 0.017f, 0.09f}, {0.24f, 0.17f, 0.11f, 1.0f});
-    m_shapes.solidBox(scene, guard - dir * (shape.hiltLength - 0.028f), rotation, {0.028f, 0.028f, 0.028f}, dim(color, 0.7f), 0.4f);
-    if (game.sword() == Sword::Absorber) {
+    const auto drawBlade = [&](const Vec3& g, const Vec3& d, const Quat& r, bool lit) {
+        m_shapes.solidBox(scene, g + d * (0.5f * shape.length), r, {shape.halfWidth, shape.halfThickness, 0.5f * shape.length},
+                          lit ? mix(color, kWhite, 0.35f) : color, 0.9f);
+        m_shapes.solidBox(scene, g, r, {shape.guardHalfWidth, shape.guardHalfThickness, 0.016f}, dim(color, 0.55f), 0.4f);
+        m_shapes.solidBox(scene, g - d * 0.10f, r, {0.017f, 0.017f, 0.09f}, {0.24f, 0.17f, 0.11f, 1.0f});
+        m_shapes.solidBox(scene, g - d * (shape.hiltLength - 0.028f), r, {0.028f, 0.028f, 0.028f}, dim(color, 0.7f), 0.4f);
+    };
+    if (view.stowed) {
+        // A carried sword on the body (nothing in the hand): drawn, never solid.
+        drawBlade(view.stowGuard, view.stowRotation.rotate({0.0f, 0.0f, 1.0f}), view.stowRotation, false);
+    }
+    if (view.drawInHand) {
+        drawBlade(guard, dir, rotation, striking);
+    }
+    if (view.drawInHand && game.sword() == Sword::Absorber) {
         // Five pips along the blade: the charge, a fifth each.
         for (u32 i = 0; i < 5u; ++i) {
             const bool lit = charge >= static_cast<f32>(i + 1u) * 0.2f - 1.0e-3f;

@@ -6,6 +6,7 @@
 #include "../lab/BladeLab.hpp"
 #include "../lab/GravityLab.hpp"
 #include "../lab/CollisionLab.hpp"
+#include "../motion/CombatPresentation.hpp"
 #include "../motion/VillageMotion.hpp"
 #include "../physics_demo/DemoOverlay.hpp"
 #include "VillageAssetBuilder.hpp"
@@ -310,6 +311,8 @@ private:
     EntityHandle          m_reticleEntity{};
     f32                   m_visualHeight{1.8f};
     bool                  m_motionCut{true};   // AGI Motion M6: a teleport since the body was last drawn
+    sandbox::CombatPresentation m_combatShow{}; // AGI Motion M7: combat and equipment as the body shows them
+    sandbox::CombatFrame  m_combatFrame{};      // M7: this frame's (what the body and the sword are drawn from)
     bool                  m_motionJumped{false};       // M6: a jump took off since the body was last updated
     bool                  m_motionLanded{false};       // M6: touched the ground since then
     f32                   m_motionLandingSpeed{0.0f};  // M6: fastest of those touches, m/s

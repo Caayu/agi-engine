@@ -64,6 +64,16 @@ public:
         math::Vec3 cameraForward{0.0f, 0.0f, 1.0f};
         f32        tanHalfFovY{0.65f};
         f32        aspect{16.0f / 9.0f};
+        // AGI Motion M7. drawInHand false: nothing is in the hand (the fist),
+        // no sword is drawn there. heldRotation (when given): the hand's roll
+        // about the blade's axis; the guard and the axis stay the fighter's.
+        // stowed: a carried sword drawn on the body (its socket).
+        bool       drawInHand{true};
+        bool       hasHeldRotation{false};
+        math::Quat heldRotation{};
+        bool       stowed{false};
+        math::Vec3 stowGuard{};
+        math::Quat stowRotation{};
     };
 
     // Once per frame, after the ticks of the frame. Takes the game's feedback.

@@ -16,6 +16,103 @@ namespace {
     return -1;
 }
 
+// Weights of a joint's subtree (itself included): 1 inside, 0 elsewhere.
+void markSubtree(const motion::Skeleton& sk, i32 root, f32 weight, std::vector<f32>& w) {
+    if (root < 0) return;
+    const auto parents = sk.parents();
+    // Parents come before children (runtime order): one pass.
+    std::vector<u8> inside(sk.size(), 0);
+    inside[static_cast<usize>(root)] = 1;
+    for (usize j = 0; j < sk.size(); ++j)
+        if (parents[j] != motion::kNoParent && inside[parents[j]]) inside[j] = 1;
+    for (usize j = 0; j < sk.size(); ++j)
+        if (inside[j]) w[j] = std::max(w[j], weight);
+}
+
+// M7: masks, the dominant hand and sockets. Load time (allocates).
+void buildEquipment(const SkinnedModelData& d, const CharacterAssetConfig& config, const motion::LocomotionRig& rig,
+                    motion::ActionSet& set, std::vector<motion::JointMask>& masks,
+                    std::vector<std::pair<std::string, motion::Socket>>& sockets) {
+    const motion::Skeleton& sk = *d.skeleton;
+    set = {};
+    set.skeleton = &sk;
+    masks.clear();
+    masks.reserve(8); // pointers are taken below: no reallocation after this
+    const auto addMask = [&](const std::vector<f32>& w) -> const motion::JointMask* {
+        auto m = motion::JointMask::build(sk, w);
+        if (!m) return nullptr;
+        masks.push_back(std::move(*m));
+        return &masks.back();
+    };
+    // Regions.
+    std::vector<f32> upper(sk.size(), 0.0f), arms(sk.size(), 0.0f), torso(sk.size(), 0.0f), fingers(sk.size(), 0.0f);
+    markSubtree(sk, d.findJoint(config.upperBodyRoot), 1.0f, upper);
+    for (const std::string& a : config.armRoots) markSubtree(sk, d.findJoint(a), 1.0f, arms);
+    for (const std::string& t : config.torsoJoints)
+        if (const i32 j = d.findJoint(t); j >= 0) torso[static_cast<usize>(j)] = 1.0f;
+    const i32 handRoot = d.findJoint(config.dominantHandRoot);
+    markSubtree(sk, handRoot, 1.0f, fingers);
+    if (handRoot >= 0) fingers[static_cast<usize>(handRoot)] = 0.0f; // the fingers, not the wrist
+    set.fadeMask = addMask(upper);
+    const motion::JointMask* armMask = addMask(arms);
+    const motion::JointMask* torsoMask = addMask(torso);
+    set.fingerMask = addMask(fingers);
+    (void)armMask;
+    (void)torsoMask;
+    // The dominant hand.
+    if (config.handJoints.size() == 4 && config.handMeasure.size() == 4) {
+        motion::HandRig& hand = set.hand;
+        hand.clavicle = d.findJoint(config.handJoints[0]);
+        hand.upper = d.findJoint(config.handJoints[1]);
+        hand.lower = d.findJoint(config.handJoints[2]);
+        hand.hand = d.findJoint(config.handJoints[3]);
+        const motion::HandMeasureJoints m{d.findJoint(config.handMeasure[0]), d.findJoint(config.handMeasure[1]),
+                                          d.findJoint(config.handMeasure[2]), d.findJoint(config.handMeasure[3])};
+        hand.elbowHint = rig.skeletonToCharacter.conjugate().rotate(config.elbowHint.normalized());
+        motion::Pose bind(sk);
+        if (!hand.valid() || !bind.evaluate(sk) || !motion::measureHandHold(sk, bind, m, hand)) {
+            AGI_LOG_WARN("AGI Motion: the dominant hand's joints are missing or degenerate; nothing is held");
+            hand = {};
+        }
+    }
+    if (const i32 g = d.findClip(config.gripClip); g >= 0 && set.hand.valid()) {
+        set.gripClip = &d.clips[static_cast<usize>(g)].clip;
+        set.gripClipTime = config.gripClipTime;
+    }
+    // Sockets: from the character's frame at the bind pose into the joint's frame.
+    sockets.clear();
+    motion::Pose bind(sk);
+    if (bind.evaluate(sk)) {
+        const math::Quat c2s = rig.skeletonToCharacter.conjugate();
+        for (const CharacterAssetConfig::SocketSpec& spec : config.sockets) {
+            const i32 j = d.findJoint(spec.joint);
+            if (j < 0) {
+                AGI_LOG_WARN("AGI Motion: socket '{}' names no joint '{}'", spec.name, spec.joint);
+                continue;
+            }
+            const math::Affine3x4& m = bind.models()[static_cast<usize>(j)];
+            const math::Vec3 jointAt{m.m[0][3], m.m[1][3], m.m[2][3]};
+            const math::Quat jointRot = motion::jointModelRotation(sk, bind, static_cast<u32>(j));
+            const math::Vec3 origin = jointAt + c2s.rotate(spec.position);
+            // Equipment frame in skeleton space: +Z the axis, +X the across.
+            const math::Vec3 z = c2s.rotate(spec.axis).normalized();
+            math::Vec3 x = c2s.rotate(spec.across);
+            x = (x - z * math::Vec3::dot(x, z)).normalized();
+            const math::Vec3 y = math::Vec3::cross(z, x);
+            math::Mat4 rm = math::Mat4::identity();
+            rm.m[0][0] = x.x; rm.m[0][1] = y.x; rm.m[0][2] = z.x;
+            rm.m[1][0] = x.y; rm.m[1][1] = y.y; rm.m[1][2] = z.y;
+            rm.m[2][0] = x.z; rm.m[2][1] = y.z; rm.m[2][2] = z.z;
+            const math::Quat frame = decomposeMatrixToTransform(rm).rotation;
+            motion::Socket s{};
+            s.joint = j;
+            s.position = jointRot.conjugate().rotate(origin - jointAt);
+            s.rotation = (jointRot.conjugate() * frame).normalized();
+            sockets.emplace_back(spec.name, s);
+        }
+    }
+}
+
 } // namespace
 
 u64 CharacterAsset::gpuBytes() const noexcept {
@@ -152,6 +249,21 @@ std::shared_ptr<const CharacterAsset> CharacterAsset::load(GraphicsDevice* devic
     }
     set.finalize();
     if (!set.valid()) return fail(std::format("'{}': gaits must have distinct, increasing ground speeds", path.string()));
+    // M7: equipment and actions (the hand, the masks, the sockets).
+    {
+        const math::Affine3x4& r = d.skeletonRoot;
+        math::Mat4 rm = math::Mat4::identity();
+        for (usize i = 0; i < 3; ++i)
+            for (usize k = 0; k < 3; ++k) rm.m[i][k] = r.m[i][k];
+        asset->m_rootRotation = decomposeMatrixToTransform(rm).rotation;
+        buildEquipment(d, config, set.rig, asset->m_actions, asset->m_masks, asset->m_sockets);
+        if (!asset->m_actions.finalize())
+            return fail(std::format("'{}': the actions do not fit the skeleton (clips, windows or masks)", path.string()));
+        AGI_LOG_INFO("AGI Motion equipment: hand {}, hold {:.3f} m from the wrist, grip clip {}, {} socket(s), {} action(s)",
+                     asset->m_actions.hand.valid() ? "ok" : "none", asset->m_actions.hand.holdPoint.length(),
+                     asset->m_actions.gripClip ? config.gripClip : std::string("none"), asset->m_sockets.size(),
+                     asset->m_actions.actions.size());
+    }
 
     // Standing height of the mesh as bound (for scaling checks and the HUD).
     asset->m_height = d.bindBounds.max.y - d.bindBounds.min.y;
@@ -195,8 +307,21 @@ std::shared_ptr<const CharacterAsset> CharacterAsset::load(GraphicsDevice* devic
     return asset;
 }
 
+u16 CharacterAsset::actionIndex(std::string_view name) const noexcept {
+    for (usize i = 0; i < m_actionNames.size(); ++i)
+        if (m_actionNames[i] == name) return static_cast<u16>(i);
+    return motion::kNoAction;
+}
+
+const motion::Socket* CharacterAsset::socket(std::string_view name) const noexcept {
+    for (const auto& [n, s] : m_sockets)
+        if (n == name) return &s;
+    return nullptr;
+}
+
 AnimatedCharacter::AnimatedCharacter(std::shared_ptr<const CharacterAsset> asset, GraphicsDevice* device)
-    : m_asset(std::move(asset)), m_animator(m_asset->locomotion()), m_palette(m_asset->data().skeleton->size()) {
+    : m_asset(std::move(asset)), m_animator(m_asset->locomotion(), &m_asset->actions()),
+      m_palette(m_asset->data().skeleton->size()) {
     if (device && m_asset->gpuMesh()) {
         m_instance = std::make_unique<SkinnedMeshInstance>();
         if (!m_instance->create(*device, *m_asset->gpuMesh())) m_instance.reset();

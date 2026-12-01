@@ -1,0 +1,424 @@
+﻿// AGI Motion M7: the player's body and the solid sword together, in the real
+// village (the scene, the CharacterController, ArcanaGame) and at the blade
+// bench (a wall, a corridor, a locked and a swinging door, loose things, a
+// barrier), each frame built as agi_village builds it (CombatPresentation ->
+// VillageMotion), headless.
+//
+// What it protects:
+//   - authority: the hand goes to the sword, never the other way: the sword
+//     the body is given is the solid pose (renderPose), its axis is kept
+//     exactly, and the gameplay is the same bit for bit with the body and
+//     without it;
+//   - the arm is never stretched (each bone keeps its length) and the hand,
+//     when it holds, is on the handle (measured in the world, independently
+//     of the solver); what cannot be reached is reported (Short), and its
+//     share and size are bounded by what was measured;
+//   - a sword that is not in the hand (Withdrawn, Obstructed) is let go on the
+//     same frame;
+//   - the action the body shows is the gameplay's, on the same frame (phase,
+//     instance); a cut or an end freezes and fades, never extends;
+//   - nothing in hand (the fist): no sword in the hand, the carried one stowed;
+//   - no allocation per update (counted in dev-profiling and dev-debug).
+// Options: --report prints every scenario's numbers.
+
+#include "VillageYardHarness.hpp"
+
+#include "../sandbox/src/lab/BladeLab.hpp"
+#include "../sandbox/src/motion/CombatPresentation.hpp"
+#include "agi/core/MemoryStats.hpp"
+
+namespace {
+
+const std::filesystem::path kRoot{AGI_SOURCE_ROOT};
+constexpr Vec3 kBench{60.0f, 40.0f, -160.0f}; // where agi_village builds the blade bench
+
+struct Stats {
+    u32 frames{0}, held{0}, shortGrip{0}, released{0}, none{0};
+    f32 maxShort{0.0f}, sumShort{0.0f};
+    f32 maxHandError{0.0f};   // m, hold point to handle, world, while Held
+    f32 maxBoneError{0.0f};   // m, change of an arm bone's length
+    f32 maxAxisError{0.0f};   // rad, drawn axis vs the solid sword's
+    f32 minElbow{10.0f}, maxElbow{0.0f};
+    f32 maxWristStep{0.0f};   // m between two frames while held
+    f32 maxSwordStep{0.0f};   // m the handle's nominal hold moved between the same two frames (the authority's own jump)
+    f32 maxStepExcess{0.0f};  // m the hand moved more than the handle did
+    u32 notInHandHeld{0};     // frames the sword was not in the hand and the hand still held
+    u32 actionMismatch{0};    // frames the body's action was not the gameplay's
+};
+
+f32 pointSegment(const Vec3& p, const Vec3& a, const Vec3& b) {
+    const Vec3 ab = b - a;
+    const f32 t = std::clamp(Vec3::dot(p - a, ab) / std::max(ab.lengthSquared(), 1.0e-12f), 0.0f, 1.0f);
+    return (p - (a + ab * t)).length();
+}
+
+Vec3 jointAt(const motion::Pose& pose, i32 j) {
+    const math::Affine3x4& m = pose.models()[static_cast<usize>(j)];
+    return {m.m[0][3], m.m[1][3], m.m[2][3]};
+}
+
+struct Body {
+    VillageMotion       motion;
+    CombatPresentation  show;
+    bool                ok{false};
+    f32                 upperLen{0.0f}, foreLen{0.0f};
+    Vec3                lastWrist{};
+    Vec3                lastHold{};
+    bool                haveWrist{false};
+    bool                cut{true}; // a teleport since the last frame: the feet forget where they stood
+
+    Body() {
+        VillageMotionOptions o{};
+        o.characterPath = kRoot / "assets" / "characters" / "villager.glb";
+        o.showcase = false;
+        std::string error;
+        ok = motion.loadHeadless(o, &error);
+        if (!ok) std::cerr << error << '\n';
+        AGI_EXPECT(ok);
+        if (!ok) return;
+        const motion::HandRig& h = motion.player()->asset().actions().hand;
+        AGI_EXPECT(h.valid());
+        motion::Pose bind(*motion.player()->asset().data().skeleton);
+        AGI_EXPECT(bind.evaluate(*motion.player()->asset().data().skeleton));
+        upperLen = (jointAt(bind, h.lower) - jointAt(bind, h.upper)).length();
+        foreLen = (jointAt(bind, h.hand) - jointAt(bind, h.lower)).length();
+    }
+
+    // One frame of agi_village: the presentation, then the body (after the ticks).
+    void frame(Yard& y, f32 dt, Stats& s) {
+        const CombatFrame f = show.frame(y.game, 1.0f, y.dt);
+        PlayerMotionState m{};
+        m.feet = y.character->position();
+        m.up = y.character->up();
+        m.velocity = y.character->velocity();
+        m.bodyFacing = Quat::fromAxisAngle({0, 1, 0}, std::atan2(y.lookDir.x, y.lookDir.z));
+        m.aim = y.lookDir;
+        m.grounded = y.character->isGrounded();
+        m.dodging = y.character->isDodging();
+        m.dodgeProgress = y.character->dodgeProgress();
+        m.combat = y.game.fighter().phase() != combat::SwordPhase::Idle || f.faceAim;
+        m.visible = true;
+        m.dt = dt;
+        m.physics = &y.world;
+        m.groundFilter = y.character->queryFilter(kQueryStatic);
+        m.held = f.held;
+        m.stowed = f.stowed;
+        m.action = f.action;
+        m.teleported = cut;
+        if (cut) haveWrist = false;
+        cut = false;
+        motion.beginFrame();
+        motion.updatePlayer(m);
+        measure(y, f, s);
+    }
+
+    void measure(Yard& y, const CombatFrame& f, Stats& s) {
+        ++s.frames;
+        const AnimatedCharacter& c = *motion.player();
+        const motion::Pose& pose = c.animator().pose();
+        const motion::HandRig& h = c.asset().actions().hand;
+        const motion::GripResult& g = motion.equipment().grip;
+        // Bones keep their lengths, whatever the grip did.
+        s.maxBoneError = std::max({s.maxBoneError, std::fabs((jointAt(pose, h.lower) - jointAt(pose, h.upper)).length() - upperLen),
+                                   std::fabs((jointAt(pose, h.hand) - jointAt(pose, h.lower)).length() - foreLen)});
+        const bool inHand = y.game.fighter().hasSolidPose() && y.game.fighter().canStrike();
+        switch (g.state) {
+            case motion::GripState::Held: ++s.held; break;
+            case motion::GripState::Short: ++s.shortGrip; break;
+            case motion::GripState::Releasing: ++s.released; break;
+            case motion::GripState::None: ++s.none; break;
+        }
+        if (!inHand && (g.state == motion::GripState::Held || g.state == motion::GripState::Short)) ++s.notInHandHeld;
+        if (g.state == motion::GripState::Short) {
+            s.maxShort = std::max(s.maxShort, g.shortfall);
+            s.sumShort += g.shortfall;
+        }
+        if (g.state == motion::GripState::Held || g.state == motion::GripState::Short) {
+            // The hold point, measured in the world from the drawn pose.
+            const Vec3 hold = motion.skeletonToWorld(pose.models()[static_cast<usize>(h.hand)].transformPoint(h.holdPoint));
+            const combat::BladePose sword = y.game.fighter().renderPose(1.0f);
+            const f32 d = pointSegment(hold, sword.guard() + sword.direction * f.held.holdMin,
+                                       sword.guard() + sword.direction * f.held.holdMax);
+            if (g.state == motion::GripState::Held) s.maxHandError = std::max(s.maxHandError, d);
+            const Vec3 axis = motion.equipment().heldRotation.rotate({0, 0, 1});
+            s.maxAxisError = std::max(s.maxAxisError, std::atan2(Vec3::cross(axis, sword.direction).length(), Vec3::dot(axis, sword.direction)));
+            s.minElbow = std::min(s.minElbow, g.elbow);
+            s.maxElbow = std::max(s.maxElbow, g.elbow);
+            const Vec3 wrist = motion.skeletonToWorld(jointAt(pose, h.hand));
+            const Vec3 nominal = sword.guard() + sword.direction * f.held.holdNominal;
+            if (haveWrist) {
+                const f32 hand = (wrist - lastWrist).length(), handle = (nominal - lastHold).length();
+                s.maxWristStep = std::max(s.maxWristStep, hand);
+                s.maxSwordStep = std::max(s.maxSwordStep, handle);
+                s.maxStepExcess = std::max(s.maxStepExcess, hand - handle);
+            }
+            lastWrist = wrist;
+            lastHold = nominal;
+            haveWrist = true;
+        } else {
+            haveWrist = false;
+        }
+        // The body's action is the gameplay's on this very frame.
+        const motion::AnimatorDebug& dbg = c.animator().debug();
+        const u16 expected = f.action.action == PlayerAction::None ? motion::kNoAction : c.asset().actionIndex(playerActionName(f.action.action));
+        if (expected != motion::kNoAction && dbg.action != motion::kNoAction && dbg.action != expected) ++s.actionMismatch;
+        if (expected == motion::kNoAction && dbg.action != motion::kNoAction) ++s.actionMismatch;
+    }
+};
+
+// Ticks the yard for `seconds`, two ticks a frame (60 Hz frames, 120 Hz ticks), the body every frame.
+void play(Yard& y, Body* b, f32 seconds, Stats& s, const PlayerCommands& held = {}, const CharacterInput& input = {}) {
+    const int frames = static_cast<int>(std::lround(seconds * 60.0f));
+    for (int i = 0; i < frames; ++i) {
+        for (int t = 0; t < 2; ++t) {
+            y.tick(held, input);
+            if (b) b->show.afterTick(y.game, y.dt);
+        }
+        if (b) b->frame(y, 2.0f * y.dt, s);
+    }
+}
+void press(Yard& y, Body* b, bool PlayerCommands::*command, Stats& s, const PlayerCommands& held = {}, const CharacterInput& input = {}) {
+    PlayerCommands c = held;
+    c.*command = true;
+    y.tick(c, input);
+    if (b) b->show.afterTick(y.game, y.dt);
+    y.tick(held, input);
+    if (b) {
+        b->show.afterTick(y.game, y.dt);
+        b->frame(y, 2.0f * y.dt, s);
+    }
+}
+
+std::string line(const char* name, const Stats& s) {
+    const f32 n = static_cast<f32>(std::max(s.frames, 1u));
+    return std::format("  {:<26} frames {:4} held {:5.1f}% short {:5.1f}% (max {:.3f} m, mean {:.3f}) released {:4.1f}% none {:4.1f}% | "
+                       "hand err {:.4f} m bone err {:.6f} m axis err {:.6f} rad elbow {:.0f}..{:.0f} deg step: wrist {:.3f} handle {:.3f} excess {:.3f} m",
+                       name, s.frames, 100.0f * s.held / n, 100.0f * s.shortGrip / n, s.maxShort,
+                       s.shortGrip ? s.sumShort / static_cast<f32>(s.shortGrip) : 0.0f, 100.0f * s.released / n, 100.0f * s.none / n,
+                       s.maxHandError, s.maxBoneError, s.maxAxisError, s.minElbow * 57.2958f, s.maxElbow * 57.2958f, s.maxWristStep, s.maxSwordStep, s.maxStepExcess);
+}
+
+// The script every scenario at one place runs: rest, light chain, heavy, guard
+// (and an attack out of it), a walk in guard, a light attack cut by a dodge.
+void routine(Yard& y, Body* b, Stats& s) {
+    play(y, b, 0.4f, s);
+    press(y, b, &PlayerCommands::lightAttack, s);
+    play(y, b, 0.15f, s);
+    press(y, b, &PlayerCommands::lightAttack, s);
+    play(y, b, 0.15f, s);
+    press(y, b, &PlayerCommands::lightAttack, s);
+    play(y, b, 0.6f, s);
+    press(y, b, &PlayerCommands::heavyAttack, s);
+    play(y, b, 1.0f, s);
+    PlayerCommands guard{};
+    guard.guardHeld = true;
+    play(y, b, 0.5f, s, guard);
+    press(y, b, &PlayerCommands::lightAttack, s, guard);
+    play(y, b, 0.5f, s);
+    CharacterInput walk{};
+    walk.move = Vec3{0.7f, 0.0f, 0.0f};
+    play(y, b, 0.6f, s, guard, walk);
+    play(y, b, 0.3f, s);
+    press(y, b, &PlayerCommands::lightAttack, s);
+    PlayerCommands dodge{};
+    dodge.dodge = true;
+    dodge.dodgeDirection = Vec3{1.0f, 0.0f, 0.0f};
+    y.tick(dodge);
+    if (b) b->show.afterTick(y.game, y.dt);
+    play(y, b, 0.8f, s);
+    y.rest();
+    if (b) b->show.afterTick(y.game, y.dt);
+}
+
+// Where the player stands: the yard (open ground at the spawn) and each station of the bench.
+struct Place {
+    const char* name;
+    Vec3 feet;
+    Vec3 look;
+};
+
+} // namespace
+
+int main(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i) g_report |= std::strcmp(argv[i], "--report") == 0;
+    Yard yard;
+    if (!yard.ok) return 1;
+    sandbox::BladeLab lab;
+    lab.build(yard.world, kBench);
+    Body body;
+    if (!body.ok) return 1;
+
+    std::vector<Place> places{{"yard (spawn)", yard.manifest.spawnPosition(), {0, 0, 1}}};
+    for (usize st = 0; st < sandbox::BladeLab::kStations; ++st) {
+        const auto station = static_cast<sandbox::BladeLab::Station>(st);
+        places.push_back({sandbox::BladeLab::stationName(station).data(), lab.stand(station), {0, -0.05f, 1}});
+    }
+    // Close to the wall: half a metre from its face.
+    places.push_back({"wall, 0.5 m", lab.stand(sandbox::BladeLab::Station::Wall) + Vec3{0, 0, 0.30f}, {0, -0.05f, 1}});
+    places.push_back({"corridor, turned", lab.stand(sandbox::BladeLab::Station::Corridor) + Vec3{0, 0, 0.6f}, {1, 0, 0.2f}});
+
+    Stats total{};
+    report("M7 grip of the solid sword (60 Hz frames, 120 Hz ticks):");
+    for (const Place& p : places) {
+        Stats s{};
+        yard.stand(p.feet);
+        yard.look(p.look);
+        body.cut = true;
+        lab.reset(yard.world);
+        routine(yard, &body, s);
+        report(line(p.name, s));
+        // Per place: the arm is never stretched, the hand on the handle when
+        // it holds, the drawn axis the sword's, nothing held out of the hand.
+        AGI_EXPECT(s.maxBoneError < 1.0e-4f);
+        AGI_EXPECT(s.maxHandError < 0.003f);
+        AGI_EXPECT(s.maxAxisError < 1.0e-3f);
+        AGI_EXPECT(s.notInHandHeld == 0u);
+        AGI_EXPECT(s.actionMismatch == 0u);
+        total.frames += s.frames;
+        total.held += s.held;
+        total.shortGrip += s.shortGrip;
+        total.maxShort = std::max(total.maxShort, s.maxShort);
+        total.sumShort += s.sumShort;
+        total.released += s.released;
+        total.none += s.none;
+        total.maxHandError = std::max(total.maxHandError, s.maxHandError);
+        total.maxBoneError = std::max(total.maxBoneError, s.maxBoneError);
+        total.maxAxisError = std::max(total.maxAxisError, s.maxAxisError);
+        total.minElbow = std::min(total.minElbow, s.minElbow);
+        total.maxElbow = std::max(total.maxElbow, s.maxElbow);
+        total.maxWristStep = std::max(total.maxWristStep, s.maxWristStep);
+        total.maxSwordStep = std::max(total.maxSwordStep, s.maxSwordStep);
+        total.maxStepExcess = std::max(total.maxStepExcess, s.maxStepExcess);
+    }
+    report(line("all", total));
+
+    // A closet 0.8 m wide with a block over the sword's shoulder: the solid
+    // sword finds the only pose there is in the hand (down beside the body,
+    // stopped at contact) and the hand holds it there; never one frame held
+    // while the sword is not in the hand.
+    {
+        const Vec3 at = kBench + Vec3{-4.0f, 0.0f, -4.5f};
+        std::vector<BodyHandle> walls;
+        const auto wall = [&](const Vec3& half, const Vec3& p) {
+            walls.push_back(yard.world.createBody(BodyType::Static, Collider::makeBox(half), PhysicsMaterial::stone(), at + p));
+        };
+        wall({0.03f, 1.5f, 0.46f}, {0.43f, 1.5f, 0.0f});
+        wall({0.03f, 1.5f, 0.46f}, {-0.43f, 1.5f, 0.0f});
+        wall({0.46f, 1.5f, 0.03f}, {0.0f, 1.5f, 0.43f});
+        wall({0.46f, 1.5f, 0.03f}, {0.0f, 1.5f, -0.43f});
+        wall({0.46f, 0.05f, 0.46f}, {0.0f, 1.95f, 0.0f});
+        const BodyHandle block = yard.world.createBody(BodyType::Static, Collider::makeBox({0.115f, 0.08f, 0.14f}), PhysicsMaterial::stone(),
+                                                       at + Vec3{0.285f, 1.82f, 0.26f});
+        yard.world.updateBroadphase();
+        yard.stand(at + Vec3{0.0f, 0.02f, 0.0f});
+        yard.look({0, 0, 1});
+        body.cut = true;
+        Stats s{};
+        play(yard, &body, 0.6f, s);
+        const combat::BladeStatus status = yard.game.fighter().solid().status();
+        const Vec3 feet = yard.character->position() - at;
+        const combat::BladePose kept = yard.game.fighter().solidPose();
+        report(std::format("  closet with a block over the shoulder: feet ({:.2f}, {:.2f}, {:.2f}) from the closet, sword {} (dir {:.2f} {:.2f} {:.2f}, grip {:.2f}), "
+                           "grip {} ({} frames held while not in the hand)",
+                           feet.x, feet.y, feet.z, combat::bladeStatusName(status), kept.direction.x, kept.direction.y, kept.direction.z, kept.grip,
+                           motion::gripStateName(body.motion.equipment().grip.state), s.notInHandHeld));
+        AGI_EXPECT(s.notInHandHeld == 0u);
+        AGI_EXPECT(yard.game.fighter().canStrike() == (body.motion.equipment().grip.state == motion::GripState::Held ||
+                                                       body.motion.equipment().grip.state == motion::GripState::Short));
+        AGI_EXPECT(s.maxHandError < 0.003f && s.maxBoneError < 1.0e-4f);
+        (void)yard.world.removeBody(block);
+        yard.world.updateBroadphase();
+        Stats back{};
+        play(yard, &body, 0.6f, back);
+        report(std::format("  block removed: sword {}, grip {}", combat::bladeStatusName(yard.game.fighter().solid().status()),
+                           motion::gripStateName(body.motion.equipment().grip.state)));
+        AGI_EXPECT(yard.game.fighter().canStrike());
+        AGI_EXPECT(body.motion.equipment().grip.state == motion::GripState::Held ||
+                   body.motion.equipment().grip.state == motion::GripState::Short);
+        for (const BodyHandle w : walls) (void)yard.world.removeBody(w);
+        yard.world.updateBroadphase();
+    }
+
+    // The sword leaves the hand (Withdrawn, Obstructed, or nothing to hold):
+    // the hand stops holding on that same frame and goes back to the
+    // animation over ActionSet::gripRelease, never holding a pose that is gone.
+    {
+        yard.stand(yard.manifest.spawnPosition());
+        yard.look({0, 0, 1});
+        body.cut = true;
+        Stats s{};
+        play(yard, &body, 0.3f, s);
+        AGI_EXPECT(body.motion.equipment().grip.state == motion::GripState::Held);
+        const CombatFrame f = body.show.frame(yard.game, 1.0f, yard.dt);
+        PlayerMotionState m{};
+        m.feet = yard.character->position();
+        m.up = yard.character->up();
+        m.aim = yard.lookDir;
+        m.combat = true;
+        m.visible = true;
+        m.dt = 1.0f / 60.0f;
+        m.held = f.held;
+        m.held.active = false; // what the presentation says when the sword is not in the hand
+        body.motion.beginFrame();
+        body.motion.updatePlayer(m);
+        AGI_EXPECT(body.motion.equipment().grip.state == motion::GripState::Releasing);
+        const f32 release = body.motion.player()->asset().actions().gripRelease;
+        for (int i = 0; i < static_cast<int>(std::ceil(release * 60.0f)) + 1; ++i) {
+            body.motion.beginFrame();
+            body.motion.updatePlayer(m);
+        }
+        AGI_EXPECT(body.motion.equipment().grip.state == motion::GripState::None);
+        m.held.active = true; // back in the hand: held at once
+        body.motion.beginFrame();
+        body.motion.updatePlayer(m);
+        AGI_EXPECT(body.motion.equipment().grip.state == motion::GripState::Held);
+    }
+
+    // The gameplay with the body and without it: the same, bit for bit (the
+    // presentation and the body only read).
+    {
+        const auto run = [&](bool withBody) {
+            Yard y;
+            Stats s{};
+            if (withBody) {
+                Body b;
+                routine(y, &b, s);
+            } else {
+                routine(y, nullptr, s);
+            }
+            const rpg::RpgWorld& rpg = y.game.rpg();
+            return std::format("{:a} {:a} {:a} | {:a} {:a} | {} {} {}", y.character->position().x, y.character->position().y,
+                               y.character->position().z, rpg.resource(y.game.player(), rpg::Resource::Stamina),
+                               rpg.resource(y.game.player(), rpg::Resource::Mana), y.game.fighter().attackSerial(), y.game.dodges(),
+                               static_cast<int>(y.game.fighter().phase()));
+        };
+        const std::string a = run(true), b = run(false);
+        report("  gameplay with body:    " + a);
+        report("  gameplay without body: " + b);
+        AGI_EXPECT(a == b);
+    }
+
+    // No allocation per frame of the body (counted where the build counts).
+    {
+        yard.stand(yard.manifest.spawnPosition());
+        Stats s{};
+        play(yard, &body, 0.3f, s);
+        const CpuMemorySnapshot before = MemoryTracker::captureSnapshot();
+        routine(yard, &body, s);
+        const u64 allocations = MemoryTracker::diff(before, MemoryTracker::captureSnapshot()).allocations;
+        if (MemoryTracker::isEnabled()) {
+            report(std::format("  allocations in a routine (gameplay and body): {}", allocations));
+            // The gameplay allocates on its own (messages); the body must not add any: measured alone below.
+        }
+        const CpuMemorySnapshot b0 = MemoryTracker::captureSnapshot();
+        for (int i = 0; i < 120; ++i) body.frame(yard, 1.0f / 60.0f, s);
+        const u64 bodyAllocations = MemoryTracker::diff(b0, MemoryTracker::captureSnapshot()).allocations;
+        if (MemoryTracker::isEnabled()) {
+            report(std::format("  allocations in 120 body frames: {}", bodyAllocations));
+            AGI_EXPECT(bodyAllocations == 0u);
+        }
+    }
+
+    if (g_failures == 0) std::cout << "agi_motion_combat_tests: all passed\n";
+    return g_failures;
+}

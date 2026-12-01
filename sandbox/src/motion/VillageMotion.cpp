@@ -38,6 +38,38 @@ using Clock = std::chrono::steady_clock;
 
 } // namespace
 
+const char* playerActionName(PlayerAction action) noexcept {
+    switch (action) {
+        case PlayerAction::None: return "none";
+        case PlayerAction::LightAttack: return "light_attack";
+        case PlayerAction::HeavyAttack: return "heavy_attack";
+        case PlayerAction::ArcaneAttack: return "arcane_attack";
+        case PlayerAction::Guard: return "guard";
+        case PlayerAction::CastRelease: return "cast_release";
+        case PlayerAction::CastSustain: return "cast_sustain";
+        case PlayerAction::Count: break;
+    }
+    return "?";
+}
+
+math::Quat VillageMotion::skeletonToWorldRotation() const noexcept {
+    return (m_playerWorld.rotation * m_asset->modelToCharacter() * m_asset->skeletonRootRotation()).normalized();
+}
+
+math::Vec3 VillageMotion::skeletonToWorld(const math::Vec3& p) const noexcept {
+    const math::Quat r = (m_playerWorld.rotation * m_asset->modelToCharacter()).normalized();
+    return m_playerWorld.position + r.rotate(m_asset->data().skeletonRoot.transformPoint(p));
+}
+
+math::Vec3 VillageMotion::worldToSkeleton(const math::Vec3& p) const noexcept {
+    const math::Quat r = (m_playerWorld.rotation * m_asset->modelToCharacter()).normalized();
+    const math::Vec3 model = r.conjugate().rotate(p - m_playerWorld.position);
+    const math::Affine3x4& root = m_asset->data().skeletonRoot;
+    // A plain rotation and a translation (checked at load): its inverse.
+    const math::Vec3 t{root.m[0][3], root.m[1][3], root.m[2][3]};
+    return m_asset->skeletonRootRotation().conjugate().rotate(model - t);
+}
+
 f32 VillageMotion::GroundProbe::groundHeight(const math::Vec3& skeletonPoint) const noexcept {
     if (!physics) return std::numeric_limits<f32>::quiet_NaN();
     const math::Vec3 world = feet + rotation.rotate(skeletonRoot.transformPoint(skeletonPoint));
@@ -76,6 +108,8 @@ bool VillageMotion::loadWith(GraphicsDevice* device, const VillageMotionOptions&
     m_asset = CharacterAsset::load(device, options.characterPath, CharacterAssetConfig{}, error);
     if (!m_asset) return false;
     m_player = std::make_unique<AnimatedCharacter>(m_asset, device);
+    for (usize a = 0; a < kPlayerActionCount; ++a)
+        m_actionIndex[a] = m_asset->actionIndex(playerActionName(static_cast<PlayerAction>(a)));
     m_toe[0] = m_asset->locomotion().rig.toe[0];
     m_toe[1] = m_asset->locomotion().rig.toe[1];
     if (m_options.path == SkinningPath::Gpu && !m_player->gpuReady()) m_options.path = SkinningPath::Cpu;
@@ -213,8 +247,42 @@ bool VillageMotion::updatePlayer(const PlayerMotionState& s) {
         m_groundProbe.skeletonRoot = m_asset->data().skeletonRoot;
         in.ground = &m_groundProbe;
     }
+    // M7: what the hand holds (the solid sword as drawn), in skeleton space.
+    m_grip = {};
+    if (s.held.active) {
+        m_grip.active = true;
+        m_grip.origin = worldToSkeleton(s.held.guard);
+        m_grip.axis = skeletonToWorldRotation().conjugate().rotate(s.held.axis).normalized();
+        m_grip.holdNominal = s.held.holdNominal;
+        m_grip.holdMin = s.held.holdMin;
+        m_grip.holdMax = s.held.holdMax;
+    }
+    in.grip = &m_grip;
+    // M7: the action, by meaning, as the asset knows it.
+    m_action = {};
+    m_action.action = m_actionIndex[static_cast<usize>(s.action.action)];
+    m_action.phase = s.action.phase;
+    m_action.progress = s.action.progress;
+    m_action.phaseTime = s.action.phaseTime;
+    m_action.instance = s.action.instance;
+    in.action = &m_action;
     if (!m_player->update(in)) ++m_stats.failures;
     m_playerVisible = s.visible;
+    // M7: the equipment as the body shows it.
+    m_equipment = {};
+    m_equipment.drawn = s.visible;
+    m_equipment.grip = m_player->animator().debug().grip;
+    if (m_equipment.grip.state != motion::GripState::None)
+        m_equipment.heldRotation = (skeletonToWorldRotation() * m_equipment.grip.held.rotation).normalized();
+    if (s.stowed) {
+        motion::EquipmentFrame f{};
+        if (const motion::Socket* socket = m_asset->socket(s.stowSocket);
+            socket && motion::socketFrame(m_player->animator().pose(), *socket, f)) {
+            m_equipment.stowed = true;
+            m_equipment.stowOrigin = skeletonToWorld(f.origin);
+            m_equipment.stowRotation = (skeletonToWorldRotation() * f.rotation).normalized();
+        }
+    }
     m_stats.animateUs += microsSince(t0);
     ++m_stats.characters;
     if (m_playerVisible) m_draws.push_back(m_player->draw(m_playerWorld, m_options.path));
@@ -261,7 +329,14 @@ std::string VillageMotion::describe() const {
                        stateName, m_playerSpeed, 100.0f * dbg.idleWeight,
                        dbg.gaitA < gaits.size() ? gaits[dbg.gaitA].name : "?", 100.0f * (1.0f - dbg.gaitBlend),
                        dbg.gaitB < gaits.size() ? gaits[dbg.gaitB].name : "?", dbg.phase, dbg.rate, m_stats.characters,
-                       m_stats.animateUs, m_options.path == SkinningPath::Gpu ? "GPU" : "CPU", m_stats.failures);
+                       m_stats.animateUs, m_options.path == SkinningPath::Gpu ? "GPU" : "CPU", m_stats.failures) +
+           // M7: the hand on the solid sword, and the action shown.
+           std::format("\nAGI Motion M7: mão {} (falta {:.3f} m, cotovelo {:.0f}°, clavícula {:.0f}°) | ação {} {} {:.2f} s | "
+                       "desvanecendo {:.0f}% | trocas {}",
+                       motion::gripStateName(m_equipment.grip.state), m_equipment.grip.shortfall, m_equipment.grip.elbow * 57.2958f,
+                       m_equipment.grip.clavicle * 57.2958f,
+                       dbg.action == motion::kNoAction ? "nenhuma" : std::format("#{}", dbg.action), motion::actionPhaseName(dbg.actionPhase),
+                       dbg.actionTime, 100.0f * dbg.upperFade, dbg.actionChanges);
 }
 
 } // namespace agi::sandbox

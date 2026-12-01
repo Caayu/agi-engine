@@ -48,6 +48,39 @@ struct CharacterAssetConfig {
     // foot leaves it, so its backward slide is the gait's ground speed.
     std::vector<std::string> leftFoot{"ball_l", "DEF-toe.L", "LeftToeBase", "mixamorig:LeftToeBase", "foot_l", "DEF-foot.L"};
     std::vector<std::string> rightFoot{"ball_r", "DEF-toe.R", "RightToeBase", "mixamorig:RightToeBase", "foot_r", "DEF-foot.R"};
+
+    // ---- M7: equipment and actions ------------------------------------------
+    // The dominant hand's chain (clavicle, upper arm, forearm, wrist) and the
+    // finger joints its hold is measured from (index, middle, little finger,
+    // thumb, first phalanges). Any missing: the hand holds nothing.
+    std::vector<std::string> handJoints{"clavicle_r", "upperarm_r", "lowerarm_r", "hand_r"};
+    std::vector<std::string> handMeasure{"index_01_r", "middle_01_r", "pinky_01_r", "thumb_01_r"};
+    // Which way the elbow goes when the animation's says nothing (character frame).
+    math::Vec3 elbowHint{0.35f, -1.0f, -0.25f};
+    // A clip whose dominant hand is closed on a grip (its fingers are used).
+    // Optional: without it the fingers keep the animation's.
+    std::string gripClip{"Sword_Idle"};
+    f32 gripClipTime{0.0f};
+    // Regions of the body, as subtrees of these joints (masks of the layers).
+    std::string upperBodyRoot{"spine_01"};                   // the trunk and everything above it
+    std::vector<std::string> armRoots{"clavicle_l", "clavicle_r"};
+    std::vector<std::string> torsoJoints{"spine_01", "spine_02", "spine_03", "neck_01", "head"};
+    std::string dominantHandRoot{"hand_r"};
+    // Places for equipment on the body, written in the character's frame
+    // (+X right, +Y up, +Z front) relative to the joint as it stands in the
+    // bind pose, so they can be authored without knowing the rig's bone axes.
+    // axis: where the piece points (a blade: guard to tip); across: its width.
+    struct SocketSpec {
+        std::string name;
+        std::string joint;
+        math::Vec3 position{};
+        math::Vec3 axis{0.0f, -1.0f, 0.0f};
+        math::Vec3 across{1.0f, 0.0f, 0.0f};
+    };
+    // A long blade across the back: the guard over the right shoulder blade,
+    // the tip down by the left hip (the sword is 1.35 m of blade: at the hip
+    // its tip would be in the ground).
+    std::vector<SocketSpec> sockets{{"back", "spine_03", {0.14f, 0.20f, -0.17f}, {-0.30f, -0.95f, -0.06f}, {0.0f, 0.0f, -1.0f}}};
 };
 
 struct GaitReport {
@@ -66,6 +99,14 @@ public:
 
     const SkinnedModelData&             data() const noexcept { return m_data; }
     const motion::LocomotionSet&        locomotion() const noexcept { return m_set; }
+    // M7: actions, masks, the dominant hand (valid() false: no grip, no actions).
+    const motion::ActionSet&            actions() const noexcept { return m_actions; }
+    // A socket by name (null if the asset has none of that name).
+    const motion::Socket*               socket(std::string_view name) const noexcept;
+    // An action by its meaning (CharacterAssetConfig::actions), kNoAction if none.
+    u16                                 actionIndex(std::string_view name) const noexcept;
+    // Rotation part of the skeleton's root transform (a plain rotation: checked at load).
+    const math::Quat&                   skeletonRootRotation() const noexcept { return m_rootRotation; }
     const SkinnedMesh*                  gpuMesh() const noexcept { return m_gpu.get(); }
     std::span<const Material>           materials() const noexcept { return m_materials; }
     std::span<const GaitReport>         gaits() const noexcept { return m_gaits; }
@@ -84,6 +125,12 @@ private:
     std::vector<GaitReport>             m_gaits;
     f32                                 m_height{0.0f};
     math::Quat                          m_modelToCharacter{};
+    // M7.
+    motion::ActionSet                   m_actions;
+    std::vector<motion::JointMask>      m_masks;   // fixed once built: m_actions points into it
+    std::vector<std::pair<std::string, motion::Socket>> m_sockets;
+    std::vector<std::string>            m_actionNames; // index = action id
+    math::Quat                          m_rootRotation{};
 };
 
 class AnimatedCharacter {

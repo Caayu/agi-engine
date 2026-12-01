@@ -545,6 +545,15 @@ target_link_libraries(agi_dodge_village_tests PRIVATE agi_arcana_game agi_playgr
 agi_apply_optimization_policy(agi_dodge_village_tests)
 add_test(NAME agi_dodge_village_tests COMMAND agi_dodge_village_tests WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 
+# AGI Motion M7: the body and the solid sword together in the village and at the
+# blade bench (the hand goes to the sword; arm never stretched; same gameplay
+# with and without the body; actions on the same frame). --report prints it.
+add_executable(agi_motion_combat_tests MotionCombatVillageTests.cpp)
+target_link_libraries(agi_motion_combat_tests PRIVATE agi_combat_presentation agi_blade_lab agi_arcana_game agi_playground_level agi_village_assets agi_engine agi_project_warnings)
+target_compile_definitions(agi_motion_combat_tests PRIVATE AGI_SOURCE_ROOT="${PROJECT_SOURCE_DIR}")
+agi_apply_optimization_policy(agi_motion_combat_tests)
+add_test(NAME agi_motion_combat_tests COMMAND agi_motion_combat_tests WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+
 # v0.6.7C-R1: gravity, the sword, the view and the village together, as the
 # executable ticks them (the frame the sword is asked for in, the eyes, the
 # edges of gravity fields, the roofs and walls of the real houses).
@@ -593,7 +602,7 @@ set_property(TEST
     agi_village_collision_tests agi_arcana_village_tests agi_rpg_village_tests
     agi_elements_village_tests agi_progression_village_tests
     agi_inventory_village_tests agi_social_village_tests agi_ui_tests agi_village_ui_check
-    agi_gravity_lab_tests agi_dodge_village_tests
+    agi_gravity_lab_tests agi_dodge_village_tests agi_motion_combat_tests
     APPEND PROPERTY LABELS village)
 set_property(TEST agi_ui_tests agi_village_ui_check agi_input_tap_tests APPEND PROPERTY LABELS ui)
 # Under one second in Release: the quick loop while editing rules.

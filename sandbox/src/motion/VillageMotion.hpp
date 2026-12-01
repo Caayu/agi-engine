@@ -9,6 +9,7 @@
 
 #include "agi/physics/PhysicsWorld.hpp"
 
+#include <array>
 #include <memory>
 #include <span>
 #include <string>
@@ -21,6 +22,45 @@ struct VillageMotionOptions {
     bool enabled{true};
     bool showcase{true};
     SkinningPath path{SkinningPath::Gpu};
+};
+
+// M7: the actions of the player the body can show, by meaning. The asset maps
+// each one to a clip and its windows (CharacterAssetConfig::actions); the
+// gameplay says which one is under way, in which phase and how far
+// (sandbox/src/motion/CombatPresentation).
+enum class PlayerAction : u8 {
+    None,
+    LightAttack,
+    HeavyAttack,
+    ArcaneAttack,
+    Guard,
+    CastRelease, // a spell left the hand (instant)
+    CastSustain, // a spell is being held (telekinesis)
+    Count
+};
+inline constexpr usize kPlayerActionCount = static_cast<usize>(PlayerAction::Count);
+[[nodiscard]] const char* playerActionName(PlayerAction action) noexcept;
+
+// M7: what the dominant hand holds this frame, in the world: the solid sword
+// exactly as it is drawn (its guard and its axis; combat::BladeResolver keeps
+// it). The handle is the stretch of the axis behind the guard the hand may
+// hold (metres from the guard, negative towards the pommel).
+struct HeldPiece {
+    bool active{false};
+    math::Vec3 guard{};
+    math::Vec3 axis{0.0f, 0.0f, 1.0f};
+    f32 holdNominal{-0.075f};
+    f32 holdMin{-0.17f};
+    f32 holdMax{-0.04f};
+};
+
+// What the gameplay's action is this frame (the gameplay's own clock).
+struct PlayerActionState {
+    PlayerAction       action{PlayerAction::None};
+    motion::ActionPhase phase{motion::ActionPhase::None};
+    f32                progress{0.0f};
+    f32                phaseTime{0.0f};
+    u32                instance{0};
 };
 
 // What the player's gameplay looks like this frame (all from the controller,
@@ -46,6 +86,23 @@ struct PlayerMotionState {
     bool jumped{false};
     bool landed{false};
     f32  landingSpeed{0.0f};
+    // M7: what the hand holds, what is stowed on the body, the action.
+    HeldPiece held{};
+    bool stowed{false};                 // a carried piece is on the body, in its socket
+    std::string_view stowSocket{"back"};
+    PlayerActionState action{};
+};
+
+// M7: the player's equipment as the body shows it this frame (world space).
+struct PlayerEquipmentView {
+    bool drawn{false};                  // the body is drawn (third person)
+    motion::GripResult grip{};          // the dominant hand (state None: it holds nothing)
+    // The held piece's frame in the world while the hand holds it: guard and
+    // axis are the request's (the solid sword's), the roll about the axis is the hand's.
+    math::Quat heldRotation{};
+    bool stowed{false};
+    math::Vec3 stowOrigin{};            // the piece's guard in its socket
+    math::Quat stowRotation{};
 };
 
 struct MotionFrameStats {
@@ -65,6 +122,12 @@ public:
     // (the transform that is drawn: feet, up, visual facing, model front).
     [[nodiscard]] bool playerJointWorld(u32 joint, math::Vec3& out) const noexcept;
     [[nodiscard]] const AnimatedCharacter* player() const noexcept { return m_player.get(); }
+    // M7: what the body did with the equipment this frame.
+    [[nodiscard]] const PlayerEquipmentView& equipment() const noexcept { return m_equipment; }
+    // M7: skeleton space <-> world, as the body is drawn this frame.
+    [[nodiscard]] math::Vec3 skeletonToWorld(const math::Vec3& p) const noexcept;
+    [[nodiscard]] math::Vec3 worldToSkeleton(const math::Vec3& p) const noexcept;
+    [[nodiscard]] math::Quat skeletonToWorldRotation() const noexcept;
 
     // Showcase walkers around `centre`, feet put on the ground by `physics`.
     void placeShowcase(const PhysicsWorld& physics, const QueryFilter& ground, const math::Vec3& centre);
@@ -123,6 +186,11 @@ private:
     i32                                   m_toe[2]{-1, -1};
     GroundProbe                           m_groundProbe{};
     f32                                   m_holdFacing{0.0f}; // s the facing stays after a dodge
+    // M7.
+    PlayerEquipmentView                   m_equipment{};
+    motion::GripRequest                   m_grip{};
+    motion::ActionInput                   m_action{};
+    std::array<u16, kPlayerActionCount>   m_actionIndex{};    // PlayerAction -> the asset's action (kNoAction: none)
     std::vector<Walker>                   m_walkers;
     std::vector<SkinnedDraw>              m_draws;
     MotionFrameStats                      m_stats{};
