@@ -43,7 +43,7 @@ fala Do poço à lareira da Ragnhild, tudo neste vale tem um traço de magia. As
 opcao Entendi. -> inicio
 
 no espada_velha
-fala Deixe-me ver... Por Thor, isso é trabalho do meu avô, Hrafn. Olhe a marca no talão: um corvo de três penas. Ele forjou meia dúzia dessas para a guarda do Jarl, antes da grande nevasca.
+fala Deixe-me ver... Pelas pedras, isso é trabalho do meu avô, Hrafn. Olhe a marca no talão: um corvo de três penas. Ele forjou meia dúzia dessas para a guarda do Jarl, antes da grande nevasca.
 + O aço está cansado, mas a alma da lâmina é boa. Cuide dela. Um dia, se me trouxer ferro decente, eu a devolvo ao fio que ela merece.
 opcao Vou cuidar dela. {marca:eirik.espada_vista} -> inicio
 opcao Até mais. {marca:eirik.espada_vista} -> fim
@@ -71,7 +71,7 @@ fala Arne e Gunnar. Bons homens, cheiravam a resina e a cerveja. Saíram para o 
 opcao Vou falar com ele. {marca:ouviu.lenhadores} -> inicio
 
 no ferro
-fala Preciso de ferro de pântano, do bom, daquele que vem do brejo além do moinho. O de mercador vem cheio de escória. Se um dia passar por lá, traga o que conseguir carregar.
+fala Preciso de ferro de pântano, do bom, daquele que vem do brejo do outro lado do lago. O de mercador vem cheio de escória. Se um dia passar por lá, traga o que conseguir carregar.
 + Não posso pagar muito agora, mas pago com trabalho. Uma lâmina afiada vale mais que moeda quando a neve chega.
 opcao Vou ficar de olho. {marca:eirik.ferro} -> inicio
 opcao Não prometo nada. {marca:eirik.ferro} -> inicio
@@ -162,7 +162,7 @@ opcao Vou ver o que posso fazer. -> inicio
 opcao Que coisa te pegou? -> trilha_ferido
 
 no curado
-fala [sabe:ajuda] Por Odin... queima como hidromel ruim, mas já sinto a perna esquentar. Obrigado, forasteiro. A guarda do Jarl não esquece quem ajuda, e eu muito menos.
+fala [sabe:ajuda] Pelos antigos... queima como hidromel ruim, mas já sinto a perna esquentar. Obrigado, forasteiro. A guarda do Jarl não esquece quem ajuda, e eu muito menos.
 + Você merece saber o que vi lá em cima. Mas não aqui, no meio da estrada.
 fala Obrigado.
 opcao O que você viu na trilha? -> trilha
@@ -230,7 +230,7 @@ fala Deixe-me cheirar... Sim, é boa. Mel, raiz-forte e essência bem posta. Gua
 opcao Vou pensar nisso. -> inicio
 
 no doentes
-fala Doentes, poucos, graças aos deuses. Mas tem uma coisa que me preocupa mais que febre. A filha do moleiro voltou da floresta fria no outono, sem um arranhão, mas sem a centelha. Nenhuma mana. Como se alguém tivesse bebido dela.
+fala Doentes, poucos, graças aos deuses. Mas tem uma coisa que me preocupa mais que febre. A filha do pastor voltou da floresta fria no outono, sem um arranhão, mas sem a centelha. Nenhuma mana. Como se alguém tivesse bebido dela.
 + Ela não lembra de nada. Eu nunca vi isso em quarenta anos de ofício.
 opcao Isso já aconteceu antes? {marca:ouviu.centelha} -> centelha
 opcao Voltemos. -> inicio
@@ -255,7 +255,7 @@ fala [flag:gancho.estrada_norte] Torvald falou com você, não falou? Dá para v
 fala [visitou:halvard] Ah, o forasteiro curioso! Volte, volte. Eu estava justamente comparando duas inscrições que discordam entre si, o que é sempre o começo de alguma coisa interessante.
 fala Hm? Ah, perdão, estava longe. Halvard, ao seu dispor. Estudo runas, pedras velhas e as coisas que os velhos esqueceram de esquecer. Você tem cara de quem também faz perguntas.
 opcao O que é a magia, afinal? -> magia
-opcao E o Círculo de pedras a leste? -> circulo
+opcao A pedra de vigia da trilha da floresta está apagada. -> pedra_trilha
 opcao [flag:ouviu.santuario] O que é o santuário da cumeeira? -> santuario
 opcao [flag:gancho.estrada_norte] Torvald viu homens levando alguém para o santuário. -> gancho
 opcao [flag:ouviu.centelha] A Solveig falou de alguém que perdeu a centelha. -> centelha
@@ -271,13 +271,19 @@ no duvida
 fala Porque já li, em tábuas mais velhas que o Jarl, que a centelha pode crescer. Ou ser tomada. Se pode ser tomada, alguém pode querer tomá-la. É o tipo de pensamento que um velho deveria guardar na gaveta.
 opcao Fica entre nós. -> inicio
 
-no circulo
-fala O Círculo Rúnico, sim! Pedras de ensino. Os aprendizes do vale vão lá treinar: erguer pedras com a mente, chamar o fogo, sentir o peso do mundo. É onde se aprende que a magia tem custo e que o corpo cobra a conta.
-+ Se quiser praticar, vá até lá. Mas comece devagar: ninguém nasce sabendo segurar um barril no ar.
-opcao Vou dar uma olhada. -> inicio
+no pedra_trilha
+fala Você também viu. Eu mesmo pus centelha naquela pedra na primavera, com as mãos que tenho. Pedra de vigia não se apaga sozinha: a mana escorre devagar, por anos. Aquela foi esvaziada de uma vez.
++ A da entrada, junto do Torvald, ainda brilha. Por enquanto. Quem esvaziou a da floresta veio de fora, pela trilha por onde você chegou, e subiu.
+opcao Subiu para onde? -> pedra_trilha2
+opcao Voltemos. -> inicio
+
+no pedra_trilha2
+fala Para a cumeeira. A trilha começa atrás do salão da Ragnhild e passa pela minha porta; depois some entre os pinheiros. Lá em cima há um anel de pedras velhas.
++ Os pastores não sobem mais. Dizem que à noite uma delas acende sozinha, azul. Eu ainda não tive coragem de ir ver de perto.
+opcao Entendo. {marca:ouviu.santuario} -> inicio
 
 no santuario
-fala Você ouviu falar da luz azul, imagino. Há um santuário na cumeeira norte, mais velho que qualquer deus que o vale adore. O lintel tem runas que não são nórdicas, nem de nenhum alfabeto que eu conheça. Ninguém lembra a quem foi dedicado.
+fala Você ouviu falar da luz azul, imagino. Há um santuário na cumeeira norte, mais velho que qualquer deus que o vale adore. A pedra do meio tem runas que não são do vale, nem de nenhum alfabeto que eu conheça. Ninguém lembra a quem foi dedicado.
 + Os pastores chamam de santuário de um deus morto. Eu não tenho tanta certeza de que esteja morto. Nem de que seja deus.
 opcao O que quer dizer com isso? -> santuario2
 opcao Voltemos. -> inicio
@@ -293,6 +299,6 @@ opcao Pode contar comigo. {marca:gancho.santuario} -> fim
 opcao Preciso pensar. -> inicio
 
 no centelha
-fala A filha do moleiro, sim. Fui vê-la. Nenhum ferimento, nenhuma febre e nenhuma mana, nem o fiozinho que até um bebê tem. Eu disse à Solveig que era doença rara. Menti.
+fala A filha do pastor, sim. Fui vê-la. Nenhum ferimento, nenhuma febre e nenhuma mana, nem o fiozinho que até um bebê tem. Eu disse à Solveig que era doença rara. Menti.
 + O que se faz com a mana de alguém, quando se tira toda? Essa é a pergunta que não me deixa dormir.
 opcao Também quero saber. -> inicio

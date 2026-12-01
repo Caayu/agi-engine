@@ -101,7 +101,7 @@ void testGuard() {
     AGI_EXPECT(y.game.inventory().countOf(kPlayerHolder, item::HealthPotion) == 0u);
     // He knows who helped him, and says so: then the truth about the north road.
     AGI_EXPECT(y.game.dialogue().knowsPlayerDid(person::Torvald, "ajuda"));
-    AGI_EXPECT(has(y.game.dialogue().session().line(), "Por Odin"));
+    AGI_EXPECT(has(y.game.dialogue().session().line(), "Pelos antigos"));
     AGI_EXPECT(choose(y, "O que você viu na trilha?"));
     AGI_EXPECT(has(y.game.dialogue().session().line(), "corvo de prata"));
     AGI_EXPECT(choose(y, "Eu vou investigar o santuário"));
