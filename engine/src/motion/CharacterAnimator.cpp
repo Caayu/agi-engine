@@ -246,18 +246,20 @@ bool LocomotionSet::valid() const noexcept {
            releaseHeight > lockHeight && maxLockError > 0.0f;
 }
 
-CharacterAnimator::CharacterAnimator(const LocomotionSet& set)
+CharacterAnimator::CharacterAnimator(const LocomotionSet& set, const ActionSet* actions)
     : m_set(&set), m_idle(*set.skeleton), m_gaitA(*set.skeleton), m_gaitB(*set.skeleton),
       m_locomotion(*set.skeleton), m_dodge(*set.skeleton), m_output(*set.skeleton), m_scratch(*set.skeleton),
-      m_transition(*set.skeleton), m_air(*set.skeleton), m_airB(*set.skeleton), m_frozen(*set.skeleton) {
+      m_transition(*set.skeleton), m_air(*set.skeleton), m_airB(*set.skeleton), m_frozen(*set.skeleton),
+      m_actions(actions && actions->skeleton == set.skeleton && actions->valid() ? actions : nullptr),
+      m_action(*set.skeleton), m_frozenUpper(*set.skeleton) {
     (void)m_output.evaluate(*set.skeleton);
 }
 
 usize CharacterAnimator::memoryBytes() const noexcept {
     return sizeof(*this) + m_idle.memoryBytes() + m_gaitA.memoryBytes() + m_gaitB.memoryBytes() +
            m_locomotion.memoryBytes() + m_dodge.memoryBytes() + m_output.memoryBytes() + m_scratch.memoryBytes() +
-           m_transition.memoryBytes() + m_air.memoryBytes() + m_airB.memoryBytes() + m_frozen.memoryBytes() - 10 * sizeof(Pose) -
-           sizeof(AnimationTransition);
+           m_transition.memoryBytes() + m_air.memoryBytes() + m_airB.memoryBytes() + m_frozen.memoryBytes() +
+           m_action.memoryBytes() + m_frozenUpper.memoryBytes() - 12 * sizeof(Pose) - sizeof(AnimationTransition);
 }
 
 u8 CharacterAnimator::lowerFoot() const noexcept {
@@ -892,6 +894,102 @@ bool CharacterAnimator::contact(Pose& pose, const AnimatorInput& in, f32 speed, 
     return !changed || pose.evaluate(sk);
 }
 
+bool CharacterAnimator::applyAction(Pose& pose, const AnimatorInput& in, f32 dt) noexcept {
+    if (!m_actions) return true;
+    const ActionSet& set = *m_actions;
+    const Skeleton& sk = *m_set->skeleton;
+    // What the gameplay says now: an action shows only in a phase it has a window for.
+    u16 shown = kNoAction;
+    f32 time = 0.0f;
+    ActionPhase phase = ActionPhase::None;
+    const u32 instance = in.action ? in.action->instance : 0u;
+    if (in.action && in.action->action < set.actions.size() &&
+        actionClipTime(set.actions[in.action->action], in.action->phase, in.action->progress, in.action->phaseTime, time)) {
+        shown = in.action->action;
+        phase = in.action->phase;
+    }
+    // Any change (begun, cut, ended, another action or another instance of
+    // it): the pose on screen is frozen and fades out over the upper body.
+    // The new state shows on this frame; the old one has no say in it.
+    if (m_started && (shown != m_actionShown || (shown != kNoAction && instance != m_actionInstance))) {
+        const Pose& onScreen = this->pose();
+        for (usize j = 0; j < sk.size(); ++j)
+            if (!m_frozenUpper.setLocal(j, onScreen.locals()[j])) return false;
+        m_upperFade = set.fadeMask ? 1.0f : 0.0f;
+        ++m_debug.actionChanges;
+    }
+    m_actionShown = shown;
+    m_actionInstance = instance;
+    m_debug.action = shown;
+    m_debug.actionPhase = phase;
+    m_debug.actionTime = time;
+    m_debug.actionInstance = instance;
+    if (shown != kNoAction) {
+        const ActionClip& a = set.actions[shown];
+        if (a.clip->sample(sk, m_action, time, TimeMode::Clamp) != SampleError::None) return false;
+        // The torso: the clip's change from its own reference, added to the
+        // locomotion's in each joint's frame, so the walk's spine stays.
+        if (a.additiveMask) {
+            const auto weights = a.additiveMask->weights();
+            const auto ref = set.references[shown].locals();
+            const auto clip = m_action.locals();
+            for (usize j = 0; j < sk.size(); ++j) {
+                const f32 w = weights[j];
+                if (w <= 0.0f) continue;
+                LocalTransform local = pose.locals()[j];
+                const math::Quat added = (local.rotation * ref[j].rotation.conjugate() * clip[j].rotation).normalized();
+                local.rotation = w >= 1.0f ? added : math::Quat::slerp(local.rotation, added, w).normalized();
+                if (!pose.setLocal(j, local)) return false;
+            }
+        }
+        // The arms: the clip's own.
+        if (a.overrideMask && PoseBlender::maskedTwo(sk, pose, m_action, *a.overrideMask, 1.0f, pose) != BlendError::None)
+            return false;
+    }
+    if (m_upperFade > 0.0f && set.fadeMask) {
+        if (PoseBlender::maskedTwo(sk, pose, m_frozenUpper, *set.fadeMask, smooth01(m_upperFade), pose) != BlendError::None)
+            return false;
+        m_upperFade = std::max(0.0f, m_upperFade - dt / std::max(set.fadeOut, 1.0e-3f));
+    }
+    m_debug.upperFade = m_upperFade;
+    return true;
+}
+
+bool CharacterAnimator::applyGrip(Pose& pose, const AnimatorInput& in, f32 dt) noexcept {
+    if (!m_actions || !m_actions->hand.valid()) {
+        m_debug.grip = {};
+        return true;
+    }
+    const ActionSet& set = *m_actions;
+    const Skeleton& sk = *m_set->skeleton;
+    // Holding begins at once (the piece is in the hand on the frame the
+    // gameplay puts it there); letting go is a short way back to the animation.
+    const bool held = in.grip && in.grip->active;
+    if (held) {
+        m_gripWeight = 1.0f;
+        m_lastGrip = *in.grip;
+    } else {
+        m_gripWeight = std::max(0.0f, m_gripWeight - dt / std::max(set.gripRelease, 1.0e-3f));
+    }
+    if (m_gripWeight <= 0.0f) {
+        m_debug.grip = {};
+        return true;
+    }
+    GripResult r = solveHandGrip(sk, pose, set.hand, m_lastGrip, m_gripWeight, set.grip);
+    if (r.state == GripState::None) {
+        ++m_debug.gripFailures;
+        m_debug.grip = {};
+        return pose.modelsValid() || pose.evaluate(sk);
+    }
+    if (!held) r.state = GripState::Releasing;
+    // The fingers close on the grip (children of the hand: the arm does not move).
+    if (!set.gripPose.empty() && set.fingerMask &&
+        PoseBlender::maskedTwo(sk, pose, set.gripPose[0], *set.fingerMask, m_gripWeight, pose) != BlendError::None)
+        return false;
+    m_debug.grip = r;
+    return true;
+}
+
 bool CharacterAnimator::update(const AnimatorInput& in) noexcept {
     const Skeleton& sk = *m_set->skeleton;
     if (!std::isfinite(in.dt) || in.dt < 0.0f || !std::isfinite(in.speed) || !std::isfinite(in.dodgeProgress) ||
@@ -943,8 +1041,11 @@ bool CharacterAnimator::update(const AnimatorInput& in) noexcept {
     Pose& next = m_front == 0 ? m_scratch : m_output;
     for (usize j = 0; j < sk.size(); ++j)
         if (!next.setLocal(j, visual.locals()[j])) { ++m_debug.failures; return false; }
-    if (!lean(next, in, in.dt) || !dodgeBody(next, in, in.dt) ||
+    // M7, the order of composition (agi/motion/ActionLayer.hpp): the action
+    // over the upper body, then the body (lean, dodge), the feet, the hand last.
+    if (!applyAction(next, in, in.dt) || !lean(next, in, in.dt) || !dodgeBody(next, in, in.dt) ||
         !contact(next, in, in.grounded ? speed : 0.0f, in.dt) ||
+        (!next.modelsValid() && !next.evaluate(sk)) || !applyGrip(next, in, in.dt) ||
         (!next.modelsValid() && !next.evaluate(sk))) {
         ++m_debug.failures;
         return false;

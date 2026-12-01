@@ -39,9 +39,12 @@ add_library(agi_engine STATIC
     src/identity/Identity.cpp
     src/input/InputMap.cpp
     src/inventory/Inventory.cpp
+    src/motion/ActionLayer.cpp
     src/motion/CharacterAnimator.cpp
     src/motion/CharacterCamera.cpp
     src/motion/CharacterController.cpp
+    src/motion/Equipment.cpp
+    src/motion/LimbIk.cpp
     src/physics/CollisionShapes.cpp
     src/physics/ContinuousCollision.cpp
     src/physics/ConvexPolytope.cpp

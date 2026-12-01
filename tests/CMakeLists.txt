@@ -58,6 +58,13 @@ target_include_directories(agi_motion_additive_tests PRIVATE ${PROJECT_SOURCE_DI
 agi_apply_optimization_policy(agi_motion_additive_tests)
 add_test(NAME agi_motion_additive_tests COMMAND agi_motion_additive_tests)
 
+# AGI Motion M7: the two-bone limb solver, the hand's hold and grip, sockets
+# and the mapping of gameplay phases to clip windows (synthetic arm, no asset).
+add_executable(agi_motion_equipment_tests MotionEquipmentTests.cpp)
+target_link_libraries(agi_motion_equipment_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_motion_equipment_tests)
+add_test(NAME agi_motion_equipment_tests COMMAND agi_motion_equipment_tests)
+
 # AGI Motion: skinned glTF import, bind pose, rejection of unsupported data,
 # scalar skinning reference (CesiumMan, RiggedFigure and generated files).
 add_executable(agi_motion_skinned_import_tests MotionSkinnedImportTests.cpp)

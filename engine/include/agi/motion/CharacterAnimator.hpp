@@ -1,6 +1,7 @@
 #pragma once
 
 #include "agi/math/Affine3x4.hpp"
+#include "agi/motion/ActionLayer.hpp"
 #include "agi/motion/AnimationClip.hpp"
 #include "agi/motion/AnimationTransition.hpp"
 #include "agi/motion/PoseBlender.hpp"
@@ -82,8 +83,13 @@ namespace agi::motion {
 //    drawn below either point, and the pelvis goes down only as far as the
 //    legs need to reach; a foot that cannot reach is let go.
 //
-// Shared data (LocomotionSet, clips, skeleton) is immutable and may serve any
-// number of characters; a CharacterAnimator is one character's state.
+// M7 (actions and equipment): ActionSet / ActionInput (agi/motion/ActionLayer.hpp)
+// put the gameplay's actions over the locomotion's upper body, and a held piece
+// of equipment (AnimatorInput::grip) brings the dominant hand to it, last. The
+// order of the layers is written there.
+//
+// Shared data (LocomotionSet, ActionSet, clips, skeleton) is immutable and may
+// serve any number of characters; a CharacterAnimator is one character's state.
 // update() never allocates.
 // ============================================================================
 
@@ -272,6 +278,10 @@ struct AnimatorInput {
     bool jumped{false};        // a jump took off
     bool landed{false};        // touched walkable ground after being airborne
     f32  landingSpeed{0.0f};   // m/s into the ground at that touch
+    // M7: what the gameplay's action is now (null: none), and what the dominant
+    // hand holds (null or inactive: nothing). Both need an ActionSet.
+    const ActionInput* action{nullptr};
+    const GripRequest* grip{nullptr};
 };
 
 enum class AnimatorState : u8 { Locomotion, Dodge };
@@ -305,11 +315,20 @@ struct AnimatorDebug {
     std::array<f32, 2> footPitch{0.0f, 0.0f};   // rad
     std::array<f32, 2> footRaise{0.0f, 0.0f};   // m, lifted so no point of the sole is under the ground
     std::array<f32, 2> reachShort{0.0f, 0.0f};  // m, IK target not reached (leg at full stretch)
+    // M7.
+    u16 action{kNoAction};    // the action shown (kNoAction: none, also while one fades)
+    ActionPhase actionPhase{ActionPhase::None};
+    f32 actionTime{0.0f};     // s into its clip
+    u32 actionInstance{0};
+    f32 upperFade{0.0f};      // weight of the frozen upper body still fading out
+    u32 actionChanges{0};     // times the action shown changed (each one froze the pose on screen)
+    GripResult grip{};        // the dominant hand
+    u32 gripFailures{0};      // updates where a grip was asked and could not be solved
 };
 
 class CharacterAnimator {
 public:
-    explicit CharacterAnimator(const LocomotionSet& set);
+    explicit CharacterAnimator(const LocomotionSet& set, const ActionSet* actions = nullptr);
 
     // Advances time and publishes a new pose. On any failure the last valid
     // pose stays published (never a half-written one) and failures counts it.
@@ -318,6 +337,7 @@ public:
     // Evaluated pose (locals and models) of this frame.
     [[nodiscard]] const Pose& pose() const noexcept { return m_front == 0 ? m_output : m_scratch; }
     [[nodiscard]] const AnimatorDebug& debug() const noexcept { return m_debug; }
+    [[nodiscard]] const ActionSet* actions() const noexcept { return m_actions; }
     [[nodiscard]] usize memoryBytes() const noexcept;
 
 private:
@@ -359,6 +379,9 @@ private:
     bool dodgeBody(Pose& pose, const AnimatorInput& in, f32 dt) noexcept;
     bool bendSpine(Pose& pose, f32 forward) noexcept;
     [[nodiscard]] f32 landCompression() const noexcept;
+    // M7.
+    bool applyAction(Pose& pose, const AnimatorInput& in, f32 dt) noexcept;
+    bool applyGrip(Pose& pose, const AnimatorInput& in, f32 dt) noexcept;
     [[nodiscard]] u8 lowerFoot() const noexcept;
 
     const LocomotionSet* m_set;
@@ -399,6 +422,15 @@ private:
     f32                  m_reachDrop{0.0f};    // m, pelvis down for the legs to reach (damped)
     AnimatorState        m_state{AnimatorState::Locomotion};
     bool                 m_started{false};
+    // M7.
+    const ActionSet*     m_actions{nullptr};
+    Pose                 m_action;             // the action's clip, sampled
+    Pose                 m_frozenUpper;        // the pose on screen when the action shown last changed
+    f32                  m_upperFade{0.0f};
+    u16                  m_actionShown{kNoAction};
+    u32                  m_actionInstance{0};
+    f32                  m_gripWeight{0.0f};
+    GripRequest          m_lastGrip{};
     AnimatorDebug        m_debug{};
 };
 
