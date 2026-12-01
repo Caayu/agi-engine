@@ -30,6 +30,7 @@ struct PlayerMotionState {
     math::Vec3 up{0, 1, 0};
     math::Vec3 velocity{};      // the controller's own velocity
     math::Quat bodyFacing{};    // the gameplay's facing (camera body orientation)
+    math::Vec3 aim{};           // where the view (and the sword) aims; zero: bodyFacing
     bool grounded{true};
     bool dodging{false};
     f32  dodgeProgress{0.0f};

@@ -155,11 +155,14 @@ void LocomotionSet::finalize() {
     groups.clear();
     const usize total = gaits.size() + strafeGaits.size();
     for (u32 id = 0; id < total; ++id) {
-        const f32 a = clip(id).travelAngle;
+        // Four sectors (front, right, back, left): a clip joins the one its
+        // travel is nearest; what it differs from the sector is warped.
+        const f32 quarter = 0.5f * 3.14159265f;
+        const f32 a = id < gaits.size() ? 0.0f : wrapPi(std::round(clip(id).travelAngle / quarter) * quarter);
         Group* g = nullptr;
         for (Group& x : groups)
-            if (std::fabs(wrapPi(x.angle - a)) < 0.35f) { g = &x; break; }
-        if (!g) { groups.push_back({id < gaits.size() ? 0.0f : a, {}}); g = &groups.back(); }
+            if (std::fabs(wrapPi(x.angle - a)) < 0.1f) { g = &x; break; }
+        if (!g) { groups.push_back({a, {}}); g = &groups.back(); }
         g->ids.push_back(id);
     }
     for (Group& g : groups)
@@ -417,7 +420,10 @@ bool CharacterAnimator::contact(Pose& pose, const AnimatorInput& in, f32 speed, 
                 const math::Vec3 error = horizontal(f.lock - toe, up);
                 if (height > set.releaseHeight || error.length() > set.maxLockError) {
                     f.locked = false;
-                    f.offset = error;
+                    // Let go from at most the stretch allowed: a lock that a
+                    // jump of the animation left far behind is not dragged along.
+                    const f32 e = error.length();
+                    f.offset = e > set.maxLockError ? error * (set.maxLockError / e) : error;
                     f.release = 1.0f;
                 }
             }

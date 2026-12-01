@@ -2537,6 +2537,7 @@ void VillageApp::updateCharacterVisual(const CharacterCameraTarget& target, cons
     motion.up            = target.up;
     motion.velocity      = target.velocity;
     motion.bodyFacing    = facing;
+    motion.aim           = m_camera.lookDirection(); // where the sword aims: the view, not the body
     motion.grounded      = target.grounded;
     motion.dodging       = target.dodging;
     motion.dodgeProgress = target.dodge;

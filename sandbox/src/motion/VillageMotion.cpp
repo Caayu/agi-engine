@@ -128,7 +128,7 @@ bool VillageMotion::updatePlayer(const PlayerMotionState& s) {
     // goes (free locomotion), and where it last went when it stops. A visual
     // turn only: the controller's facing and aim are untouched.
     math::Vec3 wanted = m_playerForward;
-    if (s.combat) wanted = s.bodyFacing.rotate({0, 0, 1});
+    if (s.combat) wanted = s.aim.lengthSquared() > 1.0e-8f ? s.aim : s.bodyFacing.rotate({0, 0, 1});
     else if (speed > 0.35f) wanted = horizontal * (1.0f / speed);
     wanted = wanted - up * math::Vec3::dot(wanted, up);
     // The facing of the last frame, kept on the plane of the current up.

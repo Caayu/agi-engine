@@ -42,6 +42,54 @@
       "scale": 0.0564,
       "fps": 120,
       "sha256": "3cb60c5b83b15a8ad51e8911e2566d0cdd8dfe4186bdbbe237c19ab97d36bb35"
+    },
+    "s100_bw": {
+      "file": "100style/Neutral_BW.bvh",
+      "kind": "bvh",
+      "map": "xsens",
+      "scale": 0.01,
+      "fps": 60,
+      "sha256": "cfa225ff3a29a38d11ecd1b72fa0d917ca6c3dc3b24b3d09a4cb5c28ee9dc5b9"
+    },
+    "s100_sw": {
+      "file": "100style/Neutral_SW.bvh",
+      "kind": "bvh",
+      "map": "xsens",
+      "scale": 0.01,
+      "fps": 60,
+      "sha256": "07225ded6df11c4eb97a7b42e6121a9e985ae7e8d0f56f9ca971429f9c507ad9"
+    },
+    "s100_br": {
+      "file": "100style/Neutral_BR.bvh",
+      "kind": "bvh",
+      "map": "xsens",
+      "scale": 0.01,
+      "fps": 60,
+      "sha256": "5661951058a5ec50e02a6708a5f9d3ccd09ff768051584cac9611aee8402ea13"
+    },
+    "s100_sr": {
+      "file": "100style/Neutral_SR.bvh",
+      "kind": "bvh",
+      "map": "xsens",
+      "scale": 0.01,
+      "fps": 60,
+      "sha256": "804046d4d29109515fa3f6268f85873bab1dc3d08b87dabbe644eddbf00aec71"
+    },
+    "s100_bigsteps_sr": {
+      "file": "100style/BigSteps_SR.bvh",
+      "kind": "bvh",
+      "map": "xsens",
+      "scale": 0.01,
+      "fps": 60,
+      "sha256": "543b5458366d00d1502c4a1953680385397b16ea3611959b8dd7b144baf6cf26"
+    },
+    "s100_rushed_br": {
+      "file": "100style/Rushed_BR.bvh",
+      "kind": "bvh",
+      "map": "xsens",
+      "scale": 0.01,
+      "fps": 60,
+      "sha256": "1e23ce98231af51845e64ea7283c3521e3edbe252ef0fafbbb332232f722501b"
     }
   },
   "clips": [
@@ -117,6 +165,108 @@
         "neck_01": -6,
         "head": -3
       }
+    },
+    {
+      "name": "Walk_Bwd_Loop",
+      "source": "s100_bw",
+      "frames": [
+        1478,
+        1552
+      ],
+      "loop": true,
+      "inPlace": "trend",
+      "gait": true
+    },
+    {
+      "name": "Walk_Left_Loop",
+      "source": "s100_sw",
+      "frames": [
+        1262,
+        1340
+      ],
+      "loop": true,
+      "inPlace": "trend",
+      "gait": true
+    },
+    {
+      "name": "Walk_Right_Loop",
+      "source": "s100_sw",
+      "frames": [
+        1262,
+        1340
+      ],
+      "loop": true,
+      "inPlace": "trend",
+      "gait": true,
+      "mirror": true
+    },
+    {
+      "name": "Jog_Bwd_Loop",
+      "source": "s100_br",
+      "frames": [
+        672,
+        714
+      ],
+      "loop": true,
+      "inPlace": "trend",
+      "gait": true
+    },
+    {
+      "name": "Jog_Right_Loop",
+      "source": "s100_sr",
+      "frames": [
+        2681,
+        2718
+      ],
+      "loop": true,
+      "inPlace": "trend",
+      "gait": true
+    },
+    {
+      "name": "Jog_Left_Loop",
+      "source": "s100_sr",
+      "frames": [
+        2681,
+        2718
+      ],
+      "loop": true,
+      "inPlace": "trend",
+      "gait": true,
+      "mirror": true
+    },
+    {
+      "name": "Run_Bwd_Loop",
+      "source": "s100_rushed_br",
+      "frames": [
+        1360,
+        1392
+      ],
+      "loop": true,
+      "inPlace": "trend",
+      "gait": true
+    },
+    {
+      "name": "Run_Right_Loop",
+      "source": "s100_bigsteps_sr",
+      "frames": [
+        2069,
+        2116
+      ],
+      "loop": true,
+      "inPlace": "trend",
+      "gait": true
+    },
+    {
+      "name": "Run_Left_Loop",
+      "source": "s100_bigsteps_sr",
+      "frames": [
+        2069,
+        2116
+      ],
+      "loop": true,
+      "inPlace": "trend",
+      "gait": true,
+      "mirror": true
     },
     {
       "name": "Roll",

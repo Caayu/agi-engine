@@ -1,0 +1,24 @@
+# AGI Motion M6: locomotion with the facing held by the guard (right mouse
+# button): sideways, backwards and diagonals at walk (gamepad-like) and run
+# speed, through the real input, in third person, seen from behind.
+#   agi_village --script docs/releases/evidence/agi-motion-m6/roteiros/guarda.txt --smoke-frames 480
+#               --screenshot OUT/guarda.bmp --capture-every 1 --resolution 854 480
+pose 0.0 0.05 -24.0 0 6
+rate 30
+1 view third
+20 mouse R down
+40 key A down
+100 key A up
+115 key D down
+175 key D up
+190 key S down
+250 key S up
+265 key W down
+265 key D down
+325 key W up
+325 key D up
+340 key S down
+340 key A down
+400 key S up
+400 key A up
+420 mouse R up

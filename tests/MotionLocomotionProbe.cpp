@@ -67,6 +67,7 @@ struct FootStats {
     std::vector<f32> depth;       // m, toe or ankle below the ground (positive = inside)
     std::vector<f32> lowFloat;    // m, the lower foot above the ground while grounded and walking
     f32 worstJump{0.0f};          // m, largest per-tick move of any joint, model space
+    std::vector<f32> ik;          // m, how far the contact IK moved a toe from the animation
     u32 ticks{0};
 };
 
@@ -77,6 +78,7 @@ struct Scenario {
     std::function<CharacterInput(f32 t)> input;
     f32 seconds;
     f32 skip{1.0f}; // seconds before measuring
+    bool strafe{false}; // the facing held along +Z (guard): directional clips
 };
 
 struct Probe {
@@ -126,12 +128,13 @@ struct Probe {
             st.feet = c.position();
             st.up = c.up();
             st.velocity = c.velocity();
-            const Vec3 f = in.facing.lengthSquared() > 0.0f ? in.facing : Vec3{0, 0, 1};
+            const Vec3 f = s.strafe ? Vec3{0, 0, 1} : in.facing.lengthSquared() > 0.0f ? in.facing : Vec3{0, 0, 1};
             st.bodyFacing = math::Quat::fromAxisAngle({0, 1, 0}, std::atan2(f.x, f.z));
             st.grounded = c.isGrounded();
             st.dodging = c.isDodging();
             st.dodgeProgress = c.dodgeProgress();
             st.visible = true;
+            st.combat = s.strafe;
             st.dt = kDt;
             st.physics = &w.physics;
             st.groundFilter = ground;
@@ -166,6 +169,8 @@ struct Probe {
                     }
                 }
                 if (c.isGrounded() && speed < 3.0f) out.lowFloat.push_back(lower);
+                const auto& dbg = body.player()->animator().debug();
+                out.ik.push_back(std::max(dbg.lockError[0], dbg.lockError[1]));
                 if (!prevModels.empty())
                     for (usize j = 0; j < models.size(); ++j)
                         out.worstJump = std::max(out.worstJump, (Vec3{models[j].m[0][3], models[j].m[1][3], models[j].m[2][3]} -
@@ -224,15 +229,23 @@ int main(int argc, char** argv) {
         {"turn 180", {0, 0, 0}, [&](f32 t) { return moveAlong(static_cast<int>(t / 1.2f) % 2 ? Vec3{0, 0, -1} : fwd, 1.0f); }, 8.0f},
         {"ramp up/down", {16, 0, 30}, [&](f32 t) { return moveAlong(t < 4.0f ? Vec3{1, 0, 0} : Vec3{-1, 0, 0}, 0.5f); }, 8.0f, 0.5f},
         {"steps up", {-17, 0, -30}, [&](f32) { return moveAlong({-1, 0, 0}, 0.5f); }, 4.0f, 0.3f},
+        {"guard left 25%", {0, 0, -10}, [&](f32) { return moveAlong({-1, 0, 0}, 0.25f); }, 5.0f, 1.0f, true},
+        {"guard right 50%", {0, 0, -10}, [&](f32) { return moveAlong({1, 0, 0}, 0.5f); }, 5.0f, 1.0f, true},
+        {"guard back 50%", {0, 0, 10}, [&](f32) { return moveAlong({0, 0, -1}, 0.5f); }, 5.0f, 1.0f, true},
+        {"guard diag 50%", {0, 0, -10}, [&](f32) { return moveAlong({1, 0, 1}, 0.5f); }, 5.0f, 1.0f, true},
+        {"guard 8-way", {0, 0, 0}, [&](f32 t) {
+             const f32 a = 0.7853982f * static_cast<f32>(static_cast<int>(t / 0.9f) % 8);
+             return moveAlong({std::sin(a), 0, std::cos(a)}, 0.5f); }, 8.0f, 1.0f, true},
+        {"guard right (keys)", {0, 0, -10}, [&](f32) { return moveAlong({1, 0, 0}, 1.0f); }, 5.0f, 1.0f, true},
     };
-    std::cout << "scenario        ticks  slide med  p95 m/s  slide/speed med  depth max  depth p95  float med  float p95  jump max\n";
+    std::cout << "scenario            ticks  slide med  p95 m/s  slide/speed med  depth max  depth p95  float med  float p95  jump max  ik p95\n";
     for (const Scenario& s : scenarios) {
         World w;
         const FootStats r = probe.run(w, s);
         const f32 depthMax = r.depth.empty() ? 0.0f : *std::max_element(r.depth.begin(), r.depth.end());
-        std::printf("%-14s %6u  %9.3f  %7.3f  %15.3f  %9.3f  %9.3f  %9.3f  %9.3f  %8.3f\n", s.name.c_str(), r.ticks,
+        std::printf("%-18s %6u  %9.3f  %7.3f  %15.3f  %9.3f  %9.3f  %9.3f  %9.3f  %8.3f  %6.3f\n", s.name.c_str(), r.ticks,
                     percentile(r.slide, 0.5f), percentile(r.slide, 0.95f), percentile(r.slideRatio, 0.5f), depthMax,
-                    percentile(r.depth, 0.95f), percentile(r.lowFloat, 0.5f), percentile(r.lowFloat, 0.95f), r.worstJump);
+                    percentile(r.depth, 0.95f), percentile(r.lowFloat, 0.5f), percentile(r.lowFloat, 0.95f), r.worstJump, percentile(r.ik, 0.95f));
         CHECK(r.ticks > 0);
     }
     (void)report;
