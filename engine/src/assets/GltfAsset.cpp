@@ -1,4 +1,5 @@
 #include "agi/assets/GltfAsset.hpp"
+#include "GltfInternal.hpp"
 #include "agi/core/Log.hpp"
 #include "agi/math/Math.hpp"
 #include "agi/renderer/GraphicsDevice.hpp"
@@ -393,37 +394,12 @@ bool loadRgbaImageFile(
     return true;
 }
 
-bool loadGltfModelData(
-    const std::filesystem::path& path,
-    GltfModelData& outData,
-    std::string* outError) {
-    outData = GltfModelData{};
-    const std::string pathStr = path.string();
-
-    cgltf_options options{};
-    cgltf_data* data = nullptr;
-    cgltf_result res = cgltf_parse_file(&options, pathStr.c_str(), &data);
-    if (res != cgltf_result_success || data == nullptr) {
-        setError(outError, std::format("cgltf_parse_file failed for '{}' (code {}).", pathStr, static_cast<int>(res)));
-        return false;
-    }
-
-    struct CgltfGuard {
-        cgltf_data* ptr{nullptr};
-        ~CgltfGuard() {
-            if (ptr != nullptr) {
-                cgltf_free(ptr);
-            }
-        }
-    } guard{data};
-
-    res = cgltf_load_buffers(&options, data, pathStr.c_str());
-    if (res != cgltf_result_success) {
-        setError(outError, std::format("cgltf_load_buffers failed for '{}' (code {}).", pathStr, static_cast<int>(res)));
-        return false;
-    }
-
-    const std::filesystem::path baseDir = path.parent_path();
+void readGltfImagesAndMaterials(
+    const cgltf_data* data,
+    const std::filesystem::path& baseDir,
+    const std::string& pathStr,
+    std::vector<GltfImageData>& images,
+    std::vector<GltfMaterialData>& materials) {
 
     // Determine which images are actually referenced as baseColor textures so
     // we do not decode or upload unused normal/roughness/metallic maps.
@@ -446,10 +422,10 @@ bool loadGltfModelData(
     }
 
     // 1. Decode images (buffer_view, data URI, or external file)
-    outData.images.resize(data->images_count);
+    images.resize(data->images_count);
     for (cgltf_size i = 0; i < data->images_count; ++i) {
         const cgltf_image& srcImg = data->images[i];
-        GltfImageData& dstImg     = outData.images[i];
+        GltfImageData& dstImg     = images[i];
         dstImg.name               = srcImg.name ? srcImg.name : std::format("image_{}", i);
         if (anyAlbedoReferenced && imageUsedAsAlbedo[i] == 0u) {
             continue;
@@ -488,10 +464,10 @@ bool loadGltfModelData(
     }
 
     // 2. Materials
-    outData.materials.resize(data->materials_count);
+    materials.resize(data->materials_count);
     for (cgltf_size i = 0; i < data->materials_count; ++i) {
         const cgltf_material& srcMat = data->materials[i];
-        GltfMaterialData& dstMat     = outData.materials[i];
+        GltfMaterialData& dstMat     = materials[i];
         dstMat.name                  = srcMat.name ? srcMat.name : std::format("material_{}", i);
 
         if (srcMat.has_pbr_metallic_roughness) {
@@ -512,7 +488,7 @@ bool loadGltfModelData(
             if (pbr.base_color_texture.texture != nullptr &&
                 pbr.base_color_texture.texture->image != nullptr) {
                 const cgltf_size imgIdx = cgltf_image_index(data, pbr.base_color_texture.texture->image);
-                if (imgIdx < outData.images.size()) {
+                if (imgIdx < images.size()) {
                     dstMat.baseColorImageIndex = static_cast<i32>(imgIdx);
                 }
             }
@@ -524,6 +500,40 @@ bool loadGltfModelData(
             }
         }
     }
+
+}
+
+bool loadGltfModelData(
+    const std::filesystem::path& path,
+    GltfModelData& outData,
+    std::string* outError) {
+    outData = GltfModelData{};
+    const std::string pathStr = path.string();
+
+    cgltf_options options{};
+    cgltf_data* data = nullptr;
+    cgltf_result res = cgltf_parse_file(&options, pathStr.c_str(), &data);
+    if (res != cgltf_result_success || data == nullptr) {
+        setError(outError, std::format("cgltf_parse_file failed for '{}' (code {}).", pathStr, static_cast<int>(res)));
+        return false;
+    }
+
+    struct CgltfGuard {
+        cgltf_data* ptr{nullptr};
+        ~CgltfGuard() {
+            if (ptr != nullptr) {
+                cgltf_free(ptr);
+            }
+        }
+    } guard{data};
+
+    res = cgltf_load_buffers(&options, data, pathStr.c_str());
+    if (res != cgltf_result_success) {
+        setError(outError, std::format("cgltf_load_buffers failed for '{}' (code {}).", pathStr, static_cast<int>(res)));
+        return false;
+    }
+
+    readGltfImagesAndMaterials(data, path.parent_path(), pathStr, outData.images, outData.materials);
 
     // 3. Meshes & Primitives
     outData.meshGroups.resize(data->meshes_count);

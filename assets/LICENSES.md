@@ -61,3 +61,12 @@ Gerados deterministicamente no formato padrão **glTF 2.0 Binário (`.glb`)** co
 | `nordic_boulder.glb` | **AGI Engine Project** | **CC0 1.0** | Matacões de granito nórdico com musgo. |
 | `nordic_runestone_altar.glb`, `nordic_runestone_pillar.glb` | **AGI Engine Project** | **CC0 1.0** | Altar arcano e monolitos rúnicos esculpidos no Círculo Sagrado Leste (área preparada para futuras interações mágicas da *Arcana*). |
 | `nordic_terrain.glb`, `nordic_mountains.glb`, `nordic_plaza.glb`, `nordic_road_segment.glb` | **AGI Engine Project** | **CC0 1.0** | Malha de terreno do vale (180 × 180 m com variação real de altura), anel de montanhas nevadas ao fundo e calçamento da praça/estradas. |
+
+## AGI Motion — personagens rigados e animações (`assets/characters/`)
+
+Numeração deixada de fora de propósito: as seções 5 e 6 pertencem à branch do First Playable, ainda não integrada.
+
+| Arquivo | Origem | Autoria | Licença | Uso e alterações |
+| :-- | :-- | :-- | :-- | :-- |
+| `cesium_man.glb` | [Khronos glTF-Sample-Assets, CesiumMan](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CesiumMan) (GLB, baixado em 2026-11-30) | © 2017 Cesium | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode); o logotipo Cesium é marca da Cesium, não coberta pela CC BY | Fixture de importação e skinning (19 juntas, textura, um clipe de caminhada). Sem alterações. Crédito obrigatório: "Cesium Man © 2017 Cesium, CC BY 4.0". Não é personagem do jogo. |
+| `rigged_figure.glb` | [Khronos glTF-Sample-Assets, RiggedFigure](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/RiggedFigure) (GLB, baixado em 2026-11-30; idêntico, byte a byte, ao candidato deixado sem commit pelo Codex na worktree `build/worktrees/agi-motion`) | © 2017 Cesium | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode) | Fixture de importação (19 juntas, sem textura). Sem alterações. Crédito obrigatório: "Rigged Figure © 2017 Cesium, CC BY 4.0". |

@@ -58,6 +58,14 @@ target_include_directories(agi_motion_additive_tests PRIVATE ${PROJECT_SOURCE_DI
 agi_apply_optimization_policy(agi_motion_additive_tests)
 add_test(NAME agi_motion_additive_tests COMMAND agi_motion_additive_tests)
 
+# AGI Motion: skinned glTF import, bind pose, rejection of unsupported data,
+# scalar skinning reference (CesiumMan, RiggedFigure and generated files).
+add_executable(agi_motion_skinned_import_tests MotionSkinnedImportTests.cpp)
+target_link_libraries(agi_motion_skinned_import_tests PRIVATE agi_engine agi_project_warnings)
+target_compile_definitions(agi_motion_skinned_import_tests PRIVATE AGI_SOURCE_ROOT="${PROJECT_SOURCE_DIR}")
+agi_apply_optimization_policy(agi_motion_skinned_import_tests)
+add_test(NAME agi_motion_skinned_import_tests COMMAND agi_motion_skinned_import_tests)
+
 add_executable(agi_motion_compression_tests MotionCompressionTests.cpp)
 target_link_libraries(agi_motion_compression_tests PRIVATE agi_project_warnings)
 target_include_directories(agi_motion_compression_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/include)
