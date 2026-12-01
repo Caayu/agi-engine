@@ -84,6 +84,15 @@ target_compile_definitions(agi_motion_character_tests PRIVATE AGI_SOURCE_ROOT="$
 agi_apply_optimization_policy(agi_motion_character_tests)
 add_test(NAME agi_motion_character_tests COMMAND agi_motion_character_tests)
 
+# AGI Motion M6: the real controller walks a floor, a ramp and steps; the
+# player's body (VillageMotion) is measured against the ground in the world
+# (planted-foot slide, depth, float, per-tick jumps). --report prints them.
+add_executable(agi_motion_locomotion_tests MotionLocomotionProbe.cpp)
+target_link_libraries(agi_motion_locomotion_tests PRIVATE agi_animated_character agi_engine agi_project_warnings)
+target_compile_definitions(agi_motion_locomotion_tests PRIVATE AGI_SOURCE_ROOT="${PROJECT_SOURCE_DIR}")
+agi_apply_optimization_policy(agi_motion_locomotion_tests)
+add_test(NAME agi_motion_locomotion_tests COMMAND agi_motion_locomotion_tests)
+
 # AGI Motion: cost of each stage (sampling, blend, hierarchy, palette, CPU and GPU
 # skinning, upload, submission, memory). Timings: not a test.
 add_executable(agi_motion_skinning_bench MotionSkinningBench.cpp)

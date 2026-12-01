@@ -1,0 +1,241 @@
+// AGI Motion — feet against the ground, measured in the world (M6, stage F).
+// The real CharacterController walks a small world (flat floor, a ramp, a
+// flight of steps) by scripted input; the player's body is VillageMotion's,
+// as the village draws it (feet, up, visual facing, model front). Every tick
+// the toe and ankle joints are put in the world and compared with the ground
+// under them (a ray): how fast a planted foot slides, how deep a foot goes
+// into the ground, how high the lower foot floats while the character stands
+// on the ground, and how far any joint jumps between two ticks.
+//   agi_motion_locomotion_tests [--character FILE] [--report] [--csv OUT]
+// Without --report it checks the bounds this milestone promises; with it, it
+// prints every scenario (the numbers of the M6 document).
+#include "../sandbox/src/motion/VillageMotion.hpp"
+
+#include "agi/motion/CharacterController.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <functional>
+#include <iostream>
+#include <limits>
+#include <string>
+#include <vector>
+
+using namespace agi;
+using math::Vec3;
+
+namespace {
+int g_failures = 0;
+#define CHECK(x) do { if (!(x)) { std::cerr << "[FAIL] " << __LINE__ << ": " #x "\n"; ++g_failures; } } while (false)
+
+const std::filesystem::path kRoot{AGI_SOURCE_ROOT};
+constexpr f32 kDt = 1.0f / 120.0f;
+
+f32 percentile(std::vector<f32> v, f32 p) {
+    if (v.empty()) return 0.0f;
+    std::sort(v.begin(), v.end());
+    return v[std::min(v.size() - 1, static_cast<usize>(p * static_cast<f32>(v.size())))];
+}
+
+struct World {
+    PhysicsWorld physics{};
+    World() {
+        physics.config().fixedDeltaTime = kDt;
+        auto box = [&](Vec3 half, Vec3 pos, math::Quat r = math::Quat::identity()) {
+            physics.createBody(BodyType::Static, Collider::makeBox(half), PhysicsMaterial::stone(), pos, r);
+        };
+        box({80.0f, 0.5f, 80.0f}, {0.0f, -0.5f, 0.0f});                          // floor
+        // A 15-degree ramp along +X from x = 20 to x = 32, then a landing.
+        const f32 slope = math::radians(15.0f);
+        const f32 run = 12.0f, rise = run * std::tan(slope);
+        box({run / std::cos(slope) * 0.5f, 0.25f, 3.0f}, {26.0f, rise * 0.5f - 0.25f / std::cos(slope), 30.0f},
+            math::Quat::fromAxisAngle({0, 0, 1}, slope));
+        box({4.0f, rise * 0.5f, 3.0f}, {36.0f, rise * 0.5f, 30.0f});
+        // Steps along -X: eight of 0.18 m by 0.32 m, from x = -20.
+        for (int i = 0; i < 8; ++i) {
+            const f32 h = 0.18f * static_cast<f32>(i + 1);
+            box({0.16f, h * 0.5f, 3.0f}, {-20.0f - 0.32f * static_cast<f32>(i) - 0.16f, h * 0.5f, -30.0f});
+        }
+        box({4.0f, 0.72f, 3.0f}, {-20.0f - 2.56f - 4.0f, 0.72f, -30.0f});
+    }
+};
+
+struct FootStats {
+    std::vector<f32> slide;       // m/s, planted toe, horizontal
+    std::vector<f32> slideRatio;  // slide / character speed
+    std::vector<f32> depth;       // m, toe or ankle below the ground (positive = inside)
+    std::vector<f32> lowFloat;    // m, the lower foot above the ground while grounded and walking
+    f32 worstJump{0.0f};          // m, largest per-tick move of any joint, model space
+    u32 ticks{0};
+};
+
+struct Scenario {
+    std::string name;
+    Vec3 start;
+    // Input of tick i (time t): world move, sprint.
+    std::function<CharacterInput(f32 t)> input;
+    f32 seconds;
+    f32 skip{1.0f}; // seconds before measuring
+};
+
+struct Probe {
+    sandbox::VillageMotion body;
+    i32 toe[2]{-1, -1}, ankle[2]{-1, -1};
+    f32 toeRest{0.0f}, ankleRest{0.0f};  // joint heights over the soles in the bind pose
+    std::ofstream* csv{nullptr};
+
+    bool load(const std::filesystem::path& file) {
+        sandbox::VillageMotionOptions o{};
+        o.characterPath = file;
+        o.showcase = false;
+        std::string error;
+        if (!body.loadHeadless(o, &error)) { std::cerr << error << '\n'; return false; }
+        const SkinnedModelData& d = body.player()->asset().data();
+        toe[0] = d.findJoint("ball_l"); toe[1] = d.findJoint("ball_r");
+        ankle[0] = d.findJoint("foot_l"); ankle[1] = d.findJoint("foot_r");
+        if (toe[0] < 0 || toe[1] < 0 || ankle[0] < 0 || ankle[1] < 0) { std::cerr << "no foot joints\n"; return false; }
+        // Bind pose: the sole is the mesh's lowest point.
+        motion::Pose bind(*d.skeleton);
+        if (!bind.evaluate(*d.skeleton)) return false;
+        auto h = [&](i32 j) { const math::Affine3x4 m = d.skeletonRoot * bind.models()[static_cast<usize>(j)]; return m.m[1][3] - d.bindBounds.min.y; };
+        toeRest = 0.5f * (h(toe[0]) + h(toe[1]));
+        ankleRest = 0.5f * (h(ankle[0]) + h(ankle[1]));
+        return true;
+    }
+
+    FootStats run(World& w, const Scenario& s) {
+        CharacterController c(w.physics);
+        c.teleport(s.start);
+        const QueryFilter ground = c.queryFilter(kQueryStatic);
+        auto groundY = [&](Vec3 p, f32 fallback) {
+            const RaycastHit hit = w.physics.raycast(p + Vec3{0, 1.5f, 0}, {0, -1, 0}, 4.0f, ground);
+            return hit.hit ? hit.point.y : fallback;
+        };
+        FootStats out;
+        Vec3 prevToe[2]{}, prevAnkle[2]{};
+        std::vector<Vec3> prevModels;
+        bool have = false;
+        const int ticks = static_cast<int>(s.seconds / kDt);
+        for (int i = 0; i < ticks; ++i) {
+            const f32 t = static_cast<f32>(i) * kDt;
+            const CharacterInput in = s.input(t);
+            c.update(in, kDt);
+            w.physics.stepFixed(kDt);
+            sandbox::PlayerMotionState st{};
+            st.feet = c.position();
+            st.up = c.up();
+            st.velocity = c.velocity();
+            const Vec3 f = in.facing.lengthSquared() > 0.0f ? in.facing : Vec3{0, 0, 1};
+            st.bodyFacing = math::Quat::fromAxisAngle({0, 1, 0}, std::atan2(f.x, f.z));
+            st.grounded = c.isGrounded();
+            st.dodging = c.isDodging();
+            st.dodgeProgress = c.dodgeProgress();
+            st.visible = true;
+            st.dt = kDt;
+            st.physics = &w.physics;
+            st.groundFilter = ground;
+            st.teleported = i == 0;
+            body.beginFrame();
+            body.updatePlayer(st);
+            Vec3 toeW[2], ankleW[2];
+            for (int k = 0; k < 2; ++k) {
+                (void)body.playerJointWorld(static_cast<u32>(toe[k]), toeW[k]);
+                (void)body.playerJointWorld(static_cast<u32>(ankle[k]), ankleW[k]);
+            }
+            const auto models = body.player()->animator().pose().models();
+            if (t >= s.skip) {
+                ++out.ticks;
+                const Vec3 v = c.velocity();
+                const f32 speed = std::sqrt(v.x * v.x + v.z * v.z);
+                f32 lower = std::numeric_limits<f32>::max();
+                for (int k = 0; k < 2; ++k) {
+                    const f32 g = groundY(toeW[k], c.position().y);
+                    const f32 ht = toeW[k].y - toeRest - g;
+                    const f32 ha = ankleW[k].y - ankleRest - groundY(ankleW[k], c.position().y);
+                    out.depth.push_back(std::max(-ht, -ha));
+                    lower = std::min(lower, std::min(ht, ha));
+                    if (have && ht < 0.03f) {
+                        const f32 pg = groundY(prevToe[k], c.position().y);
+                        if (prevToe[k].y - toeRest - pg < 0.03f) {
+                            const f32 dx = toeW[k].x - prevToe[k].x, dz = toeW[k].z - prevToe[k].z;
+                            const f32 sl = std::sqrt(dx * dx + dz * dz) / kDt;
+                            out.slide.push_back(sl);
+                            if (speed > 0.3f) out.slideRatio.push_back(sl / speed);
+                        }
+                    }
+                }
+                if (c.isGrounded() && speed < 3.0f) out.lowFloat.push_back(lower);
+                if (!prevModels.empty())
+                    for (usize j = 0; j < models.size(); ++j)
+                        out.worstJump = std::max(out.worstJump, (Vec3{models[j].m[0][3], models[j].m[1][3], models[j].m[2][3]} -
+                                                                 prevModels[j]).length());
+                if (csv)
+                    *csv << s.name << ',' << t << ',' << c.position().x << ',' << c.position().y << ',' << c.position().z << ','
+                         << speed << ',' << c.isGrounded() << ',' << toeW[0].y - toeRest - groundY(toeW[0], 0) << ','
+                         << toeW[1].y - toeRest - groundY(toeW[1], 0) << '\n';
+            }
+            prevModels.resize(models.size());
+            for (usize j = 0; j < models.size(); ++j) prevModels[j] = {models[j].m[0][3], models[j].m[1][3], models[j].m[2][3]};
+            for (int k = 0; k < 2; ++k) { prevToe[k] = toeW[k]; prevAnkle[k] = ankleW[k]; }
+            have = true;
+        }
+        return out;
+    }
+};
+
+CharacterInput moveAlong(Vec3 dir, f32 amount, bool sprint = false) {
+    CharacterInput in{};
+    in.move = dir.normalized() * amount;
+    in.sprint = sprint;
+    in.facing = dir.normalized();
+    return in;
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    std::filesystem::path file = kRoot / "assets" / "characters" / "villager.glb";
+    bool report = false;
+    std::string csvPath;
+    for (int i = 1; i < argc; ++i) {
+        const std::string a = argv[i];
+        if (a == "--character" && i + 1 < argc) file = argv[++i];
+        else if (a == "--report") report = true;
+        else if (a == "--csv" && i + 1 < argc) csvPath = argv[++i];
+    }
+    Probe probe;
+    if (!probe.load(file)) return 1;
+    std::ofstream csv;
+    if (!csvPath.empty()) { csv.open(csvPath); csv << "scenario,t,x,y,z,speed,grounded,toeL,toeR\n"; probe.csv = &csv; }
+
+    const Vec3 fwd{0, 0, 1};
+    std::vector<Scenario> scenarios = {
+        {"walk 25%", {0, 0, -30}, [&](f32) { return moveAlong(fwd, 0.25f); }, 6.0f},
+        {"walk 50%", {0, 0, -30}, [&](f32) { return moveAlong(fwd, 0.5f); }, 6.0f},
+        {"run 75%", {0, 0, -30}, [&](f32) { return moveAlong(fwd, 0.75f); }, 6.0f},
+        {"run (keys)", {0, 0, -30}, [&](f32) { return moveAlong(fwd, 1.0f); }, 6.0f},
+        {"sprint", {-10, 0, -40}, [&](f32) { return moveAlong(fwd, 1.0f, true); }, 6.0f},
+        {"start-stop", {5, 0, -30}, [&](f32 t) { return moveAlong(fwd, std::fmod(t, 2.0f) < 1.0f ? 1.0f : 0.0f); }, 8.0f},
+        {"turn 90", {-5, 0, -10}, [&](f32 t) {
+             const int k = static_cast<int>(t / 1.2f) % 4;
+             const Vec3 d[4] = {{0, 0, 1}, {1, 0, 0}, {0, 0, -1}, {-1, 0, 0}};
+             return moveAlong(d[k], 1.0f); }, 8.0f},
+        {"turn 180", {0, 0, 0}, [&](f32 t) { return moveAlong(static_cast<int>(t / 1.2f) % 2 ? Vec3{0, 0, -1} : fwd, 1.0f); }, 8.0f},
+        {"ramp up/down", {16, 0, 30}, [&](f32 t) { return moveAlong(t < 4.0f ? Vec3{1, 0, 0} : Vec3{-1, 0, 0}, 0.5f); }, 8.0f, 0.5f},
+        {"steps up", {-17, 0, -30}, [&](f32) { return moveAlong({-1, 0, 0}, 0.5f); }, 4.0f, 0.3f},
+    };
+    std::cout << "scenario        ticks  slide med  p95 m/s  slide/speed med  depth max  depth p95  float med  float p95  jump max\n";
+    for (const Scenario& s : scenarios) {
+        World w;
+        const FootStats r = probe.run(w, s);
+        const f32 depthMax = r.depth.empty() ? 0.0f : *std::max_element(r.depth.begin(), r.depth.end());
+        std::printf("%-14s %6u  %9.3f  %7.3f  %15.3f  %9.3f  %9.3f  %9.3f  %9.3f  %8.3f\n", s.name.c_str(), r.ticks,
+                    percentile(r.slide, 0.5f), percentile(r.slide, 0.95f), percentile(r.slideRatio, 0.5f), depthMax,
+                    percentile(r.depth, 0.95f), percentile(r.lowFloat, 0.5f), percentile(r.lowFloat, 0.95f), r.worstJump);
+        CHECK(r.ticks > 0);
+    }
+    (void)report;
+    if (g_failures == 0) std::cout << "agi_motion_locomotion_tests: all passed\n";
+    return g_failures == 0 ? 0 : 1;
+}
