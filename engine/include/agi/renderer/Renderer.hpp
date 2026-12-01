@@ -5,6 +5,7 @@
 #include "agi/math/Mat4.hpp"
 #include "agi/math/Vec4.hpp"
 #include "agi/physics/Collider.hpp"
+#include "agi/renderer/SkinnedMesh.hpp"
 #include "agi/scene/Scene.hpp"
 #include <array>
 #include <filesystem>
@@ -46,6 +47,14 @@ struct RenderStats {
     u32 geometryBinds{0};         // vertex+index buffer bindings sent (<= draws)
     u32 textureBinds{0};          // albedo descriptor tables sent (<= forward draws)
     u32 culledDraws{0};           // forward draws skipped by view-frustum culling
+    // AGI Motion: skinned characters (one SkinnedDraw, one draw per submesh and pass).
+    u32 skinnedDraws{0};          // characters skinned and drawn this frame
+    u32 skinnedCulled{0};         // characters outside both frusta: not skinned at all
+    u32 skinnedVerticesCpu{0};    // vertices deformed by the scalar CPU path
+    u32 skinnedVerticesGpu{0};    // vertices deformed by the compute kernel
+    u32 skinningDispatches{0};
+    u64 skinningUploadBytes{0};   // palettes (GPU path) and deformed vertices (CPU path) in the arena
+    u32 skinnedRejected{0};       // SkinnedDraw with inconsistent data (never drawn)
 };
 
 class Renderer final : public NonCopyable {
@@ -56,7 +65,12 @@ public:
     [[nodiscard]] bool initialize(GraphicsDevice& device, const std::filesystem::path& shaderDirectory = {});
     void shutdown();
 
-    void renderScene(GraphicsDevice& device, const Scene& scene, const math::Vec3& shadowFocusPoint = math::Vec3::zero());
+    // skinned: characters deformed this frame (CPU reference or GPU kernel),
+    // drawn after the static entities in the shadow and in the colour pass
+    // from the same deformed vertices.
+    void renderScene(GraphicsDevice& device, const Scene& scene, const math::Vec3& shadowFocusPoint = math::Vec3::zero(),
+                     std::span<const SkinnedDraw> skinned = {});
+    [[nodiscard]] bool gpuSkinningAvailable() const noexcept;
 
     void setFrustumCullingEnabled(bool enabled) noexcept { m_frustumCullingEnabled = enabled; }
     [[nodiscard]] bool isFrustumCullingEnabled() const noexcept { return m_frustumCullingEnabled; }

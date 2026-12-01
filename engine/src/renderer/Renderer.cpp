@@ -214,6 +214,43 @@ D3D12_GRAPHICS_PIPELINE_STATE_DESC makeBasePsoDesc(
     return Collider::makeBox(scaledHalf).computeWorldAABB(worldCenter, t.rotation);
 }
 
+bool createSkinningRootSignature(ID3D12Device* device, ComPtr<ID3D12RootSignature>& out) {
+    // b0: vertex and joint counts; t0 bind vertices, t1 influences, t2 palette
+    // (raw root SRVs); u0 deformed vertices (raw root UAV). No descriptor heap
+    // entry is used: nothing to allocate, nothing to recycle per frame.
+    D3D12_ROOT_PARAMETER params[5]{};
+    params[0].ParameterType            = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+    params[0].Constants.ShaderRegister = 0;
+    params[0].Constants.Num32BitValues = 2;
+    params[0].ShaderVisibility         = D3D12_SHADER_VISIBILITY_ALL;
+    for (UINT i = 0; i < 3; ++i) {
+        params[1 + i].ParameterType             = D3D12_ROOT_PARAMETER_TYPE_SRV;
+        params[1 + i].Descriptor.ShaderRegister = i;
+        params[1 + i].ShaderVisibility          = D3D12_SHADER_VISIBILITY_ALL;
+    }
+    params[4].ParameterType             = D3D12_ROOT_PARAMETER_TYPE_UAV;
+    params[4].Descriptor.ShaderRegister = 0;
+    params[4].ShaderVisibility          = D3D12_SHADER_VISIBILITY_ALL;
+    D3D12_ROOT_SIGNATURE_DESC desc{};
+    desc.NumParameters = static_cast<UINT>(std::size(params));
+    desc.pParameters   = params;
+    ComPtr<ID3DBlob> blob, error;
+    if (FAILED(D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, blob.GetAddressOf(), error.GetAddressOf()))) {
+        AGI_LOG_ERROR("Skinning root signature: {}", error ? static_cast<const char*>(error->GetBufferPointer()) : "?");
+        return false;
+    }
+    return SUCCEEDED(device->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(),
+                                                 IID_PPV_ARGS(out.ReleaseAndGetAddressOf())));
+}
+
+[[nodiscard]] bool finitePalette(std::span<const math::Affine3x4> palette) noexcept {
+    for (const math::Affine3x4& m : palette)
+        for (const auto& row : m.m)
+            for (const f32 v : row)
+                if (!std::isfinite(v)) return false;
+    return true;
+}
+
 } // namespace
 
 math::Mat4 computeDirectionalShadowViewProj(
@@ -298,6 +335,27 @@ struct Renderer::Impl {
     ComPtr<ID3D12RootSignature>         rootSignature;
     ComPtr<ID3D12PipelineState>         shadowPso;
     ComPtr<ID3D12PipelineState>         litPso;
+    // AGI Motion: GPU skinning kernel (optional: without it only the CPU path draws).
+    Shader                              skinShader;
+    ComPtr<ID3D12RootSignature>         skinRootSignature;
+    ComPtr<ID3D12PipelineState>         skinPso;
+    // Per-frame CPU scratch for skinned draws; capacity is kept, contents are
+    // rebuilt every renderScene() and never read across frames.
+    struct SkinnedEntry {
+        bool                     active{false};
+        u8                       mask{0};
+        u32                      firstCb{0};
+        D3D12_VERTEX_BUFFER_VIEW vb{};
+    };
+    struct SkinDispatch {
+        SkinnedMeshInstance::Impl* instance{nullptr};
+        const SkinnedMesh*         mesh{nullptr};
+        D3D12_GPU_VIRTUAL_ADDRESS  palette{0};
+    };
+    std::vector<SkinnedEntry>              skinnedEntries;
+    std::vector<D3D12_GPU_VIRTUAL_ADDRESS> skinnedCb;
+    std::vector<SkinDispatch>              skinDispatches;
+    std::vector<D3D12_RESOURCE_BARRIER>    skinBarriers;
 
     ~Impl() {
         if (auto dev = ownerDevice.lock()) {
@@ -312,6 +370,8 @@ struct Renderer::Impl {
             retireCom(shadowPso);
             retireCom(litPso);
             retireCom(rootSignature);
+            retireCom(skinPso);
+            retireCom(skinRootSignature);
         }
     }
 };
@@ -429,15 +489,42 @@ bool Renderer::initialize(GraphicsDevice& device, const std::filesystem::path& s
         return false;
     }
 
+    // 5. AGI Motion GPU skinning (compute). A failure leaves the CPU path.
+    {
+        bool csOk = !shaderDirectory.empty() &&
+            m_impl->skinShader.compileComputeFromFile(device, shaderDirectory / "Skinning.hlsl", "CSMain");
+        if (!csOk) {
+            csOk = m_impl->skinShader.compileComputeFromSource(
+                device, shaders::kSkinningHlsl, "Skinning.hlsl (embedded)", "CSMain");
+        }
+        if (csOk && createSkinningRootSignature(d3dDevice, m_impl->skinRootSignature)) {
+            D3D12_COMPUTE_PIPELINE_STATE_DESC cs{};
+            cs.pRootSignature = m_impl->skinRootSignature.Get();
+            ID3DBlob* blob    = m_impl->skinShader.impl()->csBlob.Get();
+            cs.CS             = {blob->GetBufferPointer(), blob->GetBufferSize()};
+            if (FAILED(d3dDevice->CreateComputePipelineState(&cs, IID_PPV_ARGS(m_impl->skinPso.ReleaseAndGetAddressOf())))) {
+                m_impl->skinPso.Reset();
+            }
+        }
+        if (!m_impl->skinPso) {
+            AGI_LOG_WARN("GPU skinning unavailable: skinned characters use the CPU path.");
+        }
+    }
+
     m_impl->whiteTexture = Texture2D::createWhite(device);
     return (m_impl->whiteTexture != nullptr);
+}
+
+bool Renderer::gpuSkinningAvailable() const noexcept {
+    return m_impl && m_impl->skinPso != nullptr;
 }
 
 void Renderer::shutdown() {
     m_impl = std::make_unique<Impl>();
 }
 
-void Renderer::renderScene(GraphicsDevice& device, const Scene& scene, const math::Vec3& shadowFocusPoint) {
+void Renderer::renderScene(GraphicsDevice& device, const Scene& scene, const math::Vec3& shadowFocusPoint,
+                           std::span<const SkinnedDraw> skinned) {
     m_stats = RenderStats{};
     GraphicsDevice::Impl* devImpl      = device.impl();
     if (!devImpl || !devImpl->ready() || !devImpl->isFrameOpen || m_impl->ownerGeneration != devImpl->generation) return;
@@ -565,6 +652,200 @@ void Renderer::renderScene(GraphicsDevice& device, const Scene& scene, const mat
     }
 
     // -------------------------------------------------------------------------
+    // AGI Motion: skinned characters. Culled before any deformation; then one
+    // per-object CB per submesh (shared by both passes, like the entities'),
+    // and the deformed vertices: the CPU reference writes them into this
+    // frame's arena, the GPU path dispatches the kernel into the character's
+    // own buffer. Both passes then draw the very same vertices.
+    // -------------------------------------------------------------------------
+    std::vector<Impl::SkinnedEntry>& skinEntries = m_impl->skinnedEntries;
+    std::vector<D3D12_GPU_VIRTUAL_ADDRESS>& skinCb = m_impl->skinnedCb;
+    std::vector<Impl::SkinDispatch>& dispatches = m_impl->skinDispatches;
+    skinEntries.assign(skinned.size(), Impl::SkinnedEntry{});
+    skinCb.clear();
+    dispatches.clear();
+    if (!skinned.empty()) {
+        AGI_PROFILE_SCOPE(ProfileZoneId::Skinning);
+        for (usize k = 0; k < skinned.size(); ++k) {
+            const SkinnedDraw& d = skinned[k];
+            if (!d.visible || !d.mesh) {
+                continue;
+            }
+            const SkinnedMesh& mesh = *d.mesh;
+            const SkinnedMesh::Impl* meshImpl = mesh.impl();
+            const usize subCount = mesh.submeshes().size();
+            bool consistent = meshImpl && meshImpl->indexBuffer && meshImpl->ownerGeneration == devImpl->generation &&
+                              d.palette.size() == mesh.jointCount() &&
+                              (d.materials.empty() || d.materials.size() == subCount) && finitePalette(d.palette);
+            if (d.path == SkinningPath::Cpu) {
+                consistent = consistent && d.cpuBindVertices.size() == mesh.vertexCount() &&
+                             d.cpuInfluences.size() == mesh.vertexCount();
+            } else {
+                const SkinnedMeshInstance::Impl* inst = d.instance ? d.instance->impl() : nullptr;
+                consistent = consistent && m_impl->skinPso && inst && inst->output && inst->createdFor == meshImpl &&
+                             inst->ownerGeneration == devImpl->generation;
+            }
+            if (!consistent) {
+                ++m_stats.skinnedRejected;
+                continue;
+            }
+
+            const bool shadowWanted = dirLight.castsShadows && d.castsShadow;
+            u8 mask = shadowWanted ? 0x3u : 0x1u;
+            if (m_frustumCullingEnabled) {
+                const AABB worldBox = computeEntityWorldAabb(d.modelBounds, d.transform);
+                const bool inView   = viewFrustum.intersectsAabb(worldBox);
+                const bool inShadow = shadowWanted && lightFrustum.intersectsAabb(worldBox);
+                mask = (inView ? 0x1u : 0x0u) | (inShadow ? 0x2u : 0x0u);
+                if (mask == 0u) {
+                    ++m_stats.skinnedCulled; // not visible, casts nothing visible: not even deformed
+                    continue;
+                }
+            }
+
+            Impl::SkinnedEntry& e = skinEntries[k];
+            e.firstCb = static_cast<u32>(skinCb.size());
+            bool cbOk = true;
+            for (usize s = 0; s < subCount; ++s) {
+                const FrameUploadAllocation cb = arena.allocate(sizeof(PerObjectCBData));
+                if (!cb.isValid()) {
+                    cbOk = false;
+                    break;
+                }
+                const Material& material = d.materials.empty() ? Material{} : d.materials[s];
+                PerObjectCBData* data = new (cb.cpuPtr) PerObjectCBData;
+                d.transform.worldAndNormalMatrices(data->world, data->normalMatrix);
+                std::memcpy(data->baseColor, &material.baseColor, sizeof(data->baseColor));
+                std::memcpy(data->uvScale, &material.uvScale, sizeof(data->uvScale));
+                data->specularStrength = material.specularStrength;
+                data->shininess        = material.shininess;
+                ++m_stats.objectConstantUploads;
+                m_stats.objectConstantBytes += cb.alignedBytes;
+                skinCb.push_back(cb.gpuAddress);
+            }
+            if (!cbOk) {
+                skinCb.resize(e.firstCb);
+                ++m_stats.droppedDraws;
+                continue;
+            }
+
+            if (d.path == SkinningPath::Cpu) {
+                const usize bytes = static_cast<usize>(mesh.vertexCount()) * sizeof(Vertex);
+                const FrameUploadAllocation vb = arena.allocate(bytes, 16u);
+                if (!vb.isValid()) {
+                    skinCb.resize(e.firstCb);
+                    ++m_stats.droppedDraws;
+                    continue;
+                }
+                Vertex* out = static_cast<Vertex*>(vb.cpuPtr);
+                for (usize v = 0; v < d.cpuBindVertices.size(); ++v) {
+                    Vertex deformed = d.cpuBindVertices[v];
+                    motion::skinVertex(deformed.position, deformed.normal, d.cpuInfluences[v], d.palette,
+                                       deformed.position, deformed.normal);
+                    std::memcpy(out + v, &deformed, sizeof(Vertex)); // one sequential write (WC memory)
+                }
+                e.vb = {vb.gpuAddress, static_cast<UINT>(bytes), sizeof(Vertex)};
+                m_stats.skinnedVerticesCpu += mesh.vertexCount();
+                m_stats.skinningUploadBytes += vb.alignedBytes;
+            } else {
+                const FrameUploadAllocation pal = arena.allocate(d.palette.size_bytes(), 256u);
+                if (!pal.isValid()) {
+                    skinCb.resize(e.firstCb);
+                    ++m_stats.droppedDraws;
+                    continue;
+                }
+                std::memcpy(pal.cpuPtr, d.palette.data(), d.palette.size_bytes());
+                dispatches.push_back({d.instance->impl(), &mesh, pal.gpuAddress});
+                e.vb = d.instance->impl()->vbView;
+                m_stats.skinnedVerticesGpu += mesh.vertexCount();
+                m_stats.skinningUploadBytes += pal.alignedBytes;
+            }
+            e.mask   = mask;
+            e.active = true;
+            ++m_stats.skinnedDraws;
+        }
+    }
+
+    if (!dispatches.empty()) {
+        AGI_PROFILE_SCOPE(ProfileZoneId::Skinning);
+        devImpl->beginGpuPass(GpuPassId::SkinningPass);
+        std::vector<D3D12_RESOURCE_BARRIER>& barriers = m_impl->skinBarriers;
+        barriers.clear();
+        for (const Impl::SkinDispatch& sd : dispatches) {
+            if (sd.instance->state != D3D12_RESOURCE_STATE_UNORDERED_ACCESS) {
+                barriers.push_back(makeTransitionBarrier(sd.instance->output.Get(), sd.instance->state,
+                                                         D3D12_RESOURCE_STATE_UNORDERED_ACCESS));
+                sd.instance->state = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+            }
+        }
+        if (!barriers.empty()) {
+            cmdList->ResourceBarrier(static_cast<UINT>(barriers.size()), barriers.data());
+        }
+        cmdList->SetComputeRootSignature(m_impl->skinRootSignature.Get());
+        cmdList->SetPipelineState(m_impl->skinPso.Get());
+        for (const Impl::SkinDispatch& sd : dispatches) {
+            const SkinnedMesh::Impl* mi = sd.mesh->impl();
+            const UINT constants[2] = {sd.mesh->vertexCount(), sd.mesh->jointCount()};
+            cmdList->SetComputeRoot32BitConstants(0, 2, constants, 0);
+            cmdList->SetComputeRootShaderResourceView(1, mi->bindVertices->GetGPUVirtualAddress());
+            cmdList->SetComputeRootShaderResourceView(2, mi->influences->GetGPUVirtualAddress());
+            cmdList->SetComputeRootShaderResourceView(3, sd.palette);
+            cmdList->SetComputeRootUnorderedAccessView(4, sd.instance->output->GetGPUVirtualAddress());
+            cmdList->Dispatch((sd.mesh->vertexCount() + 63u) / 64u, 1, 1);
+            ++m_stats.skinningDispatches;
+        }
+        barriers.clear();
+        for (const Impl::SkinDispatch& sd : dispatches) {
+            if (sd.instance->state != D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER) {
+                barriers.push_back(makeTransitionBarrier(sd.instance->output.Get(), sd.instance->state,
+                                                         D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER));
+                sd.instance->state = D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER;
+            }
+        }
+        if (!barriers.empty()) {
+            cmdList->ResourceBarrier(static_cast<UINT>(barriers.size()), barriers.data());
+        }
+        devImpl->endGpuPass(GpuPassId::SkinningPass);
+    }
+
+    // Draws every submesh of the active skinned entries for one pass.
+    auto drawSkinned = [&](u8 passBit, bool forward, u64* boundAlbedo) {
+        for (usize k = 0; k < skinned.size(); ++k) {
+            const Impl::SkinnedEntry& e = skinEntries[k];
+            if (!e.active || (e.mask & passBit) == 0u) {
+                continue;
+            }
+            const SkinnedDraw& d = skinned[k];
+            const auto ranges = d.mesh->submeshes();
+            for (usize s = 0; s < ranges.size(); ++s) {
+                cmdList->SetGraphicsRootConstantBufferView(1, skinCb[e.firstCb + s]);
+                if (forward) {
+                    const Material* material = d.materials.empty() ? nullptr : &d.materials[s];
+                    const Texture2D* tex = (material && material->albedoTexture &&
+                                            material->albedoTexture->impl()->srvHandle.isValid() &&
+                                            material->albedoTexture->impl()->ownerGeneration == devImpl->generation)
+                        ? material->albedoTexture.get()
+                        : m_impl->whiteTexture.get();
+                    const D3D12_GPU_DESCRIPTOR_HANDLE albedo = tex->impl()->srvHandle.gpu;
+                    if (albedo.ptr != *boundAlbedo) {
+                        cmdList->SetGraphicsRootDescriptorTable(2, albedo);
+                        *boundAlbedo = albedo.ptr;
+                        ++m_stats.textureBinds;
+                    }
+                }
+                devImpl->bindTriangleGeometry(e.vb, d.mesh->impl()->ibView);
+                cmdList->DrawIndexedInstanced(ranges[s].indexCount, 1, ranges[s].firstIndex, 0, 0);
+                if (forward) {
+                    ++m_stats.drawCalls;
+                    m_stats.trianglesSubmitted += ranges[s].indexCount / 3u;
+                } else {
+                    ++m_stats.shadowDrawCalls;
+                }
+            }
+        }
+    };
+
+    // -------------------------------------------------------------------------
     // Pass 1: Directional Shadow Map Pass (Depth-Only PSO)
     // -------------------------------------------------------------------------
     if (dirLight.castsShadows) {
@@ -584,6 +865,7 @@ void Renderer::renderScene(GraphicsDevice& device, const Scene& scene, const mat
             entity.mesh->draw(device);
             ++m_stats.shadowDrawCalls;
         }
+        drawSkinned(0x2u, false, nullptr);
 
         m_impl->shadowMap.endPass(device);
         devImpl->endGpuPass(GpuPassId::ShadowPass);
@@ -627,6 +909,7 @@ void Renderer::renderScene(GraphicsDevice& device, const Scene& scene, const mat
             ++m_stats.drawCalls;
             m_stats.trianglesSubmitted += entity.mesh->indexCount() / 3u;
         }
+        drawSkinned(0x1u, true, &boundAlbedo);
 
         devImpl->endGpuPass(GpuPassId::ForwardPass);
     }

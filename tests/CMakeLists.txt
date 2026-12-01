@@ -66,6 +66,16 @@ target_compile_definitions(agi_motion_skinned_import_tests PRIVATE AGI_SOURCE_RO
 agi_apply_optimization_policy(agi_motion_skinned_import_tests)
 add_test(NAME agi_motion_skinned_import_tests COMMAND agi_motion_skinned_import_tests)
 
+# AGI Motion: GPU skinning (compute) against the CPU reference on a headless
+# device with the Debug Layer and GPU-based validation; frames in flight,
+# destruction, rejection, no allocation per frame. Desktop resource (below).
+add_executable(agi_motion_gpu_skinning_tests MotionGpuSkinningTests.cpp)
+target_link_libraries(agi_motion_gpu_skinning_tests PRIVATE agi_engine agi_project_warnings)
+target_compile_definitions(agi_motion_gpu_skinning_tests PRIVATE AGI_SOURCE_ROOT="${PROJECT_SOURCE_DIR}")
+agi_apply_optimization_policy(agi_motion_gpu_skinning_tests)
+add_test(NAME agi_motion_gpu_skinning_tests COMMAND agi_motion_gpu_skinning_tests)
+set_tests_properties(agi_motion_gpu_skinning_tests PROPERTIES SKIP_RETURN_CODE 77)
+
 add_executable(agi_motion_compression_tests MotionCompressionTests.cpp)
 target_link_libraries(agi_motion_compression_tests PRIVATE agi_project_warnings)
 target_include_directories(agi_motion_compression_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/include)
@@ -537,7 +547,7 @@ add_test(NAME agi_village_ui_check COMMAND agi_village --ui-check WORKING_DIRECT
 set(AGI_DESKTOP_TESTS
     agi_engine_tests agi_gpu_failure_tests agi_gpu_diagnostics agi_gpu_validation
     agi_data_foundation_tests agi_asset_scene_tests agi_input_tap_tests
-    agi_ui_tests agi_village_ui_check)
+    agi_ui_tests agi_village_ui_check agi_motion_gpu_skinning_tests)
 set_property(TEST ${AGI_DESKTOP_TESTS} PROPERTY RESOURCE_LOCK desktop)
 set_property(TEST ${AGI_DESKTOP_TESTS} APPEND PROPERTY LABELS gpu)
 set_property(TEST

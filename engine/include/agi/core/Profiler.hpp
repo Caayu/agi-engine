@@ -21,6 +21,7 @@ enum class ProfileZoneId : u16 {
     ForwardPass,
     CommandSubmission,
     FenceWait,
+    Skinning,
     Count
 };
 
@@ -39,6 +40,7 @@ inline constexpr usize kProfileZoneCount = static_cast<usize>(ProfileZoneId::Cou
         case ProfileZoneId::ForwardPass:        return "ForwardPass";
         case ProfileZoneId::CommandSubmission:  return "CommandSubmission";
         case ProfileZoneId::FenceWait:          return "FenceWait";
+        case ProfileZoneId::Skinning:           return "Skinning";
         case ProfileZoneId::Count:              break;
     }
     return "Unknown";

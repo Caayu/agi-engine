@@ -101,6 +101,22 @@ bool Shader::compileFromFile(
     return compileFromSource(device, source, name, vsEntry, psEntry, hasPixelShader);
 }
 
+bool Shader::compileComputeFromSource(GraphicsDevice& /*device*/, std::string_view hlslSource,
+                                      std::string_view debugName, std::string_view csEntry) {
+    return compileHlslBlob(hlslSource, debugName, csEntry, "cs_5_1", m_impl->csBlob);
+}
+
+bool Shader::compileComputeFromFile(GraphicsDevice& device, const std::filesystem::path& filePath,
+                                    std::string_view csEntry) {
+    std::ifstream file(filePath, std::ios::in | std::ios::binary);
+    if (!file.is_open()) {
+        return false;
+    }
+    std::ostringstream buffer;
+    buffer << file.rdbuf();
+    return compileComputeFromSource(device, buffer.str(), filePath.filename().string(), csEntry);
+}
+
 void Shader::bind(GraphicsDevice& /*device*/) const {
     // In Direct3D 12, shaders are bound via immutable Pipeline State Objects (ID3D12PipelineState).
 }

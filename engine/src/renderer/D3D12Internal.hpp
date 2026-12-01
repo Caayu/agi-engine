@@ -6,6 +6,7 @@
 #include "agi/renderer/GraphicsDevice.hpp"
 #include "agi/renderer/Shader.hpp"
 #include "agi/renderer/ShadowMap.hpp"
+#include "agi/renderer/SkinnedMesh.hpp"
 #include "agi/renderer/Texture2D.hpp"
 
 #include <Windows.h>
@@ -1046,6 +1047,7 @@ struct Texture2D::Impl {
 struct Shader::Impl {
     ComPtr<ID3DBlob> vsBlob;
     ComPtr<ID3DBlob> psBlob;
+    ComPtr<ID3DBlob> csBlob;
 };
 
 struct ShadowMap::Impl {
@@ -1077,6 +1079,59 @@ struct ShadowMap::Impl {
     ~Impl() {
         releaseToDevice();
     }
+};
+
+// AGI Motion: GPU data of a skinned model (shared) and of one character.
+// Buffers retire through the fence-guarded queue like every other resource.
+struct GpuBufferRetirer {
+    static void retire(const std::weak_ptr<GraphicsDevice::Impl>& owner, ComPtr<ID3D12Resource>& buffer,
+                       GpuResourceFootprint& footprint) {
+        if (auto dev = owner.lock()) {
+            ComPtr<IUnknown> unk;
+            if (buffer) buffer.As(&unk);
+            buffer.Reset();
+            dev->deferObject(std::move(unk), footprint);
+        } else {
+            buffer.Reset();
+        }
+        footprint = {};
+    }
+};
+
+struct SkinnedMesh::Impl {
+    std::weak_ptr<GraphicsDevice::Impl> ownerDevice;
+    u64                                 ownerGeneration{0};
+    ComPtr<ID3D12Resource>              bindVertices; // NON_PIXEL_SHADER_RESOURCE, raw
+    ComPtr<ID3D12Resource>              influences;   // NON_PIXEL_SHADER_RESOURCE, raw
+    ComPtr<ID3D12Resource>              indexBuffer;  // INDEX_BUFFER
+    GpuResourceFootprint                bindFootprint{}, influenceFootprint{}, indexFootprint{};
+    D3D12_INDEX_BUFFER_VIEW             ibView{};
+    void release() {
+        GpuBufferRetirer::retire(ownerDevice, bindVertices, bindFootprint);
+        GpuBufferRetirer::retire(ownerDevice, influences, influenceFootprint);
+        GpuBufferRetirer::retire(ownerDevice, indexBuffer, indexFootprint);
+        ibView = {};
+    }
+    ~Impl() { release(); }
+};
+
+struct SkinnedMeshInstance::Impl {
+    std::weak_ptr<GraphicsDevice::Impl> ownerDevice;
+    u64                                 ownerGeneration{0};
+    ComPtr<ID3D12Resource>              output;       // UAV-capable, read as vertex buffer
+    GpuResourceFootprint                footprint{};
+    D3D12_RESOURCE_STATES               state{D3D12_RESOURCE_STATE_COMMON};
+    D3D12_VERTEX_BUFFER_VIEW            vbView{};
+    u32                                 vertexCount{0};
+    const SkinnedMesh::Impl*            createdFor{nullptr};
+    void release() {
+        GpuBufferRetirer::retire(ownerDevice, output, footprint);
+        vbView = {};
+        state = D3D12_RESOURCE_STATE_COMMON;
+        createdFor = nullptr;
+        vertexCount = 0;
+    }
+    ~Impl() { release(); }
 };
 
 } // namespace agi

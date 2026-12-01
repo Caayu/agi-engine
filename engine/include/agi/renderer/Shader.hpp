@@ -34,6 +34,12 @@ public:
         bool hasPixelShader = true
     );
 
+    // Compute shader (cs_5_1) for kernels such as AGI Motion's skinning.
+    [[nodiscard]] bool compileComputeFromSource(GraphicsDevice& device, std::string_view hlslSource,
+                                                std::string_view debugName, std::string_view csEntry = "CSMain");
+    [[nodiscard]] bool compileComputeFromFile(GraphicsDevice& device, const std::filesystem::path& filePath,
+                                              std::string_view csEntry = "CSMain");
+
     void bind(GraphicsDevice& device) const;
 
     struct Impl;

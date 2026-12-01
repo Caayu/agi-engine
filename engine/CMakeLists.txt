@@ -59,6 +59,7 @@ add_library(agi_engine STATIC
     src/progression/Progression.cpp
     src/renderer/GraphicsDevice.cpp
     src/renderer/Mesh.cpp
+    src/renderer/SkinnedMesh.cpp
     src/renderer/Primitives.cpp
     src/renderer/Renderer.cpp
     src/renderer/Shader.cpp
