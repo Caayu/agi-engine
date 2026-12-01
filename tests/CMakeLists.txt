@@ -122,6 +122,12 @@ target_link_libraries(agi_village_level_tests PRIVATE agi_village_assets agi_eng
 agi_apply_optimization_policy(agi_village_level_tests)
 add_test(NAME agi_village_level_tests COMMAND agi_village_level_tests)
 
+# The Northern Valley (the game's world): ground drawn = ground solid, items at rest, the walk from the forest to the tavern.
+add_executable(agi_valley_tests ValleyTests.cpp)
+target_link_libraries(agi_valley_tests PRIVATE agi_engine agi_project_warnings)
+agi_apply_optimization_policy(agi_valley_tests)
+add_test(NAME agi_valley_tests COMMAND agi_valley_tests WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+
 # v0.5.3: the physical village against the village that is drawn (archetype
 # colliders vs model bounds, terrain colliders vs terrain mesh, props against
 # the surface under them, reload). `--report` prints every measurement.
@@ -499,7 +505,7 @@ set_property(TEST
     agi_village_collision_tests agi_arcana_village_tests agi_rpg_village_tests
     agi_elements_village_tests agi_progression_village_tests
     agi_inventory_village_tests agi_social_village_tests agi_ui_tests agi_village_ui_check
-    agi_gravity_lab_tests agi_dodge_village_tests agi_dialogue_village_tests
+    agi_gravity_lab_tests agi_dodge_village_tests agi_dialogue_village_tests agi_valley_tests
     APPEND PROPERTY LABELS village)
 set_property(TEST agi_ui_tests agi_village_ui_check agi_input_tap_tests APPEND PROPERTY LABELS ui)
 # Under one second in Release: the quick loop while editing rules.
