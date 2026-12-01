@@ -10,7 +10,9 @@
 
 #include "../sandbox/src/village/VillageAssetBuilder.hpp"
 #include "agi/Engine.hpp"
+#include "agi/core/StartupTrace.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <iostream>
@@ -257,6 +259,143 @@ void testAssetCacheSharingAndCulling() {
     device.shutdown();
 }
 
+// Startup performance (Northern Valley): AssetCache::loadModels uploads every mesh of many
+// models through a few shared buffers and decodes each image file once, on worker threads.
+// The oracle is loadModel called path by path (one upload and one wait per mesh): the
+// batch must give the same models, parts, counts, bounds, textures and statistics, share
+// one texture between the models that name one image file, decode no image twice, draw
+// the same, and give every GPU buffer back once its models are gone.
+void testBatchedModelLoadMatchesOneByOne() {
+    const std::filesystem::path villageDir = findVillageAssetsDir();
+    const std::filesystem::path valleyDir  = villageDir.parent_path() / "valley";
+    // Under the Debug Layer and GPU-based validation: the shared buffers' barriers, copies
+    // and lifetimes are checked by D3D12 itself (no ERROR or CORRUPTION message allowed).
+    GraphicsDevice device{};
+    if (!device.initialize(GraphicsDeviceDesc{.nativeWindowHandle = nullptr, .width = 320, .height = 180,
+                                              .enableDebugLayer = true, .enableGpuValidation = true})) {
+        std::cerr << "[FAIL] Failed to initialize headless D3D12 device\n";
+        ++g_failures;
+        return;
+    }
+    Renderer renderer{};
+    AGI_EXPECT(renderer.initialize(device));
+    const GraphicsMemoryStats memoryBefore = device.queryMemoryStats();
+
+    // Five tree clumps name the same bark and needle images; two buildings share the log
+    // textures; the barrel has its own; the last path repeats the first (a cache hit).
+    const std::vector<std::filesystem::path> paths{
+        valleyDir / "gen/trees_0_0.gltf", valleyDir / "gen/trees_0_1.gltf", valleyDir / "gen/trees_0_2.gltf",
+        valleyDir / "gen/trees_0_3.gltf", valleyDir / "gen/trees_0_4.gltf", valleyDir / "gen/bld_barn.gltf",
+        valleyDir / "gen/bld_house_family_a.gltf", villageDir / "polyhaven/wine_barrel_01/wine_barrel_01_1k.gltf",
+        valleyDir / "gen/trees_0_0.gltf",
+    };
+    std::string err;
+    {
+        AssetCache oneByOne{};
+        AssetCache batched{};
+        std::vector<std::shared_ptr<const ModelAsset>> expected;
+        for (const std::filesystem::path& path : paths) {
+            expected.push_back(oneByOne.loadModel(device, path, &err));
+            AGI_EXPECT(expected.back() != nullptr);
+        }
+        const u64 decodesBefore = StartupTrace::totals(StartupPhase::ImageDecode).count;
+        std::vector<std::shared_ptr<const ModelAsset>> models;
+        AGI_EXPECT(batched.loadModels(device, paths, &models, &err));
+        const u64 decodes = StartupTrace::totals(StartupPhase::ImageDecode).count - decodesBefore;
+        AGI_EXPECT(models.size() == paths.size());
+        AGI_EXPECT(models.front() != nullptr && models.front() == models.back());
+
+        const AssetCacheStats& a = oneByOne.stats();
+        const AssetCacheStats& b = batched.stats();
+        AGI_EXPECT(b.gpuModelsLoaded == a.gpuModelsLoaded && b.gpuModelsLoaded == 8u);
+        AGI_EXPECT(b.gpuModelCacheHits == a.gpuModelCacheHits && b.gpuModelCacheHits == 1u);
+        AGI_EXPECT(b.uniqueMeshesUploaded == a.uniqueMeshesUploaded);
+        AGI_EXPECT(b.uniqueTexturesUploaded == a.uniqueTexturesUploaded);
+        AGI_EXPECT(b.textureCacheHits == a.textureCacheHits);
+        // No image is decoded twice: at most one decode per texture made.
+        AGI_EXPECT(decodes <= b.uniqueTexturesUploaded);
+        usize imagesNamed = 0; // by every model loaded, counted once per model
+        for (usize m = 0; m + 1u < models.size(); ++m) {
+            imagesNamed += models[m] && models[m]->cpuData ? models[m]->cpuData->images.size() : 0u;
+        }
+        AGI_EXPECT(b.uniqueTexturesUploaded < imagesNamed); // the shared files are one texture each
+
+        for (usize m = 0; m < paths.size() && models[m] && expected[m]; ++m) {
+            const ModelAsset& got  = *models[m];
+            const ModelAsset& want = *expected[m];
+            AGI_EXPECT(got.parts.size() == want.parts.size());
+            AGI_EXPECT(got.totalVertices == want.totalVertices && got.totalTriangles == want.totalTriangles);
+            for (usize p = 0; p < std::min(got.parts.size(), want.parts.size()); ++p) {
+                const ModelPart& g = got.parts[p];
+                const ModelPart& w = want.parts[p];
+                AGI_EXPECT(g.name == w.name);
+                AGI_EXPECT(g.mesh && w.mesh && g.mesh != w.mesh);
+                if (g.mesh && w.mesh) {
+                    AGI_EXPECT(g.mesh->vertexCount() == w.mesh->vertexCount());
+                    AGI_EXPECT(g.mesh->indexCount() == w.mesh->indexCount());
+                    AGI_EXPECT(near(g.mesh->localBounds().min.x, w.mesh->localBounds().min.x, 0.0f) &&
+                               near(g.mesh->localBounds().max.y, w.mesh->localBounds().max.y, 0.0f));
+                }
+                AGI_EXPECT((g.material.albedoTexture == nullptr) == (w.material.albedoTexture == nullptr));
+                if (g.material.albedoTexture && w.material.albedoTexture) {
+                    AGI_EXPECT(g.material.albedoTexture->width() == w.material.albedoTexture->width());
+                    AGI_EXPECT(g.material.albedoTexture->height() == w.material.albedoTexture->height());
+                }
+                AGI_EXPECT(g.material.alphaCutout == w.material.alphaCutout);
+            }
+        }
+        // Two tree clumps that name tree_pine_0.png draw it from one texture.
+        if (models[0] && models[1] && !models[0]->parts.empty()) {
+            const Texture2D* pine = models[0]->parts.front().material.albedoTexture.get();
+            AGI_EXPECT(pine != nullptr);
+            AGI_EXPECT(std::any_of(models[1]->parts.begin(), models[1]->parts.end(),
+                                   [&](const ModelPart& part) { return part.material.albedoTexture.get() == pine; }));
+        }
+
+        // Both draw the same: one instance of every model, culling off.
+        const auto draws = [&](const std::vector<std::shared_ptr<const ModelAsset>>& set, AssetCache& cache) {
+            Scene scene{};
+            scene.camera().setPerspective(math::radians(60.0f), 16.0f / 9.0f, 0.1f, 400.0f);
+            scene.directionalLight().castsShadows = false;
+            for (usize m = 0; m + 1u < set.size(); ++m) {
+                Transform tf{};
+                tf.position = {static_cast<f32>(m) * 30.0f, 0.0f, 60.0f};
+                cache.instantiate(scene, *set[m], tf, "model");
+            }
+            renderer.setFrustumCullingEnabled(false);
+            AGI_EXPECT(device.beginFrame({0.1f, 0.1f, 0.1f, 1.0f}));
+            renderer.renderScene(device, scene);
+            AGI_EXPECT(device.endFrame());
+            return renderer.lastFrameStats().drawCalls;
+        };
+        AGI_EXPECT(draws(models, batched) == draws(expected, oneByOne));
+        AGI_EXPECT(device.state() != GraphicsBackendState::Failed);
+    }
+    // Both caches are gone: every buffer and texture they made is given back after the fence.
+    AGI_EXPECT(device.waitIdle());
+    for (int i = 0; i < 3; ++i) {
+        AGI_EXPECT(device.beginFrame({0.0f, 0.0f, 0.0f, 1.0f}));
+        AGI_EXPECT(device.endFrame());
+    }
+    AGI_EXPECT(device.waitIdle());
+    const GraphicsMemoryStats memoryAfter = device.queryMemoryStats();
+    // Buffers apart from the per-frame upload arena, which grows with the frames drawn.
+    const auto ownBuffers = [](const GraphicsMemoryStats& s) { return s.liveBufferLogicalBytes - s.totalUploadCapacityBytes; };
+    AGI_EXPECT(ownBuffers(memoryAfter) == ownBuffers(memoryBefore));
+    AGI_EXPECT(memoryAfter.liveTextureCount == memoryBefore.liveTextureCount);
+    AGI_EXPECT(memoryAfter.liveTextureLogicalBytes == memoryBefore.liveTextureLogicalBytes);
+    AGI_EXPECT(device.pendingDeferredResourceCount() == 0u);
+    const GraphicsDiagnostics diagnostics = device.diagnostics();
+    if (diagnostics.debugLayer) {
+        AGI_EXPECT(diagnostics.errors == 0u && diagnostics.discarded == 0u);
+        for (const std::string& message : device.diagnosticMessages(false)) std::cerr << "D3D12: " << message << "\n";
+    } else {
+        std::cout << "batched model load: D3D12 Debug Layer unavailable, validation not run\n";
+    }
+    renderer.shutdown();
+    device.shutdown();
+}
+
 // v0.6.7C-R1: convex hulls as archetype colliders. A hull of given points
 // (the attic of a house), a cone, the hull of the model itself, whole and in
 // eight parts; where the body is put under a rotation and a scale; the shape
@@ -388,6 +527,7 @@ int main() {
     testGltfRoundTripAndHierarchy();
     testRealVillageAssetsLoad();
     testAssetCacheSharingAndCulling();
+    testBatchedModelLoadMatchesOneByOne();
     testSceneManifestDataDrivenSwap();
     testSceneManifestHullColliders();
 
