@@ -105,7 +105,9 @@ Detalhe e números em [references/shadows.md](references/shadows.md).
   `geometryBinds`, `textureBinds`, `culledDraws`) é o que prova isso.
 - Sem alocação de heap por frame em regime estacionário.
 - Referência do vilarejo: 77 a 101 draws andando, ≈ 550 com a visão de
-  colisores (smoke da v0.5.3, culling ligado, naquele cenário; muda com o conteúdo). Upload síncrono de malhas e texturas (`waitForGpuIdle`) e ausência
+  colisores (smoke da v0.5.3, culling ligado, naquele cenário; muda com o conteúdo). Malhas de um cenário sobem juntas (`Mesh::uploadBatch`: um buffer
+  compartilhado por lote, liberado por fence pela última malha); texturas ainda
+  sobem uma a uma com `waitForGpuIdle`. Isso e a ausência
   de ordenação/instancing são itens abertos (P18, P19 em
   `docs/PERFORMANCE_BACKLOG.md`), não regressões.
 - Medir: `render.submission_cpu_*` e `render.offscreen_frame_*` em

@@ -106,7 +106,11 @@ proponha, não troque nem "embeleze" por conta própria.
 Leia `engine/include/agi/assets/GltfAsset.hpp`. A parte CPU (`GltfModelData`,
 `loadGltfModelData`, `writeGlbFile`) é testável sem GPU. O `AssetCache`
 deduplica modelo CPU, modelo GPU e textura por caminho canônico; só imagens
-referenciadas como `baseColorTexture` são decodificadas e enviadas.
+referenciadas como `baseColorTexture` são decodificadas e enviadas. Um arquivo
+de imagem é decodificado uma vez, por `loadTexture` (o modelo só guarda o
+caminho, `GltfImageLoading::EmbeddedOnly`); quem só quer geometria carrega com
+`GltfImageLoading::None`. Um cenário entra por `loadModels`: modelos e imagens
+em threads (`preloadCpuModels`), malhas num upload só (`Mesh::uploadBatch`).
 
 ## Invariantes
 
@@ -147,9 +151,11 @@ referenciadas como `baseColorTexture` são decodificadas e enviadas.
 ## Performance
 
 Uma instância a mais de um modelo já carregado não custa geometria nem textura
-novas: confira por `AssetCacheStats`. O carregamento é síncrono e espera a GPU
-a cada upload (backlog P19); não meça tempo de carga como se fosse custo de
-frame. Colisores compostos custam um corpo estático por caixa: prefira poucas
+novas: confira por `AssetCacheStats`. O carregamento é síncrono; malhas sobem
+em lotes de até 64 MB, texturas ainda uma a uma com espera (backlog P19). O
+tempo de carga se mede pelas linhas `STARTUP` (`StartupTrace`), nunca como
+custo de frame; um carregador que decodifica a mesma imagem por modelo custou
+17,5 s e 8 GB ao vale (v0.7.1). Colisores compostos custam um corpo estático por caixa: prefira poucas
 caixas que caibam no modelo a muitas que o contornem.
 
 ## Validação

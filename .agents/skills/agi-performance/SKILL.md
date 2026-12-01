@@ -39,6 +39,11 @@ significa otimizar o que não foi medido nem rodar campanha a cada alteração.
 - **Contadores:** `PhysicsWorld::lastStepStats()` e `lastBroadphaseStats()`,
   `Renderer::lastFrameStats()`, `GraphicsDevice` (arena, VRAM, descriptors),
   `CpuProfiler` por zona, timestamps de GPU por passe.
+- **Inicialização:** `StartupTrace` (`agi/core/StartupTrace.hpp`), sempre ligado,
+  soma fases (leitura, decodificação, uploads, espera de fence, corpos...) e marca
+  a linha do tempo desde a criação do processo; o `agi_village` imprime linhas
+  `STARTUP` depois do primeiro quadro jogável. Fases se aninham e, nas threads
+  de decodificação, somam tempo de CPU: o caminho crítico são as marcas.
 - **Alocações:** contadas só com `AGI_ENABLE_PROFILING=1`. Zero em
   `Distribution` significa contador desligado.
 

@@ -280,6 +280,10 @@ força o vale). O vale é gerado por `tools/valley` (Blender + Node; edite o ger
 medido por `agi_valley_tests` (chão desenhado = sólido, itens parados, a caminhada da floresta à
 taverna): rode-o depois de mexer no gerador. Terreno é `heightfield` (cascos convexos por célula);
 som é `agi::audio::AudioMixer` + `ValleyAmbience`. Regras e limites: [The Northern Valley](docs/V0_7_1_NORTHERN_VALLEY.md).
+Abertura (2026-12-01): o `agi_village` imprime linhas `STARTUP` (`StartupTrace`: marcas e fases até o
+primeiro quadro jogável); meça a abertura por elas. Um arquivo de imagem é decodificado uma vez
+(`AssetCache`); quem só quer geometria carrega com `GltfImageLoading::None`. A janela bombeia mensagens
+e mostra a etapa da carga durante o `onInit`: [inicialização do vale](docs/releases/evidence/v0.7.1-northern-valley/startup/README.md).
 Compile só pela ferramenta PowerShell: ninja chamado de dentro do Bash grava objetos sem dependências.
 Sensação de movimentação, câmera e combate só se valida jogando: não declare playtest.
 Os presets antigos (`msvc-x64`, `cmake --build --preset release`, `ctest --preset
