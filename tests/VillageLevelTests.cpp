@@ -336,6 +336,7 @@ void testObstaclesAreTheOnesThatAreDrawn() {
         r.place({-10.2f, 0.05f, 1.0f});
         AGI_EXPECT(r.walkTo(-10.2f, 8.0f)); // past its side
         AGI_EXPECT(r.lastBlocker.empty());
+        if (!r.lastBlocker.empty()) std::cerr << "   beside the stall, stopped by " << r.lastBlocker << '\n';
     }
     {   // A crate is 0.37 m tall, about the radius of the capsule: leaning on
         // it used to leave the character "in the air" on the paving stones.

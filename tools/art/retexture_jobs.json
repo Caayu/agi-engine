@@ -1,0 +1,226 @@
+[
+ {
+  "src": "${AGI_REPO}/assets/village/models/nordic_longhouse.glb",
+  "out": "${AGI_REPO}/assets/village/art/longhouse.gltf",
+  "mats": [
+   [
+    "rustic_stone_wall",
+    1.6
+   ],
+   [
+    "weathered_brown_planks",
+    2.2
+   ],
+   [
+    "dark_planks",
+    1.2
+   ],
+   [
+    "reed_roof_04",
+    2.6
+   ]
+  ],
+  "floor": [
+   "old_wooden_floor_02",
+   2,
+   1
+  ]
+ },
+ {
+  "src": "${AGI_REPO}/assets/village/models/nordic_cottage_a.glb",
+  "out": "${AGI_REPO}/assets/village/art/cottage_a.gltf",
+  "mats": [
+   [
+    "old_stone_wall",
+    1.6
+   ],
+   [
+    "wood_planks_dirt",
+    2
+   ],
+   [
+    "dark_planks",
+    1.2
+   ],
+   [
+    "thatch_roof_angled",
+    2.4
+   ]
+  ],
+  "floor": [
+   "plank_flooring_02",
+   2,
+   1
+  ]
+ },
+ {
+  "src": "${AGI_REPO}/assets/village/models/nordic_cottage_b.glb",
+  "out": "${AGI_REPO}/assets/village/art/cottage_b.gltf",
+  "mats": [
+   [
+    "mossy_stone_wall",
+    1.6
+   ],
+   [
+    "medieval_wood",
+    2
+   ],
+   [
+    "dark_planks",
+    1.2
+   ],
+   [
+    "reed_roof_03",
+    2.6
+   ]
+  ],
+  "floor": [
+   "plank_flooring_02",
+   2,
+   1
+  ]
+ },
+ {
+  "src": "${AGI_REPO}/assets/village/models/nordic_blacksmith.glb",
+  "out": "${AGI_REPO}/assets/village/art/blacksmith.gltf",
+  "mats": [
+   [
+    "castle_wall_slates",
+    1.6
+   ],
+   [
+    "rough_wood",
+    1.4
+   ],
+   [
+    "roof_slates_02",
+    2
+   ]
+  ]
+ },
+ {
+  "src": "${AGI_REPO}/assets/village/models/nordic_well.glb",
+  "out": "${AGI_REPO}/assets/village/art/well.gltf",
+  "mats": [
+   [
+    "mossy_stone_wall",
+    1.2
+   ],
+   [
+    "rough_wood",
+    1
+   ],
+   [
+    "roof_planks",
+    1.5
+   ]
+  ]
+ },
+ {
+  "src": "${AGI_REPO}/assets/village/models/nordic_watchtower.glb",
+  "out": "${AGI_REPO}/assets/village/art/watchtower.gltf",
+  "mats": [
+   [
+    "old_stone_wall",
+    1.8
+   ],
+   [
+    "weathered_planks",
+    2
+   ],
+   [
+    "roof_planks",
+    2
+   ]
+  ]
+ },
+ {
+  "src": "${AGI_REPO}/assets/village/models/nordic_mill_tower.glb",
+  "out": "${AGI_REPO}/assets/village/art/mill_tower.gltf",
+  "mats": [
+   [
+    "rustic_stone_wall",
+    1.8
+   ],
+   [
+    "medieval_wood",
+    2
+   ],
+   [
+    "thatch_roof_angled",
+    2.4
+   ]
+  ]
+ },
+ {
+  "src": "${AGI_REPO}/assets/village/models/nordic_plaza.glb",
+  "out": "${AGI_REPO}/assets/village/art/plaza.gltf",
+  "mats": [
+   [
+    "cobblestone_floor_08",
+    2.2
+   ]
+  ]
+ },
+ {
+  "src": "${AGI_REPO}/assets/village/models/nordic_road_segment.glb",
+  "out": "${AGI_REPO}/assets/village/art/road.gltf",
+  "mats": [
+   [
+    "grass_path_2",
+    3
+   ]
+  ]
+ },
+ {
+  "src": "${AGI_REPO}/assets/village/models/nordic_terrain.glb",
+  "out": "${AGI_REPO}/assets/village/art/terrain.gltf",
+  "mats": [
+   [
+    "grass_ground",
+    4.5
+   ]
+  ],
+  "vcolor": "terrain"
+ },
+ {
+  "src": "${AGI_REPO}/assets/village/models/nordic_mountains.glb",
+  "out": "${AGI_REPO}/assets/village/art/mountains.gltf",
+  "mats": [
+   [
+    "aerial_rocks_02",
+    30
+   ]
+  ]
+ },
+ {
+  "src": "${AGI_REPO}/assets/village/models/nordic_boulder.glb",
+  "out": "${AGI_REPO}/assets/village/art/boulder.gltf",
+  "mats": [
+   [
+    "aerial_rocks_02",
+    2.5
+   ]
+  ]
+ },
+ {
+  "src": "${AGI_REPO}/assets/village/kenney/rock-large.glb",
+  "out": "${AGI_REPO}/assets/village/art/rock_large.gltf",
+  "mats": [
+   [
+    "aerial_rocks_02",
+    1.6
+   ]
+  ]
+ },
+ {
+  "src": "${AGI_REPO}/assets/village/kenney/rock-wide.glb",
+  "out": "${AGI_REPO}/assets/village/art/rock_wide.gltf",
+  "mats": [
+   [
+    "aerial_rocks_02",
+    1.6
+   ]
+  ]
+ }
+]

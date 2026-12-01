@@ -619,6 +619,7 @@ struct SwordSurvey {
     f32 nearestDrawn{1000.0f}; // m between the sword and the nearest triangle drawn
     const char* whereSolid{""};
     const char* whereDrawn{""};
+    std::string drawnObject; // the object whose triangle that was
     u32 attacks{0};
     u32 refused{0};
 };
@@ -629,7 +630,9 @@ void testTheSwordInTheVillage() {
     village::VisualWorld drawn;
     village::VisualWorld::Selection selection{};
     selection.decor          = false; // banners and the mill's sails are drawn and not solid, on purpose
-    selection.skipArchetypes = {"mountains"};
+    // So are the boughs of the pines (one walks under and through them); since v0.7.1
+    // they are cards that reach lower, and a cut near a tree goes through needles.
+    selection.skipArchetypes = {"mountains", "pine_tall", "pine_med"};
     std::string err;
     AGI_EXPECT(drawn.addManifest(y.manifest, selection, &err));
     drawn.finish();
@@ -657,6 +660,7 @@ void testTheSwordInTheVillage() {
             if (seen.found && seen.distance - solid.radius < into.nearestDrawn) {
                 into.nearestDrawn = seen.distance - solid.radius;
                 into.whereDrawn   = where;
+                into.drawnObject  = std::string(drawn.objectName(seen.object));
             }
         }
     };
@@ -721,8 +725,8 @@ void testTheSwordInTheVillage() {
         AGI_EXPECT((y.character->position() - home).length() < 0.6f); // it stood there: the place is where it says
     }
     const auto line = [](const char* name, const SwordSurvey& sv) {
-        return std::format("\n  {}: {} poses; nearest solid {:+.1f} mm ({}); nearest triangle drawn {:+.1f} mm ({});\n    free {}, stopped {}, given way {}, stowed {}, withdrawn {}, nowhere {}",
-                           name, sv.poses, sv.nearestSolid * 1000.0f, sv.whereSolid, sv.nearestDrawn * 1000.0f, sv.whereDrawn, sv.status[0], sv.status[1],
+        return std::format("\n  {}: {} poses; nearest solid {:+.1f} mm ({}); nearest triangle drawn {:+.1f} mm ({}, {});\n    free {}, stopped {}, given way {}, stowed {}, withdrawn {}, nowhere {}",
+                           name, sv.poses, sv.nearestSolid * 1000.0f, sv.whereSolid, sv.nearestDrawn * 1000.0f, sv.whereDrawn, sv.drawnObject, sv.status[0], sv.status[1],
                            sv.status[2], sv.status[3], sv.status[4], sv.status[5]);
     };
     report(std::format("== The whole sword at {} places of the village =={}{}\n  attacks asked for: {}, refused: {}\n  at rest, not at arm's length:{}", found,

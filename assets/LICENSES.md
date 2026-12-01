@@ -1,6 +1,6 @@
 # AGI Engine — Registro de Origem, Autoria e Licenças de Assets (`v0.5.1+`)
 
-Todos os modelos 3D, texturas e bibliotecas de terceiros utilizados na fundação de assets e no cenário **Nordic Living Village** possuem licenças permissivas e compatíveis com uso comercial (**CC0 1.0 Universal** ou **MIT**). Nenhum asset proprietário foi utilizado.
+Todos os modelos 3D, texturas e bibliotecas de terceiros utilizados na fundação de assets e no cenário **Nordic Living Village** possuem licenças permissivas e compatíveis com uso comercial e redistribuição: **CC0 1.0 Universal**, **MIT** e, desde o First Playable (seção 6), **CC BY** com atribuição obrigatória (créditos na seção 6.3). Nenhum asset proprietário nem extraído de jogo foi utilizado.
 
 ---
 
@@ -61,3 +61,156 @@ Gerados deterministicamente no formato padrão **glTF 2.0 Binário (`.glb`)** co
 | `nordic_boulder.glb` | **AGI Engine Project** | **CC0 1.0** | Matacões de granito nórdico com musgo. |
 | `nordic_runestone_altar.glb`, `nordic_runestone_pillar.glb` | **AGI Engine Project** | **CC0 1.0** | Altar arcano e monolitos rúnicos esculpidos no Círculo Sagrado Leste (área preparada para futuras interações mágicas da *Arcana*). |
 | `nordic_terrain.glb`, `nordic_mountains.glb`, `nordic_plaza.glb`, `nordic_road_segment.glb` | **AGI Engine Project** | **CC0 1.0** | Malha de terreno do vale (180 × 180 m com variação real de altura), anel de montanhas nevadas ao fundo e calçamento da praça/estradas. |
+
+---
+
+## 5. First Playable — Living Village (2026-11-30): Poly Haven, retexturização e kit
+
+Baixados pela API pública do Poly Haven (`api.polyhaven.com`, sem login) em 2026-11-30; licença de todos: [CC0 1.0](https://polyhaven.com/license). Autoria conforme a página de cada asset. Os modelos foram convertidos offline (Blender 5.3, importador e exportador glTF do próprio Blender) para GLB só com a cor base, o único mapa que o motor lê; os de vegetação e mobília com muitos triângulos foram dizimados. Scripts e como refazer: [tools/art/README.md](../tools/art/README.md).
+
+### Modelos (`assets/village/ph/`)
+
+| Arquivo | Origem | Autoria | Licença | Transformação |
+| :-- | :-- | :-- | :-- | :-- |
+| `ph/fern_a.glb` | [Fern 02](https://polyhaven.com/a/fern_02) (fern_02_b) | Rob Tuytel, Rico Cilliers | CC0 1.0 | até 4000 triângulos, cor base 512 px |
+| `ph/fern_b.glb` | [Fern 02](https://polyhaven.com/a/fern_02) (fern_02_c) | Rob Tuytel, Rico Cilliers | CC0 1.0 | até 4000 triângulos, cor base 512 px |
+| `ph/shrub_a.glb` | [Shrub 02](https://polyhaven.com/a/shrub_02) (shrub_02_a) | Rico Cilliers | CC0 1.0 | até 3000 triângulos, cor base 512 px |
+| `ph/shrub_b.glb` | [Shrub 02](https://polyhaven.com/a/shrub_02) (shrub_02_b) | Rico Cilliers | CC0 1.0 | até 3000 triângulos, cor base 512 px |
+| `ph/shrub_c.glb` | [Shrub 02](https://polyhaven.com/a/shrub_02) (shrub_02_c) | Rico Cilliers | CC0 1.0 | até 3000 triângulos, cor base 512 px |
+| `ph/shrub_d.glb` | [Shrub 02](https://polyhaven.com/a/shrub_02) (shrub_02_d) | Rico Cilliers | CC0 1.0 | até 3000 triângulos, cor base 512 px |
+| `ph/grass_clump_a.glb` | [Grass Medium 02](https://polyhaven.com/a/grass_medium_02) (grass_medium_02_d) | Rico Cilliers | CC0 1.0 | até 4000 triângulos, cor base 512 px |
+| `ph/grass_clump_b.glb` | [Grass Medium 02](https://polyhaven.com/a/grass_medium_02) (grass_medium_02_e) | Rico Cilliers | CC0 1.0 | até 4000 triângulos, cor base 512 px |
+| `ph/rock_moss_02.glb` | [Rock Moss Set 01](https://polyhaven.com/a/rock_moss_set_01) (rock_moss_set_01_rock02) | Kless Gyzen | CC0 1.0 | até 1500 triângulos, cor base 1024 px |
+| `ph/rock_moss_03.glb` | [Rock Moss Set 01](https://polyhaven.com/a/rock_moss_set_01) (rock_moss_set_01_rock03) | Kless Gyzen | CC0 1.0 | até 1500 triângulos, cor base 1024 px |
+| `ph/rock_moss_05.glb` | [Rock Moss Set 01](https://polyhaven.com/a/rock_moss_set_01) (rock_moss_set_01_rock05) | Kless Gyzen | CC0 1.0 | até 1500 triângulos, cor base 1024 px |
+| `ph/rock_moss_07.glb` | [Rock Moss Set 02](https://polyhaven.com/a/rock_moss_set_02) (rock_moss_set_02_rock07) | Kless Gyzen | CC0 1.0 | até 1200 triângulos, cor base 1024 px |
+| `ph/rock_moss_09.glb` | [Rock Moss Set 02](https://polyhaven.com/a/rock_moss_set_02) (rock_moss_set_02_rock09) | Kless Gyzen | CC0 1.0 | até 1200 triângulos, cor base 1024 px |
+| `ph/rock_moss_11.glb` | [Rock Moss Set 02](https://polyhaven.com/a/rock_moss_set_02) (rock_moss_set_02_rock11) | Kless Gyzen | CC0 1.0 | até 1200 triângulos, cor base 1024 px |
+| `ph/stump_a.glb` | [Tree Stump 01](https://polyhaven.com/a/tree_stump_01) | Rob Tuytel | CC0 1.0 | até 2000 triângulos, cor base 1024 px |
+| `ph/stump_b.glb` | [Tree Stump 02](https://polyhaven.com/a/tree_stump_02) | Rob Tuytel | CC0 1.0 | até 2000 triângulos, cor base 1024 px |
+| `ph/fallen_log.glb` | [Dead Tree Trunk](https://polyhaven.com/a/dead_tree_trunk) | Rob Tuytel | CC0 1.0 | até 2000 triângulos, cor base 1024 px |
+| `ph/dry_branches.glb` | [Dry Branches Medium 01](https://polyhaven.com/a/dry_branches_medium_01) | Rico Cilliers | CC0 1.0 | até 3000 triângulos, cor base 512 px |
+| `ph/nettle.glb` | [Nettle Plant](https://polyhaven.com/a/nettle_plant) (nettle_plant_tall_a_LOD0) | Rob Tuytel, Rico Cilliers | CC0 1.0 | até 2000 triângulos, cor base 512 px |
+| `ph/barrel_a.glb` | [Barrel_01](https://polyhaven.com/a/Barrel_01) | Jorge Camacho | CC0 1.0 | até 4000 triângulos, cor base 512 px |
+| `ph/barrel_c.glb` | [Barrel 03](https://polyhaven.com/a/barrel_03) | Serhii Khromov | CC0 1.0 | até 4000 triângulos, cor base 512 px |
+| `ph/barrel_d.glb` | [Wooden Barrels 01](https://polyhaven.com/a/wooden_barrels_01) (wooden_barrels_01_barrel01) | James Ray Cock | CC0 1.0 | até 4000 triângulos, cor base 512 px |
+| `ph/crate.glb` | [Wooden Crate 02](https://polyhaven.com/a/wooden_crate_02) | James Ray Cock, Jurita Burger | CC0 1.0 | até 4000 triângulos, cor base 512 px |
+| `ph/bowl.glb` | [Wooden Bowl 02](https://polyhaven.com/a/wooden_bowl_02) | Kuutti Siitonen | CC0 1.0 | até 4000 triângulos, cor base 256 px |
+| `ph/cutting_board.glb` | [Wooden Cutting Board](https://polyhaven.com/a/wooden_cutting_board) | Kuutti Siitonen | CC0 1.0 | até 4000 triângulos, cor base 256 px |
+| `ph/plate.glb` | [Carved Wooden Plate](https://polyhaven.com/a/carved_wooden_plate) | Jan Martens | CC0 1.0 | até 4000 triângulos, cor base 256 px |
+| `ph/jug.glb` | [Jug 01](https://polyhaven.com/a/jug_01) | Kuutti Siitonen | CC0 1.0 | até 4000 triângulos, cor base 256 px |
+| `ph/metal_jug.glb` | [Metal Jug](https://polyhaven.com/a/metal_jug) | Anzor Lezhava | CC0 1.0 | até 4000 triângulos, cor base 256 px |
+| `ph/goblets.glb` | [Brass Goblets](https://polyhaven.com/a/brass_goblets) | Tina | CC0 1.0 | até 4000 triângulos, cor base 256 px |
+| `ph/pot.glb` | [Brass Pot 01](https://polyhaven.com/a/brass_pot_01) | Rico Cilliers | CC0 1.0 | até 4000 triângulos, cor base 512 px |
+| `ph/candleholder.glb` | [Brass Candleholders](https://polyhaven.com/a/brass_candleholders) (brass_candleholder_02) | Tina | CC0 1.0 | até 4000 triângulos, cor base 256 px |
+| `ph/candlestick.glb` | [Wooden Candlestick](https://polyhaven.com/a/wooden_candlestick) | Josh Dean | CC0 1.0 | até 4000 triângulos, cor base 256 px |
+| `ph/chandelier.glb` | [Lantern Chandelier 01](https://polyhaven.com/a/lantern_chandelier_01) | Kirill Sannikov | CC0 1.0 | até 4000 triângulos, cor base 512 px |
+| `ph/table_round.glb` | [Round Wooden Table 01](https://polyhaven.com/a/round_wooden_table_01) | Ulan Cabanilla | CC0 1.0 | até 4000 triângulos, cor base 1024 px |
+| `ph/table_small.glb` | [Small Wooden Table 01](https://polyhaven.com/a/small_wooden_table_01) | Ulan Cabanilla | CC0 1.0 | até 4000 triângulos, cor base 512 px |
+| `ph/chair.glb` | [Wooden Chair 01](https://polyhaven.com/a/WoodenChair_01) | Jake Mobley | CC0 1.0 | até 4000 triângulos, cor base 512 px |
+| `ph/stool.glb` | [Wooden Stool 02](https://polyhaven.com/a/wooden_stool_02) | Kuutti Siitonen | CC0 1.0 | até 4000 triângulos, cor base 512 px |
+| `ph/stool_folding.glb` | [Folding Wooden Stool](https://polyhaven.com/a/folding_wooden_stool) | Ulan Cabanilla | CC0 1.0 | até 4000 triângulos, cor base 512 px |
+| `ph/bench.glb` | [Painted Wooden Bench](https://polyhaven.com/a/painted_wooden_bench) | Kirill Sannikov | CC0 1.0 | até 4000 triângulos, cor base 512 px |
+| `ph/stool_painted.glb` | [Painted Wooden Stool](https://polyhaven.com/a/painted_wooden_stool) | Kirill Sannikov | CC0 1.0 | até 4000 triângulos, cor base 512 px |
+| `ph/shelves_painted.glb` | [Painted Wooden Shelves](https://polyhaven.com/a/painted_wooden_shelves) | Kirill Sannikov | CC0 1.0 | até 4000 triângulos, cor base 512 px |
+| `ph/cabinet.glb` | [Painted Wooden Cabinet](https://polyhaven.com/a/painted_wooden_cabinet) | Kirill Sannikov | CC0 1.0 | até 4000 triângulos, cor base 1024 px |
+| `ph/chest.glb` | [Treasure Chest](https://polyhaven.com/a/treasure_chest) | Rico Cilliers | CC0 1.0 | até 5000 triângulos, cor base 1024 px |
+| `ph/spinning_wheel.glb` | [Spinning Wheel 01](https://polyhaven.com/a/spinning_wheel_01) | Sofia Pahaoja | CC0 1.0 | até 6000 triângulos, cor base 512 px |
+| `ph/basket_a.glb` | [Wicker Basket 01](https://polyhaven.com/a/wicker_basket_01) | Kuutti Siitonen | CC0 1.0 | até 3000 triângulos, cor base 512 px |
+| `ph/basket_b.glb` | [Wicker Basket 02](https://polyhaven.com/a/wicker_basket_02) | Kuutti Siitonen | CC0 1.0 | até 3000 triângulos, cor base 512 px |
+| `ph/cheese_box.glb` | [CheeseBox_01](https://polyhaven.com/a/CheeseBox_01) | Gabriel Radić | CC0 1.0 | até 4000 triângulos, cor base 256 px |
+| `ph/broom.glb` | [Wooden Broom](https://polyhaven.com/a/wooden_broom) | Balen | CC0 1.0 | até 2000 triângulos, cor base 512 px |
+| `ph/ladder.glb` | [Wooden Ladder](https://polyhaven.com/a/wooden_ladder) | Miroslav Turura | CC0 1.0 | até 4000 triângulos, cor base 512 px |
+| `ph/bull_skull.glb` | [Bull Head](https://polyhaven.com/a/bull_head) | Tina | CC0 1.0 | até 4000 triângulos, cor base 512 px |
+| `ph/ceramic_pot.glb` | [Ceramic Pot](https://polyhaven.com/a/ceramic_pot) | Aron Łyczek | CC0 1.0 | até 4000 triângulos, cor base 512 px |
+| `ph/vase.glb` | [Antique Ceramic Vase 01](https://polyhaven.com/a/antique_ceramic_vase_01) | James Ray Cock | CC0 1.0 | até 4000 triângulos, cor base 512 px |
+| `ph/planter.glb` | [Planter Box 01](https://polyhaven.com/a/planter_box_01) | James Ray Cock | CC0 1.0 | até 4000 triângulos, cor base 512 px |
+| `ph/axe.glb` | [Wooden Axe](https://polyhaven.com/a/wooden_axe) | Ulan Cabanilla | CC0 1.0 | até 4000 triângulos, cor base 512 px |
+| `ph/axe_b.glb` | [Wooden Axe 02](https://polyhaven.com/a/wooden_axe_02) | Ulan Cabanilla | CC0 1.0 | até 4000 triângulos, cor base 512 px |
+| `ph/hatchet.glb` | [Hatchet](https://polyhaven.com/a/hatchet) | James Ray Cock, Ulan Cabanilla | CC0 1.0 | até 4000 triângulos, cor base 256 px |
+| `ph/sledgehammer.glb` | [Sledgehammer 01](https://polyhaven.com/a/sledgehammer_01) | Dylan Guzman | CC0 1.0 | até 4000 triângulos, cor base 512 px |
+| `ph/hammer.glb` | [Cross Pein Hammer](https://polyhaven.com/a/cross_pein_hammer) | Tics | CC0 1.0 | até 4000 triângulos, cor base 256 px |
+| `ph/mallet.glb` | [Wooden Hammer 01](https://polyhaven.com/a/wooden_hammer_01) | James Ray Cock | CC0 1.0 | até 4000 triângulos, cor base 256 px |
+| `ph/handsaw.glb` | [Handsaw Wood](https://polyhaven.com/a/handsaw_wood) | Konrad Szałankiewicz | CC0 1.0 | até 4000 triângulos, cor base 256 px |
+| `ph/spade.glb` | [Rusted Spade 01](https://polyhaven.com/a/rusted_spade_01) | Blemonade | CC0 1.0 | até 2000 triângulos, cor base 512 px |
+| `ph/shield.glb` | [Kite Shield](https://polyhaven.com/a/kite_shield) | Ulan Cabanilla | CC0 1.0 | até 4000 triângulos, cor base 512 px |
+| `ph/mace.glb` | [Ornate Medieval Mace](https://polyhaven.com/a/ornate_medieval_mace) | Ulan Cabanilla | CC0 1.0 | até 4000 triângulos, cor base 512 px |
+| `ph/war_hammer.glb` | [Ornate War Hammer](https://polyhaven.com/a/ornate_war_hammer) | James Ray Cock, Ulan Cabanilla | CC0 1.0 | até 4000 triângulos, cor base 512 px |
+| `ph/estoc.glb` | [Antique Estoc](https://polyhaven.com/a/antique_estoc) | James Ray Cock, Ulan Cabanilla | CC0 1.0 | até 4000 triângulos, cor base 512 px |
+| `ph/lens.glb` | [Magnifying Glass 01](https://polyhaven.com/a/magnifying_glass_01) | Nazar Borodavka | CC0 1.0 | até 4000 triângulos, cor base 256 px |
+| `ph/apple.glb` | [Food Apple 01](https://polyhaven.com/a/food_apple_01) | Oliver Harries | CC0 1.0 | até 4000 triângulos, cor base 256 px |
+| `ph/onion.glb` | [Yellow Onion](https://polyhaven.com/a/yellow_onion) | Kuutti Siitonen | CC0 1.0 | até 4000 triângulos, cor base 256 px |
+| `ph/turnip.glb` | [Sweet Potato](https://polyhaven.com/a/sweet_potato) | Jan Martens | CC0 1.0 | até 4000 triângulos, cor base 256 px |
+| `ph/pears.glb` | [Pears Asian 01](https://polyhaven.com/a/food_pears_asian_01) | Amal Kumar | CC0 1.0 | até 2000 triângulos, cor base 256 px |
+
+### Texturas (`assets/village/art/tex/`)
+
+| Arquivo | Origem | Autoria | Licença |
+| :-- | :-- | :-- | :-- |
+| `art/tex/aerial_rocks_02_diff_1k.jpg` | [Aerial Rocks 02](https://polyhaven.com/a/aerial_rocks_02) | Rob Tuytel | CC0 1.0 |
+| `art/tex/brown_leather_albedo_1k.jpg` | [Brown Leather](https://polyhaven.com/a/brown_leather) | Rob Tuytel | CC0 1.0 |
+| `art/tex/castle_wall_slates_diff_1k.jpg` | [Castle Wall Slates](https://polyhaven.com/a/castle_wall_slates) | Rob Tuytel | CC0 1.0 |
+| `art/tex/cobblestone_floor_08_diff_1k.jpg` | [Cobblestone Floor 08](https://polyhaven.com/a/cobblestone_floor_08) | Rob Tuytel | CC0 1.0 |
+| `art/tex/dark_planks_diff_1k.jpg` | [Dark Planks](https://polyhaven.com/a/dark_planks) | Rob Tuytel | CC0 1.0 |
+| `art/tex/grass_ground_diff_1k.jpg` | [Grass Ground](https://polyhaven.com/a/grass_ground) | Charlotte Baglioni | CC0 1.0 |
+| `art/tex/grass_path_2_diff_1k.jpg` | [Grass Path 2](https://polyhaven.com/a/grass_path_2) | Rob Tuytel | CC0 1.0 |
+| `art/tex/medieval_wood_diff_1k.jpg` | [Medieval Wood](https://polyhaven.com/a/medieval_wood) | Rob Tuytel | CC0 1.0 |
+| `art/tex/mossy_stone_wall_diff_1k.jpg` | [Mossy Stone Wall](https://polyhaven.com/a/mossy_stone_wall) | Amal Kumar | CC0 1.0 |
+| `art/tex/old_stone_wall_diff_1k.jpg` | [Old Stone Wall](https://polyhaven.com/a/old_stone_wall) | Charlotte Baglioni | CC0 1.0 |
+| `art/tex/old_wooden_floor_02_diff_1k.jpg` | [Old Wooden Floor 02](https://polyhaven.com/a/old_wooden_floor_02) | Charlotte Baglioni, Jenelle van Heerden | CC0 1.0 |
+| `art/tex/pine_bark_diff_1k.jpg` | [Pine Bark](https://polyhaven.com/a/pine_bark) | Dimitrios Savva | CC0 1.0 |
+| `art/tex/reed_roof_03_diff_1k.jpg` | [Reed Roof 03](https://polyhaven.com/a/reed_roof_03) | Rob Tuytel | CC0 1.0 |
+| `art/tex/reed_roof_04_diff_1k.jpg` | [Reed Roof 04](https://polyhaven.com/a/reed_roof_04) | Rob Tuytel | CC0 1.0 |
+| `art/tex/roof_planks_diff_1k.jpg` | [Roof Planks](https://polyhaven.com/a/roof_planks) | Rob Tuytel | CC0 1.0 |
+| `art/tex/roof_slates_02_diff_1k.jpg` | [Roof Slates 02](https://polyhaven.com/a/roof_slates_02) | Rob Tuytel | CC0 1.0 |
+| `art/tex/rough_wood_diff_1k.jpg` | [Rough Wood](https://polyhaven.com/a/rough_wood) | Rob Tuytel | CC0 1.0 |
+| `art/tex/rustic_stone_wall_diff_1k.jpg` | [Rustic Stone Wall](https://polyhaven.com/a/rustic_stone_wall) | Dimitrios Savva | CC0 1.0 |
+| `art/tex/thatch_roof_angled_diff_1k.jpg` | [Thatch Roof Angled](https://polyhaven.com/a/thatch_roof_angled) | Rob Tuytel, Dimitrios Savva | CC0 1.0 |
+| `art/tex/weathered_brown_planks_diff_1k.jpg` | [Weathered Brown Planks](https://polyhaven.com/a/weathered_brown_planks) | Dimitrios Savva, Rico Cilliers | CC0 1.0 |
+| `art/tex/weathered_planks_diff_1k.jpg` | [Weathered Planks](https://polyhaven.com/a/weathered_planks) | Dario Barresi, Dimitrios Savva | CC0 1.0 |
+| `art/tex/wood_planks_dirt_diff_1k.jpg` | [Wood Planks Dirt](https://polyhaven.com/a/wood_planks_dirt) | Rob Tuytel | CC0 1.0 |
+
+Derivadas (geradas pelos scripts de `tools/art/` a partir das acima): `awning_green.jpg`, `awning_red.jpg`, `banner_red.jpg`, `fir_branch_card.png`, `flame_card.png`, `herb_bundle.jpg`, `sack_hessian2.jpg`, `sail_hessian.jpg`, `wooden_lantern_01_wooden_lantern_01_diff.jpg`, `wooden_lantern_01_wooden_lantern_01_glass_diff-wooden_lantern_01_glass_opacity.jpg`
+
+### Obras derivadas do projeto (CC0 1.0, AGI Engine Project)
+
+| Arquivo | O que é |
+| :-- | :-- |
+| `art/longhouse.gltf`, `cottage_a`, `cottage_b`, `blacksmith`, `well`, `watchtower`, `mill_tower`, `plaza`, `road`, `terrain`, `mountains`, `boulder` | Os mesmos triângulos de `models/nordic_*.glb` (seção 4) com materiais trocados pelas fotografias acima e UV em metros (projeção em caixa); o terreno ganha variação de cor por vértice. Os colisores do `.scene` não mudaram. |
+| `art/rock_large.gltf`, `art/rock_wide.gltf` | Geometria das rochas da Kenney (seção 3, CC0) com a textura `aerial_rocks_02`. |
+| `art/fir_tall.gltf`, `fir_medium`, `fir_young` | Coníferas de jogo: tronco com a casca `pine_bark` (o trecho de baixo é exatamente o cone colisor do `.scene`) e galhos em cartões com recorte alfa. O cartão `tex/fir_branch_card.png` é uma renderização lateral (Workbench, só albedo) do modelo [Fir Sapling](https://polyhaven.com/a/fir_sapling) (Rob Tuytel, Rico Cilliers, CC0). |
+| `art/stall_a`, `stall_b`, `fence_rail`, `fence_gate_rail`, `lantern_post`, `cart`, `banner`, `mill_sails`, `woodpile`, `grindstone`, `trough`, `counter`, `sacks`, `herb_rack`, `fire`, `sword` | Peças montadas de primitivas no Blender com as texturas acima; tecidos tingidos (`awning_*`, `banner_red`, `sail_hessian`, `sack_hessian2`, `herb_bundle`) a partir de [Rough Linen](https://polyhaven.com/a/rough_linen) e [Hessian 230](https://polyhaven.com/a/hessian_230) (colormass, Rico Cilliers). `lantern_post` inclui o modelo [Wooden Lantern 01](https://polyhaven.com/a/wooden_lantern_01). `tex/flame_card.png` é procedural. `sword` tem as medidas de `combat::BladeShape`. |
+
+---
+
+## 6. First Playable — os habitantes (`assets/village/people/`)
+
+Cinco humanos estáticos em pose natural, preparados offline por `tools/art/mh_build.py`, script do projeto que lê só **dados**: nenhum código do MakeHuman ou do MPFB foi executado nem é distribuído. Cada GLB junta corpo, olhos, sobrancelhas, cílios, cabelo, roupas e, quando há, um adereço modelado no Blender. As roupas foram ajustadas ao corpo pelos dados `.mhclo`, posadas por esqueleto (cinemática direta, pesos lineares) e congeladas numa malha estática. **Alterações sobre os originais:** encaixe e pose, cores tingidas e, nas peças marcadas com \*, o tecido estampado substituído por uma fotografia CC0 do Poly Haven (Rough Linen, Caban, Poly Wool Herringbone, Wool Boucle, Knitted Fleece, Brown Leather, Fabric Leather 01), mantendo o recorte alfa original.
+
+### 6.1 Base (CC0 1.0)
+
+| Dado | Origem | Licença |
+| :-- | :-- | :-- |
+| Malha base, alvos de forma (macrodetails), esqueleto `game_engine` e pesos | [makehumancommunity/mpfb2](https://github.com/makehumancommunity/mpfb2) v2.0.18, pasta `src/mpfb/data` (`LICENSE.ASSETS.md`) | CC0 1.0 |
+| Olhos `low-poly` e materiais, `eyebrow001`, `eyelashes01`, cabelos `short03`, `short04`, `ponytail01`, `braid01` | [MakeHuman system assets](https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html) ("explicitly released as CC0 in september 2020", no próprio arquivo) | CC0 1.0 |
+
+### 6.2 Peças por personagem
+
+| NPC | Pele | Roupas e corpo | Licenças |
+| :-- | :-- | :-- | :-- |
+| Eirik (ferreiro) | `jartur69_middleage_slavic_male_with_genitals_and_beard` (jartur69, pacote [skins02](https://static.makehumancommunity.org/assets/assetpacks/skins02.html)) | `toigo_wool_pants`\* (MargaretToigo/MRT, pants01), `elvs_male_boho_top1` (Elvaerwyn, shirts02), `toigo_ankle_boots_male` (MRT, shoes01), `elvs_scruffy_beard1` (Elvaerwyn, bodyparts06) | CC0; **CC BY** (Elvaerwyn) |
+| Ragnhild (estalajadeira) | `onlytheghosts_middle_aged_eurasian_female` (OnlyTheGhosts, skins01) | `elvs_ruffle_sleeve_peasant_blouse_1`\* (Elvaerwyn, shirts03), `toigo_bodice-style_top`\* (MRT, shirts01), `toigo_long_full_skirt`\* (MRT, skirts01), `toigo_ankle_boots_female` (MRT, shoes01) | CC0; **CC BY** (Elvaerwyn) |
+| Torvald (guarda) | `toigo_light_skin_male_freckles` (MargaretToigo, skins02) | `rehmanpolanski_viking_pants`, `_tunic`, `_boots` (Rehman Polanski, suits02), `rehmanpolanski_beard_viking` (Rehman Polanski, bodyparts05); lança modelada no projeto | CC0 |
+| Solveig (herbalista) | `onlytheghosts_old_eurasian_female` (OnlyTheGhosts, skins01) | `janexx_old_female_sweater`\* (janexx, shirts02), `toigo_long_full_skirt`\*, `toigo_ankle_boots_female` (MRT) | CC0; **CC BY** (janexx) |
+| Halvard (estudioso) | `onlytheghosts_old_eurasian_male` (OnlyTheGhosts, skins02) | `donitz_monk_robe` (Donitz, suits02), `toigo_ankle_boots_male` (MRT), `culturalibre_faun_beard` (culturalibre, bodyparts05); livro modelado no projeto | CC0 |
+
+Todos os pacotes: [MakeHuman Community — Asset Packs](https://static.makehumancommunity.org/assets/assetpacks.html), baixados em 2026-11-30. O `janexx_old_female_sweater` traz "CC0, author unknown" no arquivo e "CC-BY, janexx" no pacote: tratado como CC BY, com crédito. Itens cujo arquivo diz "AGPL3 (see also ... license exception)" (cabeçalho padrão do MakeClothes) embora o pacote os declare CC0 ou CC-BY foram **evitados**, para não deixar licença ambígua.
+
+### 6.3 Créditos obrigatórios (CC BY)
+
+Devem acompanhar o jogo (tela ou arquivo de créditos da distribuição):
+
+- "Male boho top 1", "Scruffy beard 1" e "Ruffle sleeve peasant blouse 1" por **Elvaerwyn**, via MakeHuman Community asset repository, licença CC BY. Alterados: ajustados a outro corpo, posados, tingidos; a blusa com o tecido substituído.
+- "Old female sweater" por **janexx**, via MakeHuman Community asset repository, licença CC BY. Alterado: ajustado, posado, tecido substituído e tingido.
+
+Pendência: confirmar a versão exata da CC BY declarada pelo repositório de assets do MakeHuman (os pacotes dizem apenas "CC-BY").

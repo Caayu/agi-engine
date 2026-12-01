@@ -9,14 +9,14 @@
 spawn 0.0 0.05 -24.0 0.0 3.0
 
 # High-latitude Nordic sunlight + camera-following soft shadows
-sun 0.42 -0.76 0.49 1.00 0.94 0.84 1.35 72.0 95.0
+sun 0.58 -0.52 0.63 1.00 0.86 0.68 1.65 72.0 95.0
 
 # Warm hearth point light inside the Jarl's Great Longhouse (north terrace)
 point_light 0.0 3.45 42.5 1.00 0.64 0.26 3.8 16.0
 
 # Hemisphere sky/ground ambient & Nordic valley atmospheric fog
-ambient 0.42 0.56 0.74 0.20 0.19 0.16 0.58
-fog     0.58 0.68 0.80 95.0 320.0
+ambient 0.46 0.56 0.70 0.24 0.21 0.16 0.52
+fog     0.62 0.68 0.76 80.0 300.0
 
 # ============================================================================
 # 1. Asset Archetypes & Compound Simplified Colliders
@@ -39,20 +39,21 @@ fog     0.58 0.68 0.80 95.0 320.0
 # one of them against the triangles drawn.
 
 # Terrain & Distant Mountains (visual meshes; terrain colliders are defined below)
-archetype terrain           models/nordic_terrain.glb
+archetype terrain           art/terrain.gltf
 archetype_shadow terrain    0
+archetype_tint terrain      0.78 0.98 0.62 1.0
 
-archetype mountains         models/nordic_mountains.glb
+archetype mountains         art/mountains.gltf
 archetype_shadow mountains  0
 
-archetype plaza             models/nordic_plaza.glb
+archetype plaza             art/plaza.gltf
 archetype_shadow plaza      0
 
-archetype road_segment      models/nordic_road_segment.glb
+archetype road_segment      art/road.gltf
 archetype_shadow road_segment 0
 
 # Jarl's Great Longhouse (14 x 9 x 6.8 m) — Accessible Interior via South Doorway!
-archetype longhouse         models/nordic_longhouse.glb
+archetype longhouse         art/longhouse.gltf
 # Floor & porch step
 archetype_box longhouse      0.00  0.10  0.00   7.10 0.10 4.60
 archetype_box longhouse      0.00  0.10 -4.85   1.60 0.10 0.45
@@ -100,7 +101,7 @@ archetype_box longhouse      0.00  6.85  4.75   1.10 0.10 0.10   0 0 -48
 # ridge and 0.8 m over its eaves. Now: foundation, porch step, walls, the attic
 # under the roof (a hull), the two slabs of the roof with their overhang, the
 # four corner posts, the door and the two shutters, the chimney.
-archetype cottage_a         models/nordic_cottage_a.glb
+archetype cottage_a         art/cottage_a.gltf
 archetype_box cottage_a      0.00 0.25  0.00    3.95 0.25 2.95
 archetype_box cottage_a      0.00 0.15 -3.25    0.95 0.15 0.35
 archetype_box cottage_a      0.00 1.90  0.00    3.80 1.40 2.80
@@ -116,7 +117,7 @@ archetype_box cottage_a     -2.09 1.85 -2.84    0.48 0.45 0.06
 archetype_box cottage_a      2.09 1.85 -2.84    0.48 0.45 0.06
 archetype_box cottage_a      4.15 2.85  0.40    0.45 2.85 0.55
 
-archetype cottage_b         models/nordic_cottage_b.glb
+archetype cottage_b         art/cottage_b.gltf
 archetype_box cottage_b      0.00 0.25  0.00    3.35 0.25 2.75
 archetype_box cottage_b      0.00 0.15 -3.05    0.95 0.15 0.35
 archetype_box cottage_b      0.00 1.80  0.00    3.20 1.30 2.60
@@ -132,7 +133,7 @@ archetype_box cottage_b     -1.76 1.85 -2.64    0.48 0.45 0.06
 archetype_box cottage_b      1.76 1.85 -2.64    0.48 0.45 0.06
 
 # Blacksmith Forge (walk-under front shelter canopy, solid stone furnace & back wall)
-archetype blacksmith        models/nordic_blacksmith.glb
+archetype blacksmith        art/blacksmith.gltf
 archetype_box blacksmith     0.00 0.10  0.00    3.50 0.10 2.50
 archetype_box blacksmith     0.00 1.75  2.25    3.40 1.55 0.25
 # The hearth and its chimney (one box from 0.1 to 2.9 m until v0.6.7C), the anvil
@@ -151,7 +152,7 @@ archetype_box blacksmith    -1.925 3.95 0.00    2.2346 0.10 2.85   0 0  22.5670
 archetype_box blacksmith     1.925 3.95 0.00    2.2346 0.10 2.85   0 0 -22.5670
 
 # Watchtower & Village Well
-archetype watchtower        models/nordic_watchtower.glb
+archetype watchtower        art/watchtower.gltf
 archetype_box watchtower     0.00 1.30 0.00     2.20 1.30 2.20
 # v0.6.7C-R1. Above the stone base the tower is four columns, a deck with a
 # parapet and a pointed roof: until now it was one block from 2.5 to 8.5 m,
@@ -172,16 +173,16 @@ archetype_cone watchtower    8.45 11.20 3.15 0.08 4
 # nobody could see. The tower is built by the asset builder (round, r = 2.3 m at
 # the ground: an octagon of four boxes); the sails hang from its axle, out of
 # reach, and are drawn only.
-archetype mill_tower        models/nordic_mill_tower.glb
+archetype mill_tower        art/mill_tower.gltf
 # v0.6.7C-R1: the tower as it is drawn (it narrows from 2.30 to 1.55 m; the
 # octagon of four boxes it had was upright), its roof, the axle and the door.
 archetype_cone mill_tower    0.00 6.20 2.30 1.55 16
 archetype_cone mill_tower    6.20 8.10 1.85 0.04 16
 archetype_box mill_tower     2.20 5.20 0.00     0.80 0.16 0.16
 archetype_box mill_tower     0.00 1.05 -2.12    0.60 1.05 0.12
-archetype windmill          kenney/windmill.glb
+archetype windmill          art/mill_sails.gltf
 
-archetype well              models/nordic_well.glb
+archetype well              art/well.gltf
 # v0.6.7C-R1: the round wall (a box 15 cm taller than it until now), the two
 # posts, the bar and the two slabs of the little roof (30.7 degrees)
 archetype_cone well          0.00 0.95 1.15 1.08 12
@@ -223,17 +224,17 @@ archetype_box runestone_pillar 0.00 1.90 0.00   0.48 1.50 0.26
 archetype_cone runestone_pillar 3.40 4.10 0.48 0.05 4
 
 # Vegetation & Rocks
-archetype pine_tall         models/nordic_pine_tall.glb
+archetype pine_tall         art/fir_tall.gltf
 # v0.6.7C-R1: the trunk as drawn, narrowing (a box wider than its top until now).
 # The foliage is not solid: one walks under and through the boughs.
 archetype_cone pine_tall     0.00 4.59 0.34 0.153 8
 
-archetype pine_med          models/nordic_pine_medium.glb
+archetype pine_med          art/fir_medium.gltf
 archetype_cone pine_med      0.00 3.15 0.25 0.1125 8
 
 # The boulder model is a lump centred on its pivot (half of it is under the
 # ground it is placed on): a box inside the lump, not a sphere above it.
-archetype boulder           models/nordic_boulder.glb
+archetype boulder           art/boulder.gltf
 # v0.6.7C-R1: the hulls of the lump itself, one for each octant about its middle
 # (a box inside it until now). Static only: a dynamic object is one body.
 archetype_model_hull boulder 8
@@ -248,15 +249,16 @@ archetype bowl              polyhaven/wooden_bowl_01/wooden_bowl_01_1k.gltf
 archetype fire_pit          polyhaven/stone_fire_pit/stone_fire_pit_1k.gltf
 
 # Kenney CC0 Modular Town & Nature Assets (GLB + shared colormap): box fitted to the model
-archetype cart              kenney/cart.glb
-archetype fence             kenney/fence.glb
-archetype fence_gate        kenney/fence-gate.glb
-archetype stall_red         kenney/stall-red.glb
-archetype stall_green       kenney/stall-green.glb
-archetype bench             kenney/stall-bench.glb
-archetype lantern           kenney/lantern.glb
-archetype banner_red        kenney/banner-red.glb
-archetype chest             kenney/chest.glb
+archetype cart              art/cart.gltf
+archetype fence             art/fence_rail.gltf
+archetype fence_gate        art/fence_gate_rail.gltf
+archetype stall_red         art/stall_a.gltf
+archetype stall_green       art/stall_b.gltf
+archetype bench             ph/bench.glb
+archetype_tint bench        0.72 0.60 0.50 1.0
+archetype lantern           art/lantern_post.gltf
+archetype banner_red        art/banner.gltf
+archetype chest             ph/chest.glb
 
 # Items lying in the world (v0.6.4): small models built by the asset builder,
 # each with the box fitted to it. Which item a model stands for is not the
@@ -284,10 +286,10 @@ archetype item_pouch        models/item_pouch.glb
 archetype item_anvil        models/item_anvil.glb
 
 # Faceted rocks: the hull of the rock itself (v0.6.7C-R1; a box inside it until then)
-archetype rock_large        kenney/rock-large.glb
+archetype rock_large        art/rock_large.gltf
 archetype_model_hull rock_large 8
 
-archetype rock_wide         kenney/rock-wide.glb
+archetype rock_wide         art/rock_wide.gltf
 archetype_model_hull rock_wide 8
 
 # Plain blocks (v0.6.2, Elements yard): cubes standing on their origin, 0.5 m
@@ -344,10 +346,10 @@ object longhouse_plaza   plaza         decor    0.0 2.0  41.0    0 0 0   0.8 1.0
 
 object jarl_longhouse        longhouse  static   0.0 2.0 42.0     0 0 0   1.0 1.0 1.0 stone
 # Cloth banners hang from the wall: drawn, not solid
-object longhouse_banner_l    banner_red decor   -2.2 2.0 37.3     0 0 0   1.6 1.6 1.6 wood
-object longhouse_banner_r    banner_red decor    2.2 2.0 37.3     0 0 0   1.6 1.6 1.6 wood
-object longhouse_lantern_l   lantern    static  -3.4 2.0 37.1     0 0 0   1.5 1.5 1.5 wood
-object longhouse_lantern_r   lantern    static   3.4 2.0 37.1     0 0 0   1.5 1.5 1.5 wood
+object longhouse_banner_l     banner_red  decor   -2.2 2.0 37.3 0 0 0 1.0 1.0 1.0 wood
+object longhouse_banner_r     banner_red  decor   2.2 2.0 37.3 0 0 0 1.0 1.0 1.0 wood
+object longhouse_lantern_l    lantern     static  -3.4 2.0 37.1 0 0 0 1.0 1.0 1.0 wood
+object longhouse_lantern_r    lantern     static  3.4 2.0 37.1 0 0 0 1.0 1.0 1.0 wood
 
 # Interior Furniture & Props inside the Longhouse (floor at y = 2.21 m)
 object lh_hearth_fire        fire_pit   static   0.0 2.42 42.5    0 0 0   1.05 1.05 1.05 stone
@@ -360,7 +362,7 @@ object lh_stool_w1           stool      static  -3.8 2.21 41.6    0 0 0   1.1 1.
 object lh_stool_w2           stool      dynamic -3.8 2.22 42.8   15 0 0   1.1 1.1 1.1 wood
 object lh_stool_e1           stool      static   3.8 2.21 41.6    0 0 0   1.1 1.1 1.1 wood
 object lh_stool_e2           stool      dynamic  3.8 2.22 42.8  -20 0 0   1.1 1.1 1.1 wood
-object lh_jarl_chest         chest      static   0.0 2.21 45.4  180 0 0   0.6 0.6 0.6 wood
+object lh_jarl_chest          chest       static  0.0 2.21 45.4 180 0 0 1.0 1.0 1.0 wood
 object lh_barrel_1           barrel     static  -5.6 2.21 45.2    0 0 0   1.0 1.0 1.0 wood
 object lh_barrel_2           barrel     dynamic -4.7 2.22 45.2   20 0 0   1.0 1.0 1.0 wood
 object lh_crate_1            crate      dynamic  5.4 2.22 45.1  -15 0 0   1.0 1.0 1.0 wood
@@ -373,17 +375,17 @@ object lh_bucket_1           bucket     dynamic  1.5 2.22 43.2    0 0 0   1.1 1.
 object village_well          well        static   0.0 0.0  0.0     0 0 0   1.0 1.0 1.0 stone
 object well_bucket_1         bucket      dynamic  1.4 0.02 -0.3   20 0 0   1.1 1.1 1.1 wood
 object square_fire_pit       fire_pit    static   0.0 0.0 -5.8     0 0 0   1.25 1.25 1.25 stone
-object square_bench_west     bench       static  -2.2 0.0 -5.8    90 0 0   1.4 1.4 1.4 wood
-object square_bench_east     bench       static   2.2 0.0 -5.8   -90 0 0   1.4 1.4 1.4 wood
+object square_bench_west      bench       static  -2.2 0.0 -5.8 90 0 0 1.0 1.0 1.0 wood
+object square_bench_east      bench       static  2.2 0.0 -5.8 -90 0 0 1.0 1.0 1.0 wood
 
-object market_stall_west     stall_red   static  -7.5 0.0  4.2    25 0 0   1.65 1.65 1.65 wood
-object market_stall_east     stall_green static   7.5 0.0  4.2   -25 0 0   1.65 1.65 1.65 wood
-object market_cart           cart        static   8.2 0.0 -6.5  -140 0 0   1.55 1.55 1.55 wood
+object market_stall_west      stall_red   static  -7.5 0.0 4.2 25 0 0 1.0 1.0 1.0 wood
+object market_stall_east      stall_green static  7.5 0.0 4.2 -25 0 0 1.0 1.0 1.0 wood
+object market_cart            cart        static  8.2 0.0 -6.5 -140 0 0 1.0 1.0 1.0 wood
 
-object square_lantern_nw     lantern     static  -9.5 0.0  9.5     0 0 0   1.6 1.6 1.6 wood
-object square_lantern_ne     lantern     static   9.5 0.0  9.5     0 0 0   1.6 1.6 1.6 wood
-object square_lantern_sw     lantern     static  -9.5 0.0 -9.5     0 0 0   1.6 1.6 1.6 wood
-object square_lantern_se     lantern     static   9.5 0.0 -9.5     0 0 0   1.6 1.6 1.6 wood
+object square_lantern_nw      lantern     static  -9.5 0.0 9.5 0 0 0 1.0 1.0 1.0 wood
+object square_lantern_ne      lantern     static  9.5 0.0 9.5 0 0 0 1.0 1.0 1.0 wood
+object square_lantern_sw      lantern     static  -9.5 0.0 -9.5 0 0 0 1.0 1.0 1.0 wood
+object square_lantern_se      lantern     static  9.5 0.0 -9.5 0 0 0 1.0 1.0 1.0 wood
 
 # Pushable Dynamic Props & Static Cargo around the Central Square
 object sq_dyn_barrel_1       barrel      dynamic -5.2 0.02  2.4    0 0 0   1.0 1.0 1.0 wood
@@ -400,7 +402,7 @@ object sq_static_crate_1     crate       static   9.2 0.0   5.2   20 0 0   1.05 
 # ============================================================================
 
 # Blacksmith Forge on the West side of the square (south of the West Road corridor)
-object village_blacksmith    blacksmith  static -15.5 0.0  -7.5    90 0 0   1.0 1.0 1.0 stone
+object village_blacksmith    blacksmith  static -15.5 0.0  -7.5   270 0 0   1.0 1.0 1.0 stone
 object forge_table           table       static -12.2 0.0 -10.8     0 0 0   1.1 1.1 1.1 wood
 object forge_barrel_1        barrel      dynamic -12.2 0.02 -4.8    0 0 0   1.0 1.0 1.0 wood
 object forge_crate_1         crate       dynamic -12.0 0.02 -3.8   25 0 0   1.0 1.0 1.0 wood
@@ -424,19 +426,19 @@ object yard_crate_sw         crate       dynamic -11.0 0.02 -14.0 15 0 0   1.0 1
 
 # South Entrance Watchtower, Cart & Wooden Fences
 object south_watchtower      watchtower  static  -8.5 0.0 -31.0    0 0 0   1.0 1.0 1.0 stone
-object south_gate_cart       cart        static   5.2 0.0 -27.5   20 0 0   1.6 1.6 1.6 wood
+object south_gate_cart        cart        static  5.2 0.0 -27.5 20 0 0 1.0 1.0 1.0 wood
 object south_gate_barrel_1   barrel      dynamic  3.6 0.02 -26.5   0 0 0   1.0 1.0 1.0 wood
 object south_gate_crate_1    crate       dynamic  3.8 0.02 -28.0  30 0 0   1.0 1.0 1.0 wood
 
 # Timber Fences lining the South Road and Cottage Yards
-object fence_s_w1            fence       static  -5.5 0.0 -22.0   90 0 0   1.8 1.6 1.6 wood
-object fence_s_w2            fence       static  -5.5 0.0 -25.4   90 0 0   1.8 1.6 1.6 wood
-object fence_s_e1            fence       static   5.5 0.0 -22.0   90 0 0   1.8 1.6 1.6 wood
-object fence_s_e2            fence       static   5.5 0.0 -25.4   90 0 0   1.8 1.6 1.6 wood
-object fence_yard_nw1        fence       static -11.5 0.0   6.0    0 0 0   1.8 1.6 1.6 wood
-object fence_yard_nw2        fence_gate  static -11.5 0.12 17.0    0 0 0   1.8 1.6 1.6 wood
-object fence_yard_ne1        fence       static  11.5 0.0   6.0    0 0 0   1.8 1.6 1.6 wood
-object fence_yard_ne2        fence_gate  static  11.5 0.12 17.0    0 0 0   1.8 1.6 1.6 wood
+object fence_s_w1             fence       static  -5.5 0.0 -22.0 90 0 0 1.0 1.0 1.0 wood
+object fence_s_w2             fence       static  -5.5 0.0 -25.4 90 0 0 1.0 1.0 1.0 wood
+object fence_s_e1             fence       static  5.5 0.0 -22.0 90 0 0 1.0 1.0 1.0 wood
+object fence_s_e2             fence       static  5.5 0.0 -25.4 90 0 0 1.0 1.0 1.0 wood
+object fence_yard_nw1         fence       static  -12.5 0.0 6.0 0 0 0 1.0 1.0 1.0 wood
+object fence_yard_nw2         fence_gate  static  -12.5 0.12 17.0 0 0 0 1.0 1.0 1.0 wood
+object fence_yard_ne1         fence       static  12.5 0.0 6.0 0 0 0 1.0 1.0 1.0 wood
+object fence_yard_ne2         fence_gate  static  12.5 0.12 17.0 0 0 0 1.0 1.0 1.0 wood
 
 # ============================================================================
 # 7. East Arcane Sanctuary Hill (y = 2.4 m) — Runestone Circle and Arcana yard
@@ -611,12 +613,12 @@ object progress_station_unique    runestone_pillar static 61.0 2.4  3.0   90 0 0
 # and out of the experimentation yards of the east plateau.
 #
 # South road, right after the spawn: something to wear, eat and hold.
-object item_leather_cap_1      item_cap          dynamic   2.2 0.01 -21.0    20 0 0   1.3 1.3 1.3 stone
-object item_health_potion_1    item_potion_red   dynamic  -2.2 0.01 -21.0     0 0 0   1.3 1.3 1.3 stone
-object item_bread_x3_1         item_bread        dynamic   2.3 0.01 -19.4   -35 0 0   1.3 1.3 1.3 stone
-object item_dagger_1           item_dagger       dynamic  -2.3 0.01 -19.4    60 0 0   1.3 1.3 1.3 metal
-object item_leather_jerkin_1   item_jerkin       dynamic   2.4 0.01 -17.6    10 0 0   1.3 1.3 1.3 stone
-object item_leather_boots_1    item_boots        dynamic  -2.4 0.01 -17.6   -15 0 0   1.3 1.3 1.3 stone
+object item_leather_cap_1 item_cap dynamic -6.3 0.01 -18.3 20 0 0 1.3 1.3 1.3 stone
+object item_health_potion_1 item_potion_red dynamic -7.0 0.01 -18.7 0 0 0 1.3 1.3 1.3 stone
+object item_bread_x3_1 item_bread dynamic -6.4 0.01 -19.5 -35 0 0 1.3 1.3 1.3 stone
+object item_dagger_1 item_dagger dynamic -7.3 0.01 -19.7 60 0 0 1.3 1.3 1.3 metal
+object item_leather_jerkin_1 item_jerkin dynamic -6.6 0.01 -20.6 10 0 0 1.3 1.3 1.3 stone
+object item_leather_boots_1 item_boots dynamic -7.6 0.01 -21.1 -15 0 0 1.3 1.3 1.3 stone
 # In front of the forge: iron to fight in, and iron that only weighs.
 object item_iron_axe_1         item_axe          dynamic -10.8 0.01  -7.0    80 0 0   1.3 1.3 1.3 metal
 object item_iron_mace_1        item_mace         dynamic -10.8 0.01  -8.3    95 0 0   1.3 1.3 1.3 metal
@@ -644,8 +646,8 @@ object item_rune_cloak_1       item_cloak        dynamic   1.6 2.21  44.5   -10 
 # The axle of the tower points along +X (east, toward the village), 5.2 m up
 # and 3.0 m from its axis: the hub of the sails goes there.
 object west_mill_tower       mill_tower  static -42.0 2.0  -4.0     0 0 0   1.0 1.0 1.0 stone
-object west_windmill         windmill    decor  -39.0 7.2  -4.0     0 0 0   2.4 2.4 2.4 stone
-object windmill_cart         cart        static -37.5 2.0   2.5    35 0 0   1.5 1.5 1.5 wood
+object west_windmill          windmill    decor   -39.0 7.2 -4.0 720 0 0 1.0 1.0 1.0 stone
+object windmill_cart          cart        static  -37.5 2.0 2.5 35 0 0 1.0 1.0 1.0 wood
 object windmill_barrel_1     barrel      dynamic -38.5 2.02 -1.2    0 0 0   1.0 1.0 1.0 wood
 object windmill_crate_1      crate       dynamic -38.2 2.02 -2.4   20 0 0   1.0 1.0 1.0 wood
 
@@ -746,3 +748,378 @@ object social_house          cottage_b         static  60.0 2.4 -56.0     0 0 0 
 object item_iron_axe_2       item_axe          dynamic 47.6 2.41 -55.6   30 0 0   1.3 1.3 1.3 metal
 object item_dagger_2         item_dagger       dynamic 46.3 2.41 -55.6   70 0 0   1.3 1.3 1.3 metal
 object item_iron_helm_2      item_helm         dynamic 47.0 2.41 -60.6    0 0 0   1.3 1.3 1.3 metal
+
+# ============================================================================
+# The people of the village (First Playable, v0.7.1)
+# ============================================================================
+# Five inhabitants with persistent identities (CharacterId 109..113,
+# sandbox/src/social/SocialContent.cpp) and conversations of their own
+# (assets/village/dialogue/vilarejo.dlg). Each is a static, posed, textured
+# human prepared offline from MakeHuman CC0/CC-BY data (assets/LICENSES.md):
+# what is drawn is a pose, not an animation, and the solid is the fitted box
+# of the model, as for every person of the yard. Looks along its yaw (+z).
+archetype npc_eirik     people/npc_eirik.glb
+archetype npc_ragnhild  people/npc_ragnhild.glb
+archetype npc_torvald   people/npc_torvald.glb
+archetype npc_solveig   people/npc_solveig.glb
+archetype npc_halvard   people/npc_halvard.glb
+
+object social_person_eirik     npc_eirik     static -14.4 0.2   -6.4    90 0 0   1.0 1.0 1.0 flesh
+object social_person_torvald   npc_torvald   static  -3.8 0.0  -15.6   150 0 0   1.0 1.0 1.0 flesh
+object social_person_ragnhild  npc_ragnhild  static   5.95 2.21 42.9   270 0 0   1.0 1.0 1.0 flesh
+object social_person_solveig   npc_solveig   static  13.2 0.0    1.0   270 0 0   1.0 1.0 1.0 flesh
+object social_person_halvard   npc_halvard   static  10.6 2.0   30.6   215 0 0   1.0 1.0 1.0 flesh
+
+# (First Playable: the six road items lie in the guard's corner by the tower, off the way in.)
+
+# ---- First Playable dressing (generated block) ----
+# Dressing of the First Playable: realistic props (Poly Haven CC0 in ph/, kit pieces
+# built from Poly Haven photographs in art/), vegetation, clutter and the inn.
+# decor draws and is not solid; static is solid as the fitted box of its model.
+archetype kit_woodpile     art/woodpile.gltf
+archetype kit_grindstone   art/grindstone.gltf
+archetype kit_trough       art/trough.gltf
+archetype kit_counter      art/counter.gltf
+archetype kit_sacks        art/sacks.gltf
+archetype kit_herb_rack    art/herb_rack.gltf
+archetype fir_young        art/fir_young.gltf
+archetype kit_fire         art/fire.gltf
+archetype_shadow kit_fire 0
+archetype_tint kit_fire 2.4 2.0 1.7 1.0
+archetype ph_fern_a        ph/fern_a.glb
+archetype_shadow ph_fern_a 0
+archetype ph_fern_b        ph/fern_b.glb
+archetype_shadow ph_fern_b 0
+archetype ph_grass_clump_a ph/grass_clump_a.glb
+archetype_shadow ph_grass_clump_a 0
+archetype ph_grass_clump_b ph/grass_clump_b.glb
+archetype_shadow ph_grass_clump_b 0
+archetype ph_nettle        ph/nettle.glb
+archetype_shadow ph_nettle 0
+archetype ph_shrub_a       ph/shrub_a.glb
+archetype ph_shrub_b       ph/shrub_b.glb
+archetype ph_shrub_c       ph/shrub_c.glb
+archetype ph_shrub_d       ph/shrub_d.glb
+archetype ph_rock_moss_02  ph/rock_moss_02.glb
+archetype ph_rock_moss_03  ph/rock_moss_03.glb
+archetype ph_rock_moss_05  ph/rock_moss_05.glb
+archetype ph_rock_moss_07  ph/rock_moss_07.glb
+archetype ph_rock_moss_09  ph/rock_moss_09.glb
+archetype ph_rock_moss_11  ph/rock_moss_11.glb
+archetype ph_stump_a       ph/stump_a.glb
+archetype ph_stump_b       ph/stump_b.glb
+archetype ph_fallen_log    ph/fallen_log.glb
+archetype ph_dry_branches  ph/dry_branches.glb
+archetype ph_barrel_a      ph/barrel_a.glb
+archetype ph_barrel_c      ph/barrel_c.glb
+archetype ph_barrel_d      ph/barrel_d.glb
+archetype ph_crate         ph/crate.glb
+archetype ph_bowl          ph/bowl.glb
+archetype ph_cutting_board ph/cutting_board.glb
+archetype ph_plate         ph/plate.glb
+archetype ph_jug           ph/jug.glb
+archetype ph_metal_jug     ph/metal_jug.glb
+archetype ph_goblets       ph/goblets.glb
+archetype ph_pot           ph/pot.glb
+archetype ph_candleholder  ph/candleholder.glb
+archetype ph_candlestick   ph/candlestick.glb
+archetype ph_chandelier    ph/chandelier.glb
+archetype ph_table_round   ph/table_round.glb
+archetype ph_table_small   ph/table_small.glb
+archetype ph_chair         ph/chair.glb
+archetype ph_stool         ph/stool.glb
+archetype ph_stool_folding ph/stool_folding.glb
+archetype ph_stool_painted ph/stool_painted.glb
+archetype ph_shelves_painted ph/shelves_painted.glb
+archetype ph_cabinet       ph/cabinet.glb
+archetype ph_spinning_wheel ph/spinning_wheel.glb
+archetype ph_basket_a      ph/basket_a.glb
+archetype ph_basket_b      ph/basket_b.glb
+archetype ph_cheese_box    ph/cheese_box.glb
+archetype ph_broom         ph/broom.glb
+archetype ph_ladder        ph/ladder.glb
+archetype ph_bull_skull    ph/bull_skull.glb
+archetype ph_ceramic_pot   ph/ceramic_pot.glb
+archetype ph_vase          ph/vase.glb
+archetype ph_planter       ph/planter.glb
+archetype ph_axe           ph/axe.glb
+archetype ph_axe_b         ph/axe_b.glb
+archetype ph_hatchet       ph/hatchet.glb
+archetype ph_sledgehammer  ph/sledgehammer.glb
+archetype ph_hammer        ph/hammer.glb
+archetype ph_mallet        ph/mallet.glb
+archetype ph_handsaw       ph/handsaw.glb
+archetype ph_spade         ph/spade.glb
+archetype ph_shield        ph/shield.glb
+archetype ph_mace          ph/mace.glb
+archetype ph_war_hammer    ph/war_hammer.glb
+archetype ph_estoc         ph/estoc.glb
+archetype ph_lens          ph/lens.glb
+archetype ph_apple         ph/apple.glb
+archetype ph_onion         ph/onion.glb
+archetype ph_turnip        ph/turnip.glb
+archetype ph_pears         ph/pears.glb
+
+object fp_basket_a_1            ph_basket_a        decor   -8.45 0.89 4.05 25 0 0 1.00 1.00 1.00
+object fp_apple_2               ph_apple           decor   -8.45 0.95 4.05 10 0 0 1.00 1.00 1.00
+object fp_apple_3               ph_apple           decor   -8.38 0.96 4.00 70 0 0 1.00 1.00 1.00
+object fp_basket_b_4            ph_basket_b        decor   -7.90 0.89 4.10 45 0 0 1.00 1.00 1.00
+object fp_onion_5               ph_onion           decor   -7.90 0.97 4.10 0 0 0 1.00 1.00 1.00
+object fp_onion_6               ph_onion           decor   -7.84 0.98 4.05 40 0 0 1.00 1.00 1.00
+object fp_pears_7               ph_pears           decor   -7.50 0.89 3.95 25 0 0 1.00 1.00 1.00
+object fp_turnip_8              ph_turnip          decor   -7.38 0.89 4.15 80 0 0 1.00 1.00 1.00
+object fp_cheese_box_9          ph_cheese_box      decor   -8.05 0.89 3.75 25 0 0 1.00 1.00 1.00
+object fp_sacks_10              kit_sacks          decor   -9.55 0.00 4.50 95 0 0 1.00 1.00 1.00
+object fp_basket_b_11           ph_basket_b        decor   -6.70 0.00 3.60 0 0 0 1.00 1.00 1.00
+object fp_jug_12                ph_jug             decor   7.50 0.89 4.00 -25 0 0 1.00 1.00 1.00
+object fp_metal_jug_13          ph_metal_jug       decor   7.75 0.89 4.15 30 0 0 1.00 1.00 1.00
+object fp_goblets_14            ph_goblets         decor   8.15 0.89 4.00 -25 0 0 1.00 1.00 1.00
+object fp_pot_15                ph_pot             decor   8.55 0.89 4.05 0 0 0 0.90 0.90 0.90
+object fp_plate_16              ph_plate           decor   7.90 0.89 3.75 0 0 0 1.00 1.00 1.00
+object fp_bowl_17               ph_bowl            decor   8.35 0.89 3.75 0 0 0 1.00 1.00 1.00
+object fp_vase_18               ph_vase            decor   9.25 0.00 3.80 0 0 0 1.00 1.00 1.00
+object fp_ceramic_pot_19        ph_ceramic_pot     decor   9.35 0.00 4.60 30 0 0 0.80 0.80 0.80
+object fp_sacks_20              kit_sacks          decor   5.40 0.00 7.20 200 0 0 1.00 1.00 1.00
+object fp_barrel_d_21           ph_barrel_d        decor   4.40 0.00 7.60 0 0 0 1.00 1.00 1.00
+object fp_crate_22              ph_crate           decor   3.40 0.00 7.90 12 0 0 1.00 1.00 1.00
+object fp_cutting_board_23      ph_cutting_board   decor   -9.40 0.02 7.00 0 0 0 1.00 1.00 1.00
+object fp_bucket_24             bucket             decor   -1.60 0.00 1.40 30 0 0 1.00 1.00 1.00
+object fp_shrub_d_25            ph_shrub_d         decor   2.00 0.00 -1.70 0 0 0 1.00 1.00 1.00
+object fp_grindstone_26         kit_grindstone     static  -10.60 0.00 -11.60 20 0 0 1.00 1.00 1.00 stone
+object fp_trough_27             kit_trough         static  -14.20 0.16 -10.60 90 0 0 1.00 1.00 1.00 wood
+object fp_woodpile_28           kit_woodpile       static  -18.60 0.00 -11.40 0 0 0 1.00 1.00 1.00 wood
+object fp_hammer_29             ph_hammer          decor   -12.40 0.97 -10.80 70 0 0 1.00 1.00 1.00
+object fp_mallet_30             ph_mallet          decor   -12.00 0.97 -10.70 20 0 0 1.00 1.00 1.00
+object fp_hatchet_31            ph_hatchet         decor   -11.70 0.97 -11.00 110 0 0 1.00 1.00 1.00
+object fp_handsaw_32            ph_handsaw         decor   -12.70 0.97 -11.00 0 0 0 1.00 1.00 1.00
+object fp_shield_33             ph_shield          decor   -13.20 0.20 -5.00 200 0 0 1.00 1.00 1.00
+object fp_war_hammer_34         ph_war_hammer      decor   -13.10 0.20 -4.60 30 0 0 1.00 1.00 1.00
+object fp_sledgehammer_35       ph_sledgehammer    decor   -14.40 0.20 -10.00 60 0 0 1.00 1.00 1.00
+object fp_estoc_36              ph_estoc           decor   -13.30 0.20 -5.60 100 0 0 1.00 1.00 1.00
+object fp_mace_37               ph_mace            decor   -10.00 0.01 -9.10 20 0 0 1.00 1.00 1.00
+object fp_barrel_c_38           ph_barrel_c        decor   -17.90 0.20 -4.60 0 0 0 1.00 1.00 1.00
+object fp_barrel_a_39           ph_barrel_a        decor   -17.20 0.20 -4.20 40 0 0 1.00 1.00 1.00
+object fp_stump_a_40            ph_stump_a         decor   -9.20 0.00 -13.80 30 0 0 0.60 0.60 0.60
+object fp_axe_41                ph_axe             decor   -9.15 0.32 -13.80 0 0 0 1.00 1.00 1.00
+object fp_counter_42            kit_counter        static  5.00 2.21 42.90 90 0 0 1.00 1.00 1.00 wood
+object fp_fire_43               kit_fire           decor   0.00 2.47 42.50 0 0 0 0.90 0.90 0.90
+object fp_fire_44               kit_fire           decor   -15.30 0.92 -6.70 0 0 0 0.55 0.55 0.55
+object fp_jug_45                ph_jug             decor   5.00 3.28 42.00 30 0 0 1.00 1.00 1.00
+object fp_goblets_46            ph_goblets         decor   5.00 3.28 42.60 0 0 0 1.00 1.00 1.00
+object fp_metal_jug_47          ph_metal_jug       decor   5.05 3.28 43.40 0 0 0 1.00 1.00 1.00
+object fp_cutting_board_48      ph_cutting_board   decor   4.95 3.28 44.00 90 0 0 1.00 1.00 1.00
+object fp_bowl_49               ph_bowl            decor   5.05 3.28 44.20 0 0 0 1.00 1.00 1.00
+object fp_shelves_painted_50    ph_shelves_painted static  6.30 2.21 41.20 270 0 0 1.00 1.00 1.00 wood
+object fp_cabinet_51            ph_cabinet         static  6.20 2.21 44.90 270 0 0 1.00 1.00 1.00 wood
+object fp_jug_52                ph_jug             decor   6.30 3.41 44.60 0 0 0 1.00 1.00 1.00
+object fp_vase_53               ph_vase            decor   6.25 3.41 45.20 0 0 0 0.70 0.70 0.70
+object fp_metal_jug_54          ph_metal_jug       decor   6.30 3.41 44.90 0 0 0 1.00 1.00 1.00
+object fp_barrel_d_55           ph_barrel_d        decor   5.90 2.21 39.50 30 0 0 1.00 1.00 1.00
+object fp_barrel_d_56           ph_barrel_d        decor   5.20 2.21 39.00 0 0 0 1.00 1.00 1.00
+object fp_barrel_a_57           ph_barrel_a        decor   -6.00 2.21 39.20 0 0 0 1.00 1.00 1.00
+object fp_plate_58              ph_plate           decor   -3.10 3.24 40.90 0 0 0 1.00 1.00 1.00
+object fp_bowl_59               ph_bowl            decor   -2.85 3.24 41.20 0 0 0 1.00 1.00 1.00
+object fp_goblets_60            ph_goblets         decor   -3.00 3.24 41.35 90 0 0 0.80 0.80 0.80
+object fp_plate_61              ph_plate           decor   -3.10 3.24 42.90 0 0 0 1.00 1.00 1.00
+object fp_bowl_62               ph_bowl            decor   -2.85 3.24 43.20 0 0 0 1.00 1.00 1.00
+object fp_goblets_63            ph_goblets         decor   -3.00 3.24 43.35 90 0 0 0.80 0.80 0.80
+object fp_plate_64              ph_plate           decor   2.90 3.24 40.90 0 0 0 1.00 1.00 1.00
+object fp_bowl_65               ph_bowl            decor   3.15 3.24 41.20 0 0 0 1.00 1.00 1.00
+object fp_goblets_66            ph_goblets         decor   3.00 3.24 41.35 90 0 0 0.80 0.80 0.80
+object fp_plate_67              ph_plate           decor   2.90 3.24 42.90 0 0 0 1.00 1.00 1.00
+object fp_bowl_68               ph_bowl            decor   3.15 3.24 43.20 0 0 0 1.00 1.00 1.00
+object fp_goblets_69            ph_goblets         decor   3.00 3.24 43.35 90 0 0 0.80 0.80 0.80
+object fp_candleholder_70       ph_candleholder    decor   -3.00 3.24 42.00 0 0 0 1.00 1.00 1.00
+object fp_candleholder_71       ph_candleholder    decor   3.00 3.24 42.00 0 0 0 1.00 1.00 1.00
+object fp_chandelier_72         ph_chandelier      decor   -3.00 5.61 42.00 0 0 0 1.20 1.20 1.20
+object fp_chandelier_73         ph_chandelier      decor   3.00 5.61 42.00 0 0 0 1.20 1.20 1.20
+object fp_bull_skull_74         ph_bull_skull      decor   0.00 5.21 46.05 180 0 0 1.40 1.40 1.40
+object fp_shield_75             ph_shield          decor   -6.45 3.61 41.00 90 0 0 1.00 1.00 1.00
+object fp_shield_76             ph_shield          decor   -6.45 3.61 43.40 90 0 0 1.00 1.00 1.00
+object fp_broom_77              ph_broom           decor   -6.30 2.21 44.00 20 0 0 1.00 1.00 1.00
+object fp_spinning_wheel_78     ph_spinning_wheel  decor   -5.60 2.21 45.40 160 0 0 1.00 1.00 1.00
+object fp_table_round_79        ph_table_round     static  -3.60 2.21 45.00 0 0 0 0.80 0.80 0.80 wood
+object fp_stool_painted_80      ph_stool_painted   decor   -4.50 2.21 44.40 30 0 0 1.00 1.00 1.00
+object fp_chair_81              ph_chair           decor   -2.70 2.21 45.40 220 0 0 0.50 0.50 0.50
+object fp_jug_82                ph_jug             decor   -3.60 3.02 45.00 0 0 0 1.00 1.00 1.00
+object fp_herb_rack_83          kit_herb_rack      static  16.40 0.00 2.60 0 0 0 1.00 1.00 1.00 wood
+object fp_planter_84            ph_planter         static  15.40 0.00 -1.40 90 0 0 1.00 1.00 1.00 wood
+object fp_fern_a_85             ph_fern_a          decor   15.40 0.38 -1.40 0 0 0 0.45 0.45 0.45
+object fp_nettle_86             ph_nettle          decor   15.55 0.38 -1.30 30 0 0 1.60 1.60 1.60
+object fp_planter_87            ph_planter         static  17.00 0.00 -1.40 90 0 0 1.00 1.00 1.00 wood
+object fp_fern_a_88             ph_fern_a          decor   17.00 0.38 -1.40 0 0 0 0.45 0.45 0.45
+object fp_nettle_89             ph_nettle          decor   17.15 0.38 -1.30 30 0 0 1.60 1.60 1.60
+object fp_planter_90            ph_planter         static  18.60 0.00 -1.40 90 0 0 1.00 1.00 1.00 wood
+object fp_fern_a_91             ph_fern_a          decor   18.60 0.38 -1.40 0 0 0 0.45 0.45 0.45
+object fp_nettle_92             ph_nettle          decor   18.75 0.38 -1.30 30 0 0 1.60 1.60 1.60
+object fp_table_small_93        ph_table_small     static  14.30 0.00 2.90 90 0 0 1.00 1.00 1.00 wood
+object fp_bowl_94               ph_bowl            decor   14.25 0.54 2.70 0 0 0 1.00 1.00 1.00
+object fp_pot_95                ph_pot             decor   14.30 0.54 3.15 0 0 0 0.70 0.70 0.70
+object fp_basket_a_96           ph_basket_a        decor   13.60 0.00 3.70 0 0 0 1.00 1.00 1.00
+object fp_basket_b_97           ph_basket_b        decor   14.60 0.00 -0.40 40 0 0 1.00 1.00 1.00
+object fp_ceramic_pot_98        ph_ceramic_pot     decor   19.40 0.00 1.00 0 0 0 0.80 0.80 0.80
+object fp_vase_99               ph_vase            decor   13.80 0.00 -2.00 0 0 0 0.80 0.80 0.80
+object fp_fence_100             fence              decor   20.20 0.00 -2.60 90 0 0 1.00 1.00 1.00
+object fp_fence_101             fence              decor   20.20 0.00 -0.60 90 0 0 1.00 1.00 1.00
+object fp_fence_102             fence              decor   20.20 0.00 1.40 90 0 0 1.00 1.00 1.00
+object fp_fence_103             fence              decor   20.20 0.00 3.40 90 0 0 1.00 1.00 1.00
+object fp_fence_104             fence              decor   18.20 0.00 4.60 0 0 0 1.00 1.00 1.00
+object fp_fence_105             fence              decor   16.20 0.00 4.60 0 0 0 1.00 1.00 1.00
+object fp_shrub_b_106           ph_shrub_b         decor   21.60 0.00 5.80 0 0 0 0.60 0.60 0.60
+object fp_fern_b_107            ph_fern_b          decor   19.40 0.00 -2.40 40 0 0 1.00 1.00 1.00
+object fp_table_small_108       ph_table_small     static  11.60 2.00 31.60 35 0 0 1.00 1.00 1.00 wood
+object fp_lens_109              ph_lens            decor   11.50 2.54 31.50 60 0 0 1.00 1.00 1.00
+object fp_candlestick_110       ph_candlestick     decor   11.85 2.54 31.75 0 0 0 1.00 1.00 1.00
+object fp_chest_111             chest              static  12.90 2.00 30.90 215 0 0 0.90 0.90 0.90 wood
+object fp_stool_folding_112     ph_stool_folding   decor   10.90 2.00 32.30 10 0 0 1.00 1.00 1.00
+object fp_runestone_pillar_113  runestone_pillar   decor   8.60 2.00 32.40 30 0 0 0.35 0.35 0.35
+object fp_woodpile_114          kit_woodpile       static  -18.20 0.00 9.40 75 0 0 1.00 1.00 1.00 wood
+object fp_woodpile_115          kit_woodpile       static  18.60 0.00 -11.60 90 0 0 1.00 1.00 1.00 wood
+object fp_woodpile_116          kit_woodpile       static  -16.90 0.00 -19.20 80 0 0 1.00 1.00 1.00 wood
+object fp_stump_b_117           ph_stump_b         decor   11.40 0.00 -14.80 0 0 0 0.60 0.60 0.60
+object fp_axe_b_118             ph_axe_b           decor   11.35 0.30 -14.80 0 0 0 1.00 1.00 1.00
+object fp_ladder_119            ph_ladder          decor   18.20 0.00 6.60 75 0 0 1.00 1.00 1.00
+object fp_broom_120             ph_broom           decor   -12.20 0.00 15.20 0 0 0 1.00 1.00 1.00
+object fp_barrel_a_121          ph_barrel_a        decor   -11.60 0.00 9.00 0 0 0 1.00 1.00 1.00
+object fp_bucket_122            bucket             decor   -11.00 0.00 9.50 0 0 0 1.00 1.00 1.00
+object fp_spade_123             ph_spade           decor   -19.40 0.00 15.00 80 0 0 1.00 1.00 1.00
+object fp_sacks_124             kit_sacks          decor   3.60 0.00 -27.00 30 0 0 1.00 1.00 1.00
+object fp_barrel_c_125          ph_barrel_c        decor   6.00 0.00 -27.90 0 0 0 1.00 1.00 1.00
+object fp_spinning_wheel_126    ph_spinning_wheel  decor   -17.20 0.00 14.40 120 0 0 1.00 1.00 1.00
+object fp_lantern_127           lantern            static  -3.40 0.00 -13.00 90 0 0 1.00 1.00 1.00 wood
+object fp_lantern_128           lantern            static  3.40 0.00 -19.00 270 0 0 1.00 1.00 1.00 wood
+object fp_stool_129             ph_stool           decor   -4.70 0.00 -16.60 0 0 0 1.60 1.60 1.60
+object fp_shield_130            ph_shield          decor   -4.90 0.00 -14.80 100 0 0 1.00 1.00 1.00
+object fp_fir_young_131         fir_young          decor   -24.50 0.00 -18.00 -24.5 0 0 1.10 1.10 1.10
+object fp_fir_young_132         fir_young          decor   -26.00 0.00 12.00 -110 0 0 0.90 0.90 0.90
+object fp_fir_young_133         fir_young          decor   24.50 0.00 -4.00 142.5 0 0 1.00 1.00 1.00
+object fp_fir_young_134         fir_young          decor   25.50 0.00 15.00 28.5 0 0 1.20 1.20 1.20
+object fp_fir_young_135         fir_young          decor   -9.00 0.00 -36.00 -9 0 0 1.00 1.00 1.00
+object fp_fir_young_136         fir_young          decor   9.00 0.00 -38.00 -85 0 0 0.90 0.90 0.90
+object fp_fir_young_137         fir_young          decor   -30.00 0.00 28.00 -82 0 0 1.10 1.10 1.10
+object fp_fir_young_138         fir_young          decor   30.00 0.00 27.00 327 0 0 1.00 1.00 1.00
+object fp_fir_young_139         fir_young          decor   -20.00 0.00 30.00 -50 0 0 1.00 1.00 1.00
+object fp_shrub_a_140           ph_shrub_a         decor   -19.40 0.00 6.50 -252.2 0 0 0.75 0.75 0.75
+object fp_shrub_c_141           ph_shrub_c         decor   19.60 0.00 9.50 254.8 0 0 0.75 0.75 0.75
+object fp_shrub_b_142           ph_shrub_b         decor   -18.00 0.00 -13.50 -234 0 0 0.75 0.75 0.75
+object fp_shrub_d_143           ph_shrub_d         decor   18.40 0.00 -14.20 239.2 0 0 0.75 0.75 0.75
+object fp_shrub_c_144           ph_shrub_c         decor   -11.20 0.00 -18.60 -145.6 0 0 0.75 0.75 0.75
+object fp_shrub_a_145           ph_shrub_a         decor   11.80 0.00 -19.80 153.4 0 0 0.75 0.75 0.75
+object fp_shrub_d_146           ph_shrub_d         decor   -6.40 0.00 -27.00 -83.2 0 0 0.75 0.75 0.75
+object fp_shrub_b_147           ph_shrub_b         decor   6.90 0.00 -24.40 89.7 0 0 0.75 0.75 0.75
+object fp_shrub_d_148           ph_shrub_d         decor   -13.20 0.00 18.60 -171.6 0 0 0.75 0.75 0.75
+object fp_shrub_c_149           ph_shrub_c         decor   13.60 0.00 18.20 176.79999999999998 0 0 0.75 0.75 0.75
+object fp_fern_a_150            ph_fern_a          decor   -16.10 0.00 4.00 -97.10000000000002 0 0 0.90 0.90 0.90
+object fp_fern_a_151            ph_fern_a          decor   16.00 0.00 -1.60 94.39999999999998 0 0 0.90 0.90 0.90
+object fp_fern_a_152            ph_fern_a          decor   -13.00 0.00 -2.40 -305.4 0 0 0.90 0.90 0.90
+object fp_fern_a_153            ph_fern_a          decor   12.50 0.00 -3.00 274.5 0 0 0.90 0.90 0.90
+object fp_fern_a_154            ph_fern_a          decor   -8.40 0.00 10.60 -57.80000000000001 0 0 0.90 0.90 0.90
+object fp_fern_a_155            ph_fern_a          decor   8.90 0.00 11.40 105.30000000000001 0 0 0.90 0.90 0.90
+object fp_fern_a_156            ph_fern_a          decor   -3.00 0.00 -12.60 -165.6 0 0 0.90 0.90 0.90
+object fp_fern_a_157            ph_fern_a          decor   3.40 0.00 -11.80 161.6 0 0 0.90 0.90 0.90
+object fp_fern_a_158            ph_fern_a          decor   -12.40 0.00 -14.00 -286.4 0 0 0.90 0.90 0.90
+object fp_fern_a_159            ph_fern_a          decor   10.80 0.00 -10.00 180.80000000000007 0 0 0.90 0.90 0.90
+object fp_fern_a_160            ph_fern_a          decor   -5.60 0.00 15.00 -270.59999999999997 0 0 0.90 0.90 0.90
+object fp_fern_a_161            ph_fern_a          decor   5.50 0.00 15.80 296.3 0 0 0.90 0.90 0.90
+object fp_fern_a_162            ph_fern_a          decor   -17.60 0.00 -2.20 -179.80000000000007 0 0 0.90 0.90 0.90
+object fp_fern_a_163            ph_fern_a          decor   17.20 0.00 4.20 161.39999999999998 0 0 0.90 0.90 0.90
+object fp_grass_clump_a_164     ph_grass_clump_a   decor   -25.92 0.00 -39.41 191 0 0 1.93 1.93 1.93
+object fp_grass_clump_b_165     ph_grass_clump_b   decor   -24.95 0.00 -33.48 324 0 0 2.30 2.30 2.30
+object fp_grass_clump_a_166     ph_grass_clump_a   decor   -25.81 0.00 -30.74 206 0 0 1.97 1.97 1.97
+object fp_grass_clump_a_167     ph_grass_clump_a   decor   -25.57 0.00 -25.58 239 0 0 2.07 2.07 2.07
+object fp_grass_clump_a_168     ph_grass_clump_a   decor   -26.03 0.00 -22.69 176 0 0 1.89 1.89 1.89
+object fp_grass_clump_a_169     ph_grass_clump_a   decor   -25.23 0.00 -18.84 286 0 0 2.19 2.19 2.19
+object fp_grass_clump_b_170     ph_grass_clump_b   decor   -25.02 0.00 -12.96 315 0 0 2.28 2.28 2.28
+object fp_grass_clump_a_171     ph_grass_clump_a   decor   -25.34 0.00 -2.08 271 0 0 2.15 2.15 2.15
+object fp_grass_clump_a_172     ph_grass_clump_a   decor   -25.80 0.00 0.82 208 0 0 1.98 1.98 1.98
+object fp_grass_clump_a_173     ph_grass_clump_a   decor   -25.49 0.00 6.49 251 0 0 2.10 2.10 2.10
+object fp_grass_clump_b_174     ph_grass_clump_b   decor   -24.76 0.00 9.88 351 0 0 2.38 2.38 2.38
+object fp_grass_clump_a_175     ph_grass_clump_a   decor   -22.18 0.00 -33.33 224 0 0 2.02 2.02 2.02
+object fp_grass_clump_a_176     ph_grass_clump_a   decor   -22.40 0.00 -28.83 193 0 0 1.94 1.94 1.94
+object fp_grass_clump_a_177     ph_grass_clump_a   decor   -22.22 0.00 -19.61 219 0 0 2.01 2.01 2.01
+object fp_grass_clump_a_178     ph_grass_clump_a   decor   -22.63 0.00 -16.38 162 0 0 1.85 1.85 1.85
+object fp_grass_clump_b_179     ph_grass_clump_b   decor   -21.64 0.00 -7.68 299 0 0 2.23 2.23 2.23
+object fp_grass_clump_b_180     ph_grass_clump_b   decor   -21.45 0.00 -5.47 324 0 0 2.30 2.30 2.30
+object fp_grass_clump_a_181     ph_grass_clump_a   decor   -22.07 0.00 -1.10 239 0 0 2.06 2.06 2.06
+object fp_grass_clump_b_182     ph_grass_clump_b   decor   -21.25 0.00 6.45 353 0 0 2.38 2.38 2.38
+object fp_grass_clump_b_183     ph_grass_clump_b   decor   -21.21 0.00 10.25 359 0 0 2.40 2.40 2.40
+object fp_grass_clump_a_184     ph_grass_clump_a   decor   -22.26 0.00 18.57 213 0 0 1.99 1.99 1.99
+object fp_grass_clump_a_185     ph_grass_clump_a   decor   -18.47 0.00 -31.92 252 0 0 2.10 2.10 2.10
+object fp_grass_clump_a_186     ph_grass_clump_a   decor   -18.69 0.00 -1.96 222 0 0 2.02 2.02 2.02
+object fp_grass_clump_a_187     ph_grass_clump_a   decor   -18.87 0.00 2.94 198 0 0 1.95 1.95 1.95
+object fp_grass_clump_a_188     ph_grass_clump_a   decor   -15.14 0.00 -33.08 229 0 0 2.04 2.04 2.04
+object fp_grass_clump_a_189     ph_grass_clump_a   decor   -15.56 0.00 -22.94 171 0 0 1.88 1.88 1.88
+object fp_grass_clump_a_190     ph_grass_clump_a   decor   -15.31 0.00 -2.74 206 0 0 1.97 1.97 1.97
+object fp_grass_clump_a_191     ph_grass_clump_a   decor   -15.40 0.00 2.70 193 0 0 1.94 1.94 1.94
+object fp_grass_clump_b_192     ph_grass_clump_b   decor   -14.67 0.00 6.10 294 0 0 2.22 2.22 2.22
+object fp_grass_clump_a_193     ph_grass_clump_a   decor   -15.42 0.00 20.09 191 0 0 1.93 1.93 1.93
+object fp_grass_clump_a_194     ph_grass_clump_a   decor   -11.80 0.00 -34.17 208 0 0 1.98 1.98 1.98
+object fp_grass_clump_a_195     ph_grass_clump_a   decor   -11.70 0.00 -1.97 222 0 0 2.02 2.02 2.02
+object fp_grass_clump_a_196     ph_grass_clump_a   decor   -11.33 0.00 4.99 272 0 0 2.16 2.16 2.16
+object fp_grass_clump_b_197     ph_grass_clump_b   decor   -10.74 0.00 20.51 354 0 0 2.38 2.38 2.38
+object fp_grass_clump_a_198     ph_grass_clump_a   decor   -7.90 0.00 -37.48 263 0 0 2.13 2.13 2.13
+object fp_grass_clump_b_199     ph_grass_clump_b   decor   -7.51 0.00 -26.85 317 0 0 2.28 2.28 2.28
+object fp_grass_clump_a_200     ph_grass_clump_a   decor   -8.25 0.00 -19.86 214 0 0 2.00 2.00 2.00
+object fp_grass_clump_a_201     ph_grass_clump_a   decor   -8.02 0.00 -14.77 245 0 0 2.08 2.08 2.08
+object fp_grass_clump_b_202     ph_grass_clump_b   decor   -3.70 0.00 -38.72 359 0 0 2.40 2.40 2.40
+object fp_grass_clump_a_203     ph_grass_clump_a   decor   -4.44 0.00 -37.75 258 0 0 2.12 2.12 2.12
+object fp_grass_clump_b_204     ph_grass_clump_b   decor   -3.83 0.00 -32.59 342 0 0 2.35 2.35 2.35
+object fp_grass_clump_a_205     ph_grass_clump_a   decor   -4.73 0.00 -30.22 217 0 0 2.00 2.00 2.00
+object fp_grass_clump_b_206     ph_grass_clump_b   decor   -4.13 0.00 -21.60 300 0 0 2.23 2.23 2.23
+object fp_grass_clump_b_207     ph_grass_clump_b   decor   -3.95 0.00 -19.42 326 0 0 2.31 2.31 2.31
+object fp_grass_clump_b_208     ph_grass_clump_b   decor   -4.20 0.00 -15.13 290 0 0 2.21 2.21 2.21
+object fp_grass_clump_a_209     ph_grass_clump_a   decor   -4.43 0.00 -13.22 258 0 0 2.12 2.12 2.12
+object fp_grass_clump_a_210     ph_grass_clump_a   decor   -4.75 0.00 11.62 214 0 0 1.99 1.99 1.99
+object fp_grass_clump_b_211     ph_grass_clump_b   decor   -3.91 0.00 19.34 331 0 0 2.32 2.32 2.32
+object fp_grass_clump_b_212     ph_grass_clump_b   decor   -0.52 0.00 15.03 315 0 0 2.28 2.28 2.28
+object fp_grass_clump_a_213     ph_grass_clump_a   decor   -0.76 0.00 19.48 282 0 0 2.18 2.18 2.18
+object fp_grass_clump_a_214     ph_grass_clump_a   decor   2.58 0.00 11.34 259 0 0 2.12 2.12 2.12
+object fp_grass_clump_a_215     ph_grass_clump_a   decor   2.09 0.00 16.62 192 0 0 1.93 1.93 1.93
+object fp_grass_clump_a_216     ph_grass_clump_a   decor   2.14 0.00 20.50 199 0 0 1.96 1.96 1.96
+object fp_grass_clump_a_217     ph_grass_clump_a   decor   5.48 0.00 -33.13 177 0 0 1.89 1.89 1.89
+object fp_grass_clump_b_218     ph_grass_clump_b   decor   6.45 0.00 -27.15 311 0 0 2.27 2.27 2.27
+object fp_grass_clump_b_219     ph_grass_clump_b   decor   6.47 0.00 -23.49 314 0 0 2.27 2.27 2.27
+object fp_grass_clump_b_220     ph_grass_clump_b   decor   6.69 0.00 -18.48 344 0 0 2.36 2.36 2.36
+object fp_grass_clump_a_221     ph_grass_clump_a   decor   5.63 0.00 16.94 198 0 0 1.95 1.95 1.95
+object fp_grass_clump_b_222     ph_grass_clump_b   decor   10.13 0.00 -29.36 337 0 0 2.34 2.34 2.34
+object fp_grass_clump_b_223     ph_grass_clump_b   decor   10.23 0.00 -25.19 350 0 0 2.37 2.37 2.37
+object fp_grass_clump_a_224     ph_grass_clump_a   decor   9.22 0.00 11.43 210 0 0 1.98 1.98 1.98
+object fp_grass_clump_a_225     ph_grass_clump_a   decor   12.92 0.00 -39.63 238 0 0 2.06 2.06 2.06
+object fp_grass_clump_b_226     ph_grass_clump_b   decor   13.73 0.00 -11.19 350 0 0 2.37 2.37 2.37
+object fp_grass_clump_a_227     ph_grass_clump_a   decor   12.49 0.00 1.96 179 0 0 1.90 1.90 1.90
+object fp_grass_clump_a_228     ph_grass_clump_a   decor   12.45 0.00 15.67 173 0 0 1.88 1.88 1.88
+object fp_grass_clump_a_229     ph_grass_clump_a   decor   16.35 0.00 -26.16 228 0 0 2.03 2.03 2.03
+object fp_grass_clump_a_230     ph_grass_clump_a   decor   16.06 0.00 -22.08 188 0 0 1.92 1.92 1.92
+object fp_grass_clump_a_231     ph_grass_clump_a   decor   16.33 0.00 -12.26 226 0 0 2.03 2.03 2.03
+object fp_grass_clump_a_232     ph_grass_clump_a   decor   16.25 0.00 -2.33 215 0 0 2.00 2.00 2.00
+object fp_grass_clump_a_233     ph_grass_clump_a   decor   16.07 0.00 19.98 189 0 0 1.93 1.93 1.93
+object fp_grass_clump_a_234     ph_grass_clump_a   decor   20.18 0.00 -36.97 273 0 0 2.16 2.16 2.16
+object fp_grass_clump_a_235     ph_grass_clump_a   decor   19.68 0.00 -31.77 204 0 0 1.97 1.97 1.97
+object fp_grass_clump_a_236     ph_grass_clump_a   decor   20.23 0.00 -12.11 280 0 0 2.18 2.18 2.18
+object fp_grass_clump_a_237     ph_grass_clump_a   decor   19.97 0.00 -7.84 244 0 0 2.08 2.08 2.08
+object fp_grass_clump_a_238     ph_grass_clump_a   decor   19.95 0.00 -4.47 241 0 0 2.07 2.07 2.07
+object fp_grass_clump_b_239     ph_grass_clump_b   decor   20.50 0.00 -2.29 318 0 0 2.28 2.28 2.28
+object fp_grass_clump_a_240     ph_grass_clump_a   decor   19.84 0.00 5.28 227 0 0 2.03 2.03 2.03
+object fp_grass_clump_b_241     ph_grass_clump_b   decor   20.41 0.00 10.18 306 0 0 2.25 2.25 2.25
+object fp_grass_clump_a_242     ph_grass_clump_a   decor   19.72 0.00 18.42 210 0 0 1.98 1.98 1.98
+object fp_grass_clump_a_243     ph_grass_clump_a   decor   23.72 0.00 -40.17 279 0 0 2.18 2.18 2.18
+object fp_grass_clump_b_244     ph_grass_clump_b   decor   24.05 0.00 -36.96 325 0 0 2.30 2.30 2.30
+object fp_grass_clump_b_245     ph_grass_clump_b   decor   24.09 0.00 -33.18 330 0 0 2.32 2.32 2.32
+object fp_grass_clump_b_246     ph_grass_clump_b   decor   23.92 0.00 -28.24 307 0 0 2.25 2.25 2.25
+object fp_grass_clump_b_247     ph_grass_clump_b   decor   24.21 0.00 -21.84 347 0 0 2.36 2.36 2.36
+object fp_grass_clump_b_248     ph_grass_clump_b   decor   23.97 0.00 -20.03 313 0 0 2.27 2.27 2.27
+object fp_grass_clump_b_249     ph_grass_clump_b   decor   24.11 0.00 -15.53 333 0 0 2.33 2.33 2.33
+object fp_grass_clump_b_250     ph_grass_clump_b   decor   23.92 0.00 -10.74 307 0 0 2.26 2.26 2.26
+object fp_grass_clump_b_251     ph_grass_clump_b   decor   24.01 0.00 -5.74 319 0 0 2.29 2.29 2.29
+object fp_grass_clump_a_252     ph_grass_clump_a   decor   23.69 0.00 -1.88 275 0 0 2.16 2.16 2.16
+object fp_grass_clump_b_253     ph_grass_clump_b   decor   24.05 0.00 12.02 324 0 0 2.30 2.30 2.30
+object fp_grass_clump_b_254     ph_grass_clump_b   decor   23.92 0.00 20.72 306 0 0 2.25 2.25 2.25
+object fp_rock_moss_02_255      ph_rock_moss_02    decor   -22.50 0.00 -24.00 -157.5 0 0 0.70 0.70 0.70
+object fp_rock_moss_05_256      ph_rock_moss_05    decor   21.80 0.00 -27.00 152.6 0 0 0.60 0.60 0.60
+object fp_rock_moss_07_257      ph_rock_moss_07    decor   -21.00 0.00 22.00 -147 0 0 0.80 0.80 0.80
+object fp_rock_moss_09_258      ph_rock_moss_09    decor   23.00 0.00 19.50 161 0 0 0.80 0.80 0.80
+object fp_rock_moss_03_259      ph_rock_moss_03    decor   -7.60 0.00 -33.50 -53.199999999999996 0 0 0.50 0.50 0.50
+object fp_rock_moss_11_260      ph_rock_moss_11    decor   8.50 0.00 -31.40 59.5 0 0 0.60 0.60 0.60
+object fp_fallen_log_261        ph_fallen_log      decor   -21.50 0.00 -6.00 70 0 0 1.00 1.00 1.00
+object fp_dry_branches_262      ph_dry_branches    decor   -22.80 0.00 -5.00 20 0 0 1.00 1.00 1.00
+object fp_stump_a_263           ph_stump_a         decor   21.60 0.00 1.50 0 0 0 0.80 0.80 0.80

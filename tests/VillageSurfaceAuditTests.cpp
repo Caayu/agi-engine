@@ -170,8 +170,10 @@ struct Budget {
     static const std::map<std::string, Budget> table{
         // The foliage of a pine is not solid (one walks under and through the
         // boughs: making it solid would close paths of the village). The trunk is exact.
-        {"pine_tall", {92.0f, kSliver, 6.0f, kSliver, "foliage is not solid"}},
-        {"pine_med", {92.0f, kSliver, 6.0f, kSliver, "foliage is not solid"}},
+        // v0.7.1: the boughs are cards of a photographed branch, wider and lower than
+        // the cones were: almost every ray that meets the tree meets a card (96.8 %).
+        {"pine_tall", {97.5f, kSliver, 6.0f, kSliver, "foliage is not solid"}},
+        {"pine_med", {97.5f, kSliver, 6.0f, kSliver, "foliage is not solid"}},
         // Lumps with dents: eight hulls of at most 32 vertices each, about the
         // middle of the model (one box inside the lump before v0.6.7C-R1). The
         // shares are of the largest instance in the scene: the tolerance is in
