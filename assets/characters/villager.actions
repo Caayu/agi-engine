@@ -1,0 +1,170 @@
+# AGI Motion M7: the actions of villager.glb (agi/motion/ActionManifest.hpp).
+#
+# PROVISIONAL CLIPS. Every clip below is a stand-in from the Universal
+# Animation Library (Quaternius, CC0 1.0), retargeted by tools/art/mh_skinned.py.
+# They are here to prove the technology, not as the game's animation: replace
+# any of them by a better clip (capture, Blender, Kimodo...) by editing this
+# file; the gameplay does not change (agi_motion_combat_tests checks it).
+#
+# Windows: seconds of the clip shown over each phase of the gameplay, read from
+# `agi_motion_combat_tests --trace CLIP` (hands and chest through the clip).
+# The gameplay's clock drives them: a light attack plays its enter window in
+# the fighter's 0.10 s windup, its active window in the 0.12 s strike, its
+# recover window in the 0.24 s recovery; nothing here changes those times.
+# The sword arm is not the clip's: the hand is held on the solid sword (M7A);
+# the clip gives the trunk, the other arm and the bend of the elbow.
+
+action light_attack
+  clip Sword_Attack
+  rig game_engine
+  duration 1.533
+  mode one_shot
+  window enter 0.06 0.32       # the sword raised behind (hand climbs to 1.69 m)
+  window active 0.33 0.52      # the cut (hand speed peaks 24 m/s at 0.40 s)
+  window recover 0.52 1.30     # follow-through held, then back to the stance
+  override off_arm
+  additive torso
+  reference 0.0
+  additive_weight 0.35         # the capture's chest turns 164 deg: a third of it
+  contacts locomotion
+  facing model
+  equipment one_handed_blade
+  grip dominant
+  source "Quaternius Universal Animation Library [Standard] Sword_Attack, retargeted (tools/art/motion_clips.json)"
+  license CC0-1.0
+end
+
+action heavy_attack
+  clip Sword_Attack
+  rig game_engine
+  duration 1.533
+  mode one_shot
+  window enter 0.00 0.32       # a longer windup (0.30 s): the whole raise
+  window active 0.33 0.52
+  window recover 0.52 1.30
+  override off_arm
+  additive torso
+  reference 0.0
+  additive_weight 0.45
+  contacts locomotion
+  facing model
+  equipment one_handed_blade
+  grip dominant
+  source "Quaternius Universal Animation Library [Standard] Sword_Attack, retargeted (tools/art/motion_clips.json)"
+  license CC0-1.0
+end
+
+action arcane_attack
+  clip Sword_Attack
+  rig game_engine
+  duration 1.533
+  mode one_shot
+  window enter 0.10 0.32
+  window active 0.33 0.52
+  window recover 0.52 1.30
+  override off_arm
+  additive torso
+  reference 0.0
+  additive_weight 0.30
+  contacts locomotion
+  facing model
+  equipment one_handed_blade
+  grip dominant
+  source "Quaternius Universal Animation Library [Standard] Sword_Attack, retargeted (tools/art/motion_clips.json)"
+  license CC0-1.0
+end
+
+action guard
+  clip Sword_Idle
+  rig game_engine
+  duration 1.667
+  mode loop
+  window hold 0.00 1.666       # held as long as the guard is held
+  override off_arm
+  additive torso
+  reference Idle_Loop 0.0      # the stance, measured from standing
+  additive_weight 0.60
+  contacts locomotion
+  facing model
+  equipment one_handed_blade
+  grip dominant
+  source "Quaternius Universal Animation Library [Standard] Sword_Idle, retargeted (tools/art/motion_clips.json)"
+  license CC0-1.0
+end
+
+action cast_release
+  clip Spell_Simple_Exit
+  rig game_engine
+  duration 0.433
+  mode one_shot
+  window exit 0.00 0.433       # the cast is instant in the rules: the left hand is up and comes down
+  override off_arm
+  additive torso
+  reference Idle_Loop 0.0
+  additive_weight 0.50
+  contacts locomotion
+  facing model
+  equipment any
+  grip dominant
+  source "Quaternius Universal Animation Library [Standard] Spell_Simple_Exit, retargeted (tools/art/motion_clips.json)"
+  license CC0-1.0
+end
+
+action cast_sustain
+  clip Spell_Simple_Idle_Loop
+  rig game_engine
+  duration 2.100
+  mode loop
+  window hold 0.00 2.100       # the left hand held out while the spell is held
+  override off_arm
+  additive torso
+  reference Idle_Loop 0.0
+  additive_weight 0.50
+  contacts locomotion
+  facing model
+  equipment any
+  grip dominant
+  source "Quaternius Universal Animation Library [Standard] Spell_Simple_Idle_Loop, retargeted (tools/art/motion_clips.json)"
+  license CC0-1.0
+end
+
+# Nothing in the hand (the fist): a punch, for the same gameplay phases.
+action light_attack
+  clip Punch_Cross
+  rig game_engine
+  duration 1.000
+  mode one_shot
+  window enter 0.00 0.17
+  window active 0.17 0.30      # the punch (hand speed peaks 9 m/s at 0.20 s)
+  window recover 0.30 1.00
+  override off_arm
+  additive torso
+  reference 0.0
+  additive_weight 0.60
+  contacts locomotion
+  facing model
+  equipment none
+  grip dominant
+  source "Quaternius Universal Animation Library [Standard] Punch_Cross, retargeted (tools/art/motion_clips.json)"
+  license CC0-1.0
+end
+
+action heavy_attack
+  clip Punch_Cross
+  rig game_engine
+  duration 1.000
+  mode one_shot
+  window enter 0.00 0.17
+  window active 0.17 0.30
+  window recover 0.30 1.00
+  override off_arm
+  additive torso
+  reference 0.0
+  additive_weight 0.80
+  contacts locomotion
+  facing model
+  equipment none
+  grip dominant
+  source "Quaternius Universal Animation Library [Standard] Punch_Cross, retargeted (tools/art/motion_clips.json)"
+  license CC0-1.0
+end

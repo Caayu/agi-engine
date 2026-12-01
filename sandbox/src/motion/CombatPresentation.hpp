@@ -42,6 +42,7 @@ struct CombatFrame {
     PlayerActionState action{};
     combat::BladeStatus status{combat::BladeStatus::Free};
     bool              faceAim{false}; // the body faces where the sword is held (the aim)
+    std::string_view  equipment{"none"}; // what is in the hand, as the asset's actions name it
 };
 
 class CombatPresentation {
@@ -65,6 +66,7 @@ private:
     f32  m_castAge{1.0e9f};    // s since the last one
     u32  m_guardEpisode{0};    // a new guard raised
     u32  m_sustainEpisode{0};
+    f32  m_holdAge{0.0f};      // s the present hold has lasted (the rules expose no clock of it)
     bool m_wasGuard{false};
     bool m_wasHolding{false};
 };

@@ -60,6 +60,7 @@ struct VillageOptions {
     f32                   posePitchDegrees{0.0f};
     // AGI Motion: the player's animated body (third person) and the showcase.
     std::filesystem::path characterPath{};  // empty: assets/characters/villager.glb
+    std::filesystem::path characterActions{}; // M7: empty: the character's own .actions
     bool                  animatedCharacter{true};
     bool                  motionShowcase{true};
     bool                  cpuSkinning{false};  // scalar reference path instead of the compute kernel

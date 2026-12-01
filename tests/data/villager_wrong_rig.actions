@@ -1,0 +1,12 @@
+# AGI Motion M7, test data: a manifest the villager must refuse whole (the clip
+# was authored on another rig). agi_motion_combat_tests checks the reason.
+action light_attack
+  clip Sword_Attack
+  rig mixamo
+  duration 1.533
+  mode one_shot
+  window active 0.33 0.52
+  override off_arm
+  source "test"
+  license CC0-1.0
+end

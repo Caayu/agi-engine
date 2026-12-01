@@ -22,6 +22,8 @@ struct VillageMotionOptions {
     bool enabled{true};
     bool showcase{true};
     SkinningPath path{SkinningPath::Gpu};
+    // M7: the actions' manifest (empty: the character's own .actions file).
+    std::filesystem::path actionsPath{};
 };
 
 // M7: the actions of the player the body can show, by meaning. The asset maps
@@ -91,6 +93,9 @@ struct PlayerMotionState {
     bool stowed{false};                 // a carried piece is on the body, in its socket
     std::string_view stowSocket{"back"};
     PlayerActionState action{};
+    // What is in the hand, as the asset's actions name it (an action authored
+    // for it is chosen over one authored for "any").
+    std::string_view equipment{"none"};
 };
 
 // M7: the player's equipment as the body shows it this frame (world space).
@@ -190,7 +195,7 @@ private:
     PlayerEquipmentView                   m_equipment{};
     motion::GripRequest                   m_grip{};
     motion::ActionInput                   m_action{};
-    std::array<u16, kPlayerActionCount>   m_actionIndex{};    // PlayerAction -> the asset's action (kNoAction: none)
+
     std::vector<Walker>                   m_walkers;
     std::vector<SkinnedDraw>              m_draws;
     MotionFrameStats                      m_stats{};

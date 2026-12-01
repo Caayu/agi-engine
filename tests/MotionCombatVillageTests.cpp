@@ -19,7 +19,8 @@
 //     instance); a cut or an end freezes and fades, never extends;
 //   - nothing in hand (the fist): no sword in the hand, the carried one stowed;
 //   - no allocation per update (counted in dev-profiling and dev-debug).
-// Options: --report prints every scenario's numbers.
+// Options: --report prints every scenario's numbers; --trace CLIP prints a
+// clip's hands and trunk over time (to write its windows) and exits.
 
 #include "VillageYardHarness.hpp"
 
@@ -67,9 +68,10 @@ struct Body {
     bool                haveWrist{false};
     bool                cut{true}; // a teleport since the last frame: the feet forget where they stood
 
-    Body() {
+    explicit Body(const std::filesystem::path& actions = {}) {
         VillageMotionOptions o{};
         o.characterPath = kRoot / "assets" / "characters" / "villager.glb";
+        o.actionsPath = actions;
         o.showcase = false;
         std::string error;
         ok = motion.loadHeadless(o, &error);
@@ -78,6 +80,11 @@ struct Body {
         if (!ok) return;
         const motion::HandRig& h = motion.player()->asset().actions().hand;
         AGI_EXPECT(h.valid());
+        // The asset's own manifest is accepted whole (villager.actions).
+        if (actions.empty()) {
+            AGI_EXPECT(motion.player()->asset().actionsError().empty());
+            AGI_EXPECT(motion.player()->asset().actionSpecs().size() == 8u);
+        }
         motion::Pose bind(*motion.player()->asset().data().skeleton);
         AGI_EXPECT(bind.evaluate(*motion.player()->asset().data().skeleton));
         upperLen = (jointAt(bind, h.lower) - jointAt(bind, h.upper)).length();
@@ -104,6 +111,7 @@ struct Body {
         m.held = f.held;
         m.stowed = f.stowed;
         m.action = f.action;
+        m.equipment = f.equipment;
         m.teleported = cut;
         if (cut) haveWrist = false;
         cut = false;
@@ -160,7 +168,8 @@ struct Body {
         }
         // The body's action is the gameplay's on this very frame.
         const motion::AnimatorDebug& dbg = c.animator().debug();
-        const u16 expected = f.action.action == PlayerAction::None ? motion::kNoAction : c.asset().actionIndex(playerActionName(f.action.action));
+        const u16 expected = f.action.action == PlayerAction::None ? motion::kNoAction
+                                                                   : c.asset().actionIndex(playerActionName(f.action.action), f.equipment);
         if (expected != motion::kNoAction && dbg.action != motion::kNoAction && dbg.action != expected) ++s.actionMismatch;
         if (expected == motion::kNoAction && dbg.action != motion::kNoAction) ++s.actionMismatch;
     }
@@ -239,8 +248,48 @@ struct Place {
 
 } // namespace
 
+// Where the hands go and how fast, and how the chest turns, through a clip,
+// in the character's frame (+X right, +Y up, +Z front): what a window is read from.
+int traceClip(const char* name) {
+    VillageMotionOptions o{};
+    o.characterPath = kRoot / "assets" / "characters" / "villager.glb";
+    o.showcase = false;
+    VillageMotion m;
+    std::string error;
+    if (!m.loadHeadless(o, &error)) { std::cerr << error << '\n'; return 1; }
+    const CharacterAsset& a = m.player()->asset();
+    const SkinnedModelData& d = a.data();
+    const i32 c = d.findClip(name);
+    if (c < 0) { std::cerr << "no clip " << name << '\n'; return 1; }
+    const motion::AnimationClip& clip = d.clips[static_cast<usize>(c)].clip;
+    const motion::Skeleton& sk = *d.skeleton;
+    const Quat s2c = a.locomotion().rig.skeletonToCharacter;
+    const i32 hr = d.findJoint("hand_r"), hl = d.findJoint("hand_l"), chest = d.findJoint("spine_03");
+    motion::Pose pose(sk);
+    Vec3 lastR{}, lastL{};
+    f32 yaw0 = 0.0f;
+    std::cout << std::format("{} {:.3f} s\n   t   R speed  R (x y z)            L speed  L (x y z)            chest yaw pitch\n", name, clip.duration());
+    const int n = static_cast<int>(std::ceil(clip.duration() * 30.0f));
+    for (int i = 0; i <= n; ++i) {
+        const f32 t = std::min(static_cast<f32>(i) / 30.0f, clip.duration());
+        if (clip.sample(sk, pose, t, motion::TimeMode::Clamp) != motion::SampleError::None || !pose.evaluate(sk)) return 1;
+        const Vec3 r = s2c.rotate(jointAt(pose, hr)), l = s2c.rotate(jointAt(pose, hl));
+        const Vec3 fwd = s2c.rotate(motion::jointModelRotation(sk, pose, static_cast<u32>(chest)).rotate({0, 0, 1}));
+        const f32 yaw = std::atan2(fwd.x, fwd.z), pitch = std::asin(std::clamp(fwd.y, -1.0f, 1.0f));
+        if (i == 0) yaw0 = yaw;
+        std::cout << std::format("{:5.2f} {:7.2f}  ({:5.2f} {:5.2f} {:5.2f})  {:7.2f}  ({:5.2f} {:5.2f} {:5.2f})  {:6.0f} {:5.0f}\n", t,
+                                 i ? (r - lastR).length() * 30.0f : 0.0f, r.x, r.y, r.z, i ? (l - lastL).length() * 30.0f : 0.0f, l.x, l.y,
+                                 l.z, (yaw - yaw0) * 57.2958f, pitch * 57.2958f);
+        lastR = r;
+        lastL = l;
+    }
+    return 0;
+}
+
 int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) g_report |= std::strcmp(argv[i], "--report") == 0;
+    for (int i = 1; i + 1 < argc; ++i)
+        if (std::strcmp(argv[i], "--trace") == 0) return traceClip(argv[i + 1]);
     Yard yard;
     if (!yard.ok) return 1;
     sandbox::BladeLab lab;
@@ -274,6 +323,14 @@ int main(int argc, char** argv) {
         AGI_EXPECT(s.maxAxisError < 1.0e-3f);
         AGI_EXPECT(s.notInHandHeld == 0u);
         AGI_EXPECT(s.actionMismatch == 0u);
+        // The elbow never folds tighter than the arm allows (GripSettings: 0.55 rad).
+        AGI_EXPECT(s.minElbow >= 0.55f - 0.01f);
+        // In the open (nothing near), the sword is in reach: measured 1.6 % of
+        // frames short by at most 8 mm (the heavy cut passing by the shoulder).
+        if (p.feet.x == yard.manifest.spawnPosition().x && p.feet.z == yard.manifest.spawnPosition().z) {
+            AGI_EXPECT(s.shortGrip * 20u <= s.frames); // 5 %
+            AGI_EXPECT(s.maxShort < 0.02f);
+        }
         total.frames += s.frames;
         total.held += s.held;
         total.shortGrip += s.shortGrip;
@@ -396,6 +453,125 @@ int main(int argc, char** argv) {
         report("  gameplay with body:    " + a);
         report("  gameplay without body: " + b);
         AGI_EXPECT(a == b);
+    }
+
+    // One clip replaced by another (tests/data/villager_alternate.actions: the
+    // light attack with a sword shows Punch_Cross, other windows, other
+    // duration), nothing else changed: the gameplay is the same bit for bit,
+    // the body shows the other clip on the same frames.
+    {
+        struct Run {
+            std::string gameplay;
+            std::vector<f32> chest;      // chest yaw, every frame
+            std::vector<std::string> clip; // the clip shown, every frame
+        };
+        const auto run = [&](const std::filesystem::path& actions) {
+            Yard y;
+            Body b(actions);
+            Run r{};
+            Stats s{};
+            const auto sample = [&]() {
+                const AnimatedCharacter& c = *b.motion.player();
+                const motion::AnimatorDebug& d = c.animator().debug();
+                r.clip.push_back(d.action == motion::kNoAction ? std::string("-") : c.asset().actionSpecs()[d.action].clip);
+                const i32 chest = c.asset().data().findJoint("spine_03");
+                const Vec3 f = motion::jointModelRotation(*c.asset().data().skeleton, c.animator().pose(), static_cast<u32>(chest)).rotate({0, 0, 1});
+                r.chest.push_back(std::atan2(f.x, f.z));
+            };
+            for (int k = 0; k < 3; ++k) {
+                press(y, &b, &PlayerCommands::lightAttack, s);
+                sample();
+                for (int i = 0; i < 40; ++i) {
+                    play(y, &b, 1.0f / 60.0f, s);
+                    sample();
+                }
+            }
+            const rpg::RpgWorld& rpg = y.game.rpg();
+            r.gameplay = std::format("{:a} {:a} {:a} | {:a} | {} {} {}", y.character->position().x, y.character->position().y,
+                                     y.character->position().z, rpg.resource(y.game.player(), rpg::Resource::Stamina),
+                                     y.game.fighter().attackSerial(), static_cast<int>(y.game.fighter().phase()), s.actionMismatch);
+            AGI_EXPECT(s.actionMismatch == 0u && s.maxBoneError < 1.0e-4f);
+            return r;
+        };
+        const Run base = run({});
+        const Run swap = run(kRoot / "tests" / "data" / "villager_alternate.actions");
+        report("  clip swap, gameplay (Sword_Attack): " + base.gameplay);
+        report("  clip swap, gameplay (Punch_Cross):  " + swap.gameplay);
+        AGI_EXPECT(base.gameplay == swap.gameplay);
+        u32 swordFrames = 0, punchFrames = 0, differ = 0;
+        f32 chestDiff = 0.0f;
+        for (usize i = 0; i < base.clip.size() && i < swap.clip.size(); ++i) {
+            swordFrames += base.clip[i] == "Sword_Attack" ? 1u : 0u;
+            punchFrames += swap.clip[i] == "Punch_Cross" ? 1u : 0u;
+            differ += (base.clip[i] == "-") != (swap.clip[i] == "-") ? 1u : 0u; // shown on the same frames
+            chestDiff = std::max(chestDiff, std::fabs(base.chest[i] - swap.chest[i]));
+        }
+        report(std::format("  clip swap: Sword_Attack on {} frames, Punch_Cross on {} (frames where only one shows: {}), chest differs up to {:.0f} deg",
+                           swordFrames, punchFrames, differ, chestDiff * 57.2958f));
+        AGI_EXPECT(swordFrames > 0u && swordFrames == punchFrames && differ == 0u);
+        AGI_EXPECT(chestDiff > 0.05f);
+    }
+    // Responsiveness. Frames of four ticks (30 Hz frames, 120 Hz ticks): a
+    // spell cast inside a frame is seen once, on that frame, never twice;
+    // a dodge that cuts an attack is shown cut on the frame it happened; the
+    // body's action is the gameplay's on every one of those frames.
+    {
+        Yard y;
+        Body b;
+        Stats s{};
+        y.look({0.0f, -0.4f, 1.0f}); // the ground ahead: where the field goes
+        y.rest();
+        y.select(Ability::GravityField);
+        const auto frame4 = [&](const PlayerCommands& first) {
+            for (int t = 0; t < 4; ++t) {
+                y.tick(t == 0 ? first : PlayerCommands{});
+                b.show.afterTick(y.game, y.dt);
+            }
+            b.frame(y, 4.0f * y.dt, s);
+        };
+        for (int i = 0; i < 10; ++i) frame4({});
+        u32 casts = 0;
+        for (int k = 0; k < 3; ++k) {
+            PlayerCommands c{};
+            c.cast = true;
+            const u32 before = b.show.castsSeen();
+            frame4(c);
+            const u32 seen = b.show.castsSeen() - before;
+            casts += seen;
+            const motion::AnimatorDebug& d = b.motion.player()->animator().debug();
+            AGI_EXPECT(seen == 1u);
+            AGI_EXPECT(d.action != motion::kNoAction && b.motion.player()->asset().actionSpecs()[d.action].action == "cast_release");
+            for (int i = 0; i < 20; ++i) frame4({});
+            y.rest();
+        }
+        report(std::format("  casts in 4-tick frames: {} seen for 3 cast", casts));
+        // A light attack, then a dodge in its windup: the frame of the dodge shows the recovery.
+        PlayerCommands light{};
+        light.lightAttack = true;
+        frame4(light);
+        const u32 changes = b.motion.player()->animator().debug().actionChanges;
+        PlayerCommands dodge{};
+        dodge.dodge = true;
+        dodge.dodgeDirection = Vec3{-1.0f, 0.0f, 0.0f};
+        y.tick(dodge);
+        b.show.afterTick(y.game, y.dt);
+        b.frame(y, y.dt, s);
+        const combat::SwordPhase after = y.game.fighter().phase();
+        const motion::AnimatorDebug& d = b.motion.player()->animator().debug();
+        report(std::format("  dodge in an attack: fighter {}, body {} ({} changes)", combat::swordPhaseName(after),
+                           motion::actionPhaseName(d.actionPhase), d.actionChanges - changes));
+        AGI_EXPECT(after == combat::SwordPhase::Recovery || after == combat::SwordPhase::Idle);
+        AGI_EXPECT(after != combat::SwordPhase::Recovery || d.actionPhase == motion::ActionPhase::Recover);
+        AGI_EXPECT(s.actionMismatch == 0u);
+    }
+    // A manifest made for another rig is refused whole, with the reason; the
+    // body then shows no action and nothing else changes.
+    {
+        Body wrong(kRoot / "tests" / "data" / "villager_wrong_rig.actions");
+        const std::string& why = wrong.motion.player()->asset().actionsError();
+        report("  wrong rig: " + why);
+        AGI_EXPECT(why.find("rig 'mixamo'") != std::string::npos);
+        AGI_EXPECT(wrong.motion.player()->asset().actionSpecs().empty());
     }
 
     // No allocation per frame of the body (counted where the build counts).

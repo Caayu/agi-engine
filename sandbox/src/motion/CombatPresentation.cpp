@@ -35,7 +35,12 @@ void CombatPresentation::afterTick(const ArcanaGame& game, f32 dt) noexcept {
     if (guard && !m_wasGuard) ++m_guardEpisode;
     m_wasGuard = guard;
     const bool holding = game.isHolding();
-    if (holding && !m_wasHolding) ++m_sustainEpisode;
+    if (holding && !m_wasHolding) {
+        ++m_sustainEpisode;
+        m_holdAge = 0.0f;
+    } else if (holding) {
+        m_holdAge += std::isfinite(dt) && dt > 0.0f ? dt : 0.0f;
+    }
     m_wasHolding = holding;
 }
 
@@ -46,6 +51,8 @@ CombatFrame CombatPresentation::frame(const ArcanaGame& game, f32 alpha, f32 fix
 
     // What is in the hand, and where the solid sword is drawn this frame.
     f.drawInHand = game.armed();
+    // Every weapon is the fighter's one shape today: a one-handed blade.
+    f.equipment = game.armed() ? std::string_view{"one_handed_blade"} : std::string_view{"none"};
     if (fighter.hasSolidPose()) {
         f.status = fighter.solid().status();
         if (fighter.canStrike()) {
@@ -108,7 +115,7 @@ CombatFrame CombatPresentation::frame(const ArcanaGame& game, f32 alpha, f32 fix
             if (game.isHolding()) {
                 a.action = PlayerAction::CastSustain;
                 a.phase = motion::ActionPhase::Hold;
-                a.phaseTime = 0.0f; // no clock of the hold is exposed: the hold pose stands
+                a.phaseTime = m_holdAge + ahead; // the hold's own age (counted here, after each tick)
                 a.instance = m_sustainEpisode * 4u + 2u;
             } else if (m_castAge + ahead < castFollowThrough) {
                 // The release is over in the rules; what shows is its way out.

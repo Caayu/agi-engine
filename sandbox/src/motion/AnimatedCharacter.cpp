@@ -5,6 +5,8 @@
 #include "agi/renderer/Texture2D.hpp"
 
 #include <format>
+#include <fstream>
+#include <sstream>
 
 namespace agi::sandbox {
 
@@ -29,15 +31,35 @@ void markSubtree(const motion::Skeleton& sk, i32 root, f32 weight, std::vector<f
         if (inside[j]) w[j] = std::max(w[j], weight);
 }
 
+// The regions of the body a manifest may name, as masks.
+struct Regions {
+    const motion::JointMask* upper{nullptr};
+    const motion::JointMask* arms{nullptr};
+    const motion::JointMask* offArm{nullptr};
+    const motion::JointMask* torso{nullptr};
+    const motion::JointMask* fingers{nullptr};
+    const motion::JointMask* hand{nullptr};
+    const motion::JointMask* full{nullptr};
+    [[nodiscard]] const motion::JointMask* of(std::string_view name) const noexcept {
+        if (name == "arms") return arms;
+        if (name == "off_arm") return offArm;
+        if (name == "torso") return torso;
+        if (name == "upper_body") return upper;
+        if (name == "dominant_hand") return hand;
+        if (name == "full_body") return full;
+        return nullptr;
+    }
+};
+
 // M7: masks, the dominant hand and sockets. Load time (allocates).
 void buildEquipment(const SkinnedModelData& d, const CharacterAssetConfig& config, const motion::LocomotionRig& rig,
                     motion::ActionSet& set, std::vector<motion::JointMask>& masks,
-                    std::vector<std::pair<std::string, motion::Socket>>& sockets) {
+                    std::vector<std::pair<std::string, motion::Socket>>& sockets, Regions& regions) {
     const motion::Skeleton& sk = *d.skeleton;
     set = {};
     set.skeleton = &sk;
     masks.clear();
-    masks.reserve(8); // pointers are taken below: no reallocation after this
+    masks.reserve(10); // pointers are taken below: no reallocation after this
     const auto addMask = [&](const std::vector<f32>& w) -> const motion::JointMask* {
         auto m = motion::JointMask::build(sk, w);
         if (!m) return nullptr;
@@ -53,12 +75,18 @@ void buildEquipment(const SkinnedModelData& d, const CharacterAssetConfig& confi
     const i32 handRoot = d.findJoint(config.dominantHandRoot);
     markSubtree(sk, handRoot, 1.0f, fingers);
     if (handRoot >= 0) fingers[static_cast<usize>(handRoot)] = 0.0f; // the fingers, not the wrist
+    std::vector<f32> wholeHand(sk.size(), 0.0f), full(sk.size(), 1.0f), offArm(sk.size(), 0.0f);
+    markSubtree(sk, handRoot, 1.0f, wholeHand);
+    markSubtree(sk, d.findJoint(config.offArmRoot), 1.0f, offArm);
     set.fadeMask = addMask(upper);
-    const motion::JointMask* armMask = addMask(arms);
-    const motion::JointMask* torsoMask = addMask(torso);
     set.fingerMask = addMask(fingers);
-    (void)armMask;
-    (void)torsoMask;
+    regions.upper = set.fadeMask;
+    regions.arms = addMask(arms);
+    regions.offArm = addMask(offArm);
+    regions.torso = addMask(torso);
+    regions.fingers = set.fingerMask;
+    regions.hand = addMask(wholeHand);
+    regions.full = addMask(full);
     // The dominant hand.
     if (config.handJoints.size() == 4 && config.handMeasure.size() == 4) {
         motion::HandRig& hand = set.hand;
@@ -256,7 +284,66 @@ std::shared_ptr<const CharacterAsset> CharacterAsset::load(GraphicsDevice* devic
         for (usize i = 0; i < 3; ++i)
             for (usize k = 0; k < 3; ++k) rm.m[i][k] = r.m[i][k];
         asset->m_rootRotation = decomposeMatrixToTransform(rm).rotation;
-        buildEquipment(d, config, set.rig, asset->m_actions, asset->m_masks, asset->m_sockets);
+        Regions regions{};
+        buildEquipment(d, config, set.rig, asset->m_actions, asset->m_masks, asset->m_sockets, regions);
+        // The actions the asset's manifest declares, each checked against the
+        // asset (the clip exists, has the duration it was written for, was made
+        // on this rig, its windows fit it). A manifest that does not fit is
+        // refused whole, with the reason: the body then shows no action.
+        const std::filesystem::path manifest =
+            config.actionsPath.empty() ? std::filesystem::path(path).replace_extension(".actions") : config.actionsPath;
+        std::error_code ec;
+        if (std::filesystem::exists(manifest, ec)) {
+            std::ifstream in(manifest, std::ios::binary);
+            std::stringstream text;
+            text << in.rdbuf();
+            std::vector<motion::ActionClipSpec> specs;
+            std::string why;
+            bool ok = motion::parseActionManifest(text.str(), specs, &why);
+            std::vector<motion::ActionClip> clips;
+            for (const motion::ActionClipSpec& s : specs) {
+                if (!ok) break;
+                const i32 c = d.findClip(s.clip);
+                const auto refuse = [&](std::string reason) {
+                    why = std::format("action '{}' (line {}): {}", s.action, s.line, reason);
+                    ok = false;
+                };
+                if (c < 0) { refuse(std::format("no clip '{}' in the asset", s.clip)); break; }
+                const motion::AnimationClip& clip = d.clips[static_cast<usize>(c)].clip;
+                if (s.rig != config.rigName) { refuse(std::format("authored on rig '{}', the asset is '{}'", s.rig, config.rigName)); break; }
+                if (std::fabs(s.duration - clip.duration()) > 0.02f) {
+                    refuse(std::format("written for {:.3f} s, the clip lasts {:.3f} s (the clip changed)", s.duration, clip.duration()));
+                    break;
+                }
+                if (s.facing != "model") { refuse("facing must be 'model' (the asset's measured front)"); break; }
+                if (s.grip != "dominant" && s.grip != "none") { refuse("grip dominant | none"); break; }
+                motion::ActionClip a{};
+                a.clip = &clip;
+                a.windows = s.windows;
+                a.overrideMask = regions.of(s.overrideRegion);
+                a.additiveMask = regions.of(s.additiveRegion);
+                a.referenceTime = s.referenceTime;
+                a.additiveWeight = s.additiveWeight;
+                if (!s.referenceClip.empty()) {
+                    const i32 rc = d.findClip(s.referenceClip);
+                    if (rc < 0) { refuse(std::format("no reference clip '{}'", s.referenceClip)); break; }
+                    a.referenceClip = &d.clips[static_cast<usize>(rc)].clip;
+                }
+                a.holdRate = s.holdRate;
+                for (const motion::ClipWindow& w : a.windows)
+                    if (w.valid() && w.end > clip.duration() + 1.0e-4f) { refuse("a window ends after the clip"); break; }
+                if (!ok) break;
+                clips.push_back(a);
+            }
+            if (ok) {
+                asset->m_actions.actions = std::move(clips);
+                asset->m_actionSpecs = std::move(specs);
+                for (const motion::ActionClipSpec& s : asset->m_actionSpecs) asset->m_actionNames.push_back(s.action);
+            } else {
+                asset->m_actionsError = std::format("'{}': {}", manifest.string(), why);
+                AGI_LOG_ERROR("AGI Motion: actions refused: {}", asset->m_actionsError);
+            }
+        }
         if (!asset->m_actions.finalize())
             return fail(std::format("'{}': the actions do not fit the skeleton (clips, windows or masks)", path.string()));
         AGI_LOG_INFO("AGI Motion equipment: hand {}, hold {:.3f} m from the wrist, grip clip {}, {} socket(s), {} action(s)",
@@ -311,6 +398,16 @@ u16 CharacterAsset::actionIndex(std::string_view name) const noexcept {
     for (usize i = 0; i < m_actionNames.size(); ++i)
         if (m_actionNames[i] == name) return static_cast<u16>(i);
     return motion::kNoAction;
+}
+
+u16 CharacterAsset::actionIndex(std::string_view name, std::string_view equipment) const noexcept {
+    u16 any = motion::kNoAction;
+    for (usize i = 0; i < m_actionSpecs.size(); ++i) {
+        if (m_actionSpecs[i].action != name) continue;
+        if (m_actionSpecs[i].equipment == equipment) return static_cast<u16>(i);
+        if (m_actionSpecs[i].equipment == "any" && any == motion::kNoAction) any = static_cast<u16>(i);
+    }
+    return any;
 }
 
 const motion::Socket* CharacterAsset::socket(std::string_view name) const noexcept {

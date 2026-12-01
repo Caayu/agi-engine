@@ -105,11 +105,12 @@ bool VillageMotion::loadWith(GraphicsDevice* device, const VillageMotionOptions&
     m_device = device;
     if (!options.enabled) return false;
     const auto t0 = Clock::now();
-    m_asset = CharacterAsset::load(device, options.characterPath, CharacterAssetConfig{}, error);
+    CharacterAssetConfig config{};
+    config.actionsPath = options.actionsPath;
+    m_asset = CharacterAsset::load(device, options.characterPath, config, error);
     if (!m_asset) return false;
     m_player = std::make_unique<AnimatedCharacter>(m_asset, device);
-    for (usize a = 0; a < kPlayerActionCount; ++a)
-        m_actionIndex[a] = m_asset->actionIndex(playerActionName(static_cast<PlayerAction>(a)));
+
     m_toe[0] = m_asset->locomotion().rig.toe[0];
     m_toe[1] = m_asset->locomotion().rig.toe[1];
     if (m_options.path == SkinningPath::Gpu && !m_player->gpuReady()) m_options.path = SkinningPath::Cpu;
@@ -260,7 +261,8 @@ bool VillageMotion::updatePlayer(const PlayerMotionState& s) {
     in.grip = &m_grip;
     // M7: the action, by meaning, as the asset knows it.
     m_action = {};
-    m_action.action = m_actionIndex[static_cast<usize>(s.action.action)];
+    m_action.action = s.action.action == PlayerAction::None ? motion::kNoAction
+                                                             : m_asset->actionIndex(playerActionName(s.action.action), s.equipment);
     m_action.phase = s.action.phase;
     m_action.progress = s.action.progress;
     m_action.phaseTime = s.action.phaseTime;

@@ -23,6 +23,7 @@ void printUsage() {
         "  --scene ARQ          carregar arquivo de cenario .scene customizado\n"
         "  --third-person       comecar em terceira pessoa (padrao: primeira pessoa)\n"
         "  --character ARQ      personagem animado (GLB com pele e clipes; padrao: assets/characters/villager.glb)\n"
+        "  --character-actions ARQ  acoes do personagem (manifesto .actions; padrao: o .actions ao lado do GLB)\n"
         "  --no-character       sem personagem animado: o jogador volta a ser a capsula\n"
         "  --no-motion-showcase sem a vitrine de personagens animados na estrada de chegada\n"
         "  --cpu-skinning       deformar na CPU (referencia escalar) em vez do compute shader\n"
@@ -79,6 +80,8 @@ int main(int argc, char** argv) {
             options.scenePath = argv[++i];
         } else if (arg == "--character" && i + 1 < argc) {
             options.characterPath = argv[++i];
+        } else if (arg == "--character-actions" && i + 1 < argc) {
+            options.characterActions = argv[++i];
         } else if (arg == "--no-character") {
             options.animatedCharacter = false;
         } else if (arg == "--no-motion-showcase") {

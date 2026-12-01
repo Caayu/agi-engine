@@ -642,6 +642,7 @@ bool VillageApp::onInit() {
         sandbox::VillageMotionOptions motion{};
         motion.characterPath = m_options.characterPath.empty()
             ? (m_assetsDir.parent_path() / "characters" / "villager.glb") : m_options.characterPath;
+        motion.actionsPath = m_options.characterActions;
         motion.enabled  = m_options.animatedCharacter;
         motion.showcase = m_options.motionShowcase;
         motion.path     = m_options.cpuSkinning ? SkinningPath::Cpu : SkinningPath::Gpu;
@@ -2557,6 +2558,7 @@ void VillageApp::updateCharacterVisual(const CharacterCameraTarget& target, cons
     motion.held          = m_combatFrame.held;
     motion.stowed        = m_combatFrame.stowed;
     motion.action        = m_combatFrame.action;
+    motion.equipment     = m_combatFrame.equipment;
     motion.visible       = pose.characterVisible;
     motion.dt            = (m_paused || m_playerUi.paused()) ? 0.0f : dt;
     motion.physics       = &m_physics;

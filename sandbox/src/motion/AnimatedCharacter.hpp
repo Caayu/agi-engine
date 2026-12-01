@@ -8,6 +8,7 @@
 // Headless (no device) works for tests: the animation runs, nothing is drawn.
 
 #include "agi/assets/GltfSkinnedModel.hpp"
+#include "agi/motion/ActionManifest.hpp"
 #include "agi/motion/CharacterAnimator.hpp"
 #include "agi/renderer/SkinnedMesh.hpp"
 
@@ -64,6 +65,7 @@ struct CharacterAssetConfig {
     // Regions of the body, as subtrees of these joints (masks of the layers).
     std::string upperBodyRoot{"spine_01"};                   // the trunk and everything above it
     std::vector<std::string> armRoots{"clavicle_l", "clavicle_r"};
+    std::string offArmRoot{"clavicle_l"};                   // the arm that does not hold
     std::vector<std::string> torsoJoints{"spine_01", "spine_02", "spine_03", "neck_01", "head"};
     std::string dominantHandRoot{"hand_r"};
     // Places for equipment on the body, written in the character's frame
@@ -81,6 +83,11 @@ struct CharacterAssetConfig {
     // the tip down by the left hip (the sword is 1.35 m of blade: at the hip
     // its tip would be in the ground).
     std::vector<SocketSpec> sockets{{"back", "spine_03", {0.14f, 0.20f, -0.17f}, {-0.30f, -0.95f, -0.06f}, {0.0f, 0.0f, -1.0f}}};
+    // The skeleton family of this asset: a clip authored on another rig is refused.
+    std::string rigName{"game_engine"};
+    // The actions (agi/motion/ActionManifest.hpp). Empty: the asset's own
+    // file with the extension .actions, if there is one.
+    std::filesystem::path actionsPath{};
 };
 
 struct GaitReport {
@@ -105,6 +112,13 @@ public:
     const motion::Socket*               socket(std::string_view name) const noexcept;
     // An action by its meaning (CharacterAssetConfig::actions), kNoAction if none.
     u16                                 actionIndex(std::string_view name) const noexcept;
+    // The same for what is in the hand: the action authored for that
+    // equipment, else the one authored for any.
+    u16                                 actionIndex(std::string_view name, std::string_view equipment) const noexcept;
+    // What the manifest said of each action (index = action id), and why it
+    // was refused if it was (empty: accepted or none).
+    std::span<const motion::ActionClipSpec> actionSpecs() const noexcept { return m_actionSpecs; }
+    const std::string&                  actionsError() const noexcept { return m_actionsError; }
     // Rotation part of the skeleton's root transform (a plain rotation: checked at load).
     const math::Quat&                   skeletonRootRotation() const noexcept { return m_rootRotation; }
     const SkinnedMesh*                  gpuMesh() const noexcept { return m_gpu.get(); }
@@ -130,6 +144,8 @@ private:
     std::vector<motion::JointMask>      m_masks;   // fixed once built: m_actions points into it
     std::vector<std::pair<std::string, motion::Socket>> m_sockets;
     std::vector<std::string>            m_actionNames; // index = action id
+    std::vector<motion::ActionClipSpec> m_actionSpecs; // index = action id
+    std::string                         m_actionsError;
     math::Quat                          m_rootRotation{};
 };
 
