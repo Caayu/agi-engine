@@ -1,5 +1,9 @@
 # AGI Motion M6 — locomoção profissional
 
+> **M6.1 (01/12/2026):** o playtest achou os braços "grudados". Postura, mãos, folga dos braços, corrida e sprint
+> foram revistos offline: [AGI_MOTION_M6_1_HUMAN_MOTION.md](AGI_MOTION_M6_1_HUMAN_MOTION.md). O que este documento
+> diz das capturas da corrida (16_46) e do sprint (adaptação autoral) vale só até o checkpoint `a225de4`.
+
 Branch `feat/agi-motion-m6` (worktree `C:\Users\kaio-\workspace\agi-engine-motion-m6`), a partir do checkpoint da M5
 `a7efffb`. **Não integrada à `main`, sem tag. Nenhum playtest humano:** tudo abaixo é medição, captura automática e
 leitura de quadros pelo agente; a sensação de controle só se aprova jogando

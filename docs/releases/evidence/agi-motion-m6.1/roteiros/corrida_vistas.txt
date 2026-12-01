@@ -1,0 +1,25 @@
+# AGI Motion M6.1: the run seen from every side, same keys for M6 and M6.1.
+# Rest, then the run away from the camera (back), towards it (front), across it
+# (profile), the sprint in profile, and both diagonals (three-quarters).
+#   agi_village --script corrida_vistas.txt --smoke-frames 760 --screenshot OUT/v.bmp --capture-every 1 --resolution 854 480
+pose 0.0 0.05 -50.0 0 6
+rate 30
+1 view third
+40 key W down
+130 key W up
+165 key S down
+255 key S up
+290 key A down
+380 key A up
+410 key D down
+420 key Shift down
+500 key Shift up
+500 key D up
+535 key W down
+535 key A down
+610 key W up
+610 key A up
+640 key S down
+640 key D down
+715 key S up
+715 key D up
