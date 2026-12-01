@@ -14,7 +14,10 @@ enum class TransitionError {
 
 // Per-instance scalar transition. Construction allocates three poses; begin/
 // advance never allocate. The caller owns the skeleton and destination pose,
-// which must remain alive and immutable until completion or interruption.
+// which must remain alive until completion or interruption. advance() reads
+// the destination on every call, so the caller may rebuild it between calls
+// (a live destination: the blend runs from the frozen origin to wherever the
+// destination is now, as CharacterAnimator does); never during a call.
 // Gameplay owns time and commands: a transition never queues or delays them.
 class AnimationTransition {
 public:
