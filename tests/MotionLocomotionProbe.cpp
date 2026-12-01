@@ -74,6 +74,7 @@ struct FootStats {
     f32 landJump{0.0f};           // m, largest per-tick joint move in the 0.3 s after a touch-down
     u32 jumps{0}, lands{0}, dodges{0};
     f32 dodgeTurn{0.0f};          // rad, how far the drawn hips turned during a dodge (a dodge keeps its facing)
+    std::vector<f32> animateUs;   // the player's whole update (ground rays, animator, palette), as the village times it
     f32 reachShort{0.0f};         // m, worst IK target the leg could not reach while grounded
     f32 pelvisStep{0.0f};         // m, largest per-tick change of the pelvis drop
 };
@@ -162,6 +163,7 @@ struct Probe {
             if (st.landed) { ++out.lands; sinceLanding = 0.0f; } else sinceLanding += kDt;
             body.beginFrame();
             body.updatePlayer(st);
+            if (t >= s.skip) out.animateUs.push_back(static_cast<f32>(body.stats().animateUs));
             Vec3 toeW[2], ankleW[2];
             for (int k = 0; k < 2; ++k) {
                 (void)body.playerJointWorld(static_cast<u32>(toe[k]), toeW[k]);
@@ -312,16 +314,17 @@ int main(int argc, char** argv) {
              return t > 1.0f && t < 2.0f ? Vec3{0, 0, -1} : Vec3{}; }},
     };
     std::cout << "scenario            ticks  slide med  p95 m/s  slide/speed med  depth max  depth p95  float med  float p95  jump max  ik p95"
-                 "  air depth  land jump  reach  pelvis/tick  jumps lands dodges  dodge turn\n";
+                 "  air depth  land jump  reach  pelvis/tick  jumps lands dodges  dodge turn  us med  us p95\n";
     for (const Scenario& s : scenarios) {
         World w;
         const FootStats r = probe.run(w, s);
         const f32 depthMax = r.depth.empty() ? 0.0f : *std::max_element(r.depth.begin(), r.depth.end());
-        std::printf("%-18s %6u  %9.3f  %7.3f  %15.3f  %9.3f  %9.3f  %9.3f  %9.3f  %8.3f  %6.3f  %9.3f  %9.3f  %5.3f  %11.4f  %5u %5u %6u  %10.3f\n",
+        std::printf("%-18s %6u  %9.3f  %7.3f  %15.3f  %9.3f  %9.3f  %9.3f  %9.3f  %8.3f  %6.3f  %9.3f  %9.3f  %5.3f  %11.4f  %5u %5u %6u  %10.3f  %6.1f  %6.1f\n",
                     s.name.c_str(), r.ticks, percentile(r.slide, 0.5f), percentile(r.slide, 0.95f),
                     percentile(r.slideRatio, 0.5f), depthMax, percentile(r.depth, 0.95f), percentile(r.lowFloat, 0.5f),
                     percentile(r.lowFloat, 0.95f), r.worstJump, percentile(r.ik, 0.95f), r.airDepth, r.landJump,
-                    r.reachShort, r.pelvisStep, r.jumps, r.lands, r.dodges, r.dodgeTurn);
+                    r.reachShort, r.pelvisStep, r.jumps, r.lands, r.dodges, r.dodgeTurn, percentile(r.animateUs, 0.5f),
+                    percentile(r.animateUs, 0.95f));
         CHECK(r.ticks > 0);
         // The landing is never shown before the controller touches (2 cm: one tick of a fall).
         CHECK(r.airDepth < 0.02f);
