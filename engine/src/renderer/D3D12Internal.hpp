@@ -2,6 +2,7 @@
 
 #include "agi/core/Log.hpp"
 #include "agi/core/Profiler.hpp"
+#include "agi/core/StartupTrace.hpp"
 #include "agi/core/Types.hpp"
 #include "agi/renderer/GraphicsDevice.hpp"
 #include "agi/renderer/Shader.hpp"
@@ -1008,6 +1009,7 @@ struct GraphicsDevice::Impl {
             !checked(GraphicsFault::UploadListReset, [&] { return uploadCommandList->Reset(uploadAllocator.Get(), nullptr); })) return false;
         recordFn(uploadCommandList.Get());
         if (!checked(GraphicsFault::UploadListClose, [&] { return uploadCommandList->Close(); })) return false;
+        StartupScope waitScope{StartupPhase::GpuUploadWait};
         ID3D12CommandList* lists[] = {uploadCommandList.Get()};
         commandQueue->ExecuteCommandLists(1, lists);
         return waitForGpuIdle();

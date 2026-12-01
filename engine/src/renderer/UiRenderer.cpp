@@ -1,5 +1,6 @@
 #include "agi/ui/Ui.hpp"
 #include "D3D12Internal.hpp"
+#include "agi/core/StartupTrace.hpp"
 #include "UiShader.hpp"
 
 namespace agi::ui {
@@ -69,6 +70,7 @@ bool Renderer::initialize(GraphicsDevice& device, Canvas& canvas) {
     ComPtr<ID3DBlob> blob, error, vs, ps;
     if (FAILED(D3D12SerializeRootSignature(&desc,D3D_ROOT_SIGNATURE_VERSION_1,&blob,&error)) ||
         FAILED(dev->device->CreateRootSignature(0,blob->GetBufferPointer(),blob->GetBufferSize(),IID_PPV_ARGS(&impl->root)))) return false;
+    StartupScope uiCompile{StartupPhase::ShaderCompile};
     if (FAILED(D3DCompile(kUiShader, std::strlen(kUiShader), "Ui", nullptr,nullptr,"VSMain","vs_5_0",0,0,&vs,&error)) ||
         FAILED(D3DCompile(kUiShader, std::strlen(kUiShader), "Ui", nullptr,nullptr,"PSMain","ps_5_0",0,0,&ps,&error))) return false;
     D3D12_INPUT_ELEMENT_DESC elements[] = {
@@ -86,7 +88,10 @@ bool Renderer::initialize(GraphicsDevice& device, Canvas& canvas) {
     blend.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
     p.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_ALWAYS;
     p.NumRenderTargets = 1; p.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
-    if (FAILED(dev->device->CreateGraphicsPipelineState(&p,IID_PPV_ARGS(&impl->pso)))) return false;
+    {
+        StartupScope uiPso{StartupPhase::PipelineCreate};
+        if (FAILED(dev->device->CreateGraphicsPipelineState(&p,IID_PPV_ARGS(&impl->pso)))) return false;
+    }
     m_impl = std::move(impl); return true;
 }
 bool Renderer::render(GraphicsDevice& device, const Canvas& canvas) {

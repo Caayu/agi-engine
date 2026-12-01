@@ -1,6 +1,7 @@
 #include "ValleyAmbience.hpp"
 
 #include "agi/core/Log.hpp"
+#include "agi/core/StartupTrace.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -15,6 +16,7 @@ namespace {
 } // namespace
 
 bool ValleyAmbience::start(const std::filesystem::path& soundDir, const SceneManifest& manifest) {
+    StartupScope audioScope{StartupPhase::Audio};
     m_sounds = manifest.sounds();
     const EnvironmentSettings& env = manifest.environment();
     m_zones.assign(env.ambientZones, env.ambientZones + env.ambientZoneCount);

@@ -267,6 +267,8 @@ private:
     f32  m_simTime{0.0f};
     f32  m_timeScale{1.0f};
     bool m_paused{false};
+    bool m_startupPlayable{false}; // the first fixed tick with the players input ran
+    bool m_startupReported{false}; // and the startup trace was logged after its frame
     u32  m_ticksThisFrame{0};
     u32  m_gravityMode{0};
     CharacterSnapshot             m_previous{};

@@ -1,5 +1,6 @@
 #include "agi/assets/GltfAsset.hpp"
 #include "agi/core/Log.hpp"
+#include "agi/core/StartupTrace.hpp"
 #include "agi/math/Math.hpp"
 #include "agi/renderer/GraphicsDevice.hpp"
 
@@ -96,6 +97,17 @@ void setError(std::string* outError, std::string msg) {
     return q.normalized();
 }
 
+// cgltf reads the .gltf/.glb and its buffers through this: the time on disk is counted apart.
+cgltf_result timedFileRead(const cgltf_memory_options* memoryOptions, const cgltf_file_options* fileOptions,
+                           const char* path, cgltf_size* size, void** data) {
+    StartupScope scope{StartupPhase::FileRead};
+    const cgltf_result result = cgltf_default_file_read(memoryOptions, fileOptions, path, size, data);
+    if (result == cgltf_result_success && size != nullptr) {
+        scope.setBytes(*size);
+    }
+    return result;
+}
+
 [[nodiscard]] bool decodeRgbaFromMemory(
     const u8* bytes,
     usize byteCount,
@@ -105,6 +117,7 @@ void setError(std::string* outError, std::string msg) {
     if (bytes == nullptr || byteCount == 0 || byteCount > static_cast<usize>(INT32_MAX)) {
         return false;
     }
+    StartupScope decodeScope{StartupPhase::ImageDecode};
     int w = 0;
     int h = 0;
     int channels = 0;
@@ -380,7 +393,12 @@ bool loadRgbaImageFile(
         return false;
     }
     std::vector<u8> bytes(static_cast<usize>(fileSize));
-    const usize readCount = std::fread(bytes.data(), 1, bytes.size(), file);
+    usize readCount = 0;
+    {
+        StartupScope readScope{StartupPhase::FileRead};
+        readScope.setBytes(bytes.size());
+        readCount = std::fread(bytes.data(), 1, bytes.size(), file);
+    }
     std::fclose(file);
     if (readCount != bytes.size()) {
         setError(outError, std::format("Failed to read image file '{}'.", pathStr));
@@ -397,10 +415,12 @@ bool loadGltfModelData(
     const std::filesystem::path& path,
     GltfModelData& outData,
     std::string* outError) {
+    StartupScope loadScope{StartupPhase::ModelLoad};
     outData = GltfModelData{};
     const std::string pathStr = path.string();
 
     cgltf_options options{};
+    options.file.read = &timedFileRead;
     cgltf_data* data = nullptr;
     cgltf_result res = cgltf_parse_file(&options, pathStr.c_str(), &data);
     if (res != cgltf_result_success || data == nullptr) {

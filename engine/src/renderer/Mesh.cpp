@@ -1,5 +1,6 @@
 #include "agi/renderer/Mesh.hpp"
 #include "D3D12Internal.hpp"
+#include "agi/core/StartupTrace.hpp"
 
 namespace agi {
 
@@ -128,6 +129,8 @@ bool Mesh::upload(
         return false;
     }
 
+    StartupScope createScope{StartupPhase::GpuMeshUpload};
+    createScope.setBytes(vertices.size_bytes() + indices.size_bytes());
     m_impl->releaseBuffers();
     m_impl->ownerDevice = device.sharedImpl();
     m_impl->ownerGeneration = device.impl()->generation;

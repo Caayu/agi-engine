@@ -1,5 +1,6 @@
 #include "agi/renderer/Shader.hpp"
 #include "D3D12Internal.hpp"
+#include "agi/core/StartupTrace.hpp"
 #include <fstream>
 #include <sstream>
 
@@ -25,6 +26,7 @@ bool compileHlslBlob(
     const std::string profileStr(targetProfile);
     const std::string nameStr(debugName);
 
+    StartupScope compileScope{StartupPhase::ShaderCompile};
     ComPtr<ID3DBlob> errorBlob;
     const HRESULT hr = D3DCompile(
         source.data(),

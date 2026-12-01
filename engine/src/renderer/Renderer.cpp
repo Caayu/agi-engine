@@ -427,6 +427,7 @@ bool Renderer::initialize(GraphicsDevice& device, const std::filesystem::path& s
         shadowPsoDesc.RasterizerState.SlopeScaledDepthBias = 2.0f;
         shadowPsoDesc.RasterizerState.DepthBiasClamp       = 0.01f;
 
+        StartupScope psoScope{StartupPhase::PipelineCreate};
         const HRESULT hr = d3dDevice->CreateGraphicsPipelineState(
             &shadowPsoDesc, IID_PPV_ARGS(m_impl->shadowPso.ReleaseAndGetAddressOf()));
         if (FAILED(hr)) {
@@ -462,6 +463,7 @@ bool Renderer::initialize(GraphicsDevice& device, const std::filesystem::path& s
         litPsoDesc.RTVFormats[0]    = DXGI_FORMAT_R8G8B8A8_UNORM;
         litPsoDesc.DSVFormat        = DXGI_FORMAT_D32_FLOAT;
 
+        StartupScope psoScope{StartupPhase::PipelineCreate};
         const HRESULT hr = d3dDevice->CreateGraphicsPipelineState(
             &litPsoDesc, IID_PPV_ARGS(m_impl->litPso.ReleaseAndGetAddressOf()));
         if (FAILED(hr)) {

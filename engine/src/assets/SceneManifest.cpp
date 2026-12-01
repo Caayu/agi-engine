@@ -1,5 +1,6 @@
 #include "agi/assets/SceneManifest.hpp"
 #include "agi/core/Log.hpp"
+#include "agi/core/StartupTrace.hpp"
 #include "agi/math/Math.hpp"
 
 #include <algorithm>
@@ -131,6 +132,7 @@ const SceneArchetypeDesc* SceneManifest::findArchetype(std::string_view id) cons
 bool SceneManifest::loadFromFile(
     const std::filesystem::path& sceneFilePath,
     std::string* outError) {
+    StartupScope parseScope{StartupPhase::SceneParse};
     std::ifstream in(sceneFilePath);
     if (!in.is_open()) {
         reportError(outError, std::format("SceneManifest: failed to open '{}'.", sceneFilePath.string()));
@@ -685,6 +687,7 @@ void SceneManifest::createHeightfieldBodies(PhysicsWorld& world, std::vector<Sce
     if (!m_hulls) {
         m_hulls = std::make_shared<HullShapes>();
     }
+    StartupScope terrainScope{StartupPhase::Terrain};
     constexpr u32 kBlock = 4u; // 16 cells: the most children a compound holds
     if (!m_hulls->heightfieldsBuilt) {
         m_hulls->heightfieldsBuilt = true;
@@ -754,6 +757,7 @@ BodyHandle SceneManifest::createStandaloneBody(
     PhysicsWorld& world,
     const StandaloneColliderDesc& col,
     std::vector<SceneBodyInfo>* outBodies) const {
+    StartupScope colliderScope{StartupPhase::Colliders};
     const BodyType bodyType = (col.role == SceneObjectRole::Dynamic) ? BodyType::Dynamic : BodyType::Static;
     const Collider shape = (col.type == ColliderType::Sphere)
         ? Collider::makeSphere(col.radius)
@@ -778,6 +782,7 @@ BodyHandle SceneManifest::createObjectBodies(
     if (arch == nullptr || obj.role == SceneObjectRole::Decor) {
         return {};
     }
+    StartupScope colliderScope{StartupPhase::Colliders};
 
     // Archetypes without declared colliders get one box fitted to the model.
     ArchetypeColliderDesc fitted{};
@@ -907,7 +912,10 @@ bool SceneManifest::instantiate(
         instantiateObject(scene, world, cache, *modelIt->second, obj, outDynamicLinks, outBodies);
     }
 
-    world.updateBroadphase();
+    {
+        StartupScope broadphaseScope{StartupPhase::Broadphase};
+        world.updateBroadphase();
+    }
     return true;
 }
 
@@ -930,6 +938,8 @@ BodyHandle SceneManifest::instantiateObject(
     instTransform.scale    = obj.scale;
 
     std::vector<EntityHandle> createdEntities;
+    {
+    StartupScope entityScope{StartupPhase::Entities};
     cache.instantiate(
         scene,
         model,
@@ -940,6 +950,7 @@ BodyHandle SceneManifest::instantiateObject(
         arch->tintColor,
         arch->uvScale
     );
+    }
     if (arch->shading != Material::Shading::Lit || arch->windSway > 0.0f) {
         for (const EntityHandle eh : createdEntities) {
             if (Entity* e = scene.get(eh)) {

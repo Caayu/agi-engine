@@ -2,6 +2,7 @@
 #include "agi/core/Log.hpp"
 #include "agi/core/MemoryStats.hpp"
 #include "agi/core/Profiler.hpp"
+#include "agi/core/StartupTrace.hpp"
 #include <filesystem>
 
 #ifdef _WIN32
@@ -47,10 +48,15 @@ int Application::run() {
     winDesc.height    = m_config.height;
     winDesc.resizable = m_config.resizable;
 
-    if (!m_window.create(winDesc, m_input)) {
-        AGI_LOG_ERROR("Failed to create Win32 application window.");
-        return 1;
+    StartupTrace::mark("application: run");
+    {
+        StartupScope scope{StartupPhase::Window};
+        if (!m_window.create(winDesc, m_input)) {
+            AGI_LOG_ERROR("Failed to create Win32 application window.");
+            return 1;
+        }
     }
+    StartupTrace::mark("window created");
 
     GraphicsDeviceDesc devDesc{};
     devDesc.nativeWindowHandle = m_window.nativeHandle();
@@ -58,15 +64,23 @@ int Application::run() {
     devDesc.height             = m_window.height();
     devDesc.vsync              = m_config.vsync;
 
-    if (!m_device.initialize(devDesc)) {
-        AGI_LOG_ERROR("Failed to initialize Direct3D 12 graphics device.");
-        return 1;
+    {
+        StartupScope scope{StartupPhase::DeviceInit};
+        if (!m_device.initialize(devDesc)) {
+            AGI_LOG_ERROR("Failed to initialize Direct3D 12 graphics device.");
+            return 1;
+        }
     }
+    StartupTrace::mark("d3d12 device ready");
 
-    if (!m_renderer.initialize(m_device, locateShaderDirectory())) {
-        AGI_LOG_ERROR("Failed to initialize 3D renderer.");
-        return 1;
+    {
+        StartupScope scope{StartupPhase::RendererInit};
+        if (!m_renderer.initialize(m_device, locateShaderDirectory())) {
+            AGI_LOG_ERROR("Failed to initialize 3D renderer.");
+            return 1;
+        }
     }
+    StartupTrace::mark("renderer ready (shaders, pipelines, shadow map)");
 
     m_window.setResizeCallback([this](u32 width, u32 height) {
         if (width > 0 && height > 0) {
@@ -76,6 +90,7 @@ int Application::run() {
         }
     });
 
+    StartupTrace::mark("application init: begin");
     if (!onInit()) {
         AGI_LOG_ERROR("Application onInit() returned false.");
         onShutdown();
@@ -85,11 +100,13 @@ int Application::run() {
         return 1;
     }
 
+    StartupTrace::mark("application init: done");
     m_clock.reset();
     AGI_LOG_INFO("Direct3D 12 initialized on adapter: {}{}",
                 m_device.adapterName(),
                 m_device.isWarpAdapter() ? " (WARP12 Software)" : "");
 
+    bool firstFrameMarked = false;
     while (!m_window.shouldClose()) {
         MemoryTracker::beginFrame();
         CpuProfiler::beginFrame();
@@ -110,6 +127,10 @@ int Application::run() {
                         onUpdate(m_clock.deltaTime());
                     }
                     onRender();
+                    if (!firstFrameMarked) {
+                        firstFrameMarked = true;
+                        StartupTrace::mark("first frame presented");
+                    }
                 }
             }
         }

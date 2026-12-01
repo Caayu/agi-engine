@@ -1,6 +1,7 @@
 #include "VillageApp.hpp"
 
 #include "../social/SocialBench.hpp"
+#include "agi/core/StartupTrace.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -619,6 +620,7 @@ bool VillageApp::onInit() {
         AGI_LOG_ERROR("Village asset preparation failed: {}", err);
         return false;
     }
+    StartupTrace::mark("village: player primitives uploaded");
 
     m_sceneFilePath = !m_options.scenePath.empty() ? m_options.scenePath
         : m_options.lab ? (m_assetsDir / "nordic_village.scene")
@@ -654,6 +656,7 @@ bool VillageApp::onInit() {
         m_status = "roteiro --arcana-demo: bindings históricos da v0.6.3 (Tab, Z, I, J, dígitos)";
     }
     if (!m_uiRenderer.initialize(device(),m_uiCanvas)) return false;
+    StartupTrace::mark("village: sword model, input and UI renderer ready");
     if (!m_options.uiCheck && m_options.smokeFrames==0) (void)m_playerUi.load(m_options.uiConfigPath);
     if (m_options.uiScale != 1.f) m_playerUi.setScale(m_options.uiScale);
     m_character = std::make_unique<CharacterController>(m_physics);
@@ -807,6 +810,7 @@ bool VillageApp::reloadVillageScene(bool resetLook) {
         return false;
     }
 
+    StartupTrace::markOnce("scene: parsed");
     m_manifest = std::move(loadedManifest);
     m_scene.clearEntities();
     m_physics.clear();
@@ -825,11 +829,13 @@ bool VillageApp::reloadVillageScene(bool resetLook) {
         AGI_LOG_ERROR("Failed to instantiate scene '{}': {}", m_sceneFilePath.string(), err);
         return false;
     }
+    StartupTrace::markOnce("scene: instantiated (models, uploads, bodies, entities)");
     // The benches exist in both modes (nothing of the engine is taken away); in the game's
     // world they stand 2.4 km under the valley, beyond the far plane and out of every path.
     buildCollisionLab(); // v0.6.6: on its own platform, away from everything of the scene
     buildBladeLab();     // v0.6.7A: and the blade bench on another
     buildGravityLab();   // v0.6.7B: and the gravity bench on a third
+    StartupTrace::markOnce("scene: benches built");
     m_collisionView.setBodyInfos(m_bodyInfos);
 
     setupPlayerVisuals();
@@ -838,12 +844,14 @@ bool VillageApp::reloadVillageScene(bool resetLook) {
     // is back at rest, and the yard's fixtures are found again in the new scene.
     // Nor does any state of matter: the world it described was cleared.
     m_arcanaGame.bind(m_bodyInfos, m_manifest.waters());
+    StartupTrace::markOnce("scene: game bound to the bodies");
     // First Playable: the conversations are data next to the scene; a reload re-reads them too.
     {
         std::string dialogueError;
         if (!m_arcanaGame.dialogue().load(m_assetsDir, &dialogueError)) AGI_LOG_WARN("Conversas do vilarejo: {}", dialogueError);
         else AGI_LOG_INFO("Conversas do vilarejo: {} pessoas.", m_arcanaGame.dialogue().book().speakers().size());
     }
+    StartupTrace::markOnce("scene: dialogue loaded");
     m_holdWheel = 0.0f;
     m_simTime   = 0.0f;
     m_skyDome   = m_scene.findHandleByName("sky_dome");
@@ -853,6 +861,7 @@ bool VillageApp::reloadVillageScene(bool resetLook) {
         ambienceTried = true;
         (void)m_ambience.start(m_sceneFilePath.parent_path() / "sound", m_manifest);
     }
+    StartupTrace::markOnce("scene: audio started");
     respawnAt(m_manifest.spawnPosition(), m_manifest.spawnYawDegrees(), m_manifest.spawnPitchDegrees(), resetLook);
     return true;
 }
@@ -1141,6 +1150,11 @@ void VillageApp::onRender() {
     if (!m_options.perfCsv.empty()) m_perfUpload=device().currentUploadArenaStats();
     if (!device().endFrame()) { window().requestClose(); return; }
     m_renderUs = elapsedUs(t0);
+    if (m_startupPlayable && !m_startupReported) {
+        m_startupReported = true;
+        StartupTrace::mark("first playable frame presented");
+        StartupTrace::report();
+    }
 
     ++m_frameCounter;
     if (m_options.smokeFrames > 0u && (m_frameCounter >= m_options.smokeFrames || m_demoDone ||
@@ -2224,6 +2238,11 @@ void VillageApp::simulate(f32 frameDt) {
 }
 
 void VillageApp::tick(f32 dt) {
+    if (!m_startupPlayable) {
+        // The first fixed tick that runs the player's input: the game is playable from here.
+        m_startupPlayable = true;
+        StartupTrace::mark("first playable tick (player input runs)");
+    }
     capturePreviousPoses();
     m_previous = m_current;
 

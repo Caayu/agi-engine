@@ -34,6 +34,7 @@ add_library(agi_engine STATIC
     src/core/Log.cpp
     src/core/MemoryStats.cpp
     src/core/Profiler.cpp
+    src/core/StartupTrace.cpp
     src/core/Time.cpp
     src/elements/Elements.cpp
     src/identity/Identity.cpp
