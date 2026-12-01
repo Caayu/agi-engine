@@ -1251,9 +1251,16 @@ void ArcanaGame::resolveElements() {
 }
 
 // Messages and bursts for what matter did. Presentation only: Elements' list
-// is bounded and drops what does not fit.
+// is bounded and drops what does not fit. What happens out of the player's
+// reach is not told (the water of the Elements bench freezing while the
+// player is at the tavern is not news).
 void ArcanaGame::readElementEvents() {
+    constexpr f32 kHeard = 20.0f;
     for (const elements::ElementEvent& event : m_elements.events()) {
+        const bool heard = (event.position - m_aim.eye).lengthSquared() < kHeard * kHeard;
+        const auto say   = [&](std::string text) {
+            if (heard) this->say(std::move(text));
+        };
         switch (event.type) {
             case elements::ElementEvent::Type::Ignited:
                 push(Feedback::Kind::Flame, event.position, Vec3::up(), event.magnitude);

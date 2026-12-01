@@ -2617,6 +2617,7 @@ sandbox::AimFrame VillageApp::aimFrame() const {
 void VillageApp::updateArcanaVisuals(const CharacterCameraTarget& target, const CharacterCameraPose& pose, f32 dt) {
     sandbox::ArcanaVisuals::View view{};
     view.screenHud = true;
+    view.bench     = !m_options.arcanaDemo.empty();
     view.eye         = m_scene.camera().position();
     view.up          = target.up;
     view.feet        = target.feetPosition;

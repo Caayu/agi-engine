@@ -24,6 +24,13 @@ constexpr Vec4 kHold{0.35f, 0.92f, 1.00f, 1.0f};
 constexpr Vec4 kHoldLimit{1.00f, 0.68f, 0.12f, 1.0f};
 constexpr Vec4 kForeignHold{0.72f, 0.48f, 1.00f, 1.0f};
 constexpr Vec4 kWhite{1.0f, 1.0f, 1.0f, 1.0f};
+// The village look: light that telekinesis gives off, and sparks.
+constexpr Vec4 kMote{0.75f, 1.45f, 1.75f, 1.0f};
+constexpr Vec4 kMoteLimit{1.9f, 1.15f, 0.35f, 1.0f};
+constexpr Vec4 kMoteForeign{1.3f, 0.85f, 1.8f, 1.0f};
+constexpr Vec4 kSpark{2.4f, 1.7f, 0.7f, 1.0f};
+// Outside the bench look, a bench's markers are drawn only this near the player.
+constexpr f32 kFixtureSight = 16.0f;
 // v0.6.2. Above 1 on purpose: the renderer has no unlit material, and these
 // have to read in the shade (see the vitals).
 constexpr Vec4 kFlameCore{3.2f, 2.0f, 0.45f, 1.0f};
@@ -173,7 +180,15 @@ void ArcanaVisuals::drawSword(Scene& scene, const ArcanaGame& game, const View& 
             at.scale     = isBlade ? bladeScale : Vec3{1.0f, 1.0f, 1.0f};
             e->transform = decomposeMatrixToTransform(at.worldMatrix() * part.localMatrix);
             e->visible   = true;
-            if (isSteel) {
+            if (isSteel && part.material.albedoTexture) {
+                // The photograph is the steel: a plain sword is drawn as it was made;
+                // another kind tints it by its colour (the fittings by half), and the
+                // blade of a sword of power brightens while it strikes.
+                Vec4 tint{color.x / kSteel.x, color.y / kSteel.y, color.z / kSteel.z, 1.0f};
+                if (isBlade && striking && game.sword() != Sword::Steel) tint = mix(tint, {1.6f, 1.6f, 1.6f, 1.0f}, 0.3f);
+                if (!isBlade) tint = mix(kWhite, tint, 0.5f);
+                e->material.baseColor = tint;
+            } else if (isSteel) {
                 // Steel by the kind's colour: the blade a little darker than the box was
                 // (it has faces that catch the sun now), the fittings darker still.
                 const Vec4 tone       = isBlade ? blade : dim(color, 0.55f);
@@ -281,9 +296,52 @@ void ArcanaVisuals::drawBladeDebug(Scene& scene, const ArcanaGame& game, const c
     }
 }
 
+void ArcanaVisuals::mote(Scene& scene, const Vec3& at, f32 size, const Vec4& color, u32 index) {
+    const Vec3 axis = Vec3{scatter(index) - 0.5f, scatter(index + 101u) - 0.5f, scatter(index + 211u) - 0.5f};
+    const Quat turn = Quat::fromAxisAngle(axis.lengthSquared() > 1.0e-4f ? axis.normalized() : Vec3::unitY(), m_time * 2.0f + static_cast<f32>(index));
+    m_shapes.solidBox(scene, at, turn, {size, size, size}, color);
+}
+
+void ArcanaVisuals::motesAround(Scene& scene, const Vec3& centre, f32 radius, u32 count, f32 speed, f32 size, const Vec4& color, u32 seed) {
+    // Each on its own tilted circle, at its own pace; they wink in and out.
+    for (u32 k = 0; k < count; ++k) {
+        const u32 id     = seed * 31u + k;
+        const f32 tilt   = (scatter(id) - 0.5f) * 2.4f;
+        const f32 yaw    = scatter(id + 7u) * math::kTwoPi;
+        const f32 a      = m_time * speed * (0.7f + 0.6f * scatter(id + 13u)) + scatter(id + 17u) * math::kTwoPi;
+        const Vec3 local = Vec3{std::cos(a), std::sin(a) * std::sin(tilt), std::sin(a) * std::cos(tilt)} * radius;
+        const Vec3 p     = centre + Vec3{local.x * std::cos(yaw) - local.z * std::sin(yaw), local.y, local.x * std::sin(yaw) + local.z * std::cos(yaw)};
+        mote(scene, p, size * (0.55f + 0.45f * flicker(m_time, id)), color, id);
+    }
+}
+
 void ArcanaVisuals::drawTelekinesis(Scene& scene, const ArcanaGame& game, const PhysicsWorld& world, const View& view) {
     const ArcanaWorld& arcana = game.arcana();
     const std::span<const Manifestation> all = arcana.manifestations();
+    if (!view.bench && !view.bladeDebug) {
+        // The village look: what is held is ringed by motes of light, and a thin
+        // stream of them runs from the hand to it; what would be taken, by a few.
+        for (usize i = 0; i < all.size(); ++i) {
+            const Manifestation& m = all[i];
+            if (m.kind != ManifestationKind::Telekinesis) continue;
+            const RigidBody* body = world.getBody(m.target);
+            if (body == nullptr) continue;
+            const bool mine   = m.owner == game.playerCaster();
+            const Vec4 color  = mine ? (m.load > 1.0f ? kMoteLimit : kMote) : kMoteForeign;
+            const f32 extent  = body->collider.type == ColliderType::Sphere ? body->collider.radius : body->collider.halfExtents.length();
+            motesAround(scene, body->position, std::clamp(extent * 1.1f, 0.25f, 2.5f), 22u, 2.2f, 0.012f, color, static_cast<u32>(i) + 1u);
+            const Vec3 from = mine ? view.swordOrigin + view.forward * 0.55f : m.anchor;
+            for (u32 k = 0; k < 7u; ++k) {
+                const f32 t = std::fmod(m_time * 1.4f + static_cast<f32>(k) / 7.0f, 1.0f);
+                mote(scene, from + (body->position - from) * t, 0.006f + 0.005f * std::sin(math::kPi * t), dim(color, 0.8f), 900u + k);
+            }
+        }
+        if (const RigidBody* aimed = world.getBody(game.aimedBody())) {
+            const f32 extent = aimed->collider.type == ColliderType::Sphere ? aimed->collider.radius : aimed->collider.halfExtents.length();
+            motesAround(scene, aimed->position, std::clamp(extent * 1.05f, 0.2f, 2.5f), 8u, 1.1f, 0.010f, dim(kMote, 0.9f), 77u);
+        }
+        return;
+    }
     for (usize i = 0; i < all.size(); ++i) {
         const Manifestation& m = all[i];
         if (m.kind != ManifestationKind::Telekinesis) {
@@ -404,7 +462,9 @@ void ArcanaVisuals::drawSlashes(Scene& scene, const ArcanaGame& game) {
 
 void ArcanaVisuals::drawFixtures(Scene& scene, const ArcanaGame& game, const PhysicsWorld& world, const View& view) {
     const ArcanaGameConfig& cfg = game.config();
+    const auto near = [&](const Vec3& p) { return view.bench || (p - view.feet).lengthSquared() < kFixtureSight * kFixtureSight; };
     for (const Emitter& e : game.emitters()) {
+        if (!near(e.muzzle)) continue;
         // The lane on the ground: stand in it and the stone fires (unless it was defeated).
         const Vec4 color = !game.rpg().isAlive(e.combatant) ? Vec4{0.2f, 0.2f, 0.22f, 1.0f} : e.active ? (e.sealed ? Vec4{1.0f, 0.6f, 0.1f, 1.0f} : Vec4{1.0f, 0.45f, 0.9f, 1.0f})
                                     : Vec4{0.45f, 0.42f, 0.5f, 1.0f};
@@ -424,7 +484,7 @@ void ArcanaVisuals::drawFixtures(Scene& scene, const ArcanaGame& game, const Phy
     }
     for (const TrainingTarget& t : game.targets()) {
         const RigidBody* body = world.getBody(t.body);
-        if (body == nullptr) {
+        if (body == nullptr || !near(body->position)) {
             continue;
         }
         const AABB bounds = body->collider.computeWorldAABB(body->position, body->rotation);
@@ -465,6 +525,7 @@ void ArcanaVisuals::drawFixtures(Scene& scene, const ArcanaGame& game, const Phy
     // what it has asks for something first, grey once it has nothing more.
     const std::span<const StationInfo> infos = progressionStations();
     for (const Station& s : game.stations()) {
+        if (!near(s.top)) continue;
         const StationInfo& info = infos[s.info];
         bool available = false;
         bool blocked   = false;
@@ -777,7 +838,7 @@ void ArcanaVisuals::drawVitals(Scene& scene, const ArcanaGame& game, const View&
     }
 }
 
-void ArcanaVisuals::drawBursts(Scene& scene, f32 frameDt) {
+void ArcanaVisuals::drawBursts(Scene& scene, f32 frameDt, bool bench) {
     for (usize i = 0; i < m_bursts.size();) {
         Burst& burst = m_bursts[i];
         burst.age += frameDt;
@@ -790,6 +851,57 @@ void ArcanaVisuals::drawBursts(Scene& scene, f32 frameDt) {
         const Vec3& p    = burst.feedback.position;
         const Vec3& dir  = burst.feedback.direction;
         const f32 fade   = 1.0f - t;
+        if (!bench) {
+            // The village look of what is not a spell: a struck thing throws a few
+            // sparks that fall; a wound, a refusal or a defeat is the HUD's to tell
+            // (the bench's red shards and crossed rings do not belong in the village);
+            // something learnt or given rises as motes. Spells keep their shapes.
+            bool drawn = true;
+            switch (burst.feedback.kind) {
+                case Feedback::Kind::MeleeHit:
+                case Feedback::Kind::SlashImpact:
+                case Feedback::Kind::Thrown:
+                case Feedback::Kind::Blocked:
+                case Feedback::Kind::GuardBreak: {
+                    const f32 hard  = std::clamp(burst.feedback.magnitude / 300.0f, 0.3f, 1.2f);
+                    const u32 count = burst.feedback.kind == Feedback::Kind::Thrown ? 4u : 9u;
+                    for (u32 k = 0; k < count; ++k) {
+                        const u32 id   = static_cast<u32>(i) * 13u + k;
+                        const Vec3 out = Vec3{scatter(id) - 0.5f, 0.35f + 0.65f * scatter(id + 3u), scatter(id + 5u) - 0.5f}.normalized();
+                        const f32 v    = (1.6f + 1.8f * scatter(id + 9u)) * hard;
+                        const f32 age  = burst.age;
+                        const Vec3 at  = p + out * (v * age) - Vec3{0.0f, 4.9f * age * age, 0.0f};
+                        const Vec3 vel = out * v - Vec3{0.0f, 9.8f * age, 0.0f};
+                        m_shapes.line(scene, at - vel * 0.018f, at, dim(kSpark, 0.25f + 0.75f * fade), 0.0045f);
+                    }
+                    break;
+                }
+                case Feedback::Kind::PlayerHit:
+                case Feedback::Kind::Damage:
+                case Feedback::Kind::Defeated:
+                case Feedback::Kind::Refused:
+                    break;
+                case Feedback::Kind::Progress:
+                case Feedback::Kind::Acquired: {
+                    const Vec4 color = burst.feedback.kind == Feedback::Kind::Progress ? Vec4{1.9f, 1.5f, 0.6f, 1.0f} : kMote;
+                    for (u32 k = 0; k < 10u; ++k) {
+                        const u32 id = static_cast<u32>(i) * 19u + k;
+                        const f32 a  = scatter(id) * math::kTwoPi + t * 3.0f;
+                        const f32 r  = 0.25f + 0.2f * scatter(id + 4u);
+                        mote(scene, p + Vec3{std::cos(a) * r, 0.1f + (0.6f + 0.8f * scatter(id + 8u)) * t, std::sin(a) * r}, 0.012f * fade + 0.004f,
+                             dim(color, 0.3f + 0.7f * fade), id);
+                    }
+                    break;
+                }
+                default:
+                    drawn = false;
+                    break;
+            }
+            if (drawn) {
+                ++i;
+                continue;
+            }
+        }
         switch (burst.feedback.kind) {
             case Feedback::Kind::MeleeHit:
             case Feedback::Kind::SlashImpact:
@@ -987,7 +1099,7 @@ void ArcanaVisuals::update(Scene& scene, ArcanaGame& game, const PhysicsWorld& w
     drawElementalManifestations(scene, game);
     drawPlayerEffects(scene, game, view);
     if (!view.screenHud) drawVitals(scene, game, view);
-    drawBursts(scene, std::max(frameDt, 0.0f));
+    drawBursts(scene, std::max(frameDt, 0.0f), view.bench);
     m_shapes.end(scene);
 }
 

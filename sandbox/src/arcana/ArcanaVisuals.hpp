@@ -54,6 +54,11 @@ public:
 
     struct View {
         bool screenHud{false};
+        // The bench look (--arcana-demo): wire boxes and a tether on what
+        // telekinesis aims at and holds, every marker of every bench, every
+        // burst as the benches drew it since v0.6. Otherwise the village's:
+        // motes of light and sparks, and a bench's markers only near it.
+        bool bench{false};
         math::Vec3 eye{};                     // camera position
         math::Vec3 swordOrigin{};             // the sword arm's shoulder, as drawn in this frame (the hand's effects; the sword itself is the fighter's)
         math::Vec3 forward{0.0f, 0.0f, 1.0f}; // where the player looks
@@ -93,7 +98,10 @@ private:
     void drawElements(Scene& scene, const ArcanaGame& game, const PhysicsWorld& world, const View& view);
     void drawElementalManifestations(Scene& scene, const ArcanaGame& game);
     void drawVitals(Scene& scene, const ArcanaGame& game, const View& view);
-    void drawBursts(Scene& scene, f32 frameDt);
+    void drawBursts(Scene& scene, f32 frameDt, bool bench);
+    // The village look: a speck of light, and the motes that circle a body.
+    void mote(Scene& scene, const math::Vec3& at, f32 size, const math::Vec4& color, u32 index);
+    void motesAround(Scene& scene, const math::Vec3& centre, f32 radius, u32 count, f32 speed, f32 size, const math::Vec4& color, u32 seed);
 
     ShapeBatch         m_shapes;
     std::shared_ptr<const ModelAsset> m_swordModel;
