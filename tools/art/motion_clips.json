@@ -2,14 +2,19 @@
   "fps": 60,
   "relaxed": {
     "source": "ual",
-    "action": "Idle_Loop"
+    "action": "Idle_Loop",
+    "open": "A_TPose"
   },
   "sources": {
     "ual": {
       "file": "ual/AnimationLibrary_Godot_Standard.glb",
       "kind": "glb",
       "map": "rigify",
-      "sha256": "1b7bf67866360665426bb99e4c71bd619f19b408453c24e30f0c3071601eee5c"
+      "sha256": "1b7bf67866360665426bb99e4c71bd619f19b408453c24e30f0c3071601eee5c",
+      "neutral": {
+        "source": "ual",
+        "action": "Walk_Loop"
+      }
     },
     "s100_id": {
       "file": "100style/Neutral_ID.bvh",
@@ -17,7 +22,14 @@
       "map": "xsens",
       "scale": 0.01,
       "fps": 60,
-      "sha256": "71aead2e3246bdb47a5b839cb3e60e0574e9a1a046c071cc147e2922a35f259f"
+      "sha256": "71aead2e3246bdb47a5b839cb3e60e0574e9a1a046c071cc147e2922a35f259f",
+      "neutral": {
+        "source": "s100_fw",
+        "frames": [
+          510,
+          710
+        ]
+      }
     },
     "cmu_35_05": {
       "file": "cmu/35_05.bvh",
@@ -25,7 +37,14 @@
       "map": "cmu",
       "scale": 0.0564,
       "fps": 120,
-      "sha256": "e16c38ecad1f71c77e32ceb3f641268a681ed0858e0ccc10a6751f162e994795"
+      "sha256": "e16c38ecad1f71c77e32ceb3f641268a681ed0858e0ccc10a6751f162e994795",
+      "neutral": {
+        "source": "cmu_35_05",
+        "frames": [
+          36,
+          400
+        ]
+      }
     },
     "cmu_35_18": {
       "file": "cmu/35_18.bvh",
@@ -33,15 +52,14 @@
       "map": "cmu",
       "scale": 0.0564,
       "fps": 120,
-      "sha256": "e0a8b366b4cf33b6b97668541f5c8c6bbcaa9a99e14472e195c0939611737989"
-    },
-    "cmu_16_46": {
-      "file": "cmu/16_46.bvh",
-      "kind": "bvh",
-      "map": "cmu",
-      "scale": 0.0564,
-      "fps": 120,
-      "sha256": "3cb60c5b83b15a8ad51e8911e2566d0cdd8dfe4186bdbbe237c19ab97d36bb35"
+      "sha256": "e0a8b366b4cf33b6b97668541f5c8c6bbcaa9a99e14472e195c0939611737989",
+      "neutral": {
+        "source": "cmu_35_05",
+        "frames": [
+          36,
+          400
+        ]
+      }
     },
     "s100_bw": {
       "file": "100style/Neutral_BW.bvh",
@@ -49,7 +67,14 @@
       "map": "xsens",
       "scale": 0.01,
       "fps": 60,
-      "sha256": "cfa225ff3a29a38d11ecd1b72fa0d917ca6c3dc3b24b3d09a4cb5c28ee9dc5b9"
+      "sha256": "cfa225ff3a29a38d11ecd1b72fa0d917ca6c3dc3b24b3d09a4cb5c28ee9dc5b9",
+      "neutral": {
+        "source": "s100_fw",
+        "frames": [
+          510,
+          710
+        ]
+      }
     },
     "s100_sw": {
       "file": "100style/Neutral_SW.bvh",
@@ -57,7 +82,14 @@
       "map": "xsens",
       "scale": 0.01,
       "fps": 60,
-      "sha256": "07225ded6df11c4eb97a7b42e6121a9e985ae7e8d0f56f9ca971429f9c507ad9"
+      "sha256": "07225ded6df11c4eb97a7b42e6121a9e985ae7e8d0f56f9ca971429f9c507ad9",
+      "neutral": {
+        "source": "s100_fw",
+        "frames": [
+          510,
+          710
+        ]
+      }
     },
     "s100_br": {
       "file": "100style/Neutral_BR.bvh",
@@ -65,7 +97,14 @@
       "map": "xsens",
       "scale": 0.01,
       "fps": 60,
-      "sha256": "5661951058a5ec50e02a6708a5f9d3ccd09ff768051584cac9611aee8402ea13"
+      "sha256": "5661951058a5ec50e02a6708a5f9d3ccd09ff768051584cac9611aee8402ea13",
+      "neutral": {
+        "source": "s100_fw",
+        "frames": [
+          510,
+          710
+        ]
+      }
     },
     "s100_sr": {
       "file": "100style/Neutral_SR.bvh",
@@ -73,7 +112,14 @@
       "map": "xsens",
       "scale": 0.01,
       "fps": 60,
-      "sha256": "804046d4d29109515fa3f6268f85873bab1dc3d08b87dabbe644eddbf00aec71"
+      "sha256": "804046d4d29109515fa3f6268f85873bab1dc3d08b87dabbe644eddbf00aec71",
+      "neutral": {
+        "source": "s100_fw",
+        "frames": [
+          510,
+          710
+        ]
+      }
     },
     "s100_bigsteps_sr": {
       "file": "100style/BigSteps_SR.bvh",
@@ -81,7 +127,14 @@
       "map": "xsens",
       "scale": 0.01,
       "fps": 60,
-      "sha256": "543b5458366d00d1502c4a1953680385397b16ea3611959b8dd7b144baf6cf26"
+      "sha256": "543b5458366d00d1502c4a1953680385397b16ea3611959b8dd7b144baf6cf26",
+      "neutral": {
+        "source": "s100_fw",
+        "frames": [
+          510,
+          710
+        ]
+      }
     },
     "s100_rushed_br": {
       "file": "100style/Rushed_BR.bvh",
@@ -89,7 +142,14 @@
       "map": "xsens",
       "scale": 0.01,
       "fps": 60,
-      "sha256": "1e23ce98231af51845e64ea7283c3521e3edbe252ef0fafbbb332232f722501b"
+      "sha256": "1e23ce98231af51845e64ea7283c3521e3edbe252ef0fafbbb332232f722501b",
+      "neutral": {
+        "source": "s100_fw",
+        "frames": [
+          510,
+          710
+        ]
+      }
     },
     "cmu_16_01": {
       "file": "cmu/16_01.bvh",
@@ -97,7 +157,14 @@
       "map": "cmu",
       "scale": 0.0564,
       "fps": 120,
-      "sha256": "f989be024ec2b26099300707e182c0b96c22fdf7843757f0ba36e75a475c309c"
+      "sha256": "f989be024ec2b26099300707e182c0b96c22fdf7843757f0ba36e75a475c309c",
+      "neutral": {
+        "source": "cmu_16_15",
+        "frames": [
+          60,
+          400
+        ]
+      }
     },
     "cmu_127_21": {
       "file": "cmu/127_21.bvh",
@@ -105,7 +172,82 @@
       "map": "cmu",
       "scale": 0.0564,
       "fps": 120,
-      "sha256": "bddfbe55a055d8e793e9bc23a2b0b3b40170a58224aa9a966eb1c6c8900b1449"
+      "sha256": "bddfbe55a055d8e793e9bc23a2b0b3b40170a58224aa9a966eb1c6c8900b1449",
+      "neutral": {
+        "source": "cmu_127_04",
+        "frames": [
+          216,
+          312
+        ]
+      }
+    },
+    "cmu_16_15": {
+      "file": "cmu/16_15.bvh",
+      "kind": "bvh",
+      "map": "cmu",
+      "scale": 0.0564,
+      "fps": 120,
+      "sha256": "7459cd4be169477b4e2c629075a9cde9436e37a87cdf4e774574400f4ec942d8",
+      "neutral": {
+        "source": "cmu_16_15",
+        "frames": [
+          60,
+          400
+        ]
+      }
+    },
+    "cmu_127_04": {
+      "file": "cmu/127_04.bvh",
+      "kind": "bvh",
+      "map": "cmu",
+      "scale": 0.0564,
+      "fps": 120,
+      "sha256": "b33d3440caa994fcb82143b18114cd5118a0a581322fa511db6eaf47e59f7ae1",
+      "neutral": {
+        "source": "cmu_127_04",
+        "frames": [
+          216,
+          312
+        ]
+      }
+    },
+    "s100_fw": {
+      "file": "100style/Neutral_FW.bvh",
+      "kind": "bvh",
+      "map": "xsens",
+      "scale": 0.01,
+      "fps": 60,
+      "sha256": "2f28800baa299547c42c257d1c926172542a1e69b46a3d3e6aa0aded0e9b40f6",
+      "neutral": {
+        "source": "s100_fw",
+        "frames": [
+          510,
+          710
+        ]
+      }
+    },
+    "cmu_09_10": {
+      "file": "cmu/09_10.bvh",
+      "kind": "bvh",
+      "map": "cmu",
+      "scale": 0.0564,
+      "fps": 120,
+      "sha256": "1149cbc2d6d4603ac7a0cb5bca7ee4dce938a5e87db965793a10b6922d8f4f87"
+    },
+    "cmu_127_07": {
+      "file": "cmu/127_07.bvh",
+      "kind": "bvh",
+      "map": "cmu",
+      "scale": 0.0564,
+      "fps": 120,
+      "sha256": "96e71a06d88239571262fb8df3fda3dfb006f72ee50b57b86c8ae52b877269e2",
+      "neutral": {
+        "source": "cmu_127_04",
+        "frames": [
+          216,
+          312
+        ]
+      }
     }
   },
   "clips": [
@@ -117,7 +259,8 @@
         1195
       ],
       "loop": true,
-      "inPlace": "trend"
+      "inPlace": "trend",
+      "hand": 0.4
     },
     {
       "name": "Walk_Loop",
@@ -128,7 +271,8 @@
       ],
       "loop": true,
       "inPlace": "trend",
-      "gait": true
+      "gait": true,
+      "hand": 0.4
     },
     {
       "name": "Jog_Loop",
@@ -139,48 +283,32 @@
       ],
       "loop": true,
       "inPlace": "trend",
-      "gait": true
+      "gait": true,
+      "hand": 0.45
     },
     {
       "name": "Run_Loop",
-      "source": "cmu_16_46",
+      "source": "cmu_09_10",
       "frames": [
-        46,
-        126
-      ],
-      "loop": true,
-      "inPlace": "trend",
-      "gait": true
-    },
-    {
-      "name": "Sprint_Loop",
-      "source": "cmu_16_46",
-      "frames": [
-        46,
-        126
+        15,
+        107
       ],
       "loop": true,
       "inPlace": "trend",
       "gait": true,
-      "amplify": {
-        "gain": 1.3,
-        "bones": [
-          "thigh_l",
-          "thigh_r",
-          "calf_l",
-          "calf_r",
-          "upperarm_l",
-          "upperarm_r",
-          "lowerarm_l",
-          "lowerarm_r"
-        ]
-      },
-      "bend": {
-        "spine_01": 6,
-        "spine_02": 5,
-        "neck_01": -6,
-        "head": -3
-      }
+      "hand": 0.5
+    },
+    {
+      "name": "Sprint_Loop",
+      "source": "cmu_127_07",
+      "frames": [
+        34,
+        104
+      ],
+      "loop": true,
+      "inPlace": "trend",
+      "gait": true,
+      "hand": 0.6
     },
     {
       "name": "Walk_Bwd_Loop",
@@ -191,7 +319,8 @@
       ],
       "loop": true,
       "inPlace": "trend",
-      "gait": true
+      "gait": true,
+      "hand": 0.45
     },
     {
       "name": "Walk_Left_Loop",
@@ -202,7 +331,8 @@
       ],
       "loop": true,
       "inPlace": "trend",
-      "gait": true
+      "gait": true,
+      "hand": 0.45
     },
     {
       "name": "Walk_Right_Loop",
@@ -214,7 +344,8 @@
       "loop": true,
       "inPlace": "trend",
       "gait": true,
-      "mirror": true
+      "mirror": true,
+      "hand": 0.45
     },
     {
       "name": "Jog_Bwd_Loop",
@@ -225,7 +356,8 @@
       ],
       "loop": true,
       "inPlace": "trend",
-      "gait": true
+      "gait": true,
+      "hand": 0.45
     },
     {
       "name": "Jog_Right_Loop",
@@ -236,7 +368,8 @@
       ],
       "loop": true,
       "inPlace": "trend",
-      "gait": true
+      "gait": true,
+      "hand": 0.45
     },
     {
       "name": "Jog_Left_Loop",
@@ -248,7 +381,8 @@
       "loop": true,
       "inPlace": "trend",
       "gait": true,
-      "mirror": true
+      "mirror": true,
+      "hand": 0.45
     },
     {
       "name": "Run_Bwd_Loop",
@@ -259,7 +393,8 @@
       ],
       "loop": true,
       "inPlace": "trend",
-      "gait": true
+      "gait": true,
+      "hand": 0.45
     },
     {
       "name": "Run_Right_Loop",
@@ -270,7 +405,8 @@
       ],
       "loop": true,
       "inPlace": "trend",
-      "gait": true
+      "gait": true,
+      "hand": 0.45
     },
     {
       "name": "Run_Left_Loop",
@@ -282,7 +418,8 @@
       "loop": true,
       "inPlace": "trend",
       "gait": true,
-      "mirror": true
+      "mirror": true,
+      "hand": 0.45
     },
     {
       "name": "Roll",
@@ -324,7 +461,8 @@
         230
       ],
       "inPlace": "anchor",
-      "anchor": "first"
+      "anchor": "first",
+      "hand": 0.5
     },
     {
       "name": "Jump_Run",
@@ -334,7 +472,8 @@
         150
       ],
       "inPlace": "anchor",
-      "anchor": "first"
+      "anchor": "first",
+      "hand": 0.5
     },
     {
       "name": "Jump_Run_Mirror",
@@ -345,7 +484,9 @@
       ],
       "inPlace": "anchor",
       "anchor": "first",
-      "mirror": true
+      "mirror": true,
+      "hand": 0.5
     }
-  ]
+  ],
+  "armMargin": 0.015
 }
