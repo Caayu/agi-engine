@@ -21,7 +21,8 @@ Desde a M6 o segundo argumento é o manifesto `tools/art/motion_clips.json`
 (fontes BVH do CMU e do 100STYLE e a biblioteca UAL, cada uma com SHA-256
 conferido antes do uso), com as fontes em `$env:AGI_ART_SOURCES` (em
 2026-12-01: `C:\Users\kaio-\workspace\agi-art-sources`, com os dados do
-MakeHuman em `mh`; a variável não está definida no ambiente do usuário). ~85 s:
+MakeHuman em `mh`; a variável não está definida no ambiente do usuário). ~85 s
+na M6, ~140 s desde a M6.1 (a folga dos braços mede a malha a cada quadro):
 
 ```powershell
 $env:AGI_ART_SOURCES = 'C:\Users\kaio-\workspace\agi-art-sources'; $env:AGI_MH_ROOT = "$env:AGI_ART_SOURCES\mh"
@@ -56,11 +57,35 @@ do quadril, emenda do loop, ajuste vertical, velocidade de chão) e `MHSKINNED`.
    amostradas a 30 quadros/s (LINEAR), sem morph targets, +Y para cima, frente
    +Z, pés em y = 0, metros.
 
+## M6.1 — postura neutra, mãos relaxadas, braços fora do tronco
+
+Diagnóstico e números: [AGI_MOTION_M6_1_HUMAN_MOTION](../../docs/AGI_MOTION_M6_1_HUMAN_MOTION.md).
+O manifesto ganhou:
+
+- por fonte, `"neutral": {"source", "frames"}` (ou `"action"` numa fonte glTF):
+  a caminhada média da mesma pessoa é a referência de pelve, coluna, pescoço,
+  cabeça e clavículas (`REST_MATCH` no script). Esses ossos não são mais
+  apontados pelo menor arco: cada esqueleto coloca essas juntas do seu jeito
+  (na M6, cabeça 16–25° para trás e ombros levantados). `"trunk": "align"` numa
+  fonte, ou `"alignTrunk": true` no manifesto, volta ao método da M6;
+- `"relaxed": {"open": "A_TPose"}` e, por clipe, `"hand"` (0 aberta, 1 o punho
+  do `Idle_Loop`): mão relaxada, cada dedo um pouco mais fechado que o anterior;
+- `"armMargin"` (m, 0,015) e `"armFrom"` (0,75 do braço): onde o cotovelo ou o
+  antebraço entraria no tronco vestido do aldeão, o braço inteiro gira para
+  fora no ombro o mínimo necessário, suavizado no tempo (`arm_clearance`, só
+  clipes BVH; `"clearance"` por clipe muda isso). O log `CLIP` diz, por lado, a
+  profundidade antes e o giro máximo e médio.
+
+O log também imprime `ALIGN` (giro de alinhamento de cada osso por fonte) e
+`NEUTRAL` (giro da postura neutra), úteis para ver um esqueleto mal calibrado.
+
 ## Limites conhecidos
 
 - Retarget por direção alinha o eixo do osso, não a torção: punhos e antebraços
   herdam a torção da UAL relativa ao repouso; nas folhas de contato não há
-  "candy wrapper" visível, mas não foi medido.
+  "candy wrapper" visível, mas não foi medido. A pronação/supinação das
+  capturas CMU (no osso `LeftHand` do BVH) não é usada: a mão segue o antebraço
+  com a torção da mão relaxada.
 - Proporções diferentes (MakeHuman 1,935 m, UAL ~1,8 m): o ajuste vertical
   corrige a altura do pé apoiado, não o comprimento do passo; braços podem
   roçar o quadril em poses largas.
