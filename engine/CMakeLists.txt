@@ -25,6 +25,7 @@ agi_apply_optimization_policy(agi_memory_hooks)
 
 add_library(agi_engine STATIC
     src/arcana/Arcana.cpp
+    src/audio/AudioMixer.cpp
     src/assets/GltfAsset.cpp
     src/assets/SceneManifest.cpp
     src/combat/BladeResolver.cpp
@@ -99,6 +100,8 @@ target_link_libraries(agi_engine
         user32
         gdi32
         xinput
+        xaudio2
+        ole32
 )
 
 agi_apply_optimization_policy(agi_engine)
