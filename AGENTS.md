@@ -268,7 +268,10 @@ menu; `1`–`8`/setas/`Enter` respondem, `Esc` encerra; respostas **entregar** d
 `VillageSociety`. Condições leem só o que a pessoa sabe (`SocialWorld`), a lei, ferimento, inventário e a
 memória da conversa; conversar não é ato. `agi_dialogue_tests`, `agi_dialogue_village_tests`;
 `--ui-page dialogue-<pessoa>[-pocao][-N]` captura. Materiais com recorte alfa (`Material::alphaCutout`)
-e 1024 SRVs no renderer. Regras e limites: [First Playable](docs/V0_7_1_FIRST_PLAYABLE_LIVING_VILLAGE.md).
+e 1024 SRVs no renderer. Itens do chão (`art/item_*.gltf`, `tools/art/items.py`; meias-extensões em
+`kVisuals`) e pessoas do pátio (`people/yard_*.glb`) também são arte; fora de `--arcana-demo`
+(`ArcanaVisuals::View::bench`) telecinese e golpes usam centelhas, não caixas de arame, e marcadores de
+bancada só aparecem perto dela. Regras e limites: [First Playable](docs/V0_7_1_FIRST_PLAYABLE_LIVING_VILLAGE.md).
 Compile só pela ferramenta PowerShell: ninja chamado de dentro do Bash grava objetos sem dependências.
 Sensação de movimentação, câmera e combate só se valida jogando: não declare playtest.
 Os presets antigos (`msvc-x64`, `cmake --build --preset release`, `ctest --preset

@@ -52,10 +52,35 @@ testes de rota e de superfície continuam valendo), vestido de outra forma:
 - **Vida entre as casas:** pilhas de lenha, tocos com machado, escada, vassoura,
   barris, baldes, roda de fiar, samambaias e arbustos contra as paredes, tufos
   de grama, pedras com musgo, tronco caído, coníferas jovens.
-- **A espada da mão** é um modelo (lâmina de seção losangular afilando à
-  ponta, guarda, empunhadura de couro, pomo) com as medidas de
-  `combat::BladeShape`, na mesma pose do lutador: o que se desenha continua
-  sendo o que colide. Era um conjunto de caixas.
+- **A espada da mão** é um modelo (lâmina lenticular com um sulco que acaba
+  antes da ponta, guarda curva, empunhadura de couro enrolado, pomo em roda)
+  com aço fotográfico, nas medidas de `combat::BladeShape`, na mesma pose do
+  lutador: o que se desenha continua sendo o que colide. A lâmina de aço é
+  desenhada como foi feita; uma espada de poder tinge a fotografia pela sua cor
+  (e só ela clareia ao golpear). Era um conjunto de caixas.
+- **Os itens do chão** (20 modelos, `tools/art/items.py`, segunda iteração):
+  frascos de vidro escuro com rolha, lacre e cordão (vermelho, azul, verde e
+  âmbar), pão com cortes, dois lingotes, bolsa de couro com cordão, bigorna de
+  chifre, espada e espada velha enferrujada, elmo de nasal com rebites, gorro
+  de couro, peitoral de ferro com correias, gibão de couro aberto e amarrado,
+  manto de lã dobrado com broche, manoplas, botas; machado e maça são modelos
+  CC0 do Poly Haven deitados, a adaga também. Cada um repousa como repousaria
+  (inclinado sobre o casco inferior). Eram os modelos procedurais da v0.6.4.
+- **O pátio social** (sudeste, segunda iteração): as oito pessoas da bancada
+  social são humanos posados e vestidos como os cinco habitantes
+  (`people/yard_*.glb`): Ingrid de lança, Ulf de escuro, Bjorn de couro, as
+  aldeãs de saia. Eram caixas com nariz.
+- **Efeitos no vilarejo** (segunda iteração; fora de `--arcana-demo`): a
+  telecinese não desenha mais caixas de arame. O que ela segura é rodeado de
+  centelhas (azuis; âmbar quando passa da capacidade) e um fio delas vai da mão
+  até ele; o que ela tomaria agora, poucas. Um golpe que acerta solta faíscas
+  que caem; ferimento, recusa e derrota ficam com a HUD (sem estilhaços
+  vermelhos nem anéis cruzados no mundo); progresso sobe em pontos dourados.
+  Marcadores das bancadas (alvos, barras de vida, raias, estações) aparecem só
+  a até 16 m delas; o que os Elementos fazem só vira mensagem a até 20 m do
+  jogador (a água da bancada congelando não aparece mais na taverna). As magias
+  elementais mantêm as formas de antes: é área de planejamento do
+  responsável. Com `--arcana-demo` tudo é desenhado como a bancada sempre foi.
 
 ## Os habitantes
 
@@ -176,14 +201,17 @@ F10, Círculo Rúnico, Área de Elementos, Bancada de Progressão, Pátio social
 bancadas de colisão, lâmina e gravidade: intactos, nos mesmos lugares e
 caminhos. Os seis itens da estrada de chegada estão no canto da guarda, junto à
 torre (mesmos nomes; os testes os encontram onde estiverem). As pessoas do
-pátio social continuam caixas com nariz, de propósito: são peças de bancada,
-não habitantes (ver limitações).
+pátio social mudaram só de modelo (mesmos nomes, lugares e direções; a caixa
+física é a ajustada ao novo modelo) e os testes sociais passam sem ajuste. O
+visual de bancada (caixas de arame, fio e cruz da telecinese, todos os
+marcadores, as rajadas antigas) continua com `--arcana-demo`
+(`ArcanaVisuals::View::bench`); com `F3` a telecinese volta às caixas.
 
 ## Validação
 
 | O quê | Resultado |
 | --- | --- |
-| Suíte inteira, presets `dev` (Release) e `dev-debug` (Debug), 58 testes cada | 100% nos dois (inclui os dois novos); Profiling, Distribution e ASan não rodados |
+| Suíte inteira, presets `dev` (Release) e `dev-debug` (Debug), 58 testes cada | 100% nos dois (inclui os dois novos), também depois da segunda iteração, sem ajuste de teste; Profiling, Distribution e ASan não rodados |
 | `agi_dialogue_tests` (fast) | formato, 9 recusas com linha e motivo, sessão, condições, o livro real: 5 pessoas = pessoas da sociedade, todo nó alcançável, só Latin-1, respostas ≤ 70 caracteres |
 | `agi_dialogue_village_tests` (village) | os 5 no cenário e na mira; a poção entregue pela conversa é `kHelp`, Torvald passa a saber e a fala muda até o gancho do Halvard; o roubo visto pelo Eirik muda a fala e a devolução pela conversa é real; conversar sem entregar não altera o estado social (bytes iguais) |
 | `agi_gpu_validation`, `agi_engine_tests`, `agi_asset_scene_tests` | passam com os PSOs de recorte e os 1024 SRVs |
@@ -216,15 +244,18 @@ sombra). Oportunidades no [backlog](PERFORMANCE_BACKLOG.md).
 - **Avatar em 3ª pessoa continua cápsula.** Um humano estático deslizando ao
   andar seria pior (e foi proibido); depende do AGI Motion. A 1ª pessoa é o
   padrão.
-- **Pessoas do pátio social** (bancada a sudeste) continuam caixas com nariz:
-  trocar o modelo muda a caixa ajustada e com ela as linhas de visão que os
-  testes sociais medem.
+- **Efeitos ainda feitos de formas:** as centelhas e faíscas são cubinhos
+  brilhantes do `ShapeBatch` (o motor não tem partículas nem billboards); as
+  magias elementais (fogo, gelo, raio, água, vento) e os artefatos de antimagia
+  continuam com anéis e linhas, por serem área de planejamento do responsável.
 - **Céu de cor única** (a cor da névoa): um céu com gradiente pediria um passe
   novo no renderer; ficou de fora.
 - **Fogo** é um cartão com tinta clara, não emissivo; sem fumaça nem
   partículas.
-- **Itens de inventário** (poções, pão, peças de armadura) ainda são os
-  modelos procedurais da v0.6.4.
+- Os itens do chão mudaram de tamanho físico (a caixa ajustada é a do modelo
+  novo; a espada deitada, por exemplo, ficou mais estreita); `kVisuals` em
+  `InventoryContent.cpp` acompanha. Os `models/item_*.glb` e `person_*.glb`
+  procedurais continuam gerados pelo `VillageAssetBuilder`, sem uso no `.scene`.
 - A mão do guarda envolve a lança de longe; de muito perto os dedos não fecham
   bem.
 - A memória das conversas (flags, quem já foi visitado) vale para a sessão:
@@ -244,7 +275,11 @@ sombra). Oportunidades no [backlog](PERFORMANCE_BACKLOG.md).
 `--ui-page dialogue-<pessoa>[-pocao][-N...]`, que abre a conversa pela UI real
 e responde N em ordem): chegada, praça, mercado, ferraria, salão e balcão da
 taverna, horta, estudioso, guarda, 3ª pessoa, e as conversas de Torvald,
-Eirik, Ragnhild (boatos), Solveig (doentes) e Halvard (o santuário).
+Eirik, Ragnhild (boatos), Solveig (doentes) e Halvard (o santuário). Segunda
+iteração: itens no canto da guarda (16), poções e pão no mercado (17),
+mercadorias da forja (18), pátio social (19), itens da taverna (20) e a
+telecinese pelas teclas reais (`--script`): mirando um barril (21) e
+segurando-o (22).
 
 ## Roteiro de playtest
 
@@ -261,4 +296,9 @@ Eirik, Ragnhild (boatos), Solveig (doentes) e Halvard (o santuário).
    do Torvald).
 7. Ataque perto de paredes, barris e árvores: a espada nova deve parar onde
    sempre parou.
-8. Regressivo: F10, bancadas, magia, inventário, esquiva, câmera.
+8. Telecinese (`M`, ou o padrão ao abrir): mire um barril, `F` segura, `E`
+   arremessa. Nada de caixas de arame; centelhas em volta e um fio até a mão.
+9. Pátio social (`F10` → *Pátio social*, ou a pé a sudeste): oito pessoas.
+10. Regressivo: F10, bancadas (com `--arcana-demo` o visual de bancada volta),
+    magia, inventário (pegue e largue itens: o novo modelo cai e repousa),
+    esquiva, câmera.

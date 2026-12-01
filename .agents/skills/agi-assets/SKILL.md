@@ -16,7 +16,11 @@ Caminhos relativos à raiz do repositório. Visão geral do que a fundação ent
 glTF/GLB estático, cache de recursos, cenário declarativo em texto.
 Desde o First Playable a cor base pode ter recorte alfa (glTF `MASK`/`BLEND` ou
 `doubleSided` → `Material::alphaCutout`); arte nova do vilarejo vem de
-`tools/art` (Blender offline, licenças em `assets/LICENSES.md` §5–6).
+`tools/art` (Blender offline, licenças em `assets/LICENSES.md` §5–6), inclusive
+os itens do chão (`art/item_*.gltf`, `items.py`: ao refazer um, copie as
+meias-extensões que ele imprime para `kVisuals` em `InventoryContent.cpp`) e as
+pessoas do pátio social (`people/yard_*.glb`). Os `models/item_*`/`person_*`
+do `VillageAssetBuilder` ficaram sem uso no `.scene`.
 **Não existem:** skinning, animação, mapas além de `baseColor`, formato binário
 próprio (`.agimesh` e afins são só recomendação de uma avaliação), editor,
 streaming, LOD, geração de colisor por malha. Não os descreva como disponíveis;
